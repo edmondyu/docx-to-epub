@@ -3,11 +3,11 @@ import { ancestor, bodyParagraphs } from "../analyze.js";
 import { stripHidden } from "../docx/hidden.js";
 import { unwrapSdt } from "../docx/sdt.js";
 import { StyleResolver } from "../docx/styles.js";
-import { W, wAttr, wChild } from "../docx/xml.js";
+import { W, contentElements, wAttr, wChild } from "../docx/xml.js";
 import { pushItem } from "../report.js";
 import type { ChaptersResult, DocxPackage, ReportItem, RunContext, StructureLabel } from "../types.js";
 import { BlockWrapper, paraAlign, paragraphHtml, shadingBox } from "./blocks.js";
-import { Footnotes, loadFootnotes } from "./footnotes.js";
+import { Footnotes, loadFootnotes, type NoteUse } from "./footnotes.js";
 import { ImageStore, imageHtml, paragraphImages } from "./images.js";
 import { ListBuilder, listFormats, paraListInfo } from "./lists.js";
 import { BLOCK_CLASS, parseMarker, validGuideClasses } from "./markers.js";
@@ -27,8 +27,11 @@ const REVIEW_TEXT_MAX_CHARS = 40;
 // A heading broken with a soft line break must not reach the table of contents as a stray space.
 const titleText = (text: string): string => text.replace(/\s*\n\s*/g, "");
 
-function hasPageBreak(p: Element): boolean {
-  return Array.from(p.getElementsByTagNameNS(W, "br")).some((br) => wAttr(br, "type") === "page");
+export function hasPageBreak(p: Element): boolean {
+  for (const element of contentElements(p)) {
+    if (element.namespaceURI === W && element.localName === "br" && wAttr(element, "type") === "page") return true;
+  }
+  return false;
 }
 
 const headingHtml = (tag: string, inner: string, align: string | null): string =>
@@ -123,6 +126,8 @@ class ChapterBuilder {
   private pending: string[] = [];
   /** [keepimg] pictures, which stay on the current page. */
   private pendingKeep: string[] = [];
+  /** The notes referenced by `pending`, listed in whichever chapter receives it. */
+  private pendingNotes: NoteUse[] = [];
   private keepNext = false;
   private kickNext = false;
   /** Whether the first Heading 1 is still to come. */
@@ -207,7 +212,10 @@ class ChapterBuilder {
       if (this.cur) hideLastHeading(this.cur);
       return;
     }
-    if (!text) return;
+    if (!text) {
+      this.noteOnly(p, index);
+      return;
+    }
 
     const align = paraAlign(p);
     if (startsChapter) {
@@ -217,6 +225,7 @@ class ChapterBuilder {
       this.endChapter();
       this.cur = this.newPage(text, kind, true);
       this.cur.parts.push(...this.pending.splice(0));
+      this.footnotes.attach(this.pendingNotes.splice(0));
       this.cur.parts.push(headingHtml(`h${kind}`, runsHtml(p, this.ctx) || escapeHtml(text), align));
       return;
     }
@@ -239,10 +248,11 @@ class ChapterBuilder {
     }
 
     this.push(this.wrapper.enter(styleName, shadingBox(p)));
+    const mark = this.footnotes.mark;
     const html = paragraphHtml(p, this.ctx, this.wrapper.current);
     if (!html) return;
     if (this.kickNext) {
-      this.pending.push(html);
+      this.addPending(html, mark);
       this.kickNext = false;
     } else this.ensurePage().parts.push(html);
   }
@@ -318,9 +328,36 @@ class ChapterBuilder {
       buffer.push(imageHtml(this.images.add(data, path, alt), classes, alt));
     }
     // Unlike the Python, which keeps it only as the alt, the text also stays visible after the picture.
-    const html = paragraphHtml(p, this.ctx, this.wrapper.current);
+    const mark = this.footnotes.mark;
+    let html = paragraphHtml(p, this.ctx, this.wrapper.current);
     // [u:] classes size the picture, not the text.
-    if (html) buffer.push(utility ? html.replace(/^<p class="[^"]*">/, "<p>") : html);
+    if (utility) html = html.replace(/^<p class="[^"]*">/, "<p>");
+    if (!html) return;
+    if (buffer === this.pending) this.addPending(html, mark);
+    else buffer.push(html);
+  }
+
+  /** Buffers markup for the next chapter, with the notes it referenced since `mark`. */
+  private addPending(html: string, mark: number): void {
+    this.pending.push(html);
+    this.pendingNotes.push(...this.footnotes.detach(mark));
+  }
+
+  /**
+   * Keeps a paragraph holding only note references, unlike the Python, which drops it with its notes.
+   * Paragraphs holding only breaks stay skipped.
+   */
+  private noteOnly(p: Element, index: number): void {
+    const hasRef = [...contentElements(p)].some((e) => e.namespaceURI === W && e.localName === "footnoteReference");
+    const inner = hasRef ? runsHtml(p, this.ctx) : "";
+    if (!inner) return;
+    this.ensurePage().parts.push(`<p>${inner}</p>`);
+    pushItem(this.review, {
+      level: "yellow",
+      code: "footnote-only-paragraph",
+      message: "段落只有註腳編號，沒有正文，請確認",
+      paragraph: index,
+    });
   }
 
   private openBlock(cls: string): void {
@@ -357,6 +394,7 @@ class ChapterBuilder {
     if (!this.pending.length && !this.pendingKeep.length) return;
     this.closeLists();
     this.ensurePage().parts.push(...this.pending.splice(0), ...this.pendingKeep.splice(0));
+    this.footnotes.attach(this.pendingNotes.splice(0));
   }
 
   /** Ends the page at an explicit or front-matter page break; the next content opens a page off the TOC. */

@@ -1,4 +1,5 @@
 import type { Element } from "@xmldom/xmldom";
+import { contentElements } from "../docx/xml.js";
 import type { DocxPackage, ImageRef } from "../types.js";
 import { escapeHtml } from "./runs.js";
 
@@ -40,7 +41,7 @@ function description(picture: Element): string {
 /** Every picture of a paragraph, DrawingML and VML, in document order. */
 export function paragraphImages(p: Element, pkg: DocxPackage): ParagraphImage[] {
   const images: ParagraphImage[] = [];
-  for (const element of Array.from(p.getElementsByTagName("*"))) {
+  for (const element of contentElements(p)) {
     const relId =
       element.namespaceURI === A && element.localName === "blip"
         ? element.getAttributeNS(R, "embed")

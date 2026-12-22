@@ -42,3 +42,21 @@ export function wToggle(rPr: Element | null, name: string): boolean | null {
 export function wText(element: Element): string {
   return Array.from(element.getElementsByTagNameNS(W, "t"), (t) => t.textContent ?? "").join("");
 }
+
+const MC = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+
+/**
+ * The descendant elements of a paragraph's own content, in document order.
+ * Leaves out the fallback of alternate content, which repeats its choice,
+ * and text boxes, which are not supported.
+ */
+export function* contentElements(root: Element): Generator<Element> {
+  for (const child of Array.from(root.childNodes)) {
+    if (child.nodeType !== 1) continue;
+    const element = child as Element;
+    if (element.namespaceURI === MC && element.localName === "Fallback") continue;
+    if (element.namespaceURI === W && element.localName === "txbxContent") continue;
+    yield element;
+    yield* contentElements(element);
+  }
+}

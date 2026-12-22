@@ -74,13 +74,45 @@ describe("footnotes in chapters", () => {
     expect(result.chapters[0]!.html).toContain('</a> <span class="bold">重點</span>在此</p>');
   });
 
-  it("gives no number to a note in a skipped empty paragraph", async () => {
+  it("keeps a paragraph holding only a note reference, and reports it", async () => {
     const result = await chapters([
       { runs: "第一章", style: "Heading1" },
       { runs: "", footnotes: [{ afterRun: 0, text: "孤註" }] },
       { runs: "正文", footnotes: [{ afterRun: 0, text: "註" }] },
     ]);
-    expect(result.footnoteCount).toBe(1);
-    expect(result.chapters[0]!.html).toContain(noteref(1));
+    expect(result.footnoteCount).toBe(2);
+    const html = result.chapters[0]!.html;
+    expect(html).toContain(`<h1>第一章</h1>\n<p>${noteref(1)}</p>\n<p>正文${noteref(2)}</p>`);
+    expect(html).toContain("孤註");
+    expect(result.review).toContainEqual(
+      expect.objectContaining({ level: "yellow", code: "footnote-only-paragraph", paragraph: 1 }),
+    );
+  });
+
+  it("lists the note of an image caption with the chapter its plate rides onto", async () => {
+    const result = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "正文" },
+      { runs: "圖說", image: { png: new Uint8Array([1, 2]) }, footnotes: [{ afterRun: 0, text: "圖註" }] },
+      { runs: "第二章", style: "Heading1" },
+    ]);
+    const [one, two] = result.chapters;
+    expect(one!.html).not.toContain("note_1");
+    expect(two!.html).toContain(`<p>圖說${noteref(1)}</p>`);
+    expect(two!.html).toContain('id="note_1"');
+  });
+
+  it("lists the note of a [kicker] line with the chapter it rides onto", async () => {
+    const result = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "正文" },
+      { runs: "[kicker]" },
+      { runs: "日期", footnotes: [{ afterRun: 0, text: "日期註" }] },
+      { runs: "第二章", style: "Heading1" },
+    ]);
+    const [one, two] = result.chapters;
+    expect(one!.html).not.toContain("note_1");
+    expect(two!.html).toContain(noteref(1));
+    expect(two!.html).toContain('id="note_1"');
   });
 });

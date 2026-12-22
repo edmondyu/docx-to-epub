@@ -43,12 +43,18 @@ export function footnoteDiv(n: number, paras: string[]): string {
   return `<div class="footnote" epub:type="footnote" id="note_${n}">${body}</div>`;
 }
 
+/** A reference made in the current chapter: the note's number and w:id. */
+export interface NoteUse {
+  n: number;
+  id: string;
+}
+
 /** Numbers notes across the whole book and lists those of each chapter at its end. */
 export class Footnotes implements FootnoteCollector {
   private readonly numbers = new Map<string, number>();
   /** References made so far to each note, to keep their ids unique. */
   private readonly refs = new Map<number, number>();
-  private used: { n: number; id: string }[] = [];
+  private used: NoteUse[] = [];
 
   constructor(private readonly notes: Map<string, string[]>) {}
 
@@ -71,6 +77,21 @@ export class Footnotes implements FootnoteCollector {
       `<sup><small><a epub:type="noteref" class="noteref" href="#note_${n}" id="${id}" ` +
       `role="doc-noteref" title="${n}">${n}</a></small></sup>`
     );
+  }
+
+  /** How many references the current chapter has made, to detach those made after it. */
+  get mark(): number {
+    return this.used.length;
+  }
+
+  /** Takes back the references made since `mark`, for markup that will land in another chapter. */
+  detach(mark: number): NoteUse[] {
+    return this.used.splice(mark);
+  }
+
+  /** Lists detached references in the chapter that receives their markup. */
+  attach(uses: NoteUse[]): void {
+    this.used.push(...uses);
   }
 
   /** The note list of the chapter now ending, "" when it refers to none. */
