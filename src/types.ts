@@ -200,3 +200,25 @@ export interface EpubInput {
   /** Per-book CSS appended to 3ook-extra.css, as `houseAppendix` makes. */
   houseAppendix: string;
 }
+
+export interface ConservationFinding {
+  kind: "text-deleted" | "text-added" | "count-mismatch" | "text-moved";
+  /** The normalised run of text, or for a count mismatch, its block. */
+  text: string;
+  /** A chapter file and up to 20 characters of nearby text. */
+  where: string;
+}
+
+export interface ConservationResult {
+  /** No character deleted or added, and no block held a different number of times. */
+  ok: boolean;
+  /** Characters the two sides do not share, which is the verdict. */
+  ledger: { deleted: number; added: number };
+  /** Where to look; `text-moved` is informational and does not fail the check. */
+  findings: ConservationFinding[];
+}
+
+export interface ConservationOptions {
+  /** The shortest run of characters reported as a finding, 8 when not given. */
+  minRun?: number;
+}

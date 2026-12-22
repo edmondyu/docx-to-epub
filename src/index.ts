@@ -16,3 +16,5 @@ export type {
 export { browserImageProcessor } from "./image/browser.js";
 export { urnFor, writeEpub } from "./epub/zip.js";
 export type { BookMeta, CoverImage, EpubInput } from "./types.js";
+export { checkConservation } from "./conservation/index.js";
+export type { ConservationFinding, ConservationOptions, ConservationResult } from "./types.js";
