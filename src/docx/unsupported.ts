@@ -1,6 +1,8 @@
-import type { Element } from "@xmldom/xmldom";
+import type { Document, Element } from "@xmldom/xmldom";
+import { labelDropped, listFormats, paraNumbering } from "../build/lists.js";
 import { pushItem } from "../report.js";
-import type { ReportItem } from "../types.js";
+import type { ParaInfo, ReportItem } from "../types.js";
+import type { StyleResolver } from "./styles.js";
 import { W, contentElements, wAttr } from "./xml.js";
 
 const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
@@ -117,4 +119,44 @@ export function unsupportedContent(
     });
   }
   return report;
+}
+
+// A level's template may hold words, as 第%1章 does, and the report names only its shape.
+const safeTemplate = (text: string): string => (/^[\x20-\x7e]*$/.test(text) ? text : "自訂文字");
+
+/**
+ * Yellow for Word's automatic numbers the EPUB does not show:
+ * on a heading, which is not a list item, or in a list level an <ol> cannot render.
+ */
+export function droppedNumbering(
+  elements: Element[],
+  paragraphs: ParaInfo[],
+  styles: StyleResolver,
+  numbering: Document | null,
+): ReportItem[] {
+  const formats = listFormats(numbering);
+  const found = new Map<string, { paragraph: number; heading: boolean; count: number }>();
+  elements.forEach((p, i) => {
+    const para = paragraphs[i]!;
+    const level = paraNumbering(p, styles);
+    if (!level || para.inTable) return;
+    const heading = para.headingLevel > 0 || ["Title", "Heading 4"].includes(para.styleName);
+    const def = formats.get(`${level.numId}:${level.ilvl}`);
+    if (!heading && !(def && labelDropped(def))) return;
+    const key = `${heading}:${level.numId}:${level.ilvl}`;
+    const entry = found.get(key) ?? { paragraph: para.index, heading, count: 0 };
+    found.set(key, { ...entry, count: entry.count + 1 });
+  });
+
+  return [...found].map(([key, { paragraph, heading, count }]) => {
+    const def = formats.get(key.slice(key.indexOf(":") + 1));
+    const shape = def ? `numFmt ${def.format}, lvlText ${safeTemplate(def.text)}` : "numbering.xml 沒有此層";
+    return {
+      level: "yellow",
+      code: "numbering-label-dropped",
+      message: heading ? "標題用了 Word 自動編號，EPUB 不會顯示編號，請把編號打成文字" : "列表編號格式 EPUB 無法顯示，會變成 1. 2. 3.，請確認",
+      paragraph,
+      detail: `${shape}，共 ${count} 段`,
+    };
+  });
 }

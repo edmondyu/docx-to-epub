@@ -3,7 +3,7 @@ import { stripHidden } from "./docx/hidden.js";
 import { openDocx } from "./docx/package.js";
 import { unwrapSdt } from "./docx/sdt.js";
 import { StyleResolver } from "./docx/styles.js";
-import { unsupportedContent } from "./docx/unsupported.js";
+import { droppedNumbering, unsupportedContent } from "./docx/unsupported.js";
 import { REMOVED_REVISIONS, W, isOn, symChar, wAttr, wChild } from "./docx/xml.js";
 import { pushItem } from "./report.js";
 import type {
@@ -258,6 +258,7 @@ export async function analyze(docx: Uint8Array | ArrayBuffer): Promise<AnalyzeRe
   };
   const notes = { footnotes: footnotes ?? null, endnotes: pkg.endnotes?.documentElement ?? null };
   report.push(...unsupportedContent(body, notes, locateElement));
+  report.push(...droppedNumbering(elements, paragraphs, styles, pkg.numbering));
 
   const outline = paragraphs.flatMap(({ index, headingLevel, text }) =>
     headingLevel && text.trim() ? [{ index, level: headingLevel, text }] : [],

@@ -10,7 +10,7 @@ import type { ChaptersResult, DocxPackage, PanguOptions, ReportItem, RunContext,
 import { BlockWrapper, paraAlign, paragraphHtml, shadingBox } from "./blocks.js";
 import { Footnotes, loadFootnotes, type NoteUse } from "./footnotes.js";
 import { ImageStore, imageHtml, paragraphImages } from "./images.js";
-import { ListBuilder, listFormats, paraListInfo } from "./lists.js";
+import { ListBuilder, listFormats, paraListInfo, type ListItemInfo, type ListLevel } from "./lists.js";
 import { BLOCK_CLASS, parseMarker, validGuideClasses } from "./markers.js";
 import { classifyPages, hideDividerHeadings, hideLastHeading, type Page } from "./pages.js";
 import { reviewItem, underlinedHeadings, wholeParagraphBoldUnderlined } from "./review.js";
@@ -140,7 +140,7 @@ class ChapterBuilder {
   private nextAnchor = 1;
   /** Ordered top-level list items seen per numId, to spot Word continuing a list. */
   private readonly numbered = new Map<string, number>();
-  private readonly formats: Map<string, boolean>;
+  private readonly formats: Map<string, ListLevel>;
 
   constructor(
     private readonly pkg: DocxPackage,
@@ -173,7 +173,7 @@ class ChapterBuilder {
     const isBlockMarker = marker?.kind === "open" || marker?.kind === "close";
     const isHideTitle = marker?.kind === "line" && marker.line === "hide-title";
     const plain = !images.length && text && !isBlockMarker && !isHideTitle && kind === null;
-    const item = plain ? paraListInfo(p, this.formats) : null;
+    const item = plain ? paraListInfo(p, this.formats, this.ctx.styles) : null;
     if (!item) this.closeLists();
     else {
       this.listItem(p, index, text, item);
@@ -289,14 +289,13 @@ class ChapterBuilder {
     return this.cur && !this.cur.untitled ? this.cur.title : undefined;
   }
 
-  private listItem(p: Element, index: number, text: string, item: { ordered: boolean; level: number }): void {
+  private listItem(p: Element, index: number, text: string, item: ListItemInfo): void {
     const inner = runsHtml(p, this.ctx);
     if (!inner) return;
     const page = this.ensurePage();
     if (item.ordered && item.level === 0) {
-      const numId = wAttr(wChild(wChild(wChild(p, "pPr"), "numPr"), "numId"), "val") ?? "";
-      const seen = (this.numbered.get(numId) ?? 0) + 1;
-      this.numbered.set(numId, seen);
+      const seen = (this.numbered.get(item.numId) ?? 0) + 1;
+      this.numbered.set(item.numId, seen);
       if (this.lists.isEmpty && seen > 1) {
         this.review.push(
           reviewItem("listContinued", text, {

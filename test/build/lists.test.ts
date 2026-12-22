@@ -4,11 +4,12 @@ import { ListBuilder, listFormats, paraListInfo } from "../../src/build/lists.js
 import { runsHtml } from "../../src/build/runs.js";
 import { parseXml } from "../../src/docx/xml.js";
 import { load } from "../helpers/run-context.js";
-import type { ParaSpec } from "../helpers/make-docx.js";
+import type { ParaSpec, StyleSpec } from "../helpers/make-docx.js";
 
-async function build(paragraphs: ParaSpec[]): Promise<string> {
+async function build(paragraphs: ParaSpec[], styles?: StyleSpec[]): Promise<string> {
   const { pkg, ctx, paragraphs: elements } = await load({
     paragraphs,
+    styles,
     numbering: [
       { numId: 1, fmt: "bullet" },
       { numId: 2, fmt: "decimal" },
@@ -17,7 +18,7 @@ async function build(paragraphs: ParaSpec[]): Promise<string> {
   const formats = listFormats(pkg.numbering);
   const lists = new ListBuilder();
   const parts = elements.map((p) => {
-    const info = paraListInfo(p, formats);
+    const info = paraListInfo(p, formats, ctx.styles);
     return info
       ? lists.push(info.level, info.ordered, runsHtml(p, ctx))
       : `${lists.close()}<p>${runsHtml(p, ctx)}</p>`;
@@ -50,6 +51,11 @@ describe("ListBuilder", () => {
   it("closes the list at a non-list paragraph", async () => {
     const body = await build([item("甲", 0, 2), { runs: "段" }, item("乙", 0, 2)]);
     expect(body.replace(/\n/g, "")).toBe("<ol><li>甲</li></ol><p>段</p><ol><li>乙</li></ol>");
+  });
+
+  it("reads a list the paragraph style applies, as a direct one", async () => {
+    const body = await build([{ runs: "甲", style: "Numbered" }], [{ id: "Numbered", name: "Numbered", numId: 2 }]);
+    expect(body.replace(/\n/g, "")).toBe("<ol><li>甲</li></ol>");
   });
 
   it("treats numId 0 as no list", async () => {
