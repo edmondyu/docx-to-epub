@@ -4,7 +4,7 @@ import { stripHidden } from "../docx/hidden.js";
 import { openDocx } from "../docx/package.js";
 import { unwrapSdt } from "../docx/sdt.js";
 import { StyleResolver } from "../docx/styles.js";
-import { REMOVED_REVISIONS, W, parseXml, wAttr, wChild } from "../docx/xml.js";
+import { REMOVED_REVISIONS, W, parseXml, symChar, wAttr, wChild } from "../docx/xml.js";
 
 // Both sides are read by walks of their own, never through the builder,
 // so a builder bug cannot hide itself by being read back the same way.
@@ -83,6 +83,7 @@ function paragraphText(p: Element, refs: string[]): string {
       if (child.namespaceURI === MC && child.localName === "Fallback") continue;
       if (isW(child, "t")) text += child.textContent ?? "";
       else if (isW(child, "noBreakHyphen")) text += "\u2011";
+      else if (isW(child, "sym")) text += symChar(child) ?? "";
       else if (isW(child, "footnoteReference")) refs.push(wAttr(child, "id") ?? "");
       else walk(child);
     }

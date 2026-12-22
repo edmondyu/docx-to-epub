@@ -43,6 +43,16 @@ export function wText(element: Element): string {
   return Array.from(element.getElementsByTagNameNS(W, "t"), (t) => t.textContent ?? "").join("");
 }
 
+/**
+ * The character a w:sym stands for, by its code point;
+ * null for a symbol font's private-use glyph, which has no Unicode meaning.
+ */
+export function symChar(sym: Element): string | null {
+  const code = parseInt(wAttr(sym, "char") ?? "", 16);
+  if (!(code >= 0x20) || (code >= 0xe000 && code <= 0xf8ff) || code > 0x10ffff) return null;
+  return String.fromCodePoint(code);
+}
+
 const MC = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 
 /**

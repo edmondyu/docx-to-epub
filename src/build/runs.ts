@@ -1,11 +1,11 @@
 import type { Element } from "@xmldom/xmldom";
-import { REMOVED_REVISIONS, W, isOn, wAttr, wChild } from "../docx/xml.js";
+import { REMOVED_REVISIONS, W, isOn, symChar, wAttr, wChild } from "../docx/xml.js";
 import { panguBoundary, panguSpace } from "../text/pangu.js";
 import type { FontClass, RunContext } from "../types.js";
 
 // Text boxes are not supported, and properties hold no text, only w:tab settings.
 const SKIPPED = new Set([...REMOVED_REVISIONS, "pPr", "rPr", "txbxContent"]);
-const LEAVES = new Set(["t", "br", "cr", "tab", "noBreakHyphen", "footnoteReference"]);
+const LEAVES = new Set(["t", "br", "cr", "tab", "noBreakHyphen", "sym", "footnoteReference"]);
 
 const KAI = ["kai", "楷"];
 const SANS = ["sans", "gothic", "hei", "黑", "ゴシック", "jinxuan", "金萱"];
@@ -41,6 +41,7 @@ export function paragraphText(p: Element): string {
     if (node.localName === "t") text += node.textContent ?? "";
     else if (node.localName === "tab") text += "\t";
     else if (node.localName === "noBreakHyphen") text += "\u2011";
+    else if (node.localName === "sym") text += symChar(node) ?? "";
     else if (isLineBreak(node)) text += "\n";
   }
   return text;
@@ -156,6 +157,11 @@ export function runsHtml(p: Element, ctx: RunContext): string {
     } else if (node.localName === "noBreakHyphen") {
       html += wrapEmphasis("\u2011", rPr, ctx);
       prev = "\u2011";
+    } else if (node.localName === "sym") {
+      // A private-use glyph is left out, and analyze reports it.
+      const char = symChar(node) ?? "";
+      html += wrapEmphasis(escapeHtml(char), rPr, ctx);
+      prev = char;
     } else {
       const id = wAttr(node, "id");
       if (id !== null) html += ctx.footnotes.ref(id);

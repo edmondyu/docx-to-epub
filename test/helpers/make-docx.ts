@@ -32,9 +32,12 @@ export interface ParaSpec {
   markVanish?: boolean | "spec";
   shading?: "grey" | "blue";
   list?: { numId: number; ilvl: number };
-  footnotes?: { afterRun: number; text: string | RunSpec[] }[];
+  /** `raw` is the note's whole content, for tables and pictures in a note. */
+  footnotes?: { afterRun: number; text: string | RunSpec[] | { raw: string } }[];
   image?: { png: Uint8Array; alt?: string };
   sdt?: boolean;
+  /** Raw XML appended after the runs, for content the specs cannot express. */
+  raw?: string;
 }
 
 export interface StyleSpec {
@@ -48,12 +51,17 @@ export interface StyleSpec {
   pageBreakBefore?: boolean;
   bold?: boolean;
   sizePt?: number;
+  /** A list numbering the style applies, as Word's numbered heading styles do. */
+  numId?: number;
 }
 
 export interface DocSpec {
-  paragraphs: (ParaSpec | { table: string[][]; sdt?: boolean })[];
+  paragraphs: (ParaSpec | { table: string[][]; sdt?: boolean } | { raw: string })[];
   styles?: StyleSpec[];
-  numbering?: { numId: number; fmt: "bullet" | "decimal" }[];
+  /** Every level of a list gets `fmt` and `lvlText`, `%1.` when not given. */
+  numbering?: { numId: number; fmt: string; lvlText?: string }[];
+  /** Endnote texts, ids from 1, referenced with raw w:endnoteReference runs. */
+  endnotes?: string[];
   docDefaultsVanish?: boolean;
   docDefaultsSizePt?: number;
 }
@@ -63,6 +71,17 @@ const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
 const PIC = "http://schemas.openxmlformats.org/drawingml/2006/picture";
+const NAMESPACES = [
+  `xmlns:w="${W}"`,
+  `xmlns:r="${R}"`,
+  `xmlns:a="${A}"`,
+  `xmlns:wp="${WP}"`,
+  `xmlns:pic="${PIC}"`,
+  'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"',
+  'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"',
+  'xmlns:v="urn:schemas-microsoft-com:vml"',
+  'xmlns:o="urn:schemas-microsoft-com:office:office"',
+].join(" ");
 const PACKAGE_RELS = "http://schemas.openxmlformats.org/package/2006/relationships";
 const WML = "application/vnd.openxmlformats-officedocument.wordprocessingml";
 const SHADING = { grey: "D9D9D9", blue: "CFE2F3" };
@@ -76,8 +95,10 @@ const BUILTIN_STYLES: StyleSpec[] = [
   { id: "Heading3", name: "heading 3", basedOn: "Normal", outlineLvl: 2 },
 ];
 
+type NoteContent = string | RunSpec[] | { raw: string };
+
 interface Parts {
-  footnotes: (string | RunSpec[])[];
+  footnotes: NoteContent[];
   images: Uint8Array[];
 }
 
@@ -173,6 +194,7 @@ function paragraphXml(para: ParaSpec, parts: Parts): string {
   if (para.image) {
     runs.push(drawingXml(parts.images.push(para.image.png), para.image.alt ?? ""));
   }
+  if (para.raw) runs.push(para.raw);
 
   const xml = `<w:p>${pPr && `<w:pPr>${pPr}</w:pPr>`}${runs.join("")}</w:p>`;
   return para.sdt ? sdtXml(xml) : xml;
@@ -198,6 +220,7 @@ function stylesXml(spec: DocSpec): string {
         s.pageBreakBefore && "<w:pageBreakBefore/>",
         s.align && val("jc", s.align),
         s.outlineLvl !== undefined && val("outlineLvl", s.outlineLvl),
+        s.numId !== undefined && `<w:numPr>${val("numId", s.numId)}</w:numPr>`,
       ]
         .filter(Boolean)
         .join("");
@@ -231,10 +254,11 @@ function stylesXml(spec: DocSpec): string {
 
 function numberingXml(numbering: NonNullable<DocSpec["numbering"]>): string {
   const abstracts = numbering
-    .map(({ numId, fmt }) => {
+    .map(({ numId, fmt, lvlText }) => {
       const levels = Array.from(
         { length: 9 },
-        (_, ilvl) => `<w:lvl w:ilvl="${ilvl}">${val("numFmt", fmt)}</w:lvl>`,
+        (_, ilvl) =>
+          `<w:lvl w:ilvl="${ilvl}">${val("numFmt", fmt)}${val("lvlText", lvlText ?? `%${ilvl + 1}.`)}</w:lvl>`,
       ).join("");
       return `<w:abstractNum w:abstractNumId="${numId}">${levels}</w:abstractNum>`;
     })
@@ -245,17 +269,20 @@ function numberingXml(numbering: NonNullable<DocSpec["numbering"]>): string {
   return xmlFile(`<w:numbering xmlns:w="${W}">${abstracts}${nums}</w:numbering>`);
 }
 
-function footnotesXml(contents: (string | RunSpec[])[]): string {
+function notesXml(kind: "footnote" | "endnote", contents: NoteContent[]): string {
   const separators = ["separator", "continuationSeparator"]
-    .map((type, i) => `<w:footnote w:type="${type}" w:id="${i - 1}"><w:p><w:r><w:${type}/></w:r></w:p></w:footnote>`)
+    .map((type, i) => `<w:${kind} w:type="${type}" w:id="${i - 1}"><w:p><w:r><w:${type}/></w:r></w:p></w:${kind}>`)
     .join("");
   const notes = contents
     .map((content, i) => {
+      if (!Array.isArray(content) && typeof content !== "string") {
+        return `<w:${kind} w:id="${i + 1}">${content.raw}</w:${kind}>`;
+      }
       const runs = typeof content === "string" ? [{ text: content }] : content;
-      return `<w:footnote w:id="${i + 1}"><w:p><w:r><w:footnoteRef/></w:r>${runs.map(runXml).join("")}</w:p></w:footnote>`;
+      return `<w:${kind} w:id="${i + 1}"><w:p><w:r><w:${kind}Ref/></w:r>${runs.map(runXml).join("")}</w:p></w:${kind}>`;
     })
     .join("");
-  return xmlFile(`<w:footnotes xmlns:w="${W}">${separators}${notes}</w:footnotes>`);
+  return xmlFile(`<w:${kind}s ${NAMESPACES}>${separators}${notes}</w:${kind}s>`);
 }
 
 const relationships = (rels: { id: string; type: string; target: string }[]): string =>
@@ -271,7 +298,8 @@ export async function makeDocx(spec: DocSpec): Promise<Uint8Array> {
   const parts: Parts = { footnotes: [], images: [] };
   const body = spec.paragraphs
     .map((p) => {
-      if (!("table" in p)) return paragraphXml(p, parts);
+      if ("raw" in p && !("runs" in p)) return p.raw;
+      if (!("table" in p)) return paragraphXml(p as ParaSpec, parts);
       return p.sdt ? sdtXml(tableXml(p.table)) : tableXml(p.table);
     })
     .join("");
@@ -289,13 +317,14 @@ export async function makeDocx(spec: DocSpec): Promise<Uint8Array> {
     "document",
     "document.main",
     xmlFile(
-      `<w:document xmlns:w="${W}" xmlns:r="${R}" xmlns:a="${A}" xmlns:wp="${WP}" xmlns:pic="${PIC}">` +
+      `<w:document ${NAMESPACES}>` +
         `<w:body>${body}<w:sectPr/></w:body></w:document>`,
     ),
   );
   addPart("styles", "styles", stylesXml(spec));
   if (spec.numbering) addPart("numbering", "numbering", numberingXml(spec.numbering));
-  if (parts.footnotes.length) addPart("footnotes", "footnotes", footnotesXml(parts.footnotes));
+  if (parts.footnotes.length) addPart("footnotes", "footnotes", notesXml("footnote", parts.footnotes));
+  if (spec.endnotes) addPart("endnotes", "endnotes", notesXml("endnote", spec.endnotes));
   parts.images.forEach((png, i) => {
     zip.file(`word/media/image${i + 1}.png`, png);
     rels.push({ id: `rIdImage${i + 1}`, type: "image", target: `media/image${i + 1}.png` });

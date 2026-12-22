@@ -7,6 +7,8 @@ export interface DocxPackage {
   styles: Document | null;
   numbering: Document | null;
   footnotes: Document | null;
+  /** Read only to report endnotes, which the build does not support. */
+  endnotes: Document | null;
   /** Main document relationships: id to zip path, or to the URL when external. */
   rels: Map<string, string>;
   /** Images of the main document, keyed by zip path. */

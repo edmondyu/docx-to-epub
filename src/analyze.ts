@@ -3,7 +3,8 @@ import { stripHidden } from "./docx/hidden.js";
 import { openDocx } from "./docx/package.js";
 import { unwrapSdt } from "./docx/sdt.js";
 import { StyleResolver } from "./docx/styles.js";
-import { REMOVED_REVISIONS, W, isOn, wAttr, wChild } from "./docx/xml.js";
+import { unsupportedContent } from "./docx/unsupported.js";
+import { REMOVED_REVISIONS, W, isOn, symChar, wAttr, wChild } from "./docx/xml.js";
 import { pushItem } from "./report.js";
 import type {
   AnalyzeResult,
@@ -59,6 +60,7 @@ function runText(run: Element): string {
     if (child.localName === "t") text += child.textContent ?? "";
     else if (child.localName === "tab") text += "\t";
     else if (child.localName === "noBreakHyphen") text += "\u2011";
+    else if (child.localName === "sym") text += symChar(child) ?? "";
     else if (child.localName === "cr") text += "\n";
     // Page and column breaks are layout, not text.
     else if (child.localName === "br" && (wAttr(child, "type") ?? "textWrapping") === "textWrapping") {
@@ -240,6 +242,22 @@ export async function analyze(docx: Uint8Array | ArrayBuffer): Promise<AnalyzeRe
       paragraph: anchor ? indexOf.get(anchor) : undefined,
     });
   }
+
+  // An element outside any paragraph, such as an altChunk, is placed at the next paragraph.
+  const locateElement = (element: Element): number | undefined => {
+    for (let node: Node | null = element; node; node = node.parentNode) {
+      const index = indexOf.get(node as Element);
+      if (index !== undefined) return index;
+    }
+    for (let next = element.nextSibling; next; next = next.nextSibling) {
+      if (next.nodeType !== 1) continue;
+      const first = [next as Element, ...paragraphsOf(next as Element)].find((p) => indexOf.has(p));
+      if (first) return indexOf.get(first);
+    }
+    return paragraphs.at(-1)?.index;
+  };
+  const notes = { footnotes: footnotes ?? null, endnotes: pkg.endnotes?.documentElement ?? null };
+  report.push(...unsupportedContent(body, notes, locateElement));
 
   const outline = paragraphs.flatMap(({ index, headingLevel, text }) =>
     headingLevel && text.trim() ? [{ index, level: headingLevel, text }] : [],

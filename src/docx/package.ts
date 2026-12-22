@@ -52,6 +52,7 @@ export async function openDocx(data: Uint8Array | ArrayBuffer): Promise<DocxPack
     styles: await readXml(zip, targetOfType(rels, "styles")),
     numbering: await readXml(zip, targetOfType(rels, "numbering")),
     footnotes: await readXml(zip, targetOfType(rels, "footnotes")),
+    endnotes: await readXml(zip, targetOfType(rels, "endnotes")),
     rels: new Map(rels.map((rel) => [rel.id, rel.target])),
     media,
   };
