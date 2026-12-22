@@ -63,13 +63,17 @@ async function readBook(epub: Uint8Array): Promise<Book> {
     if (type !== "text/css") manifest.set(type, (manifest.get(type) ?? 0) + 1);
   }
 
+  // A book that cannot be read must not compare equal to another for want of anything to compare.
+  const refs = elements(opf, "itemref");
+  if (!refs.length) throw new Error("the EPUB has no spine items");
   const pages: Page[] = [];
-  for (const ref of elements(opf, "itemref")) {
+  for (const ref of refs) {
     const item = items.get(ref.getAttribute("idref") ?? "");
     if (!item) throw new Error(`spine item ${ref.getAttribute("idref")} is not in the manifest`);
     const page = parse(await read(dirOf(opfPath) + item.href), "application/xhtml+xml");
     const body = elements(page, "body")[0];
-    pages.push({ href: item.href, title: pageTitle(page), text: normalize(body?.textContent ?? "") });
+    if (!body) throw new Error(`spine page ${item.href} has no body`);
+    pages.push({ href: item.href, title: pageTitle(page), text: normalize(body.textContent ?? "") });
   }
   return { manifest, pages };
 }

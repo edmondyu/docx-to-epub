@@ -105,6 +105,15 @@ describe("checkConservation", () => {
     expect(result.findings[0]!.where).toContain("chapter_002.xhtml");
   });
 
+  it("fails on scrambled text, which deletes and adds nothing in the ledger", async () => {
+    const line = "海風吹過，帶來一陣陣咸濕的氣味和遠處渡輪的汽笛聲。";
+    const scrambled = Array.from(line).reverse().join("");
+    const result = await check(BOOK, edit(0, line, scrambled));
+    expect(result.ledger).toEqual({ deleted: 0, added: 0 });
+    expect(result.findings.map((finding) => finding.kind)).toContain("text-deleted");
+    expect(result.ok).toBe(false);
+  });
+
   it("counts a short change in the ledger even below minRun", async () => {
     const result = await check(BOOK, edit(0, "老伯", "老伯伯伯"));
     expect(result.ok).toBe(false);

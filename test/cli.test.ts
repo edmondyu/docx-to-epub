@@ -77,6 +77,19 @@ describe("cli", () => {
     expect(result.stderr).toContain("Usage:");
   }, 60_000);
 
+  it("reports a GIF cover red rather than refusing it", async () => {
+    const docx = await docxFile("gif-cover.docx", {
+      paragraphs: [{ runs: "第一章", style: "Heading1" }, { runs: "正文。" }],
+    });
+    const gif = join(dir, "cover.gif");
+    await sharp({ create: { width: 1600, height: 2400, channels: 3, background: "#808080" } }).gif().toFile(gif);
+    const out = join(dir, "gif-cover.epub");
+    const result = await cli([docx, out, "--title", "測試書", "--author", "某作者", "--cover", gif]);
+    expect(result.code).toBe(2);
+    expect(existsSync(out)).toBe(true);
+    expect(result.stdout).toContain("cover-unsupported");
+  }, 60_000);
+
   it("exits 1 with usage when the title is missing", async () => {
     const result = await cli(["a.docx", "b.epub", "--author", "某作者"]);
     expect(result.code).toBe(1);

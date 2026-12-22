@@ -1,5 +1,6 @@
 // Builds a local docx with the Python reference and the Node port, then prints where they differ.
-// Usage: npm run parity:local -- <docx> [cover] [--split-level 1|2]
+// Usage: npm run parity:local -- <docx> <cover> [--split-level 1|2]
+// The cover is required, since the Node build reports a missing cover red and the run then fails anyway.
 // Meant for real manuscripts, so it prints only diffs (20-character excerpts at most) and report codes, never the book.
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -35,8 +36,8 @@ const { values, positionals } = parseArgs({
 });
 const [docxPath, coverPath] = positionals;
 const splitLevel = Number(values["split-level"]);
-if (!docxPath || ![1, 2].includes(splitLevel)) {
-  console.error("Usage: npm run parity:local -- <docx> [cover] [--split-level 1|2]");
+if (!docxPath || !coverPath || ![1, 2].includes(splitLevel)) {
+  console.error("Usage: npm run parity:local -- <docx> <cover> [--split-level 1|2]");
   process.exit(64);
 }
 
@@ -49,19 +50,14 @@ function coverType(data) {
 // The file name stands in for the title on both sides, as the Python does without --title; it is never printed.
 const meta = { title: basename(docxPath, extname(docxPath)), author: "parity" };
 const docx = new Uint8Array(await readFile(docxPath));
-const coverData = coverPath ? new Uint8Array(await readFile(coverPath)) : undefined;
+const coverData = new Uint8Array(await readFile(coverPath));
 
 const dir = await mkdtemp(join(tmpdir(), "docx-to-epub-parity-"));
 try {
   const pythonEpub = join(dir, "python.epub");
   console.log(`python: ${PYTHON}`);
-  await runPython(docxPath, pythonEpub, { ...meta, splitLevel, ...(coverPath && { cover: coverPath }) });
-  const node = await build({
-    docx,
-    meta,
-    options: { splitLevel },
-    ...(coverData && { cover: { data: coverData, mediaType: coverType(coverData) } }),
-  });
+  await runPython(docxPath, pythonEpub, { ...meta, splitLevel, cover: coverPath });
+  const node = await build({ docx, meta, options: { splitLevel }, cover: { data: coverData, mediaType: coverType(coverData) } });
   const result = await compareEpubs(new Uint8Array(await readFile(pythonEpub)), node.epub);
 
   console.log(`pages: python ${result.chapterTitles[0].length}, node ${result.chapterTitles[1].length}`);

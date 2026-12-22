@@ -221,7 +221,7 @@ export interface ConservationFinding {
 }
 
 export interface ConservationResult {
-  /** No character deleted or added, and no block held a different number of times. */
+  /** No character deleted or added, no run of text deleted or added, and no block held a different number of times. */
   ok: boolean;
   /** Characters the two sides do not share, which is the verdict. */
   ledger: { deleted: number; added: number };

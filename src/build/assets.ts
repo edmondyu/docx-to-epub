@@ -1,4 +1,4 @@
-import { COVER_BOX, IMAGE_BOX } from "../image/processor.js";
+import { COVER_BOX, IMAGE_BOX, UnsupportedImageError } from "../image/processor.js";
 import type { BuildInput, Chapter, CoverImage, ImageProcessor, ImageRef, ReportItem } from "../types.js";
 
 const EXTENSIONS: Record<string, string> = {
@@ -11,6 +11,13 @@ const EXTENSIONS: Record<string, string> = {
 
 const isCoverType = (type: string): type is CoverImage["mediaType"] => type === "image/jpeg" || type === "image/png";
 const COVER_MIN_SIDE = 1600;
+
+/** A cover's type from its bytes, null when it is neither a JPEG nor a PNG. */
+export function sniffCoverType(data: Uint8Array): CoverImage["mediaType"] | null {
+  if (data[0] === 0xff && data[1] === 0xd8) return "image/jpeg";
+  if (data[0] === 0x89 && data[1] === 0x50 && data[2] === 0x4e && data[3] === 0x47) return "image/png";
+  return null;
+}
 
 // By name as well, for a processor built against another copy of the package.
 const isUnsupported = (error: unknown): boolean =>
@@ -74,6 +81,9 @@ export async function processCover(
     return { report };
   }
   try {
+    // The bytes decide, not the type given, as a processor may well decode a GIF or WebP.
+    const sniffed = sniffCoverType(cover.data);
+    if (!sniffed) throw new UnsupportedImageError();
     const source = await processor.size(cover.data);
     if (Math.min(source.width, source.height) < COVER_MIN_SIDE) {
       report.push({
@@ -83,7 +93,8 @@ export async function processCover(
         detail: `${source.width} × ${source.height}`,
       });
     }
-    let { data, mediaType }: { data: Uint8Array; mediaType: string } = cover;
+    let { data } = cover;
+    let mediaType: string = sniffed;
     if (mediaType === "image/jpeg") {
       const srgb = await processor.toSrgbJpeg(data);
       if (srgb.changed) {

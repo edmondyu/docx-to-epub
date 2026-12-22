@@ -7,7 +7,7 @@ const DEFAULT_MIN_RUN = 8;
 /**
  * Proves the EPUB adds no text the docx did not give and deletes none it did,
  * as `source_conservation.py` does for a .docx source.
- * The character ledger is the verdict; the findings only say where to look.
+ * The verdict is the character ledger and every finding but a move.
  */
 export async function checkConservation(
   docx: Uint8Array,
@@ -20,6 +20,7 @@ export async function checkConservation(
   const out = [...book.body, ...book.notes];
   const ledger = charLedger(src, out);
   const findings = compare(src, out, opts.minRun ?? DEFAULT_MIN_RUN);
-  const ok = !ledger.deleted && !ledger.added && !findings.some((f) => f.kind === "count-mismatch");
+  // Unlike the Python, whose verdict is the ledger alone, a scrambled run fails too; a move does not.
+  const ok = !ledger.deleted && !ledger.added && findings.every((f) => f.kind === "text-moved");
   return { ok, ledger, findings };
 }

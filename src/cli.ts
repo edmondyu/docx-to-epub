@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { readFile, writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
+import { sniffCoverType } from "./build/assets.js";
 import { build } from "./node.js";
 import { hasRed } from "./report.js";
 import type { BookMeta, BuildInput, BuildOptions, ReportItem, StructureLabel } from "./types.js";
@@ -22,13 +23,6 @@ function level<T extends number>(value: string | undefined, allowed: readonly T[
   const n = Number(value);
   if (!allowed.includes(n as T)) throw new UsageError(`${flag} must be one of ${allowed.join(", ")}`);
   return n as T;
-}
-
-/** The cover's media type, from its bytes rather than its name. */
-function coverType(data: Uint8Array): "image/jpeg" | "image/png" {
-  if (data[0] === 0xff && data[1] === 0xd8) return "image/jpeg";
-  if (data[0] === 0x89 && data[1] === 0x50 && data[2] === 0x4e && data[3] === 0x47) return "image/png";
-  throw new UsageError("--cover must be a JPEG or PNG file");
 }
 
 /** The shape only: a label the build cannot apply is its report's business. */
@@ -97,7 +91,8 @@ async function parse(argv: string[]): Promise<{ input: BuildInput; out: string; 
   return {
     input: {
       docx: new Uint8Array(await readFile(docxPath)),
-      cover: coverData && { data: coverData, mediaType: coverType(coverData) },
+      // Any other file goes to the build too, which reports it red rather than stopping here.
+      cover: coverData && { data: coverData, mediaType: sniffCoverType(coverData) ?? "image/jpeg" },
       meta,
       structure,
       options,

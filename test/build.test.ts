@@ -146,6 +146,12 @@ describe("build report", () => {
     expect(await (await unzip(result.epub))("OEBPS/content.opf")).not.toContain("cover-image");
   });
 
+  it("is red for a cover that is neither JPEG nor PNG, whatever type it is given as", async () => {
+    const gif = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 2, 3]);
+    const result = await run(doc([h1("第一章"), { runs: "正文。" }]), { cover: { data: gif, mediaType: "image/png" } });
+    expect(reds(result.report)).toMatchObject([{ code: "cover-unsupported" }]);
+  });
+
   it("is red for a table, with the merged analyze report", async () => {
     const result = await run(doc([h1("第一章"), { table: [["甲格的文字內容", "乙格的文字內容"]] }, { runs: "尾段。" }]));
     expect(reds(result.report)).toEqual(
