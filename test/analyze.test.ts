@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { analyze } from "../src/analyze.js";
+import { analyze, bodyParagraphs } from "../src/analyze.js";
+import { stripHidden } from "../src/docx/hidden.js";
+import { openDocx } from "../src/docx/package.js";
+import { unwrapSdt } from "../src/docx/sdt.js";
+import { StyleResolver } from "../src/docx/styles.js";
+import { wChild } from "../src/docx/xml.js";
 import { hasRed } from "../src/report.js";
 import { makeDocx, type DocSpec, type ParaSpec } from "./helpers/make-docx.js";
 
@@ -113,7 +118,7 @@ describe("analyze", () => {
         heading("序"),
         { runs: [{ text: "整段隱藏", vanish: true }], markVanish: true },
         { runs: [{ text: "看得見" }, { text: "秘密", vanish: true }] },
-        { runs: [{ text: "尾段隱藏", webHidden: true }], markVanish: true },
+        { runs: [{ text: "尾段隱藏", vanish: true }], markVanish: true },
       ],
     });
     expect(result.paragraphs.map((p) => p.text)).toEqual(["序", "看得見"]);
@@ -121,6 +126,26 @@ describe("analyze", () => {
       { level: "yellow", code: "hidden-text-removed", paragraph: 1, detail: "4 字：整段隱藏" },
       { level: "yellow", code: "hidden-text-removed", paragraph: 1, detail: "2 字：秘密" },
       { level: "yellow", code: "hidden-text-removed", paragraph: 1, detail: "4 字：尾段隱藏" },
+    ]);
+  });
+
+  it("sums up web-hidden text, as left by a table of contents, in one item", async () => {
+    const page = (text: string): ParaSpec => ({ runs: [{ text: "目" }, { text, webHidden: true }] });
+    const result = await run({
+      paragraphs: [
+        heading("序"),
+        page("1"),
+        page("12"),
+        { runs: "內文", footnotes: [{ afterRun: 0, text: [{ text: "123", webHidden: true }] }] },
+      ],
+    });
+    expect(result.report).toEqual([
+      {
+        level: "yellow",
+        code: "hidden-toc-page-numbers-removed",
+        message: expect.any(String),
+        detail: "3 處，共 6 字",
+      },
     ]);
   });
 
@@ -145,6 +170,17 @@ describe("analyze", () => {
     expect(result.report).toMatchObject([
       { level: "yellow", code: "hidden-paragraph-mark-kept", paragraph: 1 },
     ]);
+  });
+
+  it("exports the enumeration behind ParaInfo.index", async () => {
+    const data = await makeDocx({
+      paragraphs: [heading("序"), { table: [["甲", "乙"]], sdt: true }, { runs: "尾" }],
+    });
+    const pkg = await openDocx(data);
+    const body = wChild(pkg.document.documentElement, "body")!;
+    unwrapSdt(body);
+    stripHidden(body, new StyleResolver(pkg.styles));
+    expect(bodyParagraphs(body)).toHaveLength((await analyze(data)).paragraphs.length);
   });
 
   it("reports each table once and counts its paragraphs", async () => {

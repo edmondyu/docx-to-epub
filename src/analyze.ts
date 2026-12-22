@@ -5,7 +5,13 @@ import { unwrapSdt } from "./docx/sdt.js";
 import { StyleResolver } from "./docx/styles.js";
 import { W, isOn, wAttr, wChild } from "./docx/xml.js";
 import { pushItem } from "./report.js";
-import type { AnalyzeResult, HiddenResult, ParaInfo, ReportItem } from "./types.js";
+import type {
+  AnalyzeResult,
+  HiddenRemoval,
+  HiddenResult,
+  ParaInfo,
+  ReportItem,
+} from "./types.js";
 
 const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const VML = "urn:schemas-microsoft-com:vml";
@@ -21,8 +27,12 @@ function ancestor(node: Node, name: string): Element | null {
   return null;
 }
 
-/** The body's paragraphs in document order, tables included and text boxes left out. */
-const bodyParagraphs = (body: Element): Element[] =>
+/**
+ * The body's paragraphs in document order, tables included and text boxes left out.
+ * Positions here are `ParaInfo.index`,
+ * given a body already through unwrapSdt and stripHidden.
+ */
+export const bodyParagraphs = (body: Element): Element[] =>
   paragraphsOf(body).filter((p) => !ancestor(p, "p"));
 
 /** The runs of the paragraph itself, not those of a text box anchored in it. */
@@ -99,6 +109,7 @@ function unstyledTitles(paragraphs: ParaInfo[]): ParaInfo[] {
 /**
  * Reports what stripHidden did, against `ParaInfo.index`.
  * `locate` turns its paragraph position into that index.
+ * Web-hidden text is left to `reportWebHidden`.
  */
 function reportHidden(
   report: ReportItem[],
@@ -106,7 +117,8 @@ function reportHidden(
   locate: (position: number) => number | undefined,
   source = "",
 ): void {
-  for (const { paragraph, chars, preview } of removals) {
+  for (const { kind, paragraph, chars, preview } of removals) {
+    if (kind !== "vanish") continue;
     pushItem(report, {
       level: "yellow",
       code: "hidden-text-removed",
@@ -123,6 +135,19 @@ function reportHidden(
       paragraph: locate(position),
     });
   }
+}
+
+/** A Word table of contents web-hides every page number, too many to list one by one. */
+function reportWebHidden(report: ReportItem[], removals: HiddenRemoval[]): void {
+  const webHidden = removals.filter((removal) => removal.kind === "webHidden");
+  if (!webHidden.length) return;
+  const chars = webHidden.reduce((sum, removal) => sum + removal.chars, 0);
+  pushItem(report, {
+    level: "yellow",
+    code: "hidden-toc-page-numbers-removed",
+    message: "已移除目錄頁碼等網頁隱藏文字",
+    detail: `${webHidden.length} 處，共 ${chars} 字`,
+  });
 }
 
 export async function analyze(docx: Uint8Array | ArrayBuffer): Promise<AnalyzeResult> {
@@ -149,6 +174,7 @@ export async function analyze(docx: Uint8Array | ArrayBuffer): Promise<AnalyzeRe
 
   const report: ReportItem[] = [];
   reportHidden(report, hidden, locate);
+  const removals = [...hidden.removals];
 
   const footnotes = pkg.footnotes?.documentElement;
   if (footnotes) {
@@ -164,8 +190,11 @@ export async function analyze(docx: Uint8Array | ArrayBuffer): Promise<AnalyzeRe
       const p = references.get(notes[position] ?? null);
       return p ? indexOf.get(p) : undefined;
     };
-    reportHidden(report, stripHidden(footnotes, styles), locateNote, "腳註 ");
+    const noteHidden = stripHidden(footnotes, styles);
+    reportHidden(report, noteHidden, locateNote, "腳註 ");
+    removals.push(...noteHidden.removals);
   }
+  reportWebHidden(report, removals);
 
   for (const table of Array.from(body.getElementsByTagNameNS(W, "tbl"))) {
     if (ancestor(table, "tbl") || ancestor(table, "p")) continue;
