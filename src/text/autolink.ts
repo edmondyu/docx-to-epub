@@ -10,6 +10,11 @@ const count = (text: string, c: string): number => text.split(c).length - 1;
 function trimUrl(match: string): string {
   let url = match;
   while (url) {
+    // Unlike the Python, which peels its ; alone, a final &amp; is left whole outside the link.
+    if (url.endsWith("&amp;")) {
+      url = url.slice(0, -"&amp;".length);
+      continue;
+    }
     const c = url.slice(-1);
     const trailing =
       ".,;:!?'".includes(c) ||

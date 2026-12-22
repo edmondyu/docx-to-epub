@@ -39,6 +39,16 @@ describe("autolink", () => {
     expect(autolink(`<p>${U}${mark}</p>`).html).toBe(`<p>${A}${mark}</p>`);
   });
 
+  // `&` reaches the text only as `&amp;`, which must never be cut in two.
+  it.each(["", "."])("leaves a final &amp; whole, outside the link, before %j", (mark) => {
+    expect(autolink(`<p>${U}&amp;${mark}</p>`).html).toBe(`<p>${A}&amp;${mark}</p>`);
+  });
+
+  it("keeps an &amp; in mid-query whole in href and text", () => {
+    const url = "http://a.hk/?x=1&amp;y=2";
+    expect(autolink(`<p>${url}</p>`).html).toBe(`<p><a href="${url}">${url}</a></p>`);
+  });
+
   it("counts the links", () => {
     expect(autolink(`<p>${U} ${U}</p>`).count).toBe(2);
   });
