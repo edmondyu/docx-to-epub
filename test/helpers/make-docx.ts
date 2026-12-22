@@ -1,0 +1,270 @@
+import JSZip from "jszip";
+
+export interface RunSpec {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+  vanish?: boolean;
+  webHidden?: boolean;
+  vertAlign?: "superscript" | "subscript";
+  font?: string;
+  color?: string;
+  sizePt?: number;
+}
+
+export interface ParaSpec {
+  runs: RunSpec[] | string;
+  style?: string;
+  align?: "center" | "right";
+  pageBreakBefore?: boolean;
+  markVanish?: boolean;
+  shading?: "grey" | "blue";
+  list?: { numId: number; ilvl: number };
+  footnotes?: { afterRun: number; text: string }[];
+  image?: { png: Uint8Array; alt?: string };
+  sdt?: boolean;
+}
+
+export interface StyleSpec {
+  id: string;
+  name: string;
+  basedOn?: string;
+  vanish?: boolean;
+  outlineLvl?: number;
+}
+
+export interface DocSpec {
+  paragraphs: (ParaSpec | { table: string[][] })[];
+  styles?: StyleSpec[];
+  numbering?: { numId: number; fmt: "bullet" | "decimal" }[];
+  docDefaultsVanish?: boolean;
+}
+
+const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
+const WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+const PIC = "http://schemas.openxmlformats.org/drawingml/2006/picture";
+const PACKAGE_RELS = "http://schemas.openxmlformats.org/package/2006/relationships";
+const WML = "application/vnd.openxmlformats-officedocument.wordprocessingml";
+const SHADING = { grey: "D9D9D9", blue: "CFE2F3" };
+
+const BUILTIN_STYLES: StyleSpec[] = [
+  { id: "Normal", name: "Normal" },
+  { id: "Title", name: "Title", basedOn: "Normal" },
+  { id: "Subtitle", name: "Subtitle", basedOn: "Normal" },
+  { id: "Heading1", name: "heading 1", basedOn: "Normal", outlineLvl: 0 },
+  { id: "Heading2", name: "heading 2", basedOn: "Normal", outlineLvl: 1 },
+  { id: "Heading3", name: "heading 3", basedOn: "Normal", outlineLvl: 2 },
+];
+
+interface Parts {
+  footnotes: string[];
+  images: Uint8Array[];
+}
+
+const escapeXml = (s: string): string =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+const xmlFile = (body: string): string =>
+  `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n${body}`;
+
+const val = (tag: string, value: string | number): string =>
+  `<w:${tag} w:val="${escapeXml(String(value))}"/>`;
+
+const textXml = (text: string): string =>
+  text
+    .split(/(\n|\t)/)
+    .map((piece) => {
+      if (piece === "\n") return "<w:br/>";
+      if (piece === "\t") return "<w:tab/>";
+      return piece && `<w:t xml:space="preserve">${escapeXml(piece)}</w:t>`;
+    })
+    .join("");
+
+function runXml(run: RunSpec): string {
+  const font = run.font === undefined ? "" : escapeXml(run.font);
+  const rPr = [
+    run.font !== undefined &&
+      `<w:rFonts w:ascii="${font}" w:hAnsi="${font}" w:eastAsia="${font}" w:cs="${font}"/>`,
+    run.bold && "<w:b/>",
+    run.italic && "<w:i/>",
+    run.strike && "<w:strike/>",
+    run.vanish && "<w:vanish/>",
+    run.webHidden && "<w:webHidden/>",
+    run.color !== undefined && val("color", run.color),
+    run.sizePt !== undefined && val("sz", run.sizePt * 2),
+    run.underline && val("u", "single"),
+    run.vertAlign && val("vertAlign", run.vertAlign),
+  ]
+    .filter(Boolean)
+    .join("");
+  return `<w:r>${rPr && `<w:rPr>${rPr}</w:rPr>`}${textXml(run.text)}</w:r>`;
+}
+
+function drawingXml(id: number, alt: string): string {
+  const size = 'cx="914400" cy="914400"';
+  return (
+    `<w:r><w:drawing><wp:inline><wp:extent ${size}/>` +
+    `<wp:docPr id="${id}" name="image${id}" descr="${escapeXml(alt)}"/>` +
+    `<a:graphic><a:graphicData uri="${PIC}"><pic:pic>` +
+    `<pic:nvPicPr><pic:cNvPr id="${id}" name="image${id}.png"/><pic:cNvPicPr/></pic:nvPicPr>` +
+    `<pic:blipFill><a:blip r:embed="rIdImage${id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
+    `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext ${size}/></a:xfrm><a:prstGeom prst="rect"/></pic:spPr>` +
+    "</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"
+  );
+}
+
+function paragraphXml(para: ParaSpec, parts: Parts): string {
+  const border = ["top", "left", "bottom", "right"]
+    .map((side) => `<w:${side} w:val="single" w:sz="4" w:space="1" w:color="000000"/>`)
+    .join("");
+  const pPr = [
+    para.style !== undefined && val("pStyle", para.style),
+    para.list && `<w:numPr>${val("ilvl", para.list.ilvl)}${val("numId", para.list.numId)}</w:numPr>`,
+    para.shading &&
+      `<w:pBdr>${border}</w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="${SHADING[para.shading]}"/>`,
+    para.align && val("jc", para.align),
+    para.markVanish && "<w:rPr><w:vanish/></w:rPr>",
+  ]
+    .filter(Boolean)
+    .join("");
+
+  const specs = typeof para.runs === "string" ? [{ text: para.runs }] : para.runs;
+  const runs = specs.map(runXml);
+  // Later footnotes go in first, so earlier run indexes stay valid.
+  const notes = (para.footnotes ?? []).map((note) => ({ ...note, id: parts.footnotes.push(note.text) }));
+  for (const note of notes.sort((a, b) => b.afterRun - a.afterRun || b.id - a.id)) {
+    runs.splice(
+      note.afterRun + 1,
+      0,
+      `<w:r><w:rPr>${val("vertAlign", "superscript")}</w:rPr><w:footnoteReference w:id="${note.id}"/></w:r>`,
+    );
+  }
+  // A manual break, as Word and Google Docs insert it, rather than w:pageBreakBefore.
+  if (para.pageBreakBefore) runs.unshift('<w:r><w:br w:type="page"/></w:r>');
+  if (para.image) {
+    runs.push(drawingXml(parts.images.push(para.image.png), para.image.alt ?? ""));
+  }
+
+  const xml = `<w:p>${pPr && `<w:pPr>${pPr}</w:pPr>`}${runs.join("")}</w:p>`;
+  return para.sdt ? `<w:sdt><w:sdtContent>${xml}</w:sdtContent></w:sdt>` : xml;
+}
+
+function tableXml(rows: string[][]): string {
+  const grid = (rows[0] ?? []).map(() => '<w:gridCol w:w="2000"/>').join("");
+  const body = rows
+    .map((row) => {
+      const cells = row.map((text) => `<w:tc><w:p>${runXml({ text })}</w:p></w:tc>`).join("");
+      return `<w:tr>${cells}</w:tr>`;
+    })
+    .join("");
+  return `<w:tbl><w:tblPr/><w:tblGrid>${grid}</w:tblGrid>${body}</w:tbl>`;
+}
+
+function stylesXml(spec: DocSpec): string {
+  const byId = new Map([...BUILTIN_STYLES, ...(spec.styles ?? [])].map((s) => [s.id, s]));
+  const styles = [...byId.values()]
+    .map((s) => {
+      const isDefault = s.id === "Normal" ? ' w:default="1"' : "";
+      return (
+        `<w:style w:type="paragraph"${isDefault} w:styleId="${escapeXml(s.id)}">` +
+        val("name", s.name) +
+        (s.basedOn !== undefined ? val("basedOn", s.basedOn) : "") +
+        (s.outlineLvl !== undefined ? `<w:pPr>${val("outlineLvl", s.outlineLvl)}</w:pPr>` : "") +
+        (s.vanish !== undefined ? `<w:rPr>${s.vanish ? "<w:vanish/>" : val("vanish", 0)}</w:rPr>` : "") +
+        "</w:style>"
+      );
+    })
+    .join("");
+  const defaults = spec.docDefaultsVanish
+    ? "<w:docDefaults><w:rPrDefault><w:rPr><w:vanish/></w:rPr></w:rPrDefault></w:docDefaults>"
+    : "";
+  return xmlFile(`<w:styles xmlns:w="${W}">${defaults}${styles}</w:styles>`);
+}
+
+function numberingXml(numbering: NonNullable<DocSpec["numbering"]>): string {
+  const abstracts = numbering
+    .map(({ numId, fmt }) => {
+      const levels = Array.from(
+        { length: 9 },
+        (_, ilvl) => `<w:lvl w:ilvl="${ilvl}">${val("numFmt", fmt)}</w:lvl>`,
+      ).join("");
+      return `<w:abstractNum w:abstractNumId="${numId}">${levels}</w:abstractNum>`;
+    })
+    .join("");
+  const nums = numbering
+    .map(({ numId }) => `<w:num w:numId="${numId}">${val("abstractNumId", numId)}</w:num>`)
+    .join("");
+  return xmlFile(`<w:numbering xmlns:w="${W}">${abstracts}${nums}</w:numbering>`);
+}
+
+function footnotesXml(texts: string[]): string {
+  const separators = ["separator", "continuationSeparator"]
+    .map((type, i) => `<w:footnote w:type="${type}" w:id="${i - 1}"><w:p><w:r><w:${type}/></w:r></w:p></w:footnote>`)
+    .join("");
+  const notes = texts
+    .map(
+      (text, i) =>
+        `<w:footnote w:id="${i + 1}"><w:p><w:r><w:footnoteRef/></w:r>${runXml({ text })}</w:p></w:footnote>`,
+    )
+    .join("");
+  return xmlFile(`<w:footnotes xmlns:w="${W}">${separators}${notes}</w:footnotes>`);
+}
+
+const relationships = (rels: { id: string; type: string; target: string }[]): string =>
+  xmlFile(
+    `<Relationships xmlns="${PACKAGE_RELS}">` +
+      rels
+        .map((r) => `<Relationship Id="${r.id}" Type="${R}/${r.type}" Target="${r.target}"/>`)
+        .join("") +
+      "</Relationships>",
+  );
+
+export async function makeDocx(spec: DocSpec): Promise<Uint8Array> {
+  const parts: Parts = { footnotes: [], images: [] };
+  const body = spec.paragraphs
+    .map((p) => ("table" in p ? tableXml(p.table) : paragraphXml(p, parts)))
+    .join("");
+
+  const zip = new JSZip();
+  const overrides: string[] = [];
+  const rels: { id: string; type: string; target: string }[] = [];
+  const addPart = (name: string, contentType: string, content: string): void => {
+    zip.file(`word/${name}.xml`, content);
+    overrides.push(`<Override PartName="/word/${name}.xml" ContentType="${WML}.${contentType}+xml"/>`);
+    if (name !== "document") rels.push({ id: `rId_${name}`, type: name, target: `${name}.xml` });
+  };
+
+  addPart(
+    "document",
+    "document.main",
+    xmlFile(
+      `<w:document xmlns:w="${W}" xmlns:r="${R}" xmlns:a="${A}" xmlns:wp="${WP}" xmlns:pic="${PIC}">` +
+        `<w:body>${body}<w:sectPr/></w:body></w:document>`,
+    ),
+  );
+  addPart("styles", "styles", stylesXml(spec));
+  if (spec.numbering) addPart("numbering", "numbering", numberingXml(spec.numbering));
+  if (parts.footnotes.length) addPart("footnotes", "footnotes", footnotesXml(parts.footnotes));
+  parts.images.forEach((png, i) => {
+    zip.file(`word/media/image${i + 1}.png`, png);
+    rels.push({ id: `rIdImage${i + 1}`, type: "image", target: `media/image${i + 1}.png` });
+  });
+
+  zip.file(
+    "[Content_Types].xml",
+    xmlFile(
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+        '<Default Extension="xml" ContentType="application/xml"/>' +
+        '<Default Extension="png" ContentType="image/png"/>' +
+        `${overrides.join("")}</Types>`,
+    ),
+  );
+  zip.file("_rels/.rels", relationships([{ id: "rId1", type: "officeDocument", target: "word/document.xml" }]));
+  zip.file("word/_rels/document.xml.rels", relationships(rels));
+  return zip.generateAsync({ type: "uint8array" });
+}
