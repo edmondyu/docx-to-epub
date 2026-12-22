@@ -74,6 +74,8 @@ export interface RunContext {
   colours: Set<string>;
   /** [u:] and [gap:] classes that style-standard.css does not define. */
   droppedClasses: Set<string>;
+  /** 盤古之白 per w:t and across runs, as the Python does; none when not given. */
+  pangu?: PanguOptions;
 }
 
 export type BlockName =
@@ -112,6 +114,9 @@ export interface ImageRef {
   data: Uint8Array;
   mediaType: string;
   alt: string;
+  /** Where the picture first appears in the docx, for the report. */
+  paragraph?: number;
+  relId?: string;
 }
 
 export interface Chapter {
@@ -134,6 +139,8 @@ export interface ChaptersResult {
   footnoteCount: number;
   images: ImageRef[];
   review: ReportItem[];
+  /** The body font, which houseAppendix sets when it is not 明體. */
+  dominantFont: FontClass;
 }
 
 export interface PanguOptions {
@@ -221,4 +228,40 @@ export interface ConservationResult {
 export interface ConservationOptions {
   /** The shortest run of characters reported as a finding, 8 when not given. */
   minRun?: number;
+}
+
+export interface BuildOptions {
+  /** The heading level that starts a page, 1 when not given. */
+  splitLevel?: 1 | 2;
+  /** The deepest heading in the table of contents, never above splitLevel, which it defaults to. */
+  navLevel?: 1 | 2 | 3 | 4;
+  /** 盤古之白 between CJK and Latin text, on when not given. */
+  pangu?: boolean;
+  /** Bare URLs in the body made links, on when not given. */
+  autolink?: boolean;
+}
+
+export interface BuildInput {
+  docx: Uint8Array | ArrayBuffer;
+  cover?: { data: Uint8Array; mediaType: "image/jpeg" | "image/png" };
+  meta: BookMeta;
+  /** AI or editor calls on paragraphs, overriding their Word heading levels. */
+  structure?: StructureLabel[];
+  options?: BuildOptions;
+  /** The entry's own processor when not given: canvas in the browser, sharp in Node. */
+  images?: ImageProcessor;
+}
+
+export interface OutlineEntry {
+  file: string;
+  level: number;
+  title: string;
+}
+
+export interface BuildResult {
+  epub: Uint8Array;
+  report: ReportItem[];
+  conservation: ConservationResult;
+  /** The pages in the table of contents, in spine order. */
+  outline: OutlineEntry[];
 }

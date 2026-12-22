@@ -1,5 +1,6 @@
 import type { Element } from "@xmldom/xmldom";
 import { REMOVED_REVISIONS, W, isOn, wAttr, wChild } from "../docx/xml.js";
+import { panguBoundary, panguSpace } from "../text/pangu.js";
 import type { FontClass, RunContext } from "../types.js";
 
 // Text boxes are not supported, and properties hold no text, only w:tab settings.
@@ -83,6 +84,12 @@ const ESCAPES: Record<string, string> = {
 
 export const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, (c) => ESCAPES[c]!);
 
+const UNESCAPES = new Map(Object.entries(ESCAPES).map(([c, entity]) => [entity, c]));
+
+/** The inverse of escapeHtml, for text read back out of built markup. */
+export const unescapeHtml = (html: string): string =>
+  html.replace(/&(?:amp|lt|gt|quot|apos);/g, (entity) => UNESCAPES.get(entity)!);
+
 // Emphasis is what the run sets itself: a style's bold, as on headings, is the style sheet's job.
 export function runToggle(rPr: Element | null, prop: string): boolean {
   const element = wChild(rPr, prop);
@@ -129,18 +136,30 @@ const healUnderline = (html: string): string =>
 /** The inner XHTML of a paragraph: its runs, line breaks and note references. */
 export function runsHtml(p: Element, ctx: RunContext): string {
   let html = "";
+  // The last text emitted, for a 盤古之白 boundary split across two w:t; breaks, tabs and notes reset it.
+  let prev = "";
   for (const { node, rPr } of inlineContent(p)) {
     if (node.localName === "t") {
-      html += wrapEmphasis(escapeHtml(node.textContent ?? ""), rPr, ctx);
+      let text = node.textContent ?? "";
+      if (ctx.pangu) {
+        text = panguSpace(text, ctx.pangu);
+        if (text && panguBoundary(prev.slice(-1), text[0]!, ctx.pangu)) text = ` ${text}`;
+      }
+      if (text) prev = text;
+      html += wrapEmphasis(escapeHtml(text), rPr, ctx);
     } else if (node.localName === "br" || node.localName === "cr") {
       if (isLineBreak(node)) html += "<br/>";
+      prev = "";
     } else if (node.localName === "tab") {
       html += " ";
+      prev = "";
     } else if (node.localName === "noBreakHyphen") {
       html += wrapEmphasis("\u2011", rPr, ctx);
+      prev = "\u2011";
     } else {
       const id = wAttr(node, "id");
       if (id !== null) html += ctx.footnotes.ref(id);
+      prev = "";
     }
   }
   return healUnderline(html.trim());

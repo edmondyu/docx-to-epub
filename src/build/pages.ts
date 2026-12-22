@@ -1,3 +1,5 @@
+import { unescapeHtml } from "./runs.js";
+
 /** A chapter while it is built: its markup is a list of parts, each one or more lines. */
 export interface Page {
   title: string;
@@ -95,10 +97,11 @@ export function classifyPages(pages: Page[], bookTitle: string): void {
       continue;
     }
     const html = all.join(" ");
-    const alts = [...new Set(Array.from(html.matchAll(ALT), (m) => m[1]!).filter(Boolean))];
+    // Titles are text, which the page escapes, so what is read from markup is unescaped.
+    const alts = [...new Set(Array.from(html.matchAll(ALT), (m) => unescapeHtml(m[1]!)).filter(Boolean))];
     const own = /<h1\b[^>]*class="[^"]*\btitle\b[^"]*"[^>]*>(.*?)<\/h1>/s.exec(html);
     if (isPhoto && alts.length) page.title = alts.join("／");
-    else if (own) page.title = stripTags(own[1]!).trim();
+    else if (own) page.title = unescapeHtml(stripTags(own[1]!)).trim();
     else page.title = lastReal || alts[0] || bookTitle;
   }
 }

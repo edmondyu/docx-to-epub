@@ -3,6 +3,7 @@ import JSZip from "jszip";
 import { buildChapters } from "../../src/build/chapters.js";
 import { analyze } from "../../src/analyze.js";
 import { openDocx } from "../../src/docx/package.js";
+import { chapterXhtml } from "../../src/epub/chapter.js";
 import { makeDocx, type DocSpec, type ParaSpec } from "../helpers/make-docx.js";
 import type { ChaptersResult, StructureLabel } from "../../src/types.js";
 
@@ -206,7 +207,7 @@ describe("buildChapters images", () => {
         '<p class="align-center"><img class="fit" src="../Images/image_001.png" alt="第一部"/></p>',
     );
     expect(body).toMatchObject({ hidden: false, pageClass: "main" });
-    expect(result.images).toEqual([
+    expect(result.images).toMatchObject([
       { id: "image_001", href: "Images/image_001.png", data: PNG_A, mediaType: "image/png", alt: "第一部" },
     ]);
   });
@@ -459,5 +460,77 @@ describe("buildChapters review list", () => {
       expect.objectContaining({ level: "yellow", code: "underlined-chapter-heading", chapter: "第一章" }),
     );
     expect(result.chapters[0]!.html).toContain("<h1><u>第一章</u></h1>");
+  });
+});
+
+describe("buildChapters for the build pipeline", () => {
+  it("unescapes a page title taken from markup, so the page escapes it once", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "A & B <書>", style: "Title" },
+      { runs: "第一章", style: "Heading1" },
+      { runs: "正文" },
+    ]);
+    expect(list[0]!.title).toBe("A & B <書>");
+    expect(chapterXhtml(list[0]!, "zh-TW", "測試書")).toContain("<title>A &amp; B &lt;書&gt;</title>");
+  });
+
+  it("unescapes a title taken from a plate's alt text", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "正文" },
+      { runs: "[newpage]" },
+      { runs: "", image: { png: PNG_A, alt: "甲 & 乙" } },
+    ]);
+    expect(list.at(-1)!.title).toBe("甲 & 乙");
+  });
+
+  it("returns the dominant font class", async () => {
+    const result = await chapters([
+      { runs: [{ text: "第一章", font: "Microsoft JhengHei" }], style: "Heading1" },
+      { runs: [{ text: "黑體寫成的正文段落", font: "Microsoft JhengHei" }] },
+    ]);
+    expect(result.dominantFont).toBe("g");
+  });
+
+  it("records where each picture first appears", async () => {
+    const result = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "正文" },
+      { runs: "", image: { png: PNG_A } },
+    ]);
+    expect(result.images).toMatchObject([{ paragraph: 2, relId: "rIdImage1" }]);
+  });
+
+  it("spaces CJK and Latin within and across runs, in titles and notes, when asked", async () => {
+    const pkg = await openDocx(
+      await makeDocx({
+        paragraphs: [
+          { runs: "第1章", style: "Heading1" },
+          { runs: [{ text: "中文" }, { text: "ABC", italic: true }, { text: "之後" }], footnotes: [{ afterRun: 2, text: "註腳n次" }] },
+          { runs: [{ text: "網址" }, { text: "https://a.hk/x1之後" }] },
+        ],
+      }),
+    );
+    const result = buildChapters(pkg, {
+      bookTitle: "測試書",
+      splitLevel: 1,
+      navLevel: 1,
+      pangu: { dash: "space", ellipsis: "space" },
+    });
+    const [chapter] = result.chapters;
+    expect(chapter!.title).toBe("第 1 章");
+    expect(chapter!.html).toContain("<h1>第 1 章</h1>");
+    expect(chapter!.html).toContain('中文<span class="italic"> ABC</span> 之後');
+    expect(chapter!.html).toContain("註腳 n 次");
+    expect(chapter!.html).toContain("網址 https://a.hk/x1 之後");
+  });
+
+  it("leaves spacing alone without the option", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "第1章", style: "Heading1" },
+      { runs: [{ text: "中文" }, { text: "ABC" }] },
+    ]);
+    expect(list[0]!.title).toBe("第1章");
+    expect(list[0]!.html).toContain("中文ABC");
   });
 });

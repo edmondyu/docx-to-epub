@@ -5,7 +5,8 @@ import { unwrapSdt } from "../docx/sdt.js";
 import { StyleResolver } from "../docx/styles.js";
 import { W, contentElements, wAttr, wChild } from "../docx/xml.js";
 import { pushItem } from "../report.js";
-import type { ChaptersResult, DocxPackage, ReportItem, RunContext, StructureLabel } from "../types.js";
+import { panguSpace } from "../text/pangu.js";
+import type { ChaptersResult, DocxPackage, PanguOptions, ReportItem, RunContext, StructureLabel } from "../types.js";
 import { BlockWrapper, paraAlign, paragraphHtml, shadingBox } from "./blocks.js";
 import { Footnotes, loadFootnotes, type NoteUse } from "./footnotes.js";
 import { ImageStore, imageHtml, paragraphImages } from "./images.js";
@@ -20,6 +21,8 @@ export interface ChaptersOptions {
   splitLevel: 1 | 2;
   navLevel: 1 | 2 | 3 | 4;
   structure?: StructureLabel[];
+  /** 盤古之白 in the text and titles; none when not given. */
+  pangu?: PanguOptions;
 }
 
 const REVIEW_TEXT_MAX_CHARS = 40;
@@ -59,6 +62,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     footnotes: { ref: () => "" },
     colours: new Set(),
     droppedClasses: new Set(),
+    pangu: opts.pangu,
   };
   const footnotes = new Footnotes(loadFootnotes(noteRoot, ctx));
   ctx.footnotes = footnotes;
@@ -110,6 +114,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     footnoteCount: footnotes.count,
     images: builder.images.images,
     review,
+    dominantFont: ctx.dominantFont,
   };
 }
 
@@ -236,7 +241,7 @@ class ChapterBuilder {
       if (this.opts.splitLevel < kind && kind <= this.opts.navLevel) {
         const id = `nav${this.nextAnchor++}`;
         html = html.replace(/^<h(\d)/, `<h$1 id="${id}"`);
-        page.subnav.push({ id, title: titleText(text), level: kind });
+        page.subnav.push({ id, title: this.navTitle(text), level: kind });
       }
       page.parts.push(html);
       return;
@@ -325,7 +330,7 @@ class ChapterBuilder {
       }
       // The paragraph's text is the alt, as in the Python, else Word's own alt text.
       const alt = (utility ? rest : text) || description;
-      buffer.push(imageHtml(this.images.add(data, path, alt), classes, alt));
+      buffer.push(imageHtml(this.images.add(data, path, alt, { paragraph: index, relId }), classes, alt));
     }
     // Unlike the Python, which keeps it only as the alt, the text also stays visible after the picture.
     const mark = this.footnotes.mark;
@@ -413,9 +418,15 @@ class ChapterBuilder {
     this.cur = null;
   }
 
+  /** A heading as the table of contents lists it, spaced like the body text. */
+  private navTitle(text: string): string {
+    const title = titleText(text);
+    return this.ctx.pangu ? panguSpace(title, this.ctx.pangu) : title;
+  }
+
   private newPage(title: string, level: 1 | 2 | 3, nav: boolean): Page {
     return {
-      title: titleText(title),
+      title: this.navTitle(title),
       untitled: !nav,
       level,
       nav,

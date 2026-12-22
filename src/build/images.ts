@@ -67,12 +67,12 @@ const sameBytes = (a: Uint8Array, b: Uint8Array): boolean =>
 export class ImageStore {
   readonly images: ImageRef[] = [];
 
-  add(data: Uint8Array, path: string, alt: string): ImageRef {
+  add(data: Uint8Array, path: string, alt: string, origin: { paragraph: number; relId: string }): ImageRef {
     const found = this.images.find((image) => sameBytes(image.data, data));
     if (found) return found;
     const ext = /\.[^./]+$/.exec(path)?.[0].toLowerCase() ?? ".png";
     const id = `image_${String(this.images.length + 1).padStart(3, "0")}`;
-    const image = { id, href: `Images/${id}${ext}`, data, mediaType: MEDIA_TYPES[ext] ?? "image/jpeg", alt };
+    const image = { id, href: `Images/${id}${ext}`, data, mediaType: MEDIA_TYPES[ext] ?? "image/jpeg", alt, ...origin };
     this.images.push(image);
     return image;
   }

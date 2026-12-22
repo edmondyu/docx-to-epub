@@ -1,3 +1,7 @@
+import { buildWith } from "./build.js";
+import { browserImageProcessor } from "./image/browser.js";
+import type { BuildInput, BuildResult } from "./types.js";
+
 export { VERSION } from "./version";
 export { analyze } from "./analyze.js";
 export type { AnalyzeResult, ParaInfo, ReportItem } from "./types.js";
@@ -13,8 +17,13 @@ export type {
   ImageProcessor,
   PanguOptions,
 } from "./types.js";
-export { browserImageProcessor } from "./image/browser.js";
+export { browserImageProcessor };
 export { urnFor, writeEpub } from "./epub/zip.js";
 export type { BookMeta, CoverImage, EpubInput } from "./types.js";
 export { checkConservation } from "./conservation/index.js";
 export type { ConservationFinding, ConservationOptions, ConservationResult } from "./types.js";
+export type { BuildInput, BuildOptions, BuildResult, OutlineEntry, StructureLabel } from "./types.js";
+
+/** Builds the EPUB and its report, with images processed on a canvas unless `images` is given. */
+export const build = (input: BuildInput): Promise<BuildResult> =>
+  buildWith(input, input.images ?? browserImageProcessor);
