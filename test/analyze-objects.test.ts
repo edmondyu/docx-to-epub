@@ -91,6 +91,37 @@ describe("analyze: objects the build cannot convert", () => {
   });
 });
 
+describe("analyze: legacy WordArt and tracked deletions", () => {
+  it("reports VML WordArt, whose text sits in an attribute", async () => {
+    const raw =
+      '<w:r><w:pict><v:shape><v:textpath string="藝術字"/></v:shape></w:pict></w:r>';
+    const found = await items({ paragraphs: [{ runs: "", raw }] }, "object-unsupported");
+    expect(found).toEqual([expect.objectContaining({ level: "red", paragraph: 0, detail: "WordArt" })]);
+  });
+
+  it("leaves a VML horizontal rule alone", async () => {
+    const raw = '<w:r><w:pict><v:rect o:hr="t" o:hrstd="t"/></w:pict></w:r>';
+    expect(await items({ paragraphs: [{ runs: "", raw }] }, "object-unsupported")).toEqual([]);
+  });
+
+  it("ignores an equation, symbol, chart or endnote reference in a tracked deletion", async () => {
+    const deleted = (inner: string): string => `<w:del w:id="1" w:author="a">${inner}</w:del>`;
+    const result = await run({
+      endnotes: ["尾註"],
+      paragraphs: [
+        { runs: "甲", raw: deleted("<m:oMath><m:r><m:t>x</m:t></m:r></m:oMath>") },
+        { runs: "乙", raw: deleted('<w:r><w:sym w:font="Wingdings" w:char="F04A"/></w:r>') },
+        { runs: "丙", raw: `<w:moveFrom w:id="2" w:author="a">${chart}</w:moveFrom>` },
+        { runs: "丁", raw: deleted('<w:r><w:endnoteReference w:id="1"/></w:r>') },
+      ],
+    });
+    const codes = result.report.map((item) => item.code);
+    for (const code of ["equation-present", "symbol-font-char", "object-unsupported", "endnotes-present"]) {
+      expect(codes).not.toContain(code);
+    }
+  });
+});
+
 describe("analyze: endnotes, equations and symbols", () => {
   const endnoteRef = (id: number): string => `<w:r><w:endnoteReference w:id="${id}"/></w:r>`;
 

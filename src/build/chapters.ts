@@ -161,14 +161,15 @@ class ChapterBuilder {
     const { marker } = parseMarker(text);
     const found = paragraphImages(p, this.pkg);
     // Unlike the Python, which takes a heading's text for its picture's alt, the heading stays one, the picture after it.
-    const headingImages = kind !== null && text ? found : [];
+    // A marker keeps the picture on the plain path, where the marker's own branch cannot drop it.
+    const headingImages = kind !== null && text && !marker ? found : [];
     const images = headingImages.length ? [] : found;
 
     // A page break splits the front matter, which has no heading to split at; body text stays reflowable.
     const newPage = marker?.kind === "line" && marker.line === "newpage";
     if (newPage || (this.frontMatter && hasPageBreak(p))) {
       this.endPage();
-      if (newPage) return;
+      if (newPage && !images.length) return;
     }
 
     const startsChapter = kind === 1 || (kind === 2 && this.opts.splitLevel >= 2);

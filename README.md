@@ -324,6 +324,7 @@ These change the output, on purpose:
 - Ruby is output as `<ruby>` with its annotation in `<rt>`.
 - A heading paragraph holding a picture stays a heading, with the picture after it.
 - Inserted symbols that map to Unicode are output.
+- Lists applied through a paragraph style are built as lists (the Python reads only a paragraph's own numbering).
 - Autolink keeps `&amp;` whole when trimming punctuation from a URL.
 - Tracked moves away (`w:moveFrom`) and deletions are not output.
 - The conservation check folds the house glyph changes and ignores whitespace

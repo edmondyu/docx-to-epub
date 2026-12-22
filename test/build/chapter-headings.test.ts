@@ -41,6 +41,19 @@ describe("a heading paragraph holding a picture", () => {
   });
 });
 
+describe("a heading paragraph whose text is a marker, holding a picture", () => {
+  it.each(["[keepimg]", "[kicker]", "[newpage]"])("still outputs the picture after %s", async (marker) => {
+    const { chapters: list } = await chapters({
+      paragraphs: [
+        { runs: "第一章", style: "Heading1" },
+        { runs: marker, style: "Heading2", image: { png: PNG, alt: "插圖" } },
+        { runs: "正文" },
+      ],
+    });
+    expect(list.map((chapter) => chapter.html).join("\n")).toContain('<img class="fit" src="../Images/image_001.png"');
+  });
+});
+
 describe("structure labels", () => {
   const spec: DocSpec = {
     paragraphs: [
