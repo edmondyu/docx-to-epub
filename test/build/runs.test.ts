@@ -51,12 +51,23 @@ describe("runsHtml", () => {
     );
   });
 
-  it("takes bold from a character style", async () => {
+  it("ignores emphasis from paragraph and character styles", async () => {
     const { ctx, paragraphs } = await load({
-      styles: [{ id: "Strong", name: "Strong", type: "character", bold: true }],
-      paragraphs: [{ runs: [{ text: "字", style: "Strong" }] }],
+      styles: [
+        { id: "Heading1", name: "heading 1", outlineLvl: 0, bold: true },
+        { id: "Strong", name: "Strong", type: "character", bold: true },
+      ],
+      paragraphs: [
+        { style: "Heading1", runs: "題" },
+        { runs: [{ text: "字", style: "Strong" }] },
+        { style: "Heading1", runs: [{ text: "粗", bold: true }] },
+      ],
     });
-    expect(runsHtml(paragraphs[0]!, ctx)).toBe('<span class="bold">字</span>');
+    expect(paragraphs.map((p) => runsHtml(p, ctx))).toEqual([
+      "題",
+      "字",
+      '<span class="bold">粗</span>',
+    ]);
   });
 
   it("turns line breaks into <br/> and tabs into a space, and escapes", async () => {

@@ -54,6 +54,7 @@ export class BlockWrapper {
    * Moves to an ordinary paragraph, given its style name and shading box.
    * A block opened by a marker lasts until its closing marker,
    * one opened by style or shading ends with the paragraphs that carry it.
+   * Unlike the Python, which keeps a shaded box open to the next heading, swallowing plain text.
    */
   enter(styleName: string, box: string | null): string {
     if (styleName === "Subtitle") return this.open("intro");
@@ -98,6 +99,7 @@ export function paragraphHtml(p: Element, ctx: RunContext, block?: string | null
   const align = paraAlign(p);
   if (block === "poem") return paragraph(["poem", align], inner);
 
+  // [gap] followed by text is no marker, unlike the Python, which would delete that text.
   const { marker } = parseMarker(text);
   if (marker?.kind === "line" && marker.line === "gap") {
     const classes = guideClasses(marker.classes ?? [], ctx);

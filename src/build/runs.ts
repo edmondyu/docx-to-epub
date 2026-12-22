@@ -78,9 +78,11 @@ const ESCAPES: Record<string, string> = {
 
 export const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, (c) => ESCAPES[c]!);
 
-function underlined(rPr: Element | null): boolean {
-  const u = wChild(rPr, "u");
-  return u !== null && isOn(u) && wAttr(u, "val") !== "none";
+// Emphasis is what the run sets itself: a style's bold, as on headings, is the style sheet's job.
+function emphasised(rPr: Element | null, prop: string): boolean {
+  const element = wChild(rPr, prop);
+  // "none" is how w:u is switched off.
+  return element !== null && isOn(element) && wAttr(element, "val") !== "none";
 }
 
 /** The run's colour as RRGGBB, null for body colour: unset, auto or near black. */
@@ -94,16 +96,16 @@ function runColour(rPr: Element | null): string | null {
 const span = (cls: string, html: string): string => `<span class="${cls}">${html}</span>`;
 
 // The order of wrapping, from the inside out, is that of the reference build.
-function wrapEmphasis(html: string, rPr: Element | null, pStyle: string, ctx: RunContext): string {
+function wrapEmphasis(html: string, rPr: Element | null, ctx: RunContext): string {
   if (!html) return html;
-  const on = (prop: string): boolean => ctx.styles.toggle(rPr, pStyle, prop);
+  const on = (prop: string): boolean => emphasised(rPr, prop);
   let out = html;
   const align = wAttr(wChild(rPr, "vertAlign"), "val");
   if (align === "superscript") out = `<sup>${out}</sup>`;
   else if (align === "subscript") out = `<sub>${out}</sub>`;
   if (on("i")) out = span("italic", out);
   if (on("b")) out = span("bold", out);
-  if (underlined(rPr)) out = `<u>${out}</u>`;
+  if (on("u")) out = `<u>${out}</u>`;
   if (on("strike") || on("dstrike")) out = span("line-through", out);
   const font = fontClass(rPr);
   if (font !== ctx.dominantFont) out = span(`${font}font`, out);
@@ -121,17 +123,16 @@ const healUnderline = (html: string): string =>
 
 /** The inner XHTML of a paragraph: its runs, line breaks and note references. */
 export function runsHtml(p: Element, ctx: RunContext): string {
-  const pStyle = wAttr(wChild(wChild(p, "pPr"), "pStyle"), "val") ?? "";
   let html = "";
   for (const { node, rPr } of inlineContent(p)) {
     if (node.localName === "t") {
-      html += wrapEmphasis(escapeHtml(node.textContent ?? ""), rPr, pStyle, ctx);
+      html += wrapEmphasis(escapeHtml(node.textContent ?? ""), rPr, ctx);
     } else if (node.localName === "br" || node.localName === "cr") {
       html += "<br/>";
     } else if (node.localName === "tab") {
       html += " ";
     } else if (node.localName === "noBreakHyphen") {
-      html += wrapEmphasis("\u2011", rPr, pStyle, ctx);
+      html += wrapEmphasis("\u2011", rPr, ctx);
     } else {
       const id = wAttr(node, "id");
       if (id !== null) html += ctx.footnotes.ref(id);
