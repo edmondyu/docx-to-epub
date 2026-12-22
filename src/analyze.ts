@@ -15,6 +15,7 @@ import type {
 
 const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const VML = "urn:schemas-microsoft-com:vml";
+const MC = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 const TITLE_MAX_CHARS = 40;
 
 const paragraphsOf = (root: Element): Element[] => Array.from(root.getElementsByTagNameNS(W, "p"));
@@ -96,6 +97,21 @@ function paraInfo(p: Element, index: number, styles: StyleResolver): ParaInfo {
     ),
   };
 }
+
+/** Whether the node sits in an mc:Fallback, the copy Word keeps for older readers. */
+function inFallback(node: Node): boolean {
+  for (let parent = node.parentNode; parent; parent = parent.parentNode) {
+    const element = parent as Element;
+    if (element.namespaceURI === MC && element.localName === "Fallback") return true;
+  }
+  return false;
+}
+
+/** The body's text boxes, each counted once: not its fallback copy, nor a box inside another. */
+const textBoxes = (body: Element): Element[] =>
+  Array.from(body.getElementsByTagNameNS(W, "txbxContent")).filter(
+    (box) => !inFallback(box) && !ancestor(box, "txbxContent"),
+  );
 
 /** Bold centred short lines that open a page, likely titles missing a heading style. */
 function unstyledTitles(paragraphs: ParaInfo[]): ParaInfo[] {
@@ -212,6 +228,16 @@ export async function analyze(docx: Uint8Array | ArrayBuffer): Promise<AnalyzeRe
       code: "table-present",
       message: "Word 內有表格，第一版不支援，請改用代製服務",
       paragraph: first && indexOf.get(first),
+    });
+  }
+
+  for (const box of textBoxes(body)) {
+    const anchor = ancestor(box, "p");
+    pushItem(report, {
+      level: "red",
+      code: "textbox-present",
+      message: "Word 內有文字方塊，第一版不支援，請改用代製服務",
+      paragraph: anchor ? indexOf.get(anchor) : undefined,
     });
   }
 

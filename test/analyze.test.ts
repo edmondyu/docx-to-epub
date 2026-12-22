@@ -1,3 +1,4 @@
+import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import { analyze, bodyParagraphs } from "../src/analyze.js";
 import { stripHidden } from "../src/docx/hidden.js";
@@ -195,5 +196,32 @@ describe("analyze", () => {
     ]);
     expect(result.report).toMatchObject([{ level: "red", code: "table-present", paragraph: 1 }]);
     expect(hasRed(result.report)).toBe(true);
+  });
+  it("reports each text box once, against its anchoring paragraph", async () => {
+    const docx = await makeDocx({
+      paragraphs: [heading("第一章"), { runs: "前一段。" }, { runs: "錨定兩個文字框的段落。" }],
+    });
+    const zip = await JSZip.loadAsync(docx);
+    const box = (text: string) =>
+      `<w:txbxContent><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:txbxContent>`;
+    // One box as Word writes it, its VML fallback a copy of the same box, and a second plain VML box.
+    const boxes =
+      '<w:r><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">' +
+      `<mc:Choice Requires="wps"><w:drawing><wps:txbx xmlns:wps="urn:wps">${box("框一")}</wps:txbx></w:drawing></mc:Choice>` +
+      `<mc:Fallback><w:pict><v:textbox xmlns:v="urn:schemas-microsoft-com:vml">${box("框一")}</v:textbox></w:pict></mc:Fallback>` +
+      "</mc:AlternateContent></w:r>" +
+      `<w:r><w:pict><v:textbox xmlns:v="urn:schemas-microsoft-com:vml">${box("框二")}</v:textbox></w:pict></w:r>`;
+    const xml = (await zip.file("word/document.xml")!.async("string")).replace(
+      "錨定兩個文字框的段落。</w:t></w:r>",
+      `錨定兩個文字框的段落。</w:t></w:r>${boxes}`,
+    );
+    zip.file("word/document.xml", xml);
+    const result = await analyze(await zip.generateAsync({ type: "uint8array" }));
+    const items = result.report.filter((item) => item.code === "textbox-present");
+    expect(items).toEqual([
+      expect.objectContaining({ level: "red", paragraph: 2 }),
+      expect.objectContaining({ level: "red", paragraph: 2 }),
+    ]);
+    expect(items[0]!.message).toBe("Word 內有文字方塊，第一版不支援，請改用代製服務");
   });
 });
