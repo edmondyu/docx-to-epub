@@ -81,6 +81,8 @@ function paragraphText(p: Element, refs: string[]): string {
     for (const child of childElements(element)) {
       if (child.namespaceURI === W && REMOVED_REVISIONS.has(child.localName!)) continue;
       if (child.namespaceURI === MC && child.localName === "Fallback") continue;
+      // A ruby annotation is a reading aid, which the EPUB side skips as <rt>.
+      if (isW(child, "rt")) continue;
       if (isW(child, "t")) text += child.textContent ?? "";
       else if (isW(child, "noBreakHyphen")) text += "\u2011";
       else if (isW(child, "sym")) text += symChar(child) ?? "";

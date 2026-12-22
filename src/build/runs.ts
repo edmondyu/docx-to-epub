@@ -5,7 +5,7 @@ import type { FontClass, RunContext } from "../types.js";
 
 // Text boxes are not supported, and properties hold no text, only w:tab settings.
 const SKIPPED = new Set([...REMOVED_REVISIONS, "pPr", "rPr", "txbxContent"]);
-const LEAVES = new Set(["t", "br", "cr", "tab", "noBreakHyphen", "sym", "footnoteReference"]);
+const LEAVES = new Set(["t", "br", "cr", "tab", "noBreakHyphen", "sym", "ruby", "footnoteReference"]);
 
 const KAI = ["kai", "楷"];
 const SANS = ["sans", "gothic", "hei", "黑", "ゴシック", "jinxuan", "金萱"];
@@ -42,6 +42,8 @@ export function paragraphText(p: Element): string {
     else if (node.localName === "tab") text += "\t";
     else if (node.localName === "noBreakHyphen") text += "\u2011";
     else if (node.localName === "sym") text += symChar(node) ?? "";
+    // The annotation is not part of the text a marker or title is read from.
+    else if (node.localName === "ruby") text += paragraphText(wChild(node, "rubyBase") ?? node);
     else if (isLineBreak(node)) text += "\n";
   }
   return text;
@@ -134,39 +136,49 @@ function wrapEmphasis(html: string, rPr: Element | null, ctx: RunContext): strin
 const healUnderline = (html: string): string =>
   html.replace(/<\/u>((?:<sup>.*?<\/sup>)+)<u>/gs, "$1").replaceAll("</u><u>", "");
 
-/** The inner XHTML of a paragraph: its runs, line breaks and note references. */
-export function runsHtml(p: Element, ctx: RunContext): string {
+/** The inline XHTML of an element's runs, with `state.prev` the last text emitted, for 盤古之白. */
+function inlineHtml(root: Element, ctx: RunContext, state: { prev: string }): string {
   let html = "";
-  // The last text emitted, for a 盤古之白 boundary split across two w:t; breaks, tabs and notes reset it.
-  let prev = "";
-  for (const { node, rPr } of inlineContent(p)) {
+  for (const { node, rPr } of inlineContent(root)) {
     if (node.localName === "t") {
       let text = node.textContent ?? "";
       if (ctx.pangu) {
         text = panguSpace(text, ctx.pangu);
-        if (text && panguBoundary(prev.slice(-1), text[0]!, ctx.pangu)) text = ` ${text}`;
+        if (text && panguBoundary(state.prev.slice(-1), text[0]!, ctx.pangu)) text = ` ${text}`;
       }
-      if (text) prev = text;
+      if (text) state.prev = text;
       html += wrapEmphasis(escapeHtml(text), rPr, ctx);
     } else if (node.localName === "br" || node.localName === "cr") {
       if (isLineBreak(node)) html += "<br/>";
-      prev = "";
+      state.prev = "";
     } else if (node.localName === "tab") {
       html += " ";
-      prev = "";
+      state.prev = "";
     } else if (node.localName === "noBreakHyphen") {
       html += wrapEmphasis("\u2011", rPr, ctx);
-      prev = "\u2011";
+      state.prev = "\u2011";
     } else if (node.localName === "sym") {
       // A private-use glyph is left out, and analyze reports it.
       const char = symChar(node) ?? "";
       html += wrapEmphasis(escapeHtml(char), rPr, ctx);
-      prev = char;
+      state.prev = char;
+    } else if (node.localName === "ruby") {
+      const part = (name: string): string => {
+        const element = wChild(node, name);
+        return element ? inlineHtml(element, ctx, { prev: "" }).trim() : "";
+      };
+      html += `<ruby>${part("rubyBase")}<rt>${part("rt")}</rt></ruby>`;
+      state.prev = "";
     } else {
       const id = wAttr(node, "id");
       if (id !== null) html += ctx.footnotes.ref(id);
-      prev = "";
+      state.prev = "";
     }
   }
-  return healUnderline(html.trim());
+  return html;
+}
+
+/** The inner XHTML of a paragraph: its runs, line breaks and note references. */
+export function runsHtml(p: Element, ctx: RunContext): string {
+  return healUnderline(inlineHtml(p, ctx, { prev: "" }).trim());
 }

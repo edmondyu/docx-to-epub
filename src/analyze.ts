@@ -42,11 +42,11 @@ const isRemoved = (run: Element): boolean =>
 
 /**
  * The runs of the paragraph itself, not those of a text box anchored in it,
- * nor those a tracked change removed.
+ * nor those a tracked change removed, nor a ruby annotation.
  */
 const ownRuns = (p: Element): Element[] =>
   Array.from(p.getElementsByTagNameNS(W, "r")).filter(
-    (run) => ancestor(run, "p") === p && !isRemoved(run),
+    (run) => ancestor(run, "p") === p && !isRemoved(run) && !ancestor(run, "rt"),
   );
 
 const isPageBreak = (element: Element): boolean =>

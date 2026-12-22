@@ -63,6 +63,20 @@ describe("cli", () => {
     expect(result.stdout).toContain("table-present");
   }, 60_000);
 
+  it.each([
+    ["not an array", '{"index":1,"role":"h1"}'],
+    ["a string index", '[{"index":"1","role":"h1"}]'],
+    ["a missing role", '[{"index":1}]'],
+    ["not JSON", "[{index:1"],
+  ])("exits 1 with usage when --structure is %s", async (_name, json) => {
+    const labels = join(dir, "labels.json");
+    await writeFile(labels, json);
+    const result = await cli(["a.docx", "b.epub", "--title", "書", "--author", "某作者", "--structure", labels]);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("--structure");
+    expect(result.stderr).toContain("Usage:");
+  }, 60_000);
+
   it("exits 1 with usage when the title is missing", async () => {
     const result = await cli(["a.docx", "b.epub", "--author", "某作者"]);
     expect(result.code).toBe(1);

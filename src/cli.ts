@@ -31,6 +31,25 @@ function coverType(data: Uint8Array): "image/jpeg" | "image/png" {
   throw new UsageError("--cover must be a JPEG or PNG file");
 }
 
+/** The shape only: a label the build cannot apply is its report's business. */
+function parseStructure(json: string): StructureLabel[] {
+  let labels: unknown;
+  try {
+    labels = JSON.parse(json);
+  } catch {
+    throw new UsageError("--structure must be a JSON file");
+  }
+  const isLabel = (label: unknown): boolean =>
+    typeof label === "object" &&
+    label !== null &&
+    Number.isInteger((label as StructureLabel).index) &&
+    typeof (label as StructureLabel).role === "string";
+  if (!Array.isArray(labels) || !labels.every(isLabel)) {
+    throw new UsageError("--structure must be an array of { index: integer, role: string }");
+  }
+  return labels as StructureLabel[];
+}
+
 async function parse(argv: string[]): Promise<{ input: BuildInput; out: string; report?: string }> {
   const { values, positionals } = parseArgs({
     args: argv,
@@ -73,7 +92,7 @@ async function parse(argv: string[]): Promise<{ input: BuildInput; out: string; 
   const coverData = values.cover === undefined ? undefined : new Uint8Array(await readFile(values.cover));
   const structure = values.structure === undefined
     ? undefined
-    : (JSON.parse(await readFile(values.structure, "utf8")) as StructureLabel[]);
+    : parseStructure(await readFile(values.structure, "utf8"));
 
   return {
     input: {

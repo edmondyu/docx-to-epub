@@ -15,6 +15,7 @@ import { BLOCK_CLASS, parseMarker, validGuideClasses } from "./markers.js";
 import { classifyPages, hideDividerHeadings, hideLastHeading, type Page } from "./pages.js";
 import { reviewItem, underlinedHeadings, wholeParagraphBoldUnderlined } from "./review.js";
 import { dominantFontClass, escapeHtml, paragraphText, runsHtml } from "./runs.js";
+import { structureLabels } from "./structure.js";
 
 export interface ChaptersOptions {
   bookTitle: string;
@@ -67,7 +68,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   const footnotes = new Footnotes(loadFootnotes(noteRoot, ctx));
   ctx.footnotes = footnotes;
   const builder = new ChapterBuilder(pkg, opts, ctx, footnotes, review);
-  const labels = new Map((opts.structure ?? []).map((label) => [label.index, label.role]));
+  const labels = structureLabels(opts.structure ?? [], elements, inTable, pkg, review);
 
   elements.forEach((p, index) => {
     // Tables are not supported in this version: analyze reports them red.
@@ -158,7 +159,10 @@ class ChapterBuilder {
     const kind = this.headingKind(styleId, styleName, label);
     const text = paragraphText(p).trim();
     const { marker } = parseMarker(text);
-    const images = paragraphImages(p, this.pkg);
+    const found = paragraphImages(p, this.pkg);
+    // Unlike the Python, which takes a heading's text for its picture's alt, the heading stays one, the picture after it.
+    const headingImages = kind !== null && text ? found : [];
+    const images = headingImages.length ? [] : found;
 
     // A page break splits the front matter, which has no heading to split at; body text stays reflowable.
     const newPage = marker?.kind === "line" && marker.line === "newpage";
@@ -232,6 +236,7 @@ class ChapterBuilder {
       this.cur.parts.push(...this.pending.splice(0));
       this.footnotes.attach(this.pendingNotes.splice(0));
       this.cur.parts.push(headingHtml(`h${kind}`, runsHtml(p, this.ctx) || escapeHtml(text), align));
+      this.cur.parts.push(...this.imageParts(headingImages, index, [], ""));
       return;
     }
     if (typeof kind === "number") {
@@ -243,12 +248,15 @@ class ChapterBuilder {
         html = html.replace(/^<h(\d)/, `<h$1 id="${id}"`);
         page.subnav.push({ id, title: this.navTitle(text), level: kind });
       }
-      page.parts.push(html);
+      page.parts.push(html, ...this.imageParts(headingImages, index, [], ""));
       return;
     }
     if (kind === "title") {
       this.closeBlock();
-      this.ensurePage().parts.push(`<h1 class="title">${runsHtml(p, this.ctx) || escapeHtml(text)}</h1>`);
+      this.ensurePage().parts.push(
+        `<h1 class="title">${runsHtml(p, this.ctx) || escapeHtml(text)}</h1>`,
+        ...this.imageParts(headingImages, index, [], ""),
+      );
       return;
     }
 
@@ -316,6 +324,21 @@ class ChapterBuilder {
     for (const name of dropped) this.ctx.droppedClasses.add(name);
     const buffer = this.keepNext ? this.pendingKeep : this.pending;
     this.keepNext = false;
+    // The paragraph's text is the alt, as in the Python, else Word's own alt text.
+    buffer.push(...this.imageParts(images, index, classes, utility ? rest : text));
+    // Unlike the Python, which keeps it only as the alt, the text also stays visible after the picture.
+    const mark = this.footnotes.mark;
+    let html = paragraphHtml(p, this.ctx, this.wrapper.current);
+    // [u:] classes size the picture, not the text.
+    if (utility) html = html.replace(/^<p class="[^"]*">/, "<p>");
+    if (!html) return;
+    if (buffer === this.pending) this.addPending(html, mark);
+    else buffer.push(html);
+  }
+
+  /** The pictures' markup, each missing file reported red; `alt` falls back to Word's own alt text. */
+  private imageParts(images: ReturnType<typeof paragraphImages>, index: number, classes: string[], alt: string): string[] {
+    const parts: string[] = [];
     for (const { relId, path, data, description } of images) {
       if (!data || path === undefined) {
         pushItem(this.review, {
@@ -327,18 +350,10 @@ class ChapterBuilder {
         });
         continue;
       }
-      // The paragraph's text is the alt, as in the Python, else Word's own alt text.
-      const alt = (utility ? rest : text) || description;
-      buffer.push(imageHtml(this.images.add(data, path, alt, { paragraph: index, relId }), classes, alt));
+      const text = alt || description;
+      parts.push(imageHtml(this.images.add(data, path, text, { paragraph: index, relId }), classes, text));
     }
-    // Unlike the Python, which keeps it only as the alt, the text also stays visible after the picture.
-    const mark = this.footnotes.mark;
-    let html = paragraphHtml(p, this.ctx, this.wrapper.current);
-    // [u:] classes size the picture, not the text.
-    if (utility) html = html.replace(/^<p class="[^"]*">/, "<p>");
-    if (!html) return;
-    if (buffer === this.pending) this.addPending(html, mark);
-    else buffer.push(html);
+    return parts;
   }
 
   /** Buffers markup for the next chapter, with the notes it referenced since `mark`. */
