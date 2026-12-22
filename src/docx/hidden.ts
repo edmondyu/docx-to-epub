@@ -4,7 +4,9 @@ import type { StyleResolver } from "./styles.js";
 import { W, wAttr, wChild, wText, wToggle } from "./xml.js";
 
 const PREVIEW_LENGTH = 20;
-const PICTURES = ["drawing", "pict", "object"];
+const M = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+// Unlike the Python, a note reference, symbol or equation is visible content, so its note is not lost.
+const VISIBLE = ["drawing", "pict", "object", "footnoteReference", "endnoteReference", "sym"];
 
 function removal(kind: HiddenRemoval["kind"], paragraph: number, text: string): HiddenRemoval {
   const chars = Array.from(text);
@@ -38,7 +40,9 @@ export function stripHidden(root: Element, styles: StyleResolver): HiddenResult 
     const mark = wChild(pPr, "rPr");
     if (!wToggle(mark, "vanish") && !wToggle(mark, "specVanish")) return;
     const visible =
-      wText(p).trim() || PICTURES.some((name) => p.getElementsByTagNameNS(W, name).length);
+      wText(p).trim() ||
+      VISIBLE.some((name) => p.getElementsByTagNameNS(W, name).length) ||
+      p.getElementsByTagNameNS(M, "oMath").length;
     if (visible) keptHiddenMarks.push(index);
     else p.parentNode!.removeChild(p);
   });

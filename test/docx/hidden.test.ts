@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Element } from "@xmldom/xmldom";
+import { buildChapters } from "../../src/build/chapters.js";
+import { docxBlocks } from "../../src/conservation/blocks.js";
 import { stripHidden } from "../../src/docx/hidden.js";
 import { openDocx } from "../../src/docx/package.js";
 import { StyleResolver } from "../../src/docx/styles.js";
@@ -157,6 +159,34 @@ describe("stripHidden", () => {
       paragraphs: [{ runs: [], image: { png: new Uint8Array([1]) }, markVanish: true }],
     });
     expect(result.keptHiddenMarks).toEqual([0]);
+  });
+
+  // Unlike the Python, which removes these paragraphs and so loses their notes and symbols.
+  it.each([
+    ["an endnote reference", '<w:r><w:endnoteReference w:id="1"/></w:r>'],
+    ["a symbol", '<w:r><w:sym w:font="Wingdings" w:char="F04A"/></w:r>'],
+    ["an equation", "<m:oMath><m:r><m:t>x</m:t></m:r></m:oMath>"],
+  ])("keeps %s under a hidden mark", async (_name, raw) => {
+    const { result } = await strip({ paragraphs: [{ runs: [], raw, markVanish: true }] });
+    expect(result.keptHiddenMarks).toEqual([0]);
+  });
+
+  it("keeps a footnote reference under a hidden mark, so its note is built and counted", async () => {
+    const spec: DocSpec = {
+      paragraphs: [
+        { runs: "第一章", style: "Heading1" },
+        {
+          runs: [{ text: "隱藏說明", vanish: true }],
+          markVanish: true,
+          footnotes: [{ afterRun: 0, text: "這個註腳的內容不可遺失" }],
+        },
+      ],
+    };
+    expect((await strip(spec)).result.keptHiddenMarks).toEqual([1]);
+    const docx = await makeDocx(spec);
+    const { chapters } = buildChapters(await openDocx(docx), { bookTitle: "書", splitLevel: 1, navLevel: 1 });
+    expect(chapters.map((chapter) => chapter.html).join("")).toContain("這個註腳的內容不可遺失");
+    expect((await docxBlocks(docx)).notes.map((note) => note.text)).toEqual(["這個註腳的內容不可遺失"]);
   });
 
   it("previews the first 20 characters", async () => {
