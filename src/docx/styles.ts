@@ -20,8 +20,11 @@ const toUiName = (name: string): string =>
 export class StyleResolver {
   private readonly styles = new Map<string, Style>();
   private defaultParagraphId = "";
+  private readonly defaultRPr: Element | null;
 
   constructor(styles: Document | null) {
+    const rPrDefault = styles?.getElementsByTagNameNS(W, "rPrDefault")[0] ?? null;
+    this.defaultRPr = wChild(rPrDefault, "rPr");
     for (const element of Array.from(styles?.getElementsByTagNameNS(W, "style") ?? [])) {
       const id = wAttr(element, "styleId") ?? "";
       this.styles.set(id, {
@@ -35,25 +38,39 @@ export class StyleResolver {
     }
   }
 
-  /** The style name; an unknown id means the default paragraph style. */
   nameOf(styleId: string): string {
-    return (this.styles.get(styleId) ?? this.styles.get(this.defaultParagraphId))?.name ?? "";
+    return this.paragraphStyle(styleId)?.name ?? "";
   }
 
   headingLevel(styleId: string): 0 | 1 | 2 | 3 {
-    const named = /^(?:heading|標題)\s*([1-9])$/i.exec(this.styles.get(styleId)?.name ?? "");
-    const outline = named ? null : this.inherited(styleId, (style) => style.outlineLvl);
+    const style = this.paragraphStyle(styleId);
+    const named = /^(?:heading|標題)\s*([1-9])$/i.exec(style?.name ?? "");
+    const outline = named ? null : this.inherited(style, (s) => s.outlineLvl);
     const level = named ? Number(named[1]) : outline === null ? 0 : Number(outline) + 1;
     return level === 1 || level === 2 || level === 3 ? level : 0;
   }
 
-  /** A run property toggle set by the style or its ancestors, null when none sets it. */
+  /** A run property toggle set by the paragraph style or its ancestors, null when none sets it. */
   flag(styleId: string, prop: string): boolean | null {
-    return this.inherited(styleId, (style) => wToggle(style.rPr, prop));
+    return this.inherited(this.paragraphStyle(styleId), (style) => wToggle(style.rPr, prop));
   }
 
-  private inherited<T>(styleId: string, read: (style: Style) => T | null): T | null {
-    let style = this.styles.get(styleId);
+  /** As `flag`, for a run's character style, which has no default to fall back on. */
+  characterFlag(styleId: string, prop: string): boolean | null {
+    return this.inherited(this.styles.get(styleId), (style) => wToggle(style.rPr, prop));
+  }
+
+  /** A run property toggle of docDefaults. */
+  defaultFlag(prop: string): boolean {
+    return wToggle(this.defaultRPr, prop) ?? false;
+  }
+
+  // A missing or unknown id means the default paragraph style.
+  private paragraphStyle(styleId: string): Style | undefined {
+    return this.styles.get(styleId) ?? this.styles.get(this.defaultParagraphId);
+  }
+
+  private inherited<T>(style: Style | undefined, read: (style: Style) => T | null): T | null {
     for (let depth = 0; style && depth < MAX_DEPTH; depth++) {
       const value = read(style);
       if (value !== null) return value;

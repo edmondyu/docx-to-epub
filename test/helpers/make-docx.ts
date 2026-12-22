@@ -12,6 +12,10 @@ export interface RunSpec {
   font?: string;
   color?: string;
   sizePt?: number;
+  /** A character style id. */
+  style?: string;
+  /** Wraps the run in a run-level content control. */
+  sdt?: boolean;
 }
 
 export interface ParaSpec {
@@ -19,10 +23,10 @@ export interface ParaSpec {
   style?: string;
   align?: "center" | "right";
   pageBreakBefore?: boolean;
-  markVanish?: boolean;
+  markVanish?: boolean | "spec";
   shading?: "grey" | "blue";
   list?: { numId: number; ilvl: number };
-  footnotes?: { afterRun: number; text: string }[];
+  footnotes?: { afterRun: number; text: string | RunSpec[] }[];
   image?: { png: Uint8Array; alt?: string };
   sdt?: boolean;
 }
@@ -30,13 +34,14 @@ export interface ParaSpec {
 export interface StyleSpec {
   id: string;
   name: string;
+  type?: "paragraph" | "character";
   basedOn?: string;
   vanish?: boolean;
   outlineLvl?: number;
 }
 
 export interface DocSpec {
-  paragraphs: (ParaSpec | { table: string[][] })[];
+  paragraphs: (ParaSpec | { table: string[][]; sdt?: boolean })[];
   styles?: StyleSpec[];
   numbering?: { numId: number; fmt: "bullet" | "decimal" }[];
   docDefaultsVanish?: boolean;
@@ -61,7 +66,7 @@ const BUILTIN_STYLES: StyleSpec[] = [
 ];
 
 interface Parts {
-  footnotes: string[];
+  footnotes: (string | RunSpec[])[];
   images: Uint8Array[];
 }
 
@@ -73,6 +78,8 @@ const xmlFile = (body: string): string =>
 
 const val = (tag: string, value: string | number): string =>
   `<w:${tag} w:val="${escapeXml(String(value))}"/>`;
+
+const sdtXml = (content: string): string => `<w:sdt><w:sdtContent>${content}</w:sdtContent></w:sdt>`;
 
 const textXml = (text: string): string =>
   text
@@ -87,12 +94,13 @@ const textXml = (text: string): string =>
 function runXml(run: RunSpec): string {
   const font = run.font === undefined ? "" : escapeXml(run.font);
   const rPr = [
+    run.style !== undefined && val("rStyle", run.style),
     run.font !== undefined &&
       `<w:rFonts w:ascii="${font}" w:hAnsi="${font}" w:eastAsia="${font}" w:cs="${font}"/>`,
     run.bold && "<w:b/>",
     run.italic && "<w:i/>",
     run.strike && "<w:strike/>",
-    run.vanish && "<w:vanish/>",
+    run.vanish !== undefined && (run.vanish ? "<w:vanish/>" : val("vanish", 0)),
     run.webHidden && "<w:webHidden/>",
     run.color !== undefined && val("color", run.color),
     run.sizePt !== undefined && val("sz", run.sizePt * 2),
@@ -101,7 +109,8 @@ function runXml(run: RunSpec): string {
   ]
     .filter(Boolean)
     .join("");
-  return `<w:r>${rPr && `<w:rPr>${rPr}</w:rPr>`}${textXml(run.text)}</w:r>`;
+  const xml = `<w:r>${rPr && `<w:rPr>${rPr}</w:rPr>`}${textXml(run.text)}</w:r>`;
+  return run.sdt ? sdtXml(xml) : xml;
 }
 
 function drawingXml(id: number, alt: string): string {
@@ -127,7 +136,7 @@ function paragraphXml(para: ParaSpec, parts: Parts): string {
     para.shading &&
       `<w:pBdr>${border}</w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="${SHADING[para.shading]}"/>`,
     para.align && val("jc", para.align),
-    para.markVanish && "<w:rPr><w:vanish/></w:rPr>",
+    para.markVanish && `<w:rPr><w:${para.markVanish === "spec" ? "specVanish" : "vanish"}/></w:rPr>`,
   ]
     .filter(Boolean)
     .join("");
@@ -150,7 +159,7 @@ function paragraphXml(para: ParaSpec, parts: Parts): string {
   }
 
   const xml = `<w:p>${pPr && `<w:pPr>${pPr}</w:pPr>`}${runs.join("")}</w:p>`;
-  return para.sdt ? `<w:sdt><w:sdtContent>${xml}</w:sdtContent></w:sdt>` : xml;
+  return para.sdt ? sdtXml(xml) : xml;
 }
 
 function tableXml(rows: string[][]): string {
@@ -170,7 +179,7 @@ function stylesXml(spec: DocSpec): string {
     .map((s) => {
       const isDefault = s.id === "Normal" ? ' w:default="1"' : "";
       return (
-        `<w:style w:type="paragraph"${isDefault} w:styleId="${escapeXml(s.id)}">` +
+        `<w:style w:type="${s.type ?? "paragraph"}"${isDefault} w:styleId="${escapeXml(s.id)}">` +
         val("name", s.name) +
         (s.basedOn !== undefined ? val("basedOn", s.basedOn) : "") +
         (s.outlineLvl !== undefined ? `<w:pPr>${val("outlineLvl", s.outlineLvl)}</w:pPr>` : "") +
@@ -201,15 +210,15 @@ function numberingXml(numbering: NonNullable<DocSpec["numbering"]>): string {
   return xmlFile(`<w:numbering xmlns:w="${W}">${abstracts}${nums}</w:numbering>`);
 }
 
-function footnotesXml(texts: string[]): string {
+function footnotesXml(contents: (string | RunSpec[])[]): string {
   const separators = ["separator", "continuationSeparator"]
     .map((type, i) => `<w:footnote w:type="${type}" w:id="${i - 1}"><w:p><w:r><w:${type}/></w:r></w:p></w:footnote>`)
     .join("");
-  const notes = texts
-    .map(
-      (text, i) =>
-        `<w:footnote w:id="${i + 1}"><w:p><w:r><w:footnoteRef/></w:r>${runXml({ text })}</w:p></w:footnote>`,
-    )
+  const notes = contents
+    .map((content, i) => {
+      const runs = typeof content === "string" ? [{ text: content }] : content;
+      return `<w:footnote w:id="${i + 1}"><w:p><w:r><w:footnoteRef/></w:r>${runs.map(runXml).join("")}</w:p></w:footnote>`;
+    })
     .join("");
   return xmlFile(`<w:footnotes xmlns:w="${W}">${separators}${notes}</w:footnotes>`);
 }
@@ -226,7 +235,10 @@ const relationships = (rels: { id: string; type: string; target: string }[]): st
 export async function makeDocx(spec: DocSpec): Promise<Uint8Array> {
   const parts: Parts = { footnotes: [], images: [] };
   const body = spec.paragraphs
-    .map((p) => ("table" in p ? tableXml(p.table) : paragraphXml(p, parts)))
+    .map((p) => {
+      if (!("table" in p)) return paragraphXml(p, parts);
+      return p.sdt ? sdtXml(tableXml(p.table)) : tableXml(p.table);
+    })
     .join("");
 
   const zip = new JSZip();

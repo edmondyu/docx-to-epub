@@ -77,3 +77,15 @@ describe("StyleResolver.flag", () => {
     expect(styles.flag("Loop", "vanish")).toBeNull();
   });
 });
+
+describe("StyleResolver default paragraph style", () => {
+  it("answers name, heading level and flags for a missing or unknown id", async () => {
+    const styles = await resolver([{ id: "Normal", name: "Normal", outlineLvl: 1, vanish: true }]);
+    for (const id of ["", "Missing"]) {
+      expect(styles.nameOf(id)).toBe("Normal");
+      expect(styles.headingLevel(id)).toBe(2);
+      expect(styles.flag(id, "vanish")).toBe(true);
+      expect(styles.characterFlag(id, "vanish")).toBeNull();
+    }
+  });
+});

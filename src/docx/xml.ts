@@ -30,3 +30,8 @@ export function wToggle(rPr: Element | null, name: string): boolean | null {
   const value = (wAttr(element, "val") || "true").toLowerCase();
   return !["0", "false", "off"].includes(value);
 }
+
+/** The joined w:t text of an element's descendants. */
+export function wText(element: Element): string {
+  return Array.from(element.getElementsByTagNameNS(W, "t"), (t) => t.textContent ?? "").join("");
+}

@@ -10,3 +10,18 @@ export interface DocxPackage {
   /** Images of the main document, keyed by zip path. */
   media: Map<string, Uint8Array>;
 }
+
+export interface HiddenRemoval {
+  kind: "vanish" | "webHidden";
+  /** Position among the w:p elements of the stripped root, counted before any removal. */
+  paragraph: number;
+  chars: number;
+  /** The first 20 characters removed. */
+  preview: string;
+}
+
+export interface HiddenResult {
+  removals: HiddenRemoval[];
+  /** Paragraphs whose mark is hidden, kept for their visible content. */
+  keptHiddenMarks: number[];
+}
