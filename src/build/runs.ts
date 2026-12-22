@@ -28,6 +28,11 @@ function* inlineContent(element: Element, rPr: Element | null = null): Generator
   }
 }
 
+// Unlike the Python, a page or column break is a split signal, not a line break.
+const isLineBreak = (node: Element): boolean =>
+  node.localName === "cr" ||
+  (node.localName === "br" && !["page", "column"].includes(wAttr(node, "type") ?? ""));
+
 /** The visible text of a paragraph, for matching markers. */
 export function paragraphText(p: Element): string {
   let text = "";
@@ -35,7 +40,7 @@ export function paragraphText(p: Element): string {
     if (node.localName === "t") text += node.textContent ?? "";
     else if (node.localName === "tab") text += "\t";
     else if (node.localName === "noBreakHyphen") text += "\u2011";
-    else if (node.localName === "br" || node.localName === "cr") text += "\n";
+    else if (isLineBreak(node)) text += "\n";
   }
   return text;
 }
@@ -128,7 +133,7 @@ export function runsHtml(p: Element, ctx: RunContext): string {
     if (node.localName === "t") {
       html += wrapEmphasis(escapeHtml(node.textContent ?? ""), rPr, ctx);
     } else if (node.localName === "br" || node.localName === "cr") {
-      html += "<br/>";
+      if (isLineBreak(node)) html += "<br/>";
     } else if (node.localName === "tab") {
       html += " ";
     } else if (node.localName === "noBreakHyphen") {

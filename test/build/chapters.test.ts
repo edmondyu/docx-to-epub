@@ -138,9 +138,8 @@ describe("buildChapters splitting", () => {
       ["測試書", false, true],
       ["第一章", true, false],
     ]);
-    // The page break run renders as a line break, as in the Python.
-    expect(list[1]!.html).toBe("<p><br/>獻詞</p>");
-    expect(list[2]!.html).toContain("<p><br/>仍在第一章</p>");
+    expect(list[1]!.html).toBe("<p>獻詞</p>");
+    expect(list[2]!.html).toContain("<p>仍在第一章</p>");
   });
 
   it("opens a non-nav page at [newpage]", async () => {
@@ -198,7 +197,7 @@ describe("buildChapters images", () => {
       { runs: "第一章", style: "Heading1" },
       { runs: "正文" },
       { runs: "第一部", style: "Heading1" },
-      { runs: "第一部", image: { png: PNG_A } },
+      { runs: "", image: { png: PNG_A, alt: "第一部" } },
     ]);
     const [body, plate] = result.chapters;
     expect(plate).toMatchObject({ hidden: true, pageClass: "photo", title: "第一部" });
@@ -210,6 +209,35 @@ describe("buildChapters images", () => {
     expect(result.images).toEqual([
       { id: "image_001", href: "Images/image_001.png", data: PNG_A, mediaType: "image/png", alt: "第一部" },
     ]);
+  });
+
+  it("keeps the text of an image paragraph as a paragraph after the picture", async () => {
+    const result = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: [{ text: "圖說", bold: true }], image: { png: PNG_A, alt: "描述" } },
+      { runs: "正文" },
+    ]);
+    expect(result.chapters[0]!.html).toBe(
+      "<h1>第一章</h1>\n" +
+        '<p class="align-center"><img class="fit" src="../Images/image_001.png" alt="圖說"/></p>\n' +
+        '<p><span class="bold">圖說</span></p>\n' +
+        "<p>正文</p>",
+    );
+    expect(result.images[0]!.alt).toBe("圖說");
+    expect(result.review.map((item) => item.code)).not.toContain("image-text-as-alt");
+  });
+
+  it("moves an image paragraph's text with its picture onto the next chapter", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "扉頁字", image: { png: PNG_A } },
+      { runs: "第二章", style: "Heading1" },
+    ]);
+    expect(list[0]!.html).toBe("<h1>第一章</h1>");
+    expect(list[1]!.html).toBe(
+      '<p class="align-center"><img class="fit" src="../Images/image_001.png" alt="扉頁字"/></p>\n' +
+        "<p>扉頁字</p>\n<h1>第二章</h1>",
+    );
   });
 
   it("keeps the heading when the plate is decorative", async () => {
@@ -275,7 +303,9 @@ describe("buildChapters images", () => {
       { runs: "[u:width-050per] 圖", image: { png: PNG_A } },
       { runs: "正文" },
     ]);
-    expect(list[0]!.html).toContain('<img class="fit width-050per" src="../Images/image_001.png" alt="圖"/>');
+    expect(list[0]!.html).toContain(
+      '<img class="fit width-050per" src="../Images/image_001.png" alt="圖"/></p>\n<p>圖</p>',
+    );
   });
 
   it("reports an image whose file is missing from the docx", async () => {

@@ -160,3 +160,21 @@ describe("strikethrough survives", () => {
     expect(validGuideClasses(["line-through"]).kept).toEqual(["line-through"]);
   });
 });
+
+describe("breaks", () => {
+  const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+  const para = async (inner: string) => {
+    const { ctx } = await load({ paragraphs: [{ runs: "x" }] });
+    const { parseXml } = await import("../../src/docx/xml.js");
+    const p = parseXml(`<w:p xmlns:w="${W}"><w:r><w:t>甲</w:t>${inner}<w:t>乙</w:t></w:r></w:p>`).documentElement!;
+    return { html: runsHtml(p, ctx), text: paragraphText(p) };
+  };
+
+  it.each(['<w:br w:type="page"/>', '<w:br w:type="column"/>'])("emits nothing for %s", async (br) => {
+    expect(await para(br)).toEqual({ html: "甲乙", text: "甲乙" });
+  });
+
+  it.each(["<w:br/>", '<w:br w:type="textWrapping"/>', "<w:cr/>"])("emits a line break for %s", async (br) => {
+    expect(await para(br)).toEqual({ html: "甲<br/>乙", text: "甲\n乙" });
+  });
+});

@@ -5,6 +5,7 @@ import { escapeHtml } from "./runs.js";
 const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const VML = "urn:schemas-microsoft-com:vml";
 const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
 
 const MEDIA_TYPES: Record<string, string> = {
   ".jpg": "image/jpeg",
@@ -20,6 +21,20 @@ export interface ParagraphImage {
   path: string | undefined;
   /** Missing when the relationship or its file is not in the docx. */
   data: Uint8Array | undefined;
+  /** The alt text Word stores on the picture. */
+  description: string;
+}
+
+/** The descr of the drawing holding a DrawingML picture, or the alt of a VML shape. */
+function description(picture: Element): string {
+  for (let node = picture.parentNode as Element | null; node; node = node.parentNode as Element | null) {
+    if (node.namespaceURI === VML) return node.getAttribute("alt") ?? "";
+    if (node.namespaceURI === WP && (node.localName === "inline" || node.localName === "anchor")) {
+      const docPr = Array.from(node.childNodes).find((child) => (child as Element).localName === "docPr");
+      return (docPr as Element | undefined)?.getAttribute("descr") ?? "";
+    }
+  }
+  return "";
 }
 
 /** Every picture of a paragraph, DrawingML and VML, in document order. */
@@ -34,7 +49,12 @@ export function paragraphImages(p: Element, pkg: DocxPackage): ParagraphImage[] 
           : null;
     if (!relId) continue;
     const path = pkg.rels.get(relId);
-    images.push({ relId, path, data: path === undefined ? undefined : pkg.media.get(path) });
+    images.push({
+      relId,
+      path,
+      data: path === undefined ? undefined : pkg.media.get(path),
+      description: description(element).trim(),
+    });
   }
   return images;
 }

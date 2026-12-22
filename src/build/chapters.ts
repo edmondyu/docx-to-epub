@@ -182,7 +182,7 @@ class ChapterBuilder {
     }
 
     if (images.length) {
-      this.addImages(images, index, text);
+      this.addImages(p, images, index, text);
       return;
     }
     if (marker?.kind === "line" && marker.line === "keepimg") {
@@ -295,13 +295,14 @@ class ChapterBuilder {
     page.parts.push(this.lists.push(item.level, item.ordered, inner));
   }
 
-  private addImages(images: ReturnType<typeof paragraphImages>, index: number, text: string): void {
+  private addImages(p: Element, images: ReturnType<typeof paragraphImages>, index: number, text: string): void {
     const { marker, rest } = parseMarker(text);
     const utility = marker?.kind === "prefix" && marker.prefix === "u";
     const { kept: classes, dropped } = validGuideClasses(utility ? (marker.classes ?? []) : []);
     for (const name of dropped) this.ctx.droppedClasses.add(name);
-    const alt = utility ? rest : text;
-    for (const { relId, path, data } of images) {
+    const buffer = this.keepNext ? this.pendingKeep : this.pending;
+    this.keepNext = false;
+    for (const { relId, path, data, description } of images) {
       if (!data || path === undefined) {
         pushItem(this.review, {
           level: "red",
@@ -312,19 +313,14 @@ class ChapterBuilder {
         });
         continue;
       }
-      const html = imageHtml(this.images.add(data, path, alt), classes, alt);
-      (this.keepNext ? this.pendingKeep : this.pending).push(html);
+      // The paragraph's text is the alt, as in the Python, else Word's own alt text.
+      const alt = (utility ? rest : text) || description;
+      buffer.push(imageHtml(this.images.add(data, path, alt), classes, alt));
     }
-    this.keepNext = false;
-    if (alt) {
-      pushItem(this.review, {
-        level: "yellow",
-        code: "image-text-as-alt",
-        message: "圖片所在段落的文字只會成為圖片的替代文字，不會顯示，請確認",
-        paragraph: index,
-        detail: alt,
-      });
-    }
+    // Unlike the Python, which keeps it only as the alt, the text also stays visible after the picture.
+    const html = paragraphHtml(p, this.ctx, this.wrapper.current);
+    // [u:] classes size the picture, not the text.
+    if (html) buffer.push(utility ? html.replace(/^<p class="[^"]*">/, "<p>") : html);
   }
 
   private openBlock(cls: string): void {

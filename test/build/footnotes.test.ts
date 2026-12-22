@@ -43,6 +43,29 @@ describe("footnotes in chapters", () => {
     expect(two!.html).not.toContain('id="note_1"');
   });
 
+  it("gives each reference to one note its own id, the note linking back to the first", async () => {
+    const pkg = await openDocx(
+      await makeDocx({
+        paragraphs: [
+          { runs: "第一章", style: "Heading1" },
+          { runs: "正文", footnotes: [{ afterRun: 0, text: "註" }] },
+        ],
+      }),
+    );
+    // A second reference to note 1, as Word makes with a cross-reference.
+    const body = pkg.document.getElementsByTagNameNS("http://schemas.openxmlformats.org/wordprocessingml/2006/main", "p")[1]!;
+    const runs = body.getElementsByTagNameNS("http://schemas.openxmlformats.org/wordprocessingml/2006/main", "r");
+    body.appendChild(runs[runs.length - 1]!.cloneNode(true));
+    const result = buildChapters(pkg, { bookTitle: "測試書", splitLevel: 1, navLevel: 1 });
+    const html = result.chapters[0]!.html;
+    expect(result.footnoteCount).toBe(1);
+    expect(html.match(/id="back_note_1"/g)).toHaveLength(1);
+    expect(html.match(/id="back_note_1_2"/g)).toHaveLength(1);
+    expect(html.match(/href="#note_1"/g)).toHaveLength(2);
+    expect(html.match(/id="note_1"/g)).toHaveLength(1);
+    expect(html).toContain('<a href="#back_note_1" title="返回">1</a>');
+  });
+
   it("keeps the emphasis of note text", async () => {
     const result = await chapters([
       { runs: "第一章", style: "Heading1" },

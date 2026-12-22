@@ -46,6 +46,8 @@ export function footnoteDiv(n: number, paras: string[]): string {
 /** Numbers notes across the whole book and lists those of each chapter at its end. */
 export class Footnotes implements FootnoteCollector {
   private readonly numbers = new Map<string, number>();
+  /** References made so far to each note, to keep their ids unique. */
+  private readonly refs = new Map<number, number>();
   private used: { n: number; id: string }[] = [];
 
   constructor(private readonly notes: Map<string, string[]>) {}
@@ -61,8 +63,12 @@ export class Footnotes implements FootnoteCollector {
       this.numbers.set(noteId, n);
     }
     this.used.push({ n, id: noteId });
+    const seen = (this.refs.get(n) ?? 0) + 1;
+    this.refs.set(n, seen);
+    // The note's backlink goes to the first reference.
+    const id = seen === 1 ? `back_note_${n}` : `back_note_${n}_${seen}`;
     return (
-      `<sup><small><a epub:type="noteref" class="noteref" href="#note_${n}" id="back_note_${n}" ` +
+      `<sup><small><a epub:type="noteref" class="noteref" href="#note_${n}" id="${id}" ` +
       `role="doc-noteref" title="${n}">${n}</a></small></sup>`
     );
   }
