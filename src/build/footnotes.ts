@@ -1,5 +1,5 @@
 import type { Element } from "@xmldom/xmldom";
-import { W, wAttr } from "../docx/xml.js";
+import { childElements, isW, wAttr } from "../docx/xml.js";
 import type { RunContext } from "../types.js";
 import { runsHtml } from "./runs.js";
 
@@ -10,9 +10,6 @@ export interface FootnoteCollector {
 
 const SEPARATORS = new Set(["separator", "continuationSeparator"]);
 
-const isW = (node: unknown, name: string): node is Element =>
-  (node as Element).namespaceURI === W && (node as Element).localName === name;
-
 /**
  * The XHTML paragraphs of each footnote by its w:id, from a root already through unwrapSdt and stripHidden.
  * Line breaks become spaces, as in the reference build.
@@ -21,15 +18,15 @@ export function loadFootnotes(root: Element | null, ctx: RunContext): Map<string
   const notes = new Map<string, string[]>();
   // A reference inside a note is not followed.
   const noteCtx: RunContext = { ...ctx, footnotes: { ref: () => "" } };
-  for (const note of Array.from(root?.childNodes ?? [])) {
+  for (const note of root ? childElements(root) : []) {
     if (!isW(note, "footnote")) continue;
     const id = wAttr(note, "id");
     if (SEPARATORS.has(wAttr(note, "type") ?? "") || id === null || Number(id) < 0) continue;
-    const paras = Array.from(note.childNodes)
+    const paras = childElements(note)
       .filter((p) => isW(p, "p"))
-      .map((p) => runsHtml(p as Element, noteCtx).replaceAll("<br/>", " ").trim())
+      .map((p) => runsHtml(p, noteCtx).replaceAll("<br/>", " ").trim())
       .filter(Boolean);
-    notes.set(id, paras.length ? paras : [""]);
+    notes.set(id, paras);
   }
   return notes;
 }
@@ -101,7 +98,7 @@ export class Footnotes implements FootnoteCollector {
     const divs = this.used
       .sort((a, b) => a.n - b.n)
       .filter(({ n }) => !seen.has(n) && seen.add(n))
-      .map(({ n, id }) => footnoteDiv(n, this.notes.get(id) ?? [""]));
+      .map(({ n, id }) => footnoteDiv(n, this.notes.get(id) ?? []));
     this.used = [];
     return `<div class="endnoteline"></div>\n<div class="endnote">\n${divs.join("\n")}\n</div>`;
   }

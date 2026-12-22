@@ -1,4 +1,5 @@
 import type { HouseTypoIssue, HouseTypoResult } from "../types.js";
+import { stripTags } from "./html.js";
 
 // House typography, applied to every built page:
 // one U+0020 each side of a note marker, except beside punctuation, a line or block edge, or another marker,
@@ -113,15 +114,18 @@ function fixNoterefSpacing(html: string): { html: string; added: number; removed
   for (const marker of markers) {
     for (const edit of markerEdits(html, marker, markers)) edits.set(edit.pos, edit);
   }
-  let out = html;
+  // The edits never overlap, so the page is rebuilt from the stretches between them.
+  let out = "";
+  let at = 0;
   let added = 0;
   let removed = 0;
-  for (const { pos, remove, insert } of [...edits.values()].sort((x, y) => y.pos - x.pos)) {
-    out = out.slice(0, pos) + insert + out.slice(pos + remove);
+  for (const { pos, remove, insert } of [...edits.values()].sort((x, y) => x.pos - y.pos)) {
+    out += html.slice(at, pos) + insert;
+    at = pos + remove;
     if (insert) added += 1;
     else removed += 1;
   }
-  return { html: out, added, removed };
+  return { html: out + html.slice(at), added, removed };
 }
 
 const LATIN = "A-Za-z\u00c0-\u024f";
@@ -142,10 +146,15 @@ function fixText(text: string): { text: string; count: number; review: string[] 
     return "'";
   };
   const inside = text.replace(INTRA_WORD, apostrophe).replace(WORD_INITIAL, apostrophe);
+  // The quotes before each possessive, counted as the scan moves on rather than from the start each time.
+  const positions = (pattern: RegExp): number[] => Array.from(inside.matchAll(pattern), (m) => m.index);
+  const [openings, closings] = [positions(ANY_OPENING_QUOTE), positions(CLOSING_QUOTE)];
+  let [opened, closed] = [0, 0];
   const out = inside.replace(POSSESSIVE, (quote: string, at: number) => {
-    const before = inside.slice(0, at);
+    while (opened < openings.length && openings[opened]! < at) opened += 1;
+    while (closed < closings.length && closings[closed]! < at) closed += 1;
     // An s’ that closes an English ‘…’ quotation stays.
-    return count(before, ANY_OPENING_QUOTE) > count(before, CLOSING_QUOTE) ? quote : apostrophe();
+    return opened > closed ? quote : apostrophe();
   });
   const review: string[] = [];
   // A ‘ before a letter cannot be told from an opening quote, so it is only reported.
@@ -201,8 +210,6 @@ export function applyHouseTypo(xhtml: string): HouseTypoResult {
     review: apostrophes.review,
   };
 }
-
-const stripTags = (html: string): string => html.replace(/<[^>]+>/g, "");
 
 /** The violations left in a page, which is not modified. */
 export function auditHouseTypo(xhtml: string): HouseTypoIssue[] {

@@ -1,5 +1,6 @@
 import { COVER_BOX, IMAGE_BOX, UnsupportedImageError } from "../image/processor.js";
 import type { BuildInput, Chapter, CoverImage, ImageProcessor, ImageRef, ReportItem } from "../types.js";
+import { removeImage, renameImages } from "./images.js";
 
 const EXTENSIONS: Record<string, string> = {
   "image/jpeg": ".jpg",
@@ -23,12 +24,6 @@ export function sniffCoverType(data: Uint8Array): CoverImage["mediaType"] | null
 const isUnsupported = (error: unknown): boolean =>
   error instanceof Error && error.name === "UnsupportedImageError";
 
-const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/** The centred paragraph imageHtml writes for a picture. */
-const pictureParagraph = (href: string): RegExp =>
-  new RegExp(`<p class="align-center"><img [^>]*src="\\.\\./${escapeRegExp(href)}"[^>]*/></p>\\n?`, "g");
-
 /**
  * Fits every picture to the illustration box, storing it under the media type fit returns.
  * A picture that cannot be decoded is left out with its markup, while its paragraph text stays.
@@ -40,6 +35,7 @@ export async function processImages(
 ): Promise<{ images: ImageRef[]; report: ReportItem[] }> {
   const kept: ImageRef[] = [];
   const report: ReportItem[] = [];
+  const renames = new Map<string, string>();
   for (const image of images) {
     let fitted: { data: Uint8Array; mediaType: string };
     try {
@@ -53,16 +49,15 @@ export async function processImages(
         paragraph: image.paragraph,
         detail: image.relId,
       });
-      for (const chapter of chapters) chapter.html = chapter.html.replace(pictureParagraph(image.href), "");
+      for (const chapter of chapters) chapter.html = removeImage(chapter.html, image.href);
       continue;
     }
     const extension = EXTENSIONS[fitted.mediaType] ?? /\.[^.]+$/.exec(image.href)![0];
     const href = `Images/${image.id}${extension}`;
-    if (href !== image.href) {
-      for (const chapter of chapters) chapter.html = chapter.html.replaceAll(`src="../${image.href}"`, `src="../${href}"`);
-    }
+    if (href !== image.href) renames.set(image.href, href);
     kept.push({ ...image, href, data: fitted.data, mediaType: fitted.mediaType });
   }
+  for (const chapter of chapters) chapter.html = renameImages(chapter.html, renames);
   return { images: kept, report };
 }
 

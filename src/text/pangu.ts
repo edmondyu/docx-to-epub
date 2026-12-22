@@ -7,12 +7,15 @@ import type { DashMode, PanguOptions } from "../types.js";
 const CJK = "\u4e00-\u9fff";
 const alnum = (dash: PanguOptions["dash"]): string => (dash === "tight" ? "A-Za-z0-9" : "A-Za-z0-9\u2014");
 
-function patterns(dash: PanguOptions["dash"]): { head: RegExp; tail: RegExp } {
+function patterns(dash: PanguOptions["dash"]): { head: RegExp; tail: RegExp; starts: RegExp; ends: RegExp } {
   const half = alnum(dash);
   return {
     head: new RegExp(`([${CJK}])([${half}])`, "g"),
     // %, . and _ belong to the Latin run before them, as in `90%是` or `T.S.艾略特`.
     tail: new RegExp(`([${half}%._])([${CJK}])`, "g"),
+    // The same two sides, for one character each.
+    starts: new RegExp(`^[${half}]$`),
+    ends: new RegExp(`^[${half}%._]$`),
   };
 }
 
@@ -49,9 +52,7 @@ const IDEOGRAPH = new RegExp(`^[${CJK}]$`);
 /** Whether two characters from separate runs straddle a boundary that takes a space. */
 export function panguBoundary(a: string, b: string, opts: Pick<PanguOptions, "dash">): boolean {
   if (!a || !b) return false;
-  const half = alnum(opts.dash);
-  const starts = new RegExp(`^[${half}]$`);
-  const ends = new RegExp(`^[${half}%._]$`);
+  const { starts, ends } = PATTERNS[opts.dash];
   return (IDEOGRAPH.test(a) && starts.test(b)) || (ends.test(a) && IDEOGRAPH.test(b));
 }
 

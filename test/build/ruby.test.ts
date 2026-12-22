@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { analyze } from "../../src/analyze.js";
-import { buildChapters } from "../../src/build/chapters.js";
 import { paragraphText, runsHtml } from "../../src/build/runs.js";
 import { docxBlocks } from "../../src/conservation/blocks.js";
-import { openDocx } from "../../src/docx/package.js";
-import { writeEpub } from "../../src/epub/zip.js";
 import { checkConservation } from "../../src/index.js";
+import { epubOf } from "../helpers/book.js";
 import { load } from "../helpers/run-context.js";
 import { makeDocx } from "../helpers/make-docx.js";
 
@@ -32,9 +30,7 @@ describe("w:ruby", () => {
       paragraphs: [{ runs: "第一章", style: "Heading1" }, { runs: "一段夠長的正文在這裡", raw: ruby("漢字", "かんじ") }],
     });
     expect((await docxBlocks(docx)).body.map((block) => block.n)).toEqual(["第一章", "一段夠長的正文在這裡漢字"]);
-    const { chapters, images } = buildChapters(await openDocx(docx), { bookTitle: "書", splitLevel: 1, navLevel: 1 });
-    const epub = await writeEpub({ meta: { title: "書", author: "某" }, chapters, images, houseAppendix: "" });
-    const result = await checkConservation(docx, epub);
+    const result = await checkConservation(docx, await epubOf(docx, { title: "書", author: "某" }));
     expect(result.ledger).toEqual({ deleted: 0, added: 0 });
     expect(result.ok).toBe(true);
   });

@@ -26,6 +26,7 @@ if (!process.env.PARITY_LOCAL_VITE) {
 }
 
 const { build } = await import("../src/node.ts");
+const { sniffCoverType } = await import("../src/build/assets.ts");
 const { compareEpubs } = await import("../test/parity/compare.ts");
 const { PYTHON, runPython } = await import("../test/parity/run-python.ts");
 
@@ -42,9 +43,9 @@ if (!docxPath || !coverPath || ![1, 2].includes(splitLevel)) {
 }
 
 function coverType(data) {
-  if (data[0] === 0xff && data[1] === 0xd8) return "image/jpeg";
-  if (data[0] === 0x89 && data[1] === 0x50) return "image/png";
-  throw new Error("the cover must be a JPEG or PNG file");
+  const type = sniffCoverType(data);
+  if (!type) throw new Error("the cover must be a JPEG or PNG file");
+  return type;
 }
 
 // The file name stands in for the title on both sides, as the Python does without --title; it is never printed.

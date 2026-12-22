@@ -1,4 +1,4 @@
-import { escapeHtml } from "../build/runs.js";
+import { escapeHtml } from "../text/html.js";
 import type { CoverImage } from "../types.js";
 import { xhtmlOpening } from "./chapter.js";
 

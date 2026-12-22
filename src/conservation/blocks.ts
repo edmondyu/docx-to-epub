@@ -1,10 +1,9 @@
 import JSZip from "jszip";
 import type { Element, Node } from "@xmldom/xmldom";
-import { stripHidden } from "../docx/hidden.js";
-import { openDocx } from "../docx/package.js";
-import { unwrapSdt } from "../docx/sdt.js";
+import { prepareParts } from "../docx/body.js";
+import { openDocx, resolvePath } from "../docx/package.js";
 import { StyleResolver } from "../docx/styles.js";
-import { REMOVED_REVISIONS, W, parseXml, symChar, wAttr, wChild } from "../docx/xml.js";
+import { MC, REMOVED_REVISIONS, W, childElements, isNs, isW, parseXml, symChar, wAttr } from "../docx/xml.js";
 
 // Both sides are read by walks of their own, never through the builder,
 // so a builder bug cannot hide itself by being read back the same way.
@@ -63,12 +62,7 @@ const block = (where: string, tag: string, raw: string): Block | null => {
 
 const isElement = (node: Node): node is Element => node.nodeType === 1;
 
-const childElements = (node: Node): Element[] => Array.from(node.childNodes).filter(isElement);
-
 // ---------------------------------------------------------------- source side
-
-const MC = "http://schemas.openxmlformats.org/markup-compatibility/2006";
-const isW = (element: Element, name: string): boolean => element.namespaceURI === W && element.localName === name;
 
 /**
  * A paragraph's w:t text, as Python's `_docx_blocks` reads it, text boxes anchored in it included.
@@ -80,7 +74,7 @@ function paragraphText(p: Element, refs: string[]): string {
   const walk = (element: Element): void => {
     for (const child of childElements(element)) {
       if (child.namespaceURI === W && REMOVED_REVISIONS.has(child.localName!)) continue;
-      if (child.namespaceURI === MC && child.localName === "Fallback") continue;
+      if (isNs(child, MC, "Fallback")) continue;
       // A ruby annotation is a reading aid, which the EPUB side skips as <rt>.
       if (isW(child, "rt")) continue;
       if (isW(child, "t")) text += child.textContent ?? "";
@@ -97,7 +91,7 @@ function paragraphText(p: Element, refs: string[]): string {
 const outermostParagraphs = (root: Element): Element[] =>
   Array.from(root.getElementsByTagNameNS(W, "p")).filter((p) => {
     for (let parent = p.parentNode; parent && parent !== root; parent = parent.parentNode) {
-      if (isElement(parent) && isW(parent, "p")) return false;
+      if (isW(parent, "p")) return false;
     }
     return true;
   });
@@ -109,16 +103,8 @@ const outermostParagraphs = (root: Element): Element[] =>
  * in the order of their first reference, as the EPUB lists them.
  */
 export async function docxBlocks(docx: Uint8Array): Promise<Blocks> {
-  const pkg = await openDocx(docx);
-  const styles = new StyleResolver(pkg.styles);
-  const body = wChild(pkg.document.documentElement, "body");
-  if (!body) throw new Error("Not a Word document: the body is missing");
-  const noteRoot = pkg.footnotes?.documentElement ?? null;
-  for (const root of [body, noteRoot]) {
-    if (!root) continue;
-    unwrapSdt(root);
-    stripHidden(root, styles);
-  }
+  const pkg = await openDocx(docx, { media: false });
+  const { body, noteRoot } = prepareParts(pkg, new StyleResolver(pkg.styles));
 
   const blocks: Block[] = [];
   const refs: string[] = [];
@@ -177,6 +163,14 @@ const isNote = (element: Element): boolean =>
     ["footnote", "endnote", "rearnote", "doc-footnote", "doc-endnote"].includes(type),
   );
 
+/** Whether a block-level element lies anywhere below `element`. */
+function hasBlockDescendant(element: Element): boolean {
+  for (const child of childElements(element)) {
+    if (BLOCK_TAGS.has(child.localName!) || hasBlockDescendant(child)) return true;
+  }
+  return false;
+}
+
 /** Reads one spine document, with its notes as a stream of their own. */
 class PageWalker {
   readonly body: Block[] = [];
@@ -224,8 +218,7 @@ class PageWalker {
     }
     const out = inNote ? this.notes : this.body;
     const tag = element.localName!;
-    const nested = Array.from(element.getElementsByTagName("*")).some((e) => BLOCK_TAGS.has(e.localName!));
-    if (BLOCK_TAGS.has(tag) && !nested) {
+    if (BLOCK_TAGS.has(tag) && !hasBlockDescendant(element)) {
       const b = block(this.where, tag, this.textOf(element, inNote));
       if (b) out.push(b);
       return;
@@ -239,9 +232,6 @@ class PageWalker {
     }
   }
 }
-
-const resolvePath = (base: string, href: string): string =>
-  decodeURIComponent(new URL(href, `file:///${base}`).pathname.slice(1));
 
 /** The spine's XHTML documents, leaving out the nav document and the cover page. */
 async function spineDocuments(zip: JSZip): Promise<{ path: string; root: Element }[]> {

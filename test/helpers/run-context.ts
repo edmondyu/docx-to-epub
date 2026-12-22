@@ -1,7 +1,7 @@
 import { openDocx } from "../../src/docx/package.js";
 import { StyleResolver } from "../../src/docx/styles.js";
 import { wChild } from "../../src/docx/xml.js";
-import { bodyParagraphs } from "../../src/analyze.js";
+import { bodyParagraphs } from "../../src/docx/body.js";
 import type { RunContext } from "../../src/types.js";
 import { makeDocx, type DocSpec } from "./make-docx.js";
 

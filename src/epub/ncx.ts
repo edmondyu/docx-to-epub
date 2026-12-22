@@ -1,4 +1,4 @@
-import { escapeHtml } from "../build/runs.js";
+import { escapeHtml } from "../text/html.js";
 import type { TocEntry } from "./nav.js";
 
 /** The EPUB 2 table of contents, mirroring the nav. */

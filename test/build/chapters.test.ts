@@ -4,6 +4,7 @@ import { buildChapters } from "../../src/build/chapters.js";
 import { analyze } from "../../src/analyze.js";
 import { openDocx } from "../../src/docx/package.js";
 import { chapterXhtml } from "../../src/epub/chapter.js";
+import { buildBook } from "../helpers/book.js";
 import { makeDocx, type DocSpec, type ParaSpec } from "../helpers/make-docx.js";
 import type { ChaptersResult, StructureLabel } from "../../src/types.js";
 
@@ -16,17 +17,7 @@ interface Opts {
   structure?: StructureLabel[];
 }
 
-async function chapters(spec: DocSpec | ParaSpec[], opts: Opts = {}): Promise<ChaptersResult> {
-  const doc = Array.isArray(spec) ? { paragraphs: spec } : spec;
-  const pkg = await openDocx(await makeDocx(doc));
-  const splitLevel = opts.splitLevel ?? 1;
-  return buildChapters(pkg, {
-    bookTitle: "測試書",
-    splitLevel,
-    navLevel: opts.navLevel ?? splitLevel,
-    structure: opts.structure,
-  });
-}
+const chapters = (spec: DocSpec | ParaSpec[], opts: Opts = {}): Promise<ChaptersResult> => buildBook(spec, opts);
 
 const codes = (result: ChaptersResult): string[] => result.review.map((item) => item.code);
 

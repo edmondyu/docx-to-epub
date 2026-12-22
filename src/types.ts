@@ -11,7 +11,7 @@ export interface DocxPackage {
   endnotes: Document | null;
   /** Main document relationships: id to zip path, or to the URL when external. */
   rels: Map<string, string>;
-  /** Images of the main document, keyed by zip path. */
+  /** Images of the main document, keyed by zip path; empty when opened without media. */
   media: Map<string, Uint8Array>;
 }
 

@@ -1,5 +1,4 @@
 import type { Element } from "@xmldom/xmldom";
-import { pushItem } from "../report.js";
 import { STRUCTURE_ROLES } from "../types.js";
 import type { DocxPackage, ReportItem, StructureLabel } from "../types.js";
 import { paragraphImages } from "./images.js";
@@ -35,7 +34,7 @@ export function structureLabels(
       labels.set(index, role);
       continue;
     }
-    pushItem(review, {
+    review.push({
       level: "yellow",
       code: "structure-label-ignored",
       message: "有章節結構標記無法套用，已略去",

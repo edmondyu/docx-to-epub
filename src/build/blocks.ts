@@ -1,8 +1,8 @@
 import type { Element } from "@xmldom/xmldom";
 import { wAttr, wChild } from "../docx/xml.js";
-import type { RunContext } from "../types.js";
+import type { Marker, RunContext } from "../types.js";
 import type { ListBuilder } from "./lists.js";
-import { parseMarker, validGuideClasses } from "./markers.js";
+import { guideClasses, parseMarker } from "./markers.js";
 import { paragraphText, runsHtml } from "./runs.js";
 
 export function paraAlign(p: Element): "align-center" | "align-right" | null {
@@ -84,16 +84,13 @@ function stripMarker(html: string, marker: RegExp): string {
   return out.replace(at, "");
 }
 
-function guideClasses(classes: string[], ctx: RunContext): string[] {
-  const { kept, dropped } = validGuideClasses(classes);
-  for (const name of dropped) ctx.droppedClasses.add(name);
-  return kept;
+export interface ParagraphOptions {
+  /** The paragraph's trimmed text and its marker, when the caller has read them already. */
+  text?: string;
+  marker?: Marker | null;
+  /** Leaves the class off the <p>, the classes still checked. */
+  bare?: boolean;
 }
-
-const paragraph = (classes: (string | null)[], inner: string): string => {
-  const cls = classes.filter(Boolean).join(" ");
-  return cls ? `<p class="${cls}">${inner}</p>` : `<p>${inner}</p>`;
-};
 
 /**
  * An ordinary paragraph, given the class of the block it sits in.
@@ -101,16 +98,20 @@ const paragraph = (classes: (string | null)[], inner: string): string => {
  * other than [gap], are the caller's to handle.
  * Returns "" for a paragraph with no visible text, even one with breaks or note references.
  */
-export function paragraphHtml(p: Element, ctx: RunContext, block?: string | null): string {
-  const text = paragraphText(p).trim();
+export function paragraphHtml(p: Element, ctx: RunContext, block?: string | null, opts: ParagraphOptions = {}): string {
+  const text = opts.text ?? paragraphText(p).trim();
   // Checked before rendering, so a note referenced by a skipped paragraph takes no number.
   if (!text) return "";
+  const paragraph = (classes: (string | null)[], inner: string): string => {
+    const cls = opts.bare ? "" : classes.filter(Boolean).join(" ");
+    return cls ? `<p class="${cls}">${inner}</p>` : `<p>${inner}</p>`;
+  };
   let inner = runsHtml(p, ctx);
   const align = paraAlign(p);
   if (block === "poem") return paragraph(["poem", align], inner);
 
   // [gap] followed by text is no marker, unlike the Python, which would delete that text.
-  const { marker } = parseMarker(text);
+  const marker = opts.marker === undefined ? parseMarker(text).marker : opts.marker;
   if (marker?.kind === "line" && marker.line === "gap") {
     const classes = guideClasses(marker.classes ?? [], ctx);
     return paragraph(classes.length ? classes : ["height-2em"], "&#160;");

@@ -1,5 +1,6 @@
 import type { Element } from "@xmldom/xmldom";
-import { REMOVED_REVISIONS, W, isOn, symChar, wAttr, wChild } from "../docx/xml.js";
+import { REMOVED_REVISIONS, W, isLineBreak, isOn, leafText, symChar, wAttr, wChild } from "../docx/xml.js";
+import { escapeHtml } from "../text/html.js";
 import { panguBoundary, panguSpace } from "../text/pangu.js";
 import type { FontClass, RunContext } from "../types.js";
 
@@ -18,30 +19,32 @@ interface Inline {
 }
 
 /** The text and reference elements of a paragraph, in document order. */
-function* inlineContent(element: Element, rPr: Element | null = null): Generator<Inline> {
-  for (const child of Array.from(element.childNodes)) {
+function* inlineContent(root: Element): Generator<Inline> {
+  // One frame per open element: the next child to visit, and the properties of the run around it.
+  const frames: { next: Element["firstChild"]; rPr: Element | null }[] = [{ next: root.firstChild, rPr: null }];
+  while (frames.length) {
+    const frame = frames.at(-1)!;
+    const child = frame.next;
+    if (!child) {
+      frames.pop();
+      continue;
+    }
+    frame.next = child.nextSibling;
     if (child.nodeType !== 1) continue;
     const node = child as Element;
     const name = node.namespaceURI === W ? node.localName! : "";
     if (SKIPPED.has(name)) continue;
-    if (LEAVES.has(name)) yield { node, rPr };
-    else yield* inlineContent(node, name === "r" ? wChild(node, "rPr") : rPr);
+    if (LEAVES.has(name)) yield { node, rPr: frame.rPr };
+    else frames.push({ next: node.firstChild, rPr: name === "r" ? wChild(node, "rPr") : frame.rPr });
   }
 }
-
-// Unlike the Python, a page or column break is a split signal, not a line break.
-const isLineBreak = (node: Element): boolean =>
-  node.localName === "cr" ||
-  (node.localName === "br" && !["page", "column"].includes(wAttr(node, "type") ?? ""));
 
 /** The visible text of a paragraph, for matching markers. */
 export function paragraphText(p: Element): string {
   let text = "";
   for (const { node } of inlineContent(p)) {
-    if (node.localName === "t") text += node.textContent ?? "";
-    else if (node.localName === "tab") text += "\t";
-    else if (node.localName === "noBreakHyphen") text += "\u2011";
-    else if (node.localName === "sym") text += symChar(node) ?? "";
+    const leaf = leafText(node);
+    if (leaf !== null) text += leaf;
     // The annotation is not part of the text a marker or title is read from.
     else if (node.localName === "ruby") text += paragraphText(wChild(node, "rubyBase") ?? node);
     else if (isLineBreak(node)) text += "\n";
@@ -76,22 +79,6 @@ export function dominantFontClass(paragraphs: Element[]): FontClass {
   }
   return [...tally].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "m";
 }
-
-const ESCAPES: Record<string, string> = {
-  "&": "&amp;",
-  "<": "&lt;",
-  ">": "&gt;",
-  "\"": "&quot;",
-  "'": "&apos;",
-};
-
-export const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, (c) => ESCAPES[c]!);
-
-const UNESCAPES = new Map(Object.entries(ESCAPES).map(([c, entity]) => [entity, c]));
-
-/** The inverse of escapeHtml, for text read back out of built markup. */
-export const unescapeHtml = (html: string): string =>
-  html.replace(/&(?:amp|lt|gt|quot|apos);/g, (entity) => UNESCAPES.get(entity)!);
 
 // Emphasis is what the run sets itself: a style's bold, as on headings, is the style sheet's job.
 export function runToggle(rPr: Element | null, prop: string): boolean {

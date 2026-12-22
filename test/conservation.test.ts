@@ -1,28 +1,19 @@
 import { describe, expect, it } from "vitest";
 import JSZip from "jszip";
-import { buildChapters } from "../src/build/chapters.js";
 import { BLOCK_CLASS } from "../src/build/markers.js";
 import { norm } from "../src/conservation/blocks.js";
 import { SequenceMatcher } from "../src/conservation/compare.js";
-import { openDocx } from "../src/docx/package.js";
-import { writeEpub } from "../src/epub/zip.js";
 import { checkConservation } from "../src/index.js";
 import { autolink } from "../src/text/autolink.js";
 import { normalizeDashes, panguSpace } from "../src/text/pangu.js";
 import { applyHouseTypo } from "../src/text/typo.js";
 import type { Chapter, ConservationResult } from "../src/types.js";
+import { epubOf } from "./helpers/book.js";
 import { makeDocx, type DocSpec, type ParaSpec } from "./helpers/make-docx.js";
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
 
 type Mutate = (chapters: Chapter[]) => void;
-
-async function epubOf(docx: Uint8Array, mutate?: Mutate): Promise<Uint8Array> {
-  const pkg = await openDocx(docx);
-  const { chapters, images } = buildChapters(pkg, { bookTitle: "測試書", splitLevel: 1, navLevel: 1 });
-  mutate?.(chapters);
-  return writeEpub({ meta: { title: "測試書", author: "某人" }, chapters, images, houseAppendix: "" });
-}
 
 async function check(
   spec: DocSpec | ParaSpec[],
@@ -30,7 +21,7 @@ async function check(
   opts?: { minRun?: number },
 ): Promise<ConservationResult> {
   const docx = await makeDocx(Array.isArray(spec) ? { paragraphs: spec } : spec);
-  return checkConservation(docx, await epubOf(docx, mutate), opts);
+  return checkConservation(docx, await epubOf(docx, { mutate }), opts);
 }
 
 const BOOK: ParaSpec[] = [

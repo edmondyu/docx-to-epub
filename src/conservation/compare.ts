@@ -4,6 +4,17 @@ import type { Block } from "./blocks.js";
 type Opcode = [tag: "replace" | "delete" | "insert" | "equal", i1: number, i2: number, j1: number, j2: number];
 type Match = [i: number, j: number, size: number];
 
+/** The first position in the ascending `list` whose value is at least `min`. */
+function lowerBound(list: readonly number[], min: number): number {
+  let [lo, hi] = [0, list.length];
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (list[mid]! < min) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 /** A port of Python's `difflib.SequenceMatcher` with no junk and `autojunk=False`. */
 export class SequenceMatcher {
   private readonly b2j = new Map<string, number[]>();
@@ -25,8 +36,10 @@ export class SequenceMatcher {
     let j2len = new Map<number, number>();
     for (let i = alo; i < ahi; i += 1) {
       const newj2len = new Map<number, number>();
-      for (const j of this.b2j.get(a[i]!) ?? []) {
-        if (j < blo) continue;
+      const js = this.b2j.get(a[i]!) ?? [];
+      // The positions are ascending, so those below blo are skipped by search.
+      for (let at = lowerBound(js, blo); at < js.length; at += 1) {
+        const j = js[at]!;
         if (j >= bhi) break;
         const k = (j2len.get(j - 1) ?? 0) + 1;
         newj2len.set(j, k);
@@ -136,15 +149,21 @@ const where = (file: string | undefined, text: string | undefined): string => {
   return `${file ?? ""}${excerpt ? `「${excerpt}」` : ""}`;
 };
 
-/** The block of `blocks` from `start` on that holds the character at `offset` of their joined text. */
-function blockAt(blocks: Block[], start: number, offset: number): Block | undefined {
-  let at = offset;
-  for (let i = start; i < blocks.length; i += 1) {
-    const length = Array.from(blocks[i]!.n).length;
-    if (at < length) return blocks[i];
-    at -= length;
-  }
-  return undefined;
+/** Where each block's text starts in the joined text of all, in code points, with the total last. */
+function offsets(blocks: Block[]): number[] {
+  const starts = [0];
+  for (const b of blocks) starts.push(starts.at(-1)! + Array.from(b.n).length);
+  return starts;
+}
+
+/**
+ * The block of `blocks` from `start` on that holds the character at `offset` of their joined text,
+ * given their `offsets`.
+ */
+function blockAt(blocks: Block[], starts: number[], start: number, offset: number): Block | undefined {
+  // starts[i + 1] is where block i ends, so the block is the one before the first start past the character.
+  const i = lowerBound(starts, starts[start]! + offset + 1) - 1;
+  return i >= start && i < blocks.length ? blocks[i] : undefined;
 }
 
 /**
@@ -154,6 +173,7 @@ function blockAt(blocks: Block[], start: number, offset: number): Block | undefi
 export function compare(src: Block[], epub: Block[], minRun: number, minAnchor = 2): ConservationFinding[] {
   const a = src.map((b) => b.n);
   const b = epub.map((e) => e.n);
+  const [srcStarts, epubStarts] = [offsets(src), offsets(epub)];
 
   const deleted: ConservationFinding[] = [];
   const added: ConservationFinding[] = [];
@@ -167,10 +187,10 @@ export function compare(src: Block[], epub: Block[], minRun: number, minAnchor =
     for (const [op, x1, x2, y1, y2] of new SequenceMatcher(sa, sb).getOpcodes()) {
       if ((op === "delete" || op === "replace") && x2 - x1 >= minRun) {
         const text = sa.slice(x1, x2).join("");
-        deleted.push({ kind: "text-deleted", text, where: where(file, blockAt(src, i1, x1)?.text) });
+        deleted.push({ kind: "text-deleted", text, where: where(file, blockAt(src, srcStarts, i1, x1)?.text) });
       }
       if ((op === "insert" || op === "replace") && y2 - y1 >= minRun) {
-        const at = blockAt(epub, j1, y1);
+        const at = blockAt(epub, epubStarts, j1, y1);
         added.push({ kind: "text-added", text: sb.slice(y1, y2).join(""), where: where(at?.where, at?.text) });
       }
     }

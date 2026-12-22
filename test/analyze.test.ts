@@ -1,6 +1,7 @@
 import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
-import { analyze, bodyParagraphs } from "../src/analyze.js";
+import { analyze } from "../src/analyze.js";
+import { bodyParagraphs } from "../src/docx/body.js";
 import { stripHidden } from "../src/docx/hidden.js";
 import { openDocx } from "../src/docx/package.js";
 import { unwrapSdt } from "../src/docx/sdt.js";

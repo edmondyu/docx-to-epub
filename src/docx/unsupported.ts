@@ -1,14 +1,9 @@
 import type { Document, Element } from "@xmldom/xmldom";
-import { labelDropped, listFormats, paraNumbering } from "../build/lists.js";
-import { pushItem } from "../report.js";
 import type { ParaInfo, ReportItem } from "../types.js";
-import type { StyleResolver } from "./styles.js";
-import { REMOVED_REVISIONS, W, contentElements, wAttr } from "./xml.js";
+import { labelDropped, levelKey, listFormats, paraNumbering, type ListLevel } from "./numbering.js";
+import { styleHeadingKind, type StyleResolver } from "./styles.js";
+import { A, M, R, REMOVED_REVISIONS, VML, W, contentElements, isNs, isW, wAttr } from "./xml.js";
 
-const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
-const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-const VML = "urn:schemas-microsoft-com:vml";
-const M = "http://schemas.openxmlformats.org/officeDocument/2006/math";
 const DRAWINGML = "http://schemas.openxmlformats.org/drawingml/2006/";
 const PICTURE_URI = `${DRAWINGML}picture`;
 const NOTE_SEPARATORS = new Set(["separator", "continuationSeparator", "continuationNotice"]);
@@ -21,9 +16,6 @@ const OBJECT_KINDS: Record<string, string> = {
   "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup": "group",
   "http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas": "canvas",
 };
-
-const is = (element: Element, ns: string, name: string): boolean =>
-  element.namespaceURI === ns && element.localName === name;
 
 const descendants = (element: Element, ns: string, name: string): Element[] =>
   Array.from(element.getElementsByTagNameNS(ns, name));
@@ -45,7 +37,7 @@ export type Locate = (element: Element) => number | undefined;
 /** The objects of a drawing or VML picture that the build drops: anything but an embedded picture. */
 function droppedObjects(element: Element): string[] {
   const kinds: string[] = [];
-  if (is(element, W, "drawing") || is(element, W, "pict")) {
+  if (isW(element, "drawing") || isW(element, "pict")) {
     // A text box is reported as textbox-present.
     if (!descendants(element, W, "txbxContent").length) {
       for (const data of descendants(element, A, "graphicData")) {
@@ -56,9 +48,9 @@ function droppedObjects(element: Element): string[] {
       if (descendants(element, VML, "textpath").length) kinds.push("WordArt");
     }
   }
-  if (is(element, A, "blip") && !element.getAttributeNS(R, "embed")) kinds.push("linked-picture");
-  if (is(element, VML, "imagedata") && !element.getAttributeNS(R, "id")) kinds.push("linked-picture");
-  if (is(element, W, "altChunk")) kinds.push("altChunk");
+  if (isNs(element, A, "blip") && !element.getAttributeNS(R, "embed")) kinds.push("linked-picture");
+  if (isNs(element, VML, "imagedata") && !element.getAttributeNS(R, "id")) kinds.push("linked-picture");
+  if (isW(element, "altChunk")) kinds.push("altChunk");
   return kinds;
 }
 
@@ -71,16 +63,17 @@ export function unsupportedContent(
   locate: Locate,
 ): ReportItem[] {
   const report: ReportItem[] = [];
-  const red = (code: string, message: string, paragraph: number | undefined, detail?: string): void =>
-    pushItem(report, { level: "red", code, message, paragraph, detail });
+  const red = (code: string, message: string, paragraph: number | undefined, detail?: string): void => {
+    report.push({ level: "red", code, message, paragraph, detail });
+  };
   const symbols = new Map<number | undefined, Set<string>>();
   const math = new Set<number | undefined>();
   const scan = (element: Element, at: number | undefined): void => {
-    if (is(element, W, "sym")) {
+    if (isW(element, "sym")) {
       const set = symbols.get(at) ?? new Set();
       symbols.set(at, set.add(symbolName(element)));
     }
-    if (is(element, M, "oMath")) math.add(at);
+    if (isNs(element, M, "oMath")) math.add(at);
   };
 
   for (const element of liveElements(body)) {
@@ -94,7 +87,7 @@ export function unsupportedContent(
   const referenceAt = (name: string): Map<string, number | undefined> => {
     const refs = new Map<string, number | undefined>();
     for (const ref of liveElements(body)) {
-      if (!is(ref, W, name)) continue;
+      if (!isW(ref, name)) continue;
       const id = wAttr(ref, "id") ?? "";
       if (!refs.has(id)) refs.set(id, locate(ref));
     }
@@ -110,8 +103,8 @@ export function unsupportedContent(
   for (const note of referenced(notes.footnotes, "footnote", footnoteRefs)) {
     const at = footnoteRefs.get(wAttr(note, "id") ?? "");
     const live = [...liveElements(note)];
-    if (live.some((e) => is(e, W, "tbl"))) red("object-unsupported", "腳註內有表格，請改成文字", at, "footnote-table");
-    const pictures = live.some((e) => ["drawing", "pict", "object"].some((name) => is(e, W, name)));
+    if (live.some((e) => isW(e, "tbl"))) red("object-unsupported", "腳註內有表格，請改成文字", at, "footnote-table");
+    const pictures = live.some((e) => ["drawing", "pict", "object"].some((name) => isW(e, name)));
     if (pictures) red("object-unsupported", "腳註內有圖片，請移到正文", at, "footnote-picture");
     for (const element of live) scan(element, at);
   }
@@ -125,7 +118,7 @@ export function unsupportedContent(
 
   for (const at of math) red("equation-present", "Word 內有方程式，第一版不支援，請改成圖片", at);
   for (const [at, names] of symbols) {
-    pushItem(report, {
+    report.push({
       level: "yellow",
       code: "symbol-font-char",
       message: "Word 內有符號字型字元，請確認 EPUB 顯示正確",
@@ -150,21 +143,21 @@ export function droppedNumbering(
   numbering: Document | null,
 ): ReportItem[] {
   const formats = listFormats(numbering);
-  const found = new Map<string, { paragraph: number; heading: boolean; count: number }>();
+  const found = new Map<string, { paragraph: number; heading: boolean; def: ListLevel | undefined; count: number }>();
   elements.forEach((p, i) => {
     const para = paragraphs[i]!;
     const level = paraNumbering(p, styles);
     if (!level || para.inTable) return;
-    const heading = para.headingLevel > 0 || ["Title", "Heading 4"].includes(para.styleName);
-    const def = formats.get(`${level.numId}:${level.ilvl}`);
+    const heading = styleHeadingKind(styles, para.styleId) !== null;
+    const levelId = levelKey(level.numId, level.ilvl);
+    const def = formats.get(levelId);
     if (!heading && !(def && labelDropped(def))) return;
-    const key = `${heading}:${level.numId}:${level.ilvl}`;
-    const entry = found.get(key) ?? { paragraph: para.index, heading, count: 0 };
+    const key = `${heading}:${levelId}`;
+    const entry = found.get(key) ?? { paragraph: para.index, heading, def, count: 0 };
     found.set(key, { ...entry, count: entry.count + 1 });
   });
 
-  return [...found].map(([key, { paragraph, heading, count }]) => {
-    const def = formats.get(key.slice(key.indexOf(":") + 1));
+  return [...found.values()].map(({ paragraph, heading, def, count }) => {
     const shape = def ? `numFmt ${def.format}, lvlText ${safeTemplate(def.text)}` : "numbering.xml 沒有此層";
     return {
       level: "yellow",

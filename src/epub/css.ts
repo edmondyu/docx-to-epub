@@ -5,6 +5,7 @@ import advanceStyle from "./css/base/style-advance.css?raw";
 import resetStyle from "./css/base/style-reset.css?raw";
 import standardStyle from "./css/base/style-standard.css?raw";
 import navStyle from "./css/style-nav.css?raw";
+import { stripTags } from "../text/html.js";
 import type { Chapter, FontClass } from "../types.js";
 
 export const NAV_SHEET = "style-nav.css";
@@ -78,7 +79,7 @@ export function measureColophonColumn(chapters: Chapter[]): number {
   for (const chapter of chapters) {
     for (const [, block] of chapter.html.matchAll(/^<div class="copyright">$(.*?)^<\/div>$/gms)) {
       for (const [, inner] of block!.matchAll(/^<p\b[^>]*>(.*)$/gm)) {
-        const text = inner!.replace(/<[^>]+>/g, "");
+        const text = stripTags(inner!);
         const colon = text.search(/[：:]/);
         if (colon <= 0) continue;
         // CJK and fullwidth count 1, the rest 0.5, plus 1 for the colon.

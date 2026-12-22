@@ -1,4 +1,4 @@
-import { analyze } from "./analyze.js";
+import { analyzePackage } from "./analyze.js";
 import { processCover, processImages } from "./build/assets.js";
 import { buildChapters } from "./build/chapters.js";
 import { checkConservation } from "./conservation/index.js";
@@ -89,8 +89,10 @@ export async function buildWith(input: BuildInput, processor: ImageProcessor): P
   const splitLevel = options.splitLevel ?? 1;
   const meta = fixMeta(input.meta);
 
-  const analysis = await analyze(docx);
-  const built = buildChapters(await openDocx(docx), {
+  // One parse for both: analyze leaves the package through unwrapSdt and stripHidden, which the builder repeats harmlessly.
+  const pkg = await openDocx(docx);
+  const analysis = analyzePackage(pkg);
+  const built = buildChapters(pkg, {
     bookTitle: meta.title,
     splitLevel,
     navLevel: Math.max(options.navLevel ?? splitLevel, splitLevel) as 1 | 2 | 3 | 4,

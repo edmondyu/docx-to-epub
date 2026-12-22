@@ -1,5 +1,6 @@
 import type { Element } from "@xmldom/xmldom";
 import { W, wChild } from "../docx/xml.js";
+import { stripTags } from "../text/html.js";
 import type { ReportItem } from "../types.js";
 import { runToggle } from "./runs.js";
 
@@ -33,8 +34,6 @@ export function wholeParagraphBoldUnderlined(p: Element): boolean {
     .map((t) => wChild(t.parentNode as Element, "rPr"));
   return runs.length > 0 && runs.every((rPr) => runToggle(rPr, "b") && runToggle(rPr, "u"));
 }
-
-const stripTags = (html: string): string => html.replace(/<[^>]+>/g, "");
 
 /** The h1 and h2 headings of a chapter whose content carries an underline. */
 export function underlinedHeadings(html: string): { tag: string; text: string }[] {

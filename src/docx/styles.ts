@@ -22,6 +22,8 @@ export class StyleResolver {
   private readonly styles = new Map<string, Style>();
   private defaultParagraphId = "";
   private readonly defaultRPr: Element | null;
+  /** Style-chain lookups by what they read, as every run of the book asks the same few. */
+  private readonly memo = new Map<string, unknown>();
 
   constructor(styles: Document | null) {
     const rPrDefault = styles?.getElementsByTagNameNS(W, "rPrDefault")[0] ?? null;
@@ -55,17 +57,21 @@ export class StyleResolver {
 
   /** A run property toggle set by the paragraph style or its ancestors, null when none sets it. */
   flag(styleId: string, prop: string): boolean | null {
-    return this.inherited(this.paragraphStyle(styleId), (style) => wToggle(style.rPr, prop));
+    return this.cached(`flag:${styleId}:${prop}`, () =>
+      this.inherited(this.paragraphStyle(styleId), (style) => wToggle(style.rPr, prop)),
+    );
   }
 
   /** As `flag`, for a run's character style, which has no default to fall back on. */
   characterFlag(styleId: string, prop: string): boolean | null {
-    return this.inherited(this.styles.get(styleId), (style) => wToggle(style.rPr, prop));
+    return this.cached(`characterFlag:${styleId}:${prop}`, () =>
+      this.inherited(this.styles.get(styleId), (style) => wToggle(style.rPr, prop)),
+    );
   }
 
   /** A run property toggle of docDefaults. */
   defaultFlag(prop: string): boolean {
-    return wToggle(this.defaultRPr, prop) ?? false;
+    return this.cached(`defaultFlag:${prop}`, () => wToggle(this.defaultRPr, prop) ?? false);
   }
 
   /** The effective run toggle: run, character style, paragraph style, then docDefaults. */
@@ -86,9 +92,11 @@ export class StyleResolver {
     const fromStyle = (style: Style): string | null => read(style.rPr);
     return (
       read(rPr) ??
-      (rStyle === null ? null : this.inherited(this.styles.get(rStyle), fromStyle)) ??
-      this.inherited(this.paragraphStyle(pStyle), fromStyle) ??
-      read(this.defaultRPr)
+      (rStyle === null
+        ? null
+        : this.cached(`characterValue:${rStyle}:${prop}`, () => this.inherited(this.styles.get(rStyle), fromStyle))) ??
+      this.cached(`value:${pStyle}:${prop}`, () => this.inherited(this.paragraphStyle(pStyle), fromStyle)) ??
+      this.cached(`defaultValue:${prop}`, () => read(this.defaultRPr))
     );
   }
 
@@ -105,6 +113,13 @@ export class StyleResolver {
     return this.styles.get(styleId) ?? this.styles.get(this.defaultParagraphId);
   }
 
+  private cached<T>(key: string, compute: () => T): T {
+    if (this.memo.has(key)) return this.memo.get(key) as T;
+    const value = compute();
+    this.memo.set(key, value);
+    return value;
+  }
+
   private inherited<T>(style: Style | undefined, read: (style: Style) => T | null): T | null {
     for (let depth = 0; style && depth < MAX_DEPTH; depth++) {
       const value = read(style);
@@ -113,4 +128,15 @@ export class StyleResolver {
     }
     return null;
   }
+}
+
+export type HeadingKind = 1 | 2 | 3 | 4 | "title" | null;
+
+/** What a paragraph style makes of a paragraph: a heading level, the book title, or null for neither. */
+export function styleHeadingKind(styles: StyleResolver, styleId: string): HeadingKind {
+  const name = styles.nameOf(styleId);
+  if (name === "Title") return "title";
+  // Headings below level 3 are not in the outline, but the reference build renders Heading 4.
+  if (name === "Heading 4") return 4;
+  return styles.headingLevel(styleId) || null;
 }

@@ -1,5 +1,5 @@
 import styleStandard from "../epub/css/base/style-standard.css?raw";
-import type { BlockName, Marker } from "../types.js";
+import type { BlockName, Marker, RunContext } from "../types.js";
 
 /** The class of the div each block marker opens. */
 export const BLOCK_CLASS: Record<BlockName, string> = {
@@ -61,15 +61,22 @@ export function parseMarker(text: string): { marker: Marker | null; rest: string
   };
 }
 
-let guideClasses: Set<string> | undefined;
+let known: Set<string> | undefined;
 
 /** Splits classes into those style-standard.css defines and those it does not. */
 export function validGuideClasses(classes: string[]): { kept: string[]; dropped: string[] } {
-  guideClasses ??= new Set(
+  known ??= new Set(
     Array.from(styleStandard.matchAll(/\.([A-Za-z][A-Za-z0-9_-]*)\s*[,{]/g), (m) => m[1]!),
   );
   return {
-    kept: classes.filter((name) => guideClasses!.has(name)),
-    dropped: classes.filter((name) => !guideClasses!.has(name)),
+    kept: classes.filter((name) => known!.has(name)),
+    dropped: classes.filter((name) => !known!.has(name)),
   };
+}
+
+/** The classes style-standard.css defines, the others recorded for `guide-class-dropped`. */
+export function guideClasses(classes: string[], ctx: Pick<RunContext, "droppedClasses">): string[] {
+  const { kept, dropped } = validGuideClasses(classes);
+  for (const name of dropped) ctx.droppedClasses.add(name);
+  return kept;
 }

@@ -1,7 +1,12 @@
 import { DOMParser, onErrorStopParsing } from "@xmldom/xmldom";
-import type { Document, Element } from "@xmldom/xmldom";
+import type { Document, Element, Node } from "@xmldom/xmldom";
 
 export const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+export const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
+export const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+export const M = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+export const MC = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+export const VML = "urn:schemas-microsoft-com:vml";
 
 export function parseXml(source: string): Document {
   // A byte order mark before the XML declaration is a fatal error to xmldom.
@@ -14,17 +19,44 @@ export function parseXml(source: string): Document {
 /** Tracked changes whose content is no longer part of the document. */
 export const REMOVED_REVISIONS: ReadonlySet<string> = new Set(["del", "moveFrom"]);
 
+/** Whether the node is the element `name` in namespace `ns`. */
+export const isNs = (node: Node | null | undefined, ns: string, name: string): boolean =>
+  (node as Element | null | undefined)?.namespaceURI === ns && (node as Element).localName === name;
+
+/** Whether the node is the element `name` in the w namespace. */
+export const isW = (node: Node | null | undefined, name: string): boolean => isNs(node, W, name);
+
+/** The direct child elements of a node. */
+export function childElements(parent: Node): Element[] {
+  const elements: Element[] = [];
+  for (let node = parent.firstChild; node; node = node.nextSibling) {
+    if (node.nodeType === 1) elements.push(node as Element);
+  }
+  return elements;
+}
+
 /** The first direct child element named `name` in the w namespace. */
 export function wChild(parent: Element | null, name: string): Element | null {
-  const child = Array.from(parent?.childNodes ?? []).find(
-    (node) => node.nodeType === 1 && (node as Element).namespaceURI === W && (node as Element).localName === name,
-  );
-  return (child as Element | undefined) ?? null;
+  for (let node = parent?.firstChild ?? null; node; node = node.nextSibling) {
+    if (isW(node, name)) return node as Element;
+  }
+  return null;
 }
 
 export function wAttr(element: Element | null, name: string): string | null {
   return element?.getAttributeNodeNS(W, name)?.value ?? null;
 }
+
+/** The nearest ancestor of a node that is the w element `name`. */
+export function ancestor(node: Node, name: string): Element | null {
+  for (let parent = node.parentNode; parent; parent = parent.parentNode) {
+    if (isW(parent, name)) return parent as Element;
+  }
+  return null;
+}
+
+/** A paragraph's w:pStyle, "" when it sets none. */
+export const paraStyleId = (p: Element): string => wAttr(wChild(wChild(p, "pPr"), "pStyle"), "val") ?? "";
 
 /** Whether an on/off element such as w:vanish is switched on. */
 export function isOn(element: Element): boolean {
@@ -53,20 +85,47 @@ export function symChar(sym: Element): string | null {
   return String.fromCodePoint(code);
 }
 
-const MC = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+/** The text of a run leaf such as w:t or w:tab, null for a break or any other node. */
+export function leafText(node: Node): string | null {
+  if ((node as Element).namespaceURI !== W) return null;
+  const element = node as Element;
+  switch (element.localName) {
+    case "t":
+      return element.textContent ?? "";
+    case "tab":
+      return "\t";
+    case "noBreakHyphen":
+      return "\u2011";
+    case "sym":
+      return symChar(element) ?? "";
+    default:
+      return null;
+  }
+}
+
+export const isPageBreak = (node: Node): boolean => isW(node, "br") && wAttr(node as Element, "type") === "page";
+
+// Unlike the Python, a page or column break is a split signal, not a line break.
+export const isLineBreak = (node: Node): boolean =>
+  isW(node, "cr") || (isW(node, "br") && !["page", "column"].includes(wAttr(node as Element, "type") ?? ""));
+
+/** The descendant elements of `root` in document order, leaving out each that `skip` accepts with all inside it. */
+export function* descendantElements(root: Element, skip?: (element: Element) => boolean): Generator<Element> {
+  let node = root.firstChild;
+  while (node) {
+    const element = node.nodeType === 1 && !skip?.(node as Element) ? (node as Element) : null;
+    if (element) yield element;
+    // Into the element's children, else on to the next sibling of it or of an ancestor below root.
+    let next = element?.firstChild ?? null;
+    for (let up: Node | null = node; !next && up && up !== root; up = up.parentNode) next = up.nextSibling;
+    node = next;
+  }
+}
 
 /**
  * The descendant elements of a paragraph's own content, in document order.
  * Leaves out the fallback of alternate content, which repeats its choice,
  * and text boxes, which are not supported.
  */
-export function* contentElements(root: Element): Generator<Element> {
-  for (const child of Array.from(root.childNodes)) {
-    if (child.nodeType !== 1) continue;
-    const element = child as Element;
-    if (element.namespaceURI === MC && element.localName === "Fallback") continue;
-    if (element.namespaceURI === W && element.localName === "txbxContent") continue;
-    yield element;
-    yield* contentElements(element);
-  }
-}
+export const contentElements = (root: Element): Generator<Element> =>
+  descendantElements(root, (element) => isNs(element, MC, "Fallback") || isW(element, "txbxContent"));

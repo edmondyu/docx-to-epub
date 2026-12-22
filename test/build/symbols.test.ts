@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { buildChapters } from "../../src/build/chapters.js";
 import { paragraphText, runsHtml } from "../../src/build/runs.js";
-import { openDocx } from "../../src/docx/package.js";
-import { writeEpub } from "../../src/epub/zip.js";
 import { checkConservation } from "../../src/index.js";
+import { epubOf } from "../helpers/book.js";
 import { load } from "../helpers/run-context.js";
 import { makeDocx } from "../helpers/make-docx.js";
 
@@ -16,9 +14,7 @@ async function paragraph(raw: string) {
 
 async function conservation(raw: string) {
   const docx = await makeDocx({ paragraphs: [{ runs: "第一章", style: "Heading1" }, { runs: "一段夠長的正文在這裡", raw }] });
-  const { chapters, images } = buildChapters(await openDocx(docx), { bookTitle: "書", splitLevel: 1, navLevel: 1 });
-  const epub = await writeEpub({ meta: { title: "書", author: "某" }, chapters, images, houseAppendix: "" });
-  return checkConservation(docx, epub);
+  return checkConservation(docx, await epubOf(docx, { title: "書", author: "某" }));
 }
 
 describe("w:sym", () => {

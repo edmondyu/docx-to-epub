@@ -1,4 +1,4 @@
-import { escapeHtml } from "../build/runs.js";
+import { escapeHtml } from "../text/html.js";
 import type { Chapter } from "../types.js";
 import { CHAPTER_SHEETS } from "./css.js";
 

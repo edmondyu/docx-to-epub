@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Element } from "@xmldom/xmldom";
-import { ListBuilder, listFormats, paraListInfo } from "../../src/build/lists.js";
+import { ListBuilder, paraListInfo } from "../../src/build/lists.js";
+import { listFormats } from "../../src/docx/numbering.js";
 import { runsHtml } from "../../src/build/runs.js";
 import { parseXml } from "../../src/docx/xml.js";
 import { load } from "../helpers/run-context.js";

@@ -1,20 +1,27 @@
 import type { Element } from "@xmldom/xmldom";
-import { ancestor, bodyParagraphs } from "../analyze.js";
-import { stripHidden } from "../docx/hidden.js";
-import { unwrapSdt } from "../docx/sdt.js";
-import { StyleResolver } from "../docx/styles.js";
-import { W, contentElements, wAttr, wChild } from "../docx/xml.js";
-import { pushItem } from "../report.js";
+import { bodyParagraphs, prepareParts } from "../docx/body.js";
+import { listFormats, type ListLevel } from "../docx/numbering.js";
+import { StyleResolver, styleHeadingKind, type HeadingKind } from "../docx/styles.js";
+import { ancestor, contentElements, isPageBreak, isW, paraStyleId } from "../docx/xml.js";
 import { panguSpace } from "../text/pangu.js";
-import type { ChaptersResult, DocxPackage, PanguOptions, ReportItem, RunContext, StructureLabel } from "../types.js";
+import { escapeHtml } from "../text/html.js";
+import type {
+  ChaptersResult,
+  DocxPackage,
+  Marker,
+  PanguOptions,
+  ReportItem,
+  RunContext,
+  StructureLabel,
+} from "../types.js";
 import { BlockWrapper, paraAlign, paragraphHtml, shadingBox } from "./blocks.js";
 import { Footnotes, loadFootnotes, type NoteUse } from "./footnotes.js";
-import { ImageStore, imageHtml, paragraphImages } from "./images.js";
-import { ListBuilder, listFormats, paraListInfo, type ListItemInfo, type ListLevel } from "./lists.js";
-import { BLOCK_CLASS, parseMarker, validGuideClasses } from "./markers.js";
+import { ImageStore, imageHtml, paragraphImages, type ParagraphImage } from "./images.js";
+import { ListBuilder, paraListInfo, type ListItemInfo } from "./lists.js";
+import { BLOCK_CLASS, guideClasses, parseMarker } from "./markers.js";
 import { classifyPages, hideDividerHeadings, hideLastHeading, type Page } from "./pages.js";
 import { reviewItem, underlinedHeadings, wholeParagraphBoldUnderlined } from "./review.js";
-import { dominantFontClass, escapeHtml, paragraphText, runsHtml } from "./runs.js";
+import { dominantFontClass, paragraphText, runsHtml } from "./runs.js";
 import { structureLabels } from "./structure.js";
 
 export interface ChaptersOptions {
@@ -33,26 +40,18 @@ const titleText = (text: string): string => text.replace(/\s*\n\s*/g, "");
 
 export function hasPageBreak(p: Element): boolean {
   for (const element of contentElements(p)) {
-    if (element.namespaceURI === W && element.localName === "br" && wAttr(element, "type") === "page") return true;
+    if (isPageBreak(element)) return true;
   }
   return false;
 }
 
-const headingHtml = (tag: string, inner: string, align: string | null): string =>
-  align ? `<${tag} class="${align}">${inner}</${tag}>` : `<${tag}>${inner}</${tag}>`;
+const headingHtml = (tag: string, inner: string, cls: string | null, id?: string): string =>
+  `<${tag}${id ? ` id="${id}"` : ""}${cls ? ` class="${cls}"` : ""}>${inner}</${tag}>`;
 
 /** Splits the body into chapters at its headings, with footnotes, images and the review list. */
 export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): ChaptersResult {
   const styles = new StyleResolver(pkg.styles);
-  const body = wChild(pkg.document.documentElement, "body");
-  if (!body) throw new Error("Not a Word document: the body is missing");
-  const noteRoot = pkg.footnotes?.documentElement ?? null;
-  // Both are idempotent, so a package analyze already stripped is unchanged.
-  for (const root of [body, noteRoot]) {
-    if (!root) continue;
-    unwrapSdt(root);
-    stripHidden(root, styles);
-  }
+  const { body, noteRoot } = prepareParts(pkg, styles);
 
   const elements = bodyParagraphs(body);
   const inTable = elements.map((p) => ancestor(p, "tbl") !== null);
@@ -79,7 +78,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
 
   if (!pages.some((page) => page.nav)) {
     Object.assign(pages[0]!, { title: opts.bookTitle, untitled: false, nav: true, isFrontMatter: false });
-    pushItem(review, {
+    review.push({
       level: "yellow",
       code: "no-headings",
       message: "Word 內沒有章節標題，全書只有一章，可用 AI 判斷章節",
@@ -94,7 +93,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     }
   }
   if (ctx.colours.size) {
-    pushItem(review, {
+    review.push({
       level: "yellow",
       code: "inline-colour-dropped",
       message: "Word 內的文字顏色不會輸出，請確認",
@@ -102,7 +101,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     });
   }
   if (ctx.droppedClasses.size) {
-    pushItem(review, {
+    review.push({
       level: "yellow",
       code: "guide-class-dropped",
       message: "[u:] 或 [gap:] 標記內有製作指引沒有的 class，已略去",
@@ -118,8 +117,6 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     dominantFont: ctx.dominantFont,
   };
 }
-
-type HeadingKind = 1 | 2 | 3 | 4 | "title" | null;
 
 class ChapterBuilder {
   readonly images = new ImageStore();
@@ -154,11 +151,10 @@ class ChapterBuilder {
   }
 
   paragraph(p: Element, index: number, label: StructureLabel["role"] | undefined): void {
-    const styleId = wAttr(wChild(wChild(p, "pPr"), "pStyle"), "val") ?? "";
-    const styleName = this.ctx.styles.nameOf(styleId);
-    const kind = this.headingKind(styleId, styleName, label);
+    const styleId = paraStyleId(p);
+    const kind = this.headingKind(styleId, label);
     const text = paragraphText(p).trim();
-    const { marker } = parseMarker(text);
+    const { marker, rest } = parseMarker(text);
     const found = paragraphImages(p, this.pkg);
     // Unlike the Python, which takes a heading's text for its picture's alt, the heading stays one, the picture after it.
     // A marker keeps the picture on the plain path, where the marker's own branch cannot drop it.
@@ -197,7 +193,7 @@ class ChapterBuilder {
     }
 
     if (images.length) {
-      this.addImages(p, images, index, text);
+      this.addImages(p, images, index, text, marker, rest);
       return;
     }
     if (marker?.kind === "line" && marker.line === "keepimg") {
@@ -236,34 +232,37 @@ class ChapterBuilder {
       this.cur = this.newPage(text, kind, true);
       this.cur.parts.push(...this.pending.splice(0));
       this.footnotes.attach(this.pendingNotes.splice(0));
-      this.cur.parts.push(headingHtml(`h${kind}`, runsHtml(p, this.ctx) || escapeHtml(text), align));
-      this.cur.parts.push(...this.imageParts(headingImages, index, [], ""));
+      // Rendered only now, so its note references land in the chapter it opens.
+      this.cur.parts.push(
+        headingHtml(`h${kind}`, this.headingInner(p, text), align),
+        ...this.headingPictures(headingImages, index),
+      );
       return;
     }
     if (typeof kind === "number") {
       this.closeBlock();
       const page = this.ensurePage();
-      let html = headingHtml(`h${kind}`, runsHtml(p, this.ctx) || escapeHtml(text), align);
+      const inner = this.headingInner(p, text);
+      let id: string | undefined;
       if (this.opts.splitLevel < kind && kind <= this.opts.navLevel) {
-        const id = `nav${this.nextAnchor++}`;
-        html = html.replace(/^<h(\d)/, `<h$1 id="${id}"`);
+        id = `nav${this.nextAnchor++}`;
         page.subnav.push({ id, title: this.navTitle(text), level: kind });
       }
-      page.parts.push(html, ...this.imageParts(headingImages, index, [], ""));
+      page.parts.push(headingHtml(`h${kind}`, inner, align, id), ...this.headingPictures(headingImages, index));
       return;
     }
     if (kind === "title") {
       this.closeBlock();
       this.ensurePage().parts.push(
-        `<h1 class="title">${runsHtml(p, this.ctx) || escapeHtml(text)}</h1>`,
-        ...this.imageParts(headingImages, index, [], ""),
+        headingHtml("h1", this.headingInner(p, text), "title"),
+        ...this.headingPictures(headingImages, index),
       );
       return;
     }
 
-    this.push(this.wrapper.enter(styleName, shadingBox(p)));
+    this.push(this.wrapper.enter(this.ctx.styles.nameOf(styleId), shadingBox(p)));
     const mark = this.footnotes.mark;
-    const html = paragraphHtml(p, this.ctx, this.wrapper.current);
+    const html = paragraphHtml(p, this.ctx, this.wrapper.current, { text, marker });
     if (!html) return;
     if (this.kickNext) {
       this.addPending(html, mark);
@@ -273,10 +272,7 @@ class ChapterBuilder {
 
   /** Ends the document, returning its pages. */
   finish(): Page[] {
-    this.closeLists();
-    this.closeBlock();
-    this.flushPending();
-    this.endChapter();
+    this.endPage();
     if (!this.pages.length) this.pages.push({ ...this.newPage("", 1, false), parts: ["<p></p>"] });
     return this.pages;
   }
@@ -285,12 +281,19 @@ class ChapterBuilder {
     this.push(this.lists.close());
   }
 
-  private headingKind(styleId: string, styleName: string, label: StructureLabel["role"] | undefined): HeadingKind {
+  private headingKind(styleId: string, label: StructureLabel["role"] | undefined): HeadingKind {
     if (label) return label === "body" ? null : (Number(label[1]) as 1 | 2 | 3);
-    if (styleName === "Title") return "title";
-    // Headings below level 3 are not in the outline, but the reference build renders Heading 4.
-    if (styleName === "Heading 4") return 4;
-    return this.ctx.styles.headingLevel(styleId) || null;
+    return styleHeadingKind(this.ctx.styles, styleId);
+  }
+
+  /** A heading's inner markup, its plain text when the runs render to nothing. */
+  private headingInner(p: Element, text: string): string {
+    return runsHtml(p, this.ctx) || escapeHtml(text);
+  }
+
+  /** The pictures of a heading paragraph, after the heading. */
+  private headingPictures(images: ParagraphImage[], index: number): string[] {
+    return this.imageParts(images, index, [], "");
   }
 
   /** The current chapter's title for the report, none for a page without a heading. */
@@ -318,31 +321,35 @@ class ChapterBuilder {
     page.parts.push(this.lists.push(item.level, item.ordered, inner));
   }
 
-  private addImages(p: Element, images: ReturnType<typeof paragraphImages>, index: number, text: string): void {
-    const { marker, rest } = parseMarker(text);
+  private addImages(
+    p: Element,
+    images: ParagraphImage[],
+    index: number,
+    text: string,
+    marker: Marker | null,
+    rest: string,
+  ): void {
     const utility = marker?.kind === "prefix" && marker.prefix === "u";
-    const { kept: classes, dropped } = validGuideClasses(utility ? (marker.classes ?? []) : []);
-    for (const name of dropped) this.ctx.droppedClasses.add(name);
+    const classes = guideClasses(utility ? (marker.classes ?? []) : [], this.ctx);
     const buffer = this.keepNext ? this.pendingKeep : this.pending;
     this.keepNext = false;
     // The paragraph's text is the alt, as in the Python, else Word's own alt text.
     buffer.push(...this.imageParts(images, index, classes, utility ? rest : text));
     // Unlike the Python, which keeps it only as the alt, the text also stays visible after the picture.
     const mark = this.footnotes.mark;
-    let html = paragraphHtml(p, this.ctx, this.wrapper.current);
     // [u:] classes size the picture, not the text.
-    if (utility) html = html.replace(/^<p class="[^"]*">/, "<p>");
+    const html = paragraphHtml(p, this.ctx, this.wrapper.current, { text, marker, bare: utility });
     if (!html) return;
     if (buffer === this.pending) this.addPending(html, mark);
     else buffer.push(html);
   }
 
   /** The pictures' markup, each missing file reported red; `alt` falls back to Word's own alt text. */
-  private imageParts(images: ReturnType<typeof paragraphImages>, index: number, classes: string[], alt: string): string[] {
+  private imageParts(images: ParagraphImage[], index: number, classes: string[], alt: string): string[] {
     const parts: string[] = [];
     for (const { relId, path, data, description } of images) {
       if (!data || path === undefined) {
-        pushItem(this.review, {
+        this.review.push({
           level: "red",
           code: "image-missing",
           message: "Word 內的圖片檔案不見了，請重新插入圖片",
@@ -368,11 +375,11 @@ class ChapterBuilder {
    * Paragraphs holding only breaks stay skipped.
    */
   private noteOnly(p: Element, index: number): void {
-    const hasRef = [...contentElements(p)].some((e) => e.namespaceURI === W && e.localName === "footnoteReference");
+    const hasRef = [...contentElements(p)].some((e) => isW(e, "footnoteReference"));
     const inner = hasRef ? runsHtml(p, this.ctx) : "";
     if (!inner) return;
     this.ensurePage().parts.push(`<p>${inner}</p>`);
-    pushItem(this.review, {
+    this.review.push({
       level: "yellow",
       code: "footnote-only-paragraph",
       message: "段落只有註腳編號，沒有正文，請確認",
@@ -397,7 +404,7 @@ class ChapterBuilder {
   }
 
   private unbalanced(detail: string): void {
-    pushItem(this.review, {
+    this.review.push({
       level: "yellow",
       code: "marker-unbalanced",
       message: "區塊標記沒有成對，請確認",

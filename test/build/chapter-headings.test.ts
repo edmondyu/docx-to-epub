@@ -1,15 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { buildChapters } from "../../src/build/chapters.js";
-import { openDocx } from "../../src/docx/package.js";
 import type { ChaptersResult, StructureLabel } from "../../src/types.js";
-import { makeDocx, type DocSpec } from "../helpers/make-docx.js";
+import { buildBook } from "../helpers/book.js";
+import type { DocSpec } from "../helpers/make-docx.js";
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 7, 8, 9]);
 
-async function chapters(spec: DocSpec, structure?: StructureLabel[]): Promise<ChaptersResult> {
-  const pkg = await openDocx(await makeDocx(spec));
-  return buildChapters(pkg, { bookTitle: "測試書", splitLevel: 1, navLevel: 2, structure });
-}
+const chapters = (spec: DocSpec, structure?: StructureLabel[]): Promise<ChaptersResult> =>
+  buildBook(spec, { navLevel: 2, structure });
 
 describe("a heading paragraph holding a picture", () => {
   // Unlike the Python, which takes the heading for the picture's alt and starts no chapter.

@@ -1,41 +1,39 @@
 import type { Element, Node } from "@xmldom/xmldom";
+import { bodyParagraphs, docxBody } from "./docx/body.js";
 import { stripHidden } from "./docx/hidden.js";
 import { openDocx } from "./docx/package.js";
 import { unwrapSdt } from "./docx/sdt.js";
 import { StyleResolver } from "./docx/styles.js";
 import { droppedNumbering, unsupportedContent } from "./docx/unsupported.js";
-import { REMOVED_REVISIONS, W, isOn, symChar, wAttr, wChild } from "./docx/xml.js";
-import { pushItem } from "./report.js";
+import {
+  A,
+  MC,
+  REMOVED_REVISIONS,
+  VML,
+  W,
+  ancestor,
+  descendantElements,
+  isNs,
+  isOn,
+  isPageBreak,
+  isW,
+  leafText,
+  paraStyleId,
+  wAttr,
+  wChild,
+} from "./docx/xml.js";
 import type {
   AnalyzeResult,
+  DocxPackage,
   HiddenRemoval,
   HiddenResult,
   ParaInfo,
   ReportItem,
 } from "./types.js";
 
-const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
-const VML = "urn:schemas-microsoft-com:vml";
-const MC = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 const TITLE_MAX_CHARS = 40;
 
 const paragraphsOf = (root: Element): Element[] => Array.from(root.getElementsByTagNameNS(W, "p"));
-
-export function ancestor(node: Node, name: string): Element | null {
-  for (let parent = node.parentNode; parent; parent = parent.parentNode) {
-    const element = parent as Element;
-    if (element.namespaceURI === W && element.localName === name) return element;
-  }
-  return null;
-}
-
-/**
- * The body's paragraphs in document order, tables included and text boxes left out.
- * Positions here are `ParaInfo.index`,
- * given a body already through unwrapSdt and stripHidden.
- */
-export const bodyParagraphs = (body: Element): Element[] =>
-  paragraphsOf(body).filter((p) => !ancestor(p, "p"));
 
 const isRemoved = (run: Element): boolean =>
   [...REMOVED_REVISIONS].some((name) => ancestor(run, name) !== null);
@@ -49,30 +47,32 @@ const ownRuns = (p: Element): Element[] =>
     (run) => ancestor(run, "p") === p && !isRemoved(run) && !ancestor(run, "rt"),
   );
 
-const isPageBreak = (element: Element): boolean =>
-  element.localName === "br" && wAttr(element, "type") === "page";
-
 function runText(run: Element): string {
   let text = "";
-  for (const node of Array.from(run.childNodes)) {
-    const child = node as Element;
-    if (child.namespaceURI !== W) continue;
-    if (child.localName === "t") text += child.textContent ?? "";
-    else if (child.localName === "tab") text += "\t";
-    else if (child.localName === "noBreakHyphen") text += "\u2011";
-    else if (child.localName === "sym") text += symChar(child) ?? "";
-    else if (child.localName === "cr") text += "\n";
+  for (let child = run.firstChild; child; child = child.nextSibling) {
+    const leaf = leafText(child);
+    if (leaf !== null) text += leaf;
+    else if (isW(child, "cr")) text += "\n";
     // Page and column breaks are layout, not text.
-    else if (child.localName === "br" && (wAttr(child, "type") ?? "textWrapping") === "textWrapping") {
+    // Unlike the builder's isLineBreak, a w:type it does not know is no break either.
+    else if (isW(child, "br") && (wAttr(child as Element, "type") ?? "textWrapping") === "textWrapping") {
       text += "\n";
     }
   }
   return text;
 }
 
+/** Whether the run holds a picture, DrawingML or VML. */
+function hasPicture(run: Element): boolean {
+  for (const element of descendantElements(run)) {
+    if (isNs(element, A, "blip") || isNs(element, VML, "imagedata")) return true;
+  }
+  return false;
+}
+
 function paraInfo(p: Element, index: number, styles: StyleResolver): ParaInfo {
   const pPr = wChild(p, "pPr");
-  const styleId = wAttr(wChild(pPr, "pStyle"), "val") ?? "";
+  const styleId = paraStyleId(p);
   const runs = ownRuns(p).map((element) => ({ element, text: runText(element) }));
   const visible = runs.filter((run) => run.text.trim()).map((run) => wChild(run.element, "rPr"));
   const size = visible.length ? styles.runValue(visible[0]!, styleId, "sz") : null;
@@ -90,21 +90,16 @@ function paraInfo(p: Element, index: number, styles: StyleResolver): ParaInfo {
     centered: wAttr(jc, "val") === "center",
     pageBreakBefore:
       (breakBefore !== null && isOn(breakBefore)) ||
-      runs.some((run) => Array.from(run.element.childNodes).some((node) => isPageBreak(node as Element))),
+      runs.some((run) => Array.from(run.element.childNodes).some(isPageBreak)),
     inTable: ancestor(p, "tbl") !== null,
-    hasImage: runs.some(
-      ({ element }) =>
-        element.getElementsByTagNameNS(A, "blip").length > 0 ||
-        element.getElementsByTagNameNS(VML, "imagedata").length > 0,
-    ),
+    hasImage: runs.some(({ element }) => hasPicture(element)),
   };
 }
 
 /** Whether the node sits in an mc:Fallback, the copy Word keeps for older readers. */
 function inFallback(node: Node): boolean {
   for (let parent = node.parentNode; parent; parent = parent.parentNode) {
-    const element = parent as Element;
-    if (element.namespaceURI === MC && element.localName === "Fallback") return true;
+    if (isNs(parent, MC, "Fallback")) return true;
   }
   return false;
 }
@@ -145,7 +140,7 @@ function reportHidden(
 ): void {
   for (const { kind, paragraph, chars, preview } of removals) {
     if (kind !== "vanish") continue;
-    pushItem(report, {
+    report.push({
       level: "yellow",
       code: "hidden-text-removed",
       message: "已移除 Word 內的隱藏文字，請確認",
@@ -154,7 +149,7 @@ function reportHidden(
     });
   }
   for (const position of keptHiddenMarks) {
-    pushItem(report, {
+    report.push({
       level: "yellow",
       code: "hidden-paragraph-mark-kept",
       message: "段落標記設為隱藏，但段內有可見內容，已保留",
@@ -168,7 +163,7 @@ function reportWebHidden(report: ReportItem[], removals: HiddenRemoval[]): void 
   const webHidden = removals.filter((removal) => removal.kind === "webHidden");
   if (!webHidden.length) return;
   const chars = webHidden.reduce((sum, removal) => sum + removal.chars, 0);
-  pushItem(report, {
+  report.push({
     level: "yellow",
     code: "hidden-toc-page-numbers-removed",
     message: "已移除目錄頁碼等網頁隱藏文字",
@@ -177,10 +172,13 @@ function reportWebHidden(report: ReportItem[], removals: HiddenRemoval[]): void 
 }
 
 export async function analyze(docx: Uint8Array | ArrayBuffer): Promise<AnalyzeResult> {
-  const pkg = await openDocx(docx);
+  return analyzePackage(await openDocx(docx, { media: false }));
+}
+
+/** As `analyze`, on an opened package, which it leaves through unwrapSdt and stripHidden. */
+export function analyzePackage(pkg: DocxPackage): AnalyzeResult {
   const styles = new StyleResolver(pkg.styles);
-  const body = wChild(pkg.document.documentElement, "body");
-  if (!body) throw new Error("Not a Word document: the body is missing");
+  const body = docxBody(pkg);
 
   unwrapSdt(body);
   const original = paragraphsOf(body);
@@ -225,7 +223,7 @@ export async function analyze(docx: Uint8Array | ArrayBuffer): Promise<AnalyzeRe
   for (const table of Array.from(body.getElementsByTagNameNS(W, "tbl"))) {
     if (ancestor(table, "tbl") || ancestor(table, "p")) continue;
     const first = paragraphsOf(table).find((p) => indexOf.has(p));
-    pushItem(report, {
+    report.push({
       level: "red",
       code: "table-present",
       message: "Word 內有表格，第一版不支援，請改用代製服務",
@@ -235,7 +233,7 @@ export async function analyze(docx: Uint8Array | ArrayBuffer): Promise<AnalyzeRe
 
   for (const box of textBoxes(body)) {
     const anchor = ancestor(box, "p");
-    pushItem(report, {
+    report.push({
       level: "red",
       code: "textbox-present",
       message: "Word 內有文字方塊，第一版不支援，請改用代製服務",
@@ -266,7 +264,7 @@ export async function analyze(docx: Uint8Array | ArrayBuffer): Promise<AnalyzeRe
   const suspects = unstyledTitles(paragraphs);
   const headingsConsistent = outline.some((entry) => entry.level === 1) && suspects.length === 0;
   if (!headingsConsistent) {
-    pushItem(report, {
+    report.push({
       level: "yellow",
       code: "headings-inconsistent",
       message: "章節標題樣式不齊全，請確認目錄",

@@ -2,12 +2,10 @@ import { describe, expect, it } from "vitest";
 import { buildChapters } from "../../src/build/chapters.js";
 import { footnoteDiv } from "../../src/build/footnotes.js";
 import { openDocx } from "../../src/docx/package.js";
+import { buildBook } from "../helpers/book.js";
 import { makeDocx, type ParaSpec } from "../helpers/make-docx.js";
 
-async function chapters(paragraphs: ParaSpec[]) {
-  const pkg = await openDocx(await makeDocx({ paragraphs }));
-  return buildChapters(pkg, { bookTitle: "測試書", splitLevel: 1, navLevel: 1 });
-}
+const chapters = (paragraphs: ParaSpec[]) => buildBook(paragraphs);
 
 const noteref = (n: number): string =>
   `<sup><small><a epub:type="noteref" class="noteref" href="#note_${n}" id="back_note_${n}" role="doc-noteref" title="${n}">${n}</a></small></sup>`;

@@ -1,4 +1,4 @@
-import { escapeHtml } from "../build/runs.js";
+import { escapeHtml } from "../text/html.js";
 import type { EpubInput } from "../types.js";
 import { chapterFile } from "./chapter.js";
 import { coverHref } from "./cover.js";

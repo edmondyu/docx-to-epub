@@ -9,8 +9,8 @@ interface Relationship {
   target: string;
 }
 
-// Targets are URIs relative to the part that declares them.
-const resolvePath = (source: string, target: string): string =>
+/** A target URI, relative to the part `source` that declares it, as a zip path. */
+export const resolvePath = (source: string, target: string): string =>
   decodeURIComponent(new URL(target, `file:///${source}`).pathname.slice(1));
 
 async function readXml(zip: JSZip, path: string | undefined): Promise<Document | null> {
@@ -34,7 +34,11 @@ async function readRels(zip: JSZip, source: string): Promise<Relationship[]> {
 const targetOfType = (rels: Relationship[], type: string): string | undefined =>
   rels.find((rel) => rel.type.endsWith(`/${type}`))?.target;
 
-export async function openDocx(data: Uint8Array | ArrayBuffer): Promise<DocxPackage> {
+/** `media: false` leaves the images unread, as only the builder needs their bytes. */
+export async function openDocx(
+  data: Uint8Array | ArrayBuffer,
+  { media: withMedia = true }: { media?: boolean } = {},
+): Promise<DocxPackage> {
   const zip = await JSZip.loadAsync(data);
   const main = targetOfType(await readRels(zip, ""), "officeDocument") ?? "word/document.xml";
   const document = await readXml(zip, main);
@@ -43,7 +47,7 @@ export async function openDocx(data: Uint8Array | ArrayBuffer): Promise<DocxPack
   const rels = await readRels(zip, main);
   const media = new Map<string, Uint8Array>();
   for (const { type, target } of rels) {
-    const file = type.endsWith("/image") ? zip.file(target) : null;
+    const file = withMedia && type.endsWith("/image") ? zip.file(target) : null;
     if (file) media.set(target, await file.async("uint8array"));
   }
 

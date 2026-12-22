@@ -1,4 +1,4 @@
-import { unescapeHtml } from "./runs.js";
+import { stripTags, unescapeHtml } from "../text/html.js";
 
 /** A chapter while it is built: its markup is a list of parts, each one or more lines. */
 export interface Page {
@@ -24,8 +24,6 @@ const ALT = /<img\b[^>]*\balt="([^"]*)"/g;
 const lines = (page: Page): string[] =>
   page.parts.flatMap((part) => part.split("\n")).map((line) => line.trim()).filter(Boolean);
 
-const stripTags = (html: string): string => html.replace(/<[^>]+>/g, "");
-
 /** Adds displaynone to a heading line, null when the line is no visible heading. */
 function hiddenHeading(line: string): string | null {
   const m = HEADING.exec(line);
@@ -36,19 +34,15 @@ function hiddenHeading(line: string): string | null {
   return `<${m[1]}${attrs}>${line.slice(m[0].length)}`;
 }
 
-/**
- * Hides the last heading of the page, which stays in the table of contents.
- * Returns whether there was one to hide.
- */
-export function hideLastHeading(page: Page): boolean {
+/** Hides the last heading of the page, which stays in the table of contents. */
+export function hideLastHeading(page: Page): void {
   for (let i = page.parts.length - 1; i >= 0; i--) {
     const hidden = hiddenHeading(page.parts[i]!);
     if (hidden === null) continue;
     page.parts[i] = hidden;
     page.hidden = true;
-    return true;
+    return;
   }
-  return false;
 }
 
 /** Whether the plate's alt text repeats most of the heading, compared on bare characters. */

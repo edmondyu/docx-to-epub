@@ -1,10 +1,9 @@
 import type { Element } from "@xmldom/xmldom";
 import type { HiddenRemoval, HiddenResult } from "../types.js";
 import type { StyleResolver } from "./styles.js";
-import { W, wAttr, wChild, wText, wToggle } from "./xml.js";
+import { M, W, paraStyleId, wChild, wText, wToggle } from "./xml.js";
 
 const PREVIEW_LENGTH = 20;
-const M = "http://schemas.openxmlformats.org/officeDocument/2006/math";
 // Unlike the Python, a note reference, symbol or equation is visible content, so its note is not lost.
 const VISIBLE = ["drawing", "pict", "object", "footnoteReference", "endnoteReference", "sym"];
 
@@ -24,7 +23,7 @@ export function stripHidden(root: Element, styles: StyleResolver): HiddenResult 
 
   Array.from(root.getElementsByTagNameNS(W, "p")).forEach((p, index) => {
     const pPr = wChild(p, "pPr");
-    const pStyle = wAttr(wChild(pPr, "pStyle"), "val") ?? "";
+    const pStyle = paraStyleId(p);
     let vanished = "";
     let webHidden = "";
     for (const run of Array.from(p.getElementsByTagNameNS(W, "r"))) {
