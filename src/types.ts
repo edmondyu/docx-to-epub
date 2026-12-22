@@ -25,3 +25,37 @@ export interface HiddenResult {
   /** Paragraphs whose mark is hidden, kept for their visible content. */
   keptHiddenMarks: number[];
 }
+
+export interface ParaInfo {
+  /**
+   * Position among the body's paragraphs, those in tables included,
+   * after content controls and hidden text are removed.
+   */
+  index: number;
+  text: string;
+  styleId: string;
+  styleName: string;
+  headingLevel: 0 | 1 | 2 | 3;
+  fontSizePt: number | null;
+  bold: boolean;
+  centered: boolean;
+  pageBreakBefore: boolean;
+  inTable: boolean;
+  hasImage: boolean;
+}
+
+export interface ReportItem {
+  level: "red" | "yellow" | "green";
+  code: string;
+  message: string;
+  paragraph?: number;
+  chapter?: string;
+  detail?: string;
+}
+
+export interface AnalyzeResult {
+  paragraphs: ParaInfo[];
+  outline: { index: number; level: 1 | 2 | 3; text: string }[];
+  headingsConsistent: boolean;
+  report: ReportItem[];
+}

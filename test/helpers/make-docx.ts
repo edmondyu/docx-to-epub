@@ -22,7 +22,10 @@ export interface ParaSpec {
   runs: RunSpec[] | string;
   style?: string;
   align?: "center" | "right";
+  /** A manual page break run, at the start of the paragraph. */
   pageBreakBefore?: boolean;
+  /** The w:pageBreakBefore paragraph property. */
+  breakBeforeProp?: boolean;
   markVanish?: boolean | "spec";
   shading?: "grey" | "blue";
   list?: { numId: number; ilvl: number };
@@ -38,6 +41,10 @@ export interface StyleSpec {
   basedOn?: string;
   vanish?: boolean;
   outlineLvl?: number;
+  align?: "center" | "right";
+  pageBreakBefore?: boolean;
+  bold?: boolean;
+  sizePt?: number;
 }
 
 export interface DocSpec {
@@ -45,6 +52,7 @@ export interface DocSpec {
   styles?: StyleSpec[];
   numbering?: { numId: number; fmt: "bullet" | "decimal" }[];
   docDefaultsVanish?: boolean;
+  docDefaultsSizePt?: number;
 }
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -133,6 +141,8 @@ function paragraphXml(para: ParaSpec, parts: Parts): string {
   const pPr = [
     para.style !== undefined && val("pStyle", para.style),
     para.list && `<w:numPr>${val("ilvl", para.list.ilvl)}${val("numId", para.list.numId)}</w:numPr>`,
+    para.breakBeforeProp !== undefined &&
+      (para.breakBeforeProp ? "<w:pageBreakBefore/>" : val("pageBreakBefore", 0)),
     para.shading &&
       `<w:pBdr>${border}</w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="${SHADING[para.shading]}"/>`,
     para.align && val("jc", para.align),
@@ -178,19 +188,38 @@ function stylesXml(spec: DocSpec): string {
   const styles = [...byId.values()]
     .map((s) => {
       const isDefault = s.id === "Normal" ? ' w:default="1"' : "";
+      const pPr = [
+        s.pageBreakBefore && "<w:pageBreakBefore/>",
+        s.align && val("jc", s.align),
+        s.outlineLvl !== undefined && val("outlineLvl", s.outlineLvl),
+      ]
+        .filter(Boolean)
+        .join("");
+      const rPr = [
+        s.bold && "<w:b/>",
+        s.vanish !== undefined && (s.vanish ? "<w:vanish/>" : val("vanish", 0)),
+        s.sizePt !== undefined && val("sz", s.sizePt * 2),
+      ]
+        .filter(Boolean)
+        .join("");
       return (
         `<w:style w:type="${s.type ?? "paragraph"}"${isDefault} w:styleId="${escapeXml(s.id)}">` +
         val("name", s.name) +
         (s.basedOn !== undefined ? val("basedOn", s.basedOn) : "") +
-        (s.outlineLvl !== undefined ? `<w:pPr>${val("outlineLvl", s.outlineLvl)}</w:pPr>` : "") +
-        (s.vanish !== undefined ? `<w:rPr>${s.vanish ? "<w:vanish/>" : val("vanish", 0)}</w:rPr>` : "") +
+        (pPr && `<w:pPr>${pPr}</w:pPr>`) +
+        (rPr && `<w:rPr>${rPr}</w:rPr>`) +
         "</w:style>"
       );
     })
     .join("");
-  const defaults = spec.docDefaultsVanish
-    ? "<w:docDefaults><w:rPrDefault><w:rPr><w:vanish/></w:rPr></w:rPrDefault></w:docDefaults>"
-    : "";
+  const defaultRPr = [
+    spec.docDefaultsVanish && "<w:vanish/>",
+    spec.docDefaultsSizePt !== undefined && val("sz", spec.docDefaultsSizePt * 2),
+  ]
+    .filter(Boolean)
+    .join("");
+  const defaults =
+    defaultRPr && `<w:docDefaults><w:rPrDefault><w:rPr>${defaultRPr}</w:rPr></w:rPrDefault></w:docDefaults>`;
   return xmlFile(`<w:styles xmlns:w="${W}">${defaults}${styles}</w:styles>`);
 }
 

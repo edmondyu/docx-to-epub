@@ -1,0 +1,196 @@
+import type { Element, Node } from "@xmldom/xmldom";
+import { stripHidden } from "./docx/hidden.js";
+import { openDocx } from "./docx/package.js";
+import { unwrapSdt } from "./docx/sdt.js";
+import { StyleResolver } from "./docx/styles.js";
+import { W, isOn, wAttr, wChild } from "./docx/xml.js";
+import { pushItem } from "./report.js";
+import type { AnalyzeResult, HiddenResult, ParaInfo, ReportItem } from "./types.js";
+
+const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
+const VML = "urn:schemas-microsoft-com:vml";
+const TITLE_MAX_CHARS = 40;
+
+const paragraphsOf = (root: Element): Element[] => Array.from(root.getElementsByTagNameNS(W, "p"));
+
+function ancestor(node: Node, name: string): Element | null {
+  for (let parent = node.parentNode; parent; parent = parent.parentNode) {
+    const element = parent as Element;
+    if (element.namespaceURI === W && element.localName === name) return element;
+  }
+  return null;
+}
+
+/** The body's paragraphs in document order, tables included and text boxes left out. */
+const bodyParagraphs = (body: Element): Element[] =>
+  paragraphsOf(body).filter((p) => !ancestor(p, "p"));
+
+/** The runs of the paragraph itself, not those of a text box anchored in it. */
+const ownRuns = (p: Element): Element[] =>
+  Array.from(p.getElementsByTagNameNS(W, "r")).filter((run) => ancestor(run, "p") === p);
+
+const isPageBreak = (element: Element): boolean =>
+  element.localName === "br" && wAttr(element, "type") === "page";
+
+function runText(run: Element): string {
+  let text = "";
+  for (const node of Array.from(run.childNodes)) {
+    const child = node as Element;
+    if (child.namespaceURI !== W) continue;
+    if (child.localName === "t") text += child.textContent ?? "";
+    else if (child.localName === "tab") text += "\t";
+    else if (child.localName === "noBreakHyphen") text += "\u2011";
+    else if (child.localName === "cr") text += "\n";
+    // Page and column breaks are layout, not text.
+    else if (child.localName === "br" && (wAttr(child, "type") ?? "textWrapping") === "textWrapping") {
+      text += "\n";
+    }
+  }
+  return text;
+}
+
+function paraInfo(p: Element, index: number, styles: StyleResolver): ParaInfo {
+  const pPr = wChild(p, "pPr");
+  const styleId = wAttr(wChild(pPr, "pStyle"), "val") ?? "";
+  const runs = ownRuns(p).map((element) => ({ element, text: runText(element) }));
+  const visible = runs.filter((run) => run.text.trim()).map((run) => wChild(run.element, "rPr"));
+  const size = visible.length ? styles.runValue(visible[0]!, styleId, "sz") : null;
+  const jc = styles.paragraphProperty(pPr, styleId, "jc");
+  const breakBefore = styles.paragraphProperty(pPr, styleId, "pageBreakBefore");
+
+  return {
+    index,
+    text: runs.map((run) => run.text).join(""),
+    styleId,
+    styleName: styles.nameOf(styleId),
+    headingLevel: styles.headingLevel(styleId),
+    fontSizePt: size === null ? null : Number(size) / 2,
+    bold: visible.length > 0 && visible.every((rPr) => styles.toggle(rPr, styleId, "b")),
+    centered: wAttr(jc, "val") === "center",
+    pageBreakBefore:
+      (breakBefore !== null && isOn(breakBefore)) ||
+      runs.some((run) => Array.from(run.element.childNodes).some((node) => isPageBreak(node as Element))),
+    inTable: ancestor(p, "tbl") !== null,
+    hasImage: runs.some(
+      ({ element }) =>
+        element.getElementsByTagNameNS(A, "blip").length > 0 ||
+        element.getElementsByTagNameNS(VML, "imagedata").length > 0,
+    ),
+  };
+}
+
+/** Bold centred short lines that open a page, likely titles missing a heading style. */
+function unstyledTitles(paragraphs: ParaInfo[]): ParaInfo[] {
+  return paragraphs.filter((para, i) => {
+    const previous = paragraphs[i - 1];
+    const chars = Array.from(para.text.trim()).length;
+    return (
+      para.headingLevel === 0 &&
+      para.bold &&
+      para.centered &&
+      chars > 0 &&
+      chars <= TITLE_MAX_CHARS &&
+      // The break may sit in an otherwise empty paragraph just above.
+      (para.pageBreakBefore || (previous?.pageBreakBefore === true && !previous.text.trim()))
+    );
+  });
+}
+
+/**
+ * Reports what stripHidden did, against `ParaInfo.index`.
+ * `locate` turns its paragraph position into that index.
+ */
+function reportHidden(
+  report: ReportItem[],
+  { removals, keptHiddenMarks }: HiddenResult,
+  locate: (position: number) => number | undefined,
+  source = "",
+): void {
+  for (const { paragraph, chars, preview } of removals) {
+    pushItem(report, {
+      level: "yellow",
+      code: "hidden-text-removed",
+      message: "已移除 Word 內的隱藏文字，請確認",
+      paragraph: locate(paragraph),
+      detail: `${source}${chars} 字：${preview}`,
+    });
+  }
+  for (const position of keptHiddenMarks) {
+    pushItem(report, {
+      level: "yellow",
+      code: "hidden-paragraph-mark-kept",
+      message: "段落標記設為隱藏，但段內有可見內容，已保留",
+      paragraph: locate(position),
+    });
+  }
+}
+
+export async function analyze(docx: Uint8Array | ArrayBuffer): Promise<AnalyzeResult> {
+  const pkg = await openDocx(docx);
+  const styles = new StyleResolver(pkg.styles);
+  const body = wChild(pkg.document.documentElement, "body");
+  if (!body) throw new Error("Not a Word document: the body is missing");
+
+  unwrapSdt(body);
+  const original = paragraphsOf(body);
+  const hidden = stripHidden(body, styles);
+  const elements = bodyParagraphs(body);
+  const paragraphs = elements.map((p, index) => paraInfo(p, index, styles));
+  const indexOf = new Map(elements.map((p, index) => [p, index]));
+
+  // A removed paragraph maps to the next surviving one, else to the last.
+  const locate = (position: number): number | undefined => {
+    for (const p of original.slice(position)) {
+      const index = indexOf.get(p);
+      if (index !== undefined) return index;
+    }
+    return paragraphs.at(-1)?.index;
+  };
+
+  const report: ReportItem[] = [];
+  reportHidden(report, hidden, locate);
+
+  const footnotes = pkg.footnotes?.documentElement;
+  if (footnotes) {
+    unwrapSdt(footnotes);
+    const notes = paragraphsOf(footnotes).map((p) => wAttr(ancestor(p, "footnote"), "id"));
+    const references = new Map(
+      Array.from(body.getElementsByTagNameNS(W, "footnoteReference"), (reference) => [
+        wAttr(reference, "id"),
+        ancestor(reference, "p"),
+      ]),
+    );
+    const locateNote = (position: number): number | undefined => {
+      const p = references.get(notes[position] ?? null);
+      return p ? indexOf.get(p) : undefined;
+    };
+    reportHidden(report, stripHidden(footnotes, styles), locateNote, "腳註 ");
+  }
+
+  for (const table of Array.from(body.getElementsByTagNameNS(W, "tbl"))) {
+    if (ancestor(table, "tbl") || ancestor(table, "p")) continue;
+    const first = paragraphsOf(table).find((p) => indexOf.has(p));
+    pushItem(report, {
+      level: "red",
+      code: "table-present",
+      message: "Word 內有表格，第一版不支援，請改用代製服務",
+      paragraph: first && indexOf.get(first),
+    });
+  }
+
+  const outline = paragraphs.flatMap(({ index, headingLevel, text }) =>
+    headingLevel && text.trim() ? [{ index, level: headingLevel, text }] : [],
+  );
+  const suspects = unstyledTitles(paragraphs);
+  const headingsConsistent = outline.some((entry) => entry.level === 1) && suspects.length === 0;
+  if (!headingsConsistent) {
+    pushItem(report, {
+      level: "yellow",
+      code: "headings-inconsistent",
+      message: "章節標題樣式不齊全，請確認目錄",
+      paragraph: suspects[0]?.index,
+    });
+  }
+
+  return { paragraphs, outline, headingsConsistent, report };
+}

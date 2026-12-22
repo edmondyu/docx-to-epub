@@ -6,17 +6,6 @@ import { W, wAttr, wChild, wText, wToggle } from "./xml.js";
 const PREVIEW_LENGTH = 20;
 const PICTURES = ["drawing", "pict", "object"];
 
-/** The effective toggle: run, character style, paragraph style, then docDefaults. */
-function isHidden(rPr: Element | null, pStyle: string, styles: StyleResolver, prop: string): boolean {
-  const rStyle = wAttr(wChild(rPr, "rStyle"), "val");
-  return (
-    wToggle(rPr, prop) ??
-    (rStyle === null ? null : styles.characterFlag(rStyle, prop)) ??
-    styles.flag(pStyle, prop) ??
-    styles.defaultFlag(prop)
-  );
-}
-
 function removal(kind: HiddenRemoval["kind"], paragraph: number, text: string): HiddenRemoval {
   const chars = Array.from(text);
   return { kind, paragraph, chars: chars.length, preview: chars.slice(0, PREVIEW_LENGTH).join("") };
@@ -38,8 +27,8 @@ export function stripHidden(root: Element, styles: StyleResolver): HiddenResult 
     let webHidden = "";
     for (const run of Array.from(p.getElementsByTagNameNS(W, "r"))) {
       const rPr = wChild(run, "rPr");
-      if (isHidden(rPr, pStyle, styles, "vanish")) vanished += wText(run);
-      else if (isHidden(rPr, pStyle, styles, "webHidden")) webHidden += wText(run);
+      if (styles.toggle(rPr, pStyle, "vanish")) vanished += wText(run);
+      else if (styles.toggle(rPr, pStyle, "webHidden")) webHidden += wText(run);
       else continue;
       run.parentNode!.removeChild(run);
     }

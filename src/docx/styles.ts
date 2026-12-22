@@ -7,6 +7,7 @@ interface Style {
   name: string;
   basedOn: string | null;
   rPr: Element | null;
+  pPr: Element | null;
   outlineLvl: string | null;
 }
 
@@ -27,11 +28,13 @@ export class StyleResolver {
     this.defaultRPr = wChild(rPrDefault, "rPr");
     for (const element of Array.from(styles?.getElementsByTagNameNS(W, "style") ?? [])) {
       const id = wAttr(element, "styleId") ?? "";
+      const pPr = wChild(element, "pPr");
       this.styles.set(id, {
         name: toUiName(wAttr(wChild(element, "name"), "val") ?? ""),
         basedOn: wAttr(wChild(element, "basedOn"), "val"),
         rPr: wChild(element, "rPr"),
-        outlineLvl: wAttr(wChild(wChild(element, "pPr"), "outlineLvl"), "val"),
+        pPr,
+        outlineLvl: wAttr(wChild(pPr, "outlineLvl"), "val"),
       });
       const isDefault = ["1", "true"].includes(wAttr(element, "default") ?? "");
       if (isDefault && wAttr(element, "type") === "paragraph") this.defaultParagraphId = id;
@@ -63,6 +66,38 @@ export class StyleResolver {
   /** A run property toggle of docDefaults. */
   defaultFlag(prop: string): boolean {
     return wToggle(this.defaultRPr, prop) ?? false;
+  }
+
+  /** The effective run toggle: run, character style, paragraph style, then docDefaults. */
+  toggle(rPr: Element | null, pStyle: string, prop: string): boolean {
+    const rStyle = wAttr(wChild(rPr, "rStyle"), "val");
+    return (
+      wToggle(rPr, prop) ??
+      (rStyle === null ? null : this.characterFlag(rStyle, prop)) ??
+      this.flag(pStyle, prop) ??
+      this.defaultFlag(prop)
+    );
+  }
+
+  /** The effective w:val of a run property such as w:sz, resolved as `toggle` is. */
+  runValue(rPr: Element | null, pStyle: string, prop: string): string | null {
+    const rStyle = wAttr(wChild(rPr, "rStyle"), "val");
+    const read = (props: Element | null): string | null => wAttr(wChild(props, prop), "val");
+    const fromStyle = (style: Style): string | null => read(style.rPr);
+    return (
+      read(rPr) ??
+      (rStyle === null ? null : this.inherited(this.styles.get(rStyle), fromStyle)) ??
+      this.inherited(this.paragraphStyle(pStyle), fromStyle) ??
+      read(this.defaultRPr)
+    );
+  }
+
+  /** The effective paragraph property element: direct, then the style chain. */
+  paragraphProperty(pPr: Element | null, styleId: string, prop: string): Element | null {
+    return (
+      wChild(pPr, prop) ??
+      this.inherited(this.paragraphStyle(styleId), (style) => wChild(style.pPr, prop))
+    );
   }
 
   // A missing or unknown id means the default paragraph style.

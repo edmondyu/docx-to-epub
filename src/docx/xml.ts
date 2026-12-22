@@ -23,12 +23,16 @@ export function wAttr(element: Element | null, name: string): string | null {
   return element?.getAttributeNodeNS(W, name)?.value ?? null;
 }
 
+/** Whether an on/off element such as w:vanish is switched on. */
+export function isOn(element: Element): boolean {
+  const value = (wAttr(element, "val") || "true").toLowerCase();
+  return !["0", "false", "off"].includes(value);
+}
+
 /** An on/off property such as w:vanish: null when `rPr` does not set it. */
 export function wToggle(rPr: Element | null, name: string): boolean | null {
   const element = wChild(rPr, name);
-  if (!element) return null;
-  const value = (wAttr(element, "val") || "true").toLowerCase();
-  return !["0", "false", "off"].includes(value);
+  return element ? isOn(element) : null;
 }
 
 /** The joined w:t text of an element's descendants. */
