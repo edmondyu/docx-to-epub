@@ -135,3 +135,38 @@ export interface ChaptersResult {
   images: ImageRef[];
   review: ReportItem[];
 }
+
+export interface PanguOptions {
+  /** `tight` puts no space around a 破折號. */
+  dash: "space" | "tight";
+  /** `tight` puts no space after a ……. */
+  ellipsis: "space" | "tight";
+}
+
+export type DashMode = "keep" | "double" | "single";
+
+export interface HouseTypoResult {
+  xhtml: string;
+  changes: { noteSpaces: number; apostrophes: number; ellipses: number };
+  /** Snippets around a word-initial ‘, which only a person can tell from an opening quote. */
+  review: string[];
+}
+
+export type HouseTypoIssue = [
+  kind: "note-spacing" | "curly-apostrophe" | "midline-ellipsis" | "check-opening-quote",
+  snippet: string,
+];
+
+export interface ImageBox {
+  maxWidth: number;
+  maxHeight: number;
+}
+
+export interface ImageProcessor {
+  /** The dimensions as displayed, after EXIF orientation. */
+  size(data: Uint8Array): Promise<{ width: number; height: number }>;
+  /** Recompressed to fit the box, with the media type of the bytes returned. */
+  fit(data: Uint8Array, mediaType: string, box: ImageBox): Promise<{ data: Uint8Array; mediaType: string }>;
+  /** `changed` when the input was not already an sRGB or grey JPEG, and so was re-encoded. */
+  toSrgbJpeg(data: Uint8Array): Promise<{ data: Uint8Array; changed: boolean }>;
+}
