@@ -435,7 +435,13 @@ describe("buildChapters review list", () => {
     });
     const items = result.review.filter((item) => item.code === "list-numbering-continued");
     expect(items).toEqual([
-      expect.objectContaining({ level: "yellow", chapter: "第一章", paragraph: 3, detail: "Word 編號約為 2，EPUB 由 1 起" }),
+      expect.objectContaining({
+        level: "yellow",
+        message: "待確認（列表續號）",
+        chapter: "第一章",
+        paragraph: 3,
+        detail: "二｜Word 編號約為 2，EPUB 由 1 起",
+      }),
     ]);
     expect(result.chapters[0]!.html).toContain("<ol>\n<li>二");
   });
@@ -448,6 +454,8 @@ describe("buildChapters review list", () => {
     ]);
     const items = result.review.filter((item) => item.code === "possible-missed-heading");
     expect(items).toEqual([expect.objectContaining({ level: "yellow", chapter: "第一章", paragraph: 1 })]);
+    expect(items[0]!.message).toBe("待確認（疑似漏升小標題）");
+    expect(items[0]!.detail).toContain("像標題");
     expect(result.chapters[0]!.html).toContain('<p><u><span class="bold">像標題</span>');
   });
 
@@ -457,7 +465,13 @@ describe("buildChapters review list", () => {
       { runs: "正文" },
     ]);
     expect(result.review).toContainEqual(
-      expect.objectContaining({ level: "yellow", code: "underlined-chapter-heading", chapter: "第一章" }),
+      expect.objectContaining({
+        level: "yellow",
+        code: "underlined-chapter-heading",
+        message: "待確認（章標題帶底線）",
+        chapter: "第一章",
+        detail: "第一章｜<h1> 內有 <u>",
+      }),
     );
     expect(result.chapters[0]!.html).toContain("<h1><u>第一章</u></h1>");
   });

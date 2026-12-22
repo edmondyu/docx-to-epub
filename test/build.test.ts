@@ -175,6 +175,9 @@ describe("build report", () => {
         expect.objectContaining({ level: "yellow", code: "check-opening-quote", chapter: "第一章" }),
       ]),
     );
+    const item = result.report.find((entry) => entry.code === "check-opening-quote")!;
+    expect(item.message).not.toContain("tis");
+    expect(item.detail).toContain("tis");
   });
 });
 

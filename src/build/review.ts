@@ -19,7 +19,8 @@ export function reviewItem(
   where: { chapter?: string; paragraph?: number; detail: string },
 ): ReportItem {
   const { code, label } = REVIEW[kind];
-  return { level: "yellow", code, message: `待確認（${label}）：${text.trim()}`, ...where };
+  // The book's text goes in the detail, as the message is shown wherever the report is.
+  return { level: "yellow", code, message: `待確認（${label}）`, ...where, detail: `${text.trim()}｜${where.detail}` };
 }
 
 /**

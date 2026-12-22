@@ -51,8 +51,9 @@ function textPasses(chapters: Chapter[], links: boolean): ReportItem[] {
       review.push({
         level: "yellow",
         code: "check-opening-quote",
-        message: `待確認（字首的 ‘ 是撇號還是開引號）：${snippet}`,
+        message: "待確認（字首的 ‘ 是撇號還是開引號）",
         chapter: chapter.title,
+        detail: snippet,
       });
     }
   }

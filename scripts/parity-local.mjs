@@ -82,7 +82,8 @@ try {
   const red = node.report.some((item) => item.level === "red");
   process.exitCode = result.diffs.length || red ? 1 : 0;
 } catch (error) {
-  console.error(error.message);
+  // An error can quote the book, so only its start is shown.
+  console.error(Array.from(String(error?.message ?? error)).slice(0, 200).join(""));
   process.exitCode = 2;
 } finally {
   await rm(dir, { recursive: true, force: true });
