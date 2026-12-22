@@ -90,12 +90,13 @@ const paragraph = (classes: (string | null)[], inner: string): string => {
  * An ordinary paragraph, given the class of the block it sits in.
  * Headings, list items and paragraphs that are a block or line marker,
  * other than [gap], are the caller's to handle.
- * Returns "" for a paragraph with no content.
+ * Returns "" for a paragraph with no visible text, even one with breaks or note references.
  */
 export function paragraphHtml(p: Element, ctx: RunContext, block?: string | null): string {
-  let inner = runsHtml(p, ctx);
-  if (!inner) return "";
   const text = paragraphText(p).trim();
+  // Checked before rendering, so a note referenced by a skipped paragraph takes no number.
+  if (!text) return "";
+  let inner = runsHtml(p, ctx);
   const align = paraAlign(p);
   if (block === "poem") return paragraph(["poem", align], inner);
 

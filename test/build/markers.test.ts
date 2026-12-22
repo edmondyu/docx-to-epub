@@ -79,6 +79,9 @@ describe("paragraphHtml", () => {
   it.each<[string, ParaSpec, string]>([
     ["plain", { runs: "文" }, "<p>文</p>"],
     ["empty", { runs: "  " }, ""],
+    ["page-break-only", { runs: [], pageBreakBefore: true }, ""],
+    ["line-break-only", { runs: "\n" }, ""],
+    ["footnote-reference-only", { runs: "", footnotes: [{ afterRun: 0, text: "注" }] }, ""],
     ["centred", { runs: "文", align: "center" }, '<p class="align-center">文</p>'],
     ["right", { runs: "文", align: "right" }, '<p class="align-right">文</p>'],
     ["hash", { runs: "#文" }, '<p class="hash">#文</p>'],
