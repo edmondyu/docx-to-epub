@@ -14,3 +14,5 @@ export type {
   PanguOptions,
 } from "./types.js";
 export { browserImageProcessor } from "./image/browser.js";
+export { urnFor, writeEpub } from "./epub/zip.js";
+export type { BookMeta, CoverImage, EpubInput } from "./types.js";

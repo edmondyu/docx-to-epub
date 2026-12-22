@@ -170,3 +170,33 @@ export interface ImageProcessor {
   /** `changed` when the input was not already an sRGB or grey JPEG, and so was re-encoded. */
   toSrgbJpeg(data: Uint8Array): Promise<{ data: Uint8Array; changed: boolean }>;
 }
+
+/** The book's metadata, as written into the OPF. */
+export interface BookMeta {
+  title: string;
+  author: string;
+  publisher?: string;
+  isbn?: string;
+  /** The publication date, such as 2026-12-23. */
+  date?: string;
+  /** zh-TW when not given. */
+  lang?: string;
+  description?: string;
+  tags?: string[];
+}
+
+export interface CoverImage {
+  data: Uint8Array;
+  mediaType: string;
+  width: number;
+  height: number;
+}
+
+export interface EpubInput {
+  meta: BookMeta;
+  chapters: Chapter[];
+  images: ImageRef[];
+  cover?: CoverImage;
+  /** Per-book CSS appended to 3ook-extra.css, as `houseAppendix` makes. */
+  houseAppendix: string;
+}
