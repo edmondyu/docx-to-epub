@@ -44,6 +44,10 @@ export function paraListInfo(
 export class ListBuilder {
   private readonly open: ("ol" | "ul")[] = [];
 
+  get isEmpty(): boolean {
+    return this.open.length === 0;
+  }
+
   push(level: number, ordered: boolean, liHtml: string): string {
     const parts: string[] = [];
     const tag = ordered ? "ol" : "ul";

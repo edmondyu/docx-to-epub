@@ -79,7 +79,7 @@ const ESCAPES: Record<string, string> = {
 export const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, (c) => ESCAPES[c]!);
 
 // Emphasis is what the run sets itself: a style's bold, as on headings, is the style sheet's job.
-function emphasised(rPr: Element | null, prop: string): boolean {
+export function runToggle(rPr: Element | null, prop: string): boolean {
   const element = wChild(rPr, prop);
   // "none" is how w:u is switched off.
   return element !== null && isOn(element) && wAttr(element, "val") !== "none";
@@ -98,7 +98,7 @@ const span = (cls: string, html: string): string => `<span class="${cls}">${html
 // The order of wrapping, from the inside out, is that of the reference build.
 function wrapEmphasis(html: string, rPr: Element | null, ctx: RunContext): string {
   if (!html) return html;
-  const on = (prop: string): boolean => emphasised(rPr, prop);
+  const on = (prop: string): boolean => runToggle(rPr, prop);
   let out = html;
   const align = wAttr(wChild(rPr, "vertAlign"), "val");
   if (align === "superscript") out = `<sup>${out}</sup>`;

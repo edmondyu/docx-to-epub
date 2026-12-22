@@ -96,3 +96,42 @@ export type Marker =
       line: "newpage" | "kicker" | "keepimg" | "hide-title" | "gap";
       classes?: string[];
     };
+
+/** An AI or editor's call on a paragraph, at its `ParaInfo.index`, overriding the Word heading level. */
+export interface StructureLabel {
+  index: number;
+  role: "h1" | "h2" | "h3" | "body";
+  reason?: string;
+}
+
+export interface ImageRef {
+  /** The manifest id, such as image_001. */
+  id: string;
+  /** The path under the package root, such as Images/image_001.png. */
+  href: string;
+  data: Uint8Array;
+  mediaType: string;
+  alt: string;
+}
+
+export interface Chapter {
+  /** The heading text, or for a page without one, the title its page should carry. */
+  title: string;
+  level: 1 | 2 | 3;
+  html: string;
+  /** Whether its heading is visually hidden, as on a plate page. */
+  hidden: boolean;
+  subnav: { id: string; title: string; level: number }[];
+  /** Whether the page has an entry in the table of contents. */
+  nav: boolean;
+  /** A page without a heading before the first Heading 1, such as a title page. */
+  isFrontMatter: boolean;
+  pageClass: "main" | "photo";
+}
+
+export interface ChaptersResult {
+  chapters: Chapter[];
+  footnoteCount: number;
+  images: ImageRef[];
+  review: ReportItem[];
+}

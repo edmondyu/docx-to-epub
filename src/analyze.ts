@@ -19,7 +19,7 @@ const TITLE_MAX_CHARS = 40;
 
 const paragraphsOf = (root: Element): Element[] => Array.from(root.getElementsByTagNameNS(W, "p"));
 
-function ancestor(node: Node, name: string): Element | null {
+export function ancestor(node: Node, name: string): Element | null {
   for (let parent = node.parentNode; parent; parent = parent.parentNode) {
     const element = parent as Element;
     if (element.namespaceURI === W && element.localName === name) return element;

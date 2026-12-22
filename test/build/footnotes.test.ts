@@ -1,0 +1,63 @@
+import { describe, expect, it } from "vitest";
+import { buildChapters } from "../../src/build/chapters.js";
+import { footnoteDiv } from "../../src/build/footnotes.js";
+import { openDocx } from "../../src/docx/package.js";
+import { makeDocx, type ParaSpec } from "../helpers/make-docx.js";
+
+async function chapters(paragraphs: ParaSpec[]) {
+  const pkg = await openDocx(await makeDocx({ paragraphs }));
+  return buildChapters(pkg, { bookTitle: "測試書", splitLevel: 1, navLevel: 1 });
+}
+
+const noteref = (n: number): string =>
+  `<sup><small><a epub:type="noteref" class="noteref" href="#note_${n}" id="back_note_${n}" role="doc-noteref" title="${n}">${n}</a></small></sup>`;
+
+describe("footnoteDiv", () => {
+  it("puts the backlink number at the head of the first paragraph", () => {
+    expect(footnoteDiv(3, ["甲", "乙"])).toBe(
+      '<div class="footnote" epub:type="footnote" id="note_3">' +
+        '<p class="word-wrap-break-word"><a href="#back_note_3" title="返回">3</a> 甲</p>' +
+        '<p class="word-wrap-break-word">乙</p></div>',
+    );
+  });
+});
+
+describe("footnotes in chapters", () => {
+  it("numbers notes across the book and lists each at the end of its chapter", async () => {
+    const result = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "正文一", footnotes: [{ afterRun: 0, text: "註一" }] },
+      { runs: "第二章", style: "Heading1" },
+      { runs: "正文二", footnotes: [{ afterRun: 0, text: "註二" }] },
+    ]);
+    expect(result.footnoteCount).toBe(2);
+    const [one, two] = result.chapters;
+    expect(one!.html).toBe(
+      `<h1>第一章</h1>\n<p>正文一${noteref(1)}</p>\n` +
+        '<div class="endnoteline"></div>\n<div class="endnote">\n' +
+        '<div class="footnote" epub:type="footnote" id="note_1">' +
+        '<p class="word-wrap-break-word"><a href="#back_note_1" title="返回">1</a> 註一</p></div>\n</div>',
+    );
+    expect(two!.html).toContain(`<p>正文二${noteref(2)}</p>`);
+    expect(two!.html).toContain('id="note_2"');
+    expect(two!.html).not.toContain('id="note_1"');
+  });
+
+  it("keeps the emphasis of note text", async () => {
+    const result = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "正文", footnotes: [{ afterRun: 0, text: [{ text: "重點", bold: true }, { text: "在此" }] }] },
+    ]);
+    expect(result.chapters[0]!.html).toContain('</a> <span class="bold">重點</span>在此</p>');
+  });
+
+  it("gives no number to a note in a skipped empty paragraph", async () => {
+    const result = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "", footnotes: [{ afterRun: 0, text: "孤註" }] },
+      { runs: "正文", footnotes: [{ afterRun: 0, text: "註" }] },
+    ]);
+    expect(result.footnoteCount).toBe(1);
+    expect(result.chapters[0]!.html).toContain(noteref(1));
+  });
+});

@@ -1,0 +1,401 @@
+import type { Element } from "@xmldom/xmldom";
+import { ancestor, bodyParagraphs } from "../analyze.js";
+import { stripHidden } from "../docx/hidden.js";
+import { unwrapSdt } from "../docx/sdt.js";
+import { StyleResolver } from "../docx/styles.js";
+import { W, wAttr, wChild } from "../docx/xml.js";
+import { pushItem } from "../report.js";
+import type { ChaptersResult, DocxPackage, ReportItem, RunContext, StructureLabel } from "../types.js";
+import { BlockWrapper, paraAlign, paragraphHtml, shadingBox } from "./blocks.js";
+import { Footnotes, loadFootnotes } from "./footnotes.js";
+import { ImageStore, imageHtml, paragraphImages } from "./images.js";
+import { ListBuilder, listFormats, paraListInfo } from "./lists.js";
+import { BLOCK_CLASS, parseMarker, validGuideClasses } from "./markers.js";
+import { classifyPages, hideDividerHeadings, hideLastHeading, type Page } from "./pages.js";
+import { reviewItem, underlinedHeadings, wholeParagraphBoldUnderlined } from "./review.js";
+import { dominantFontClass, escapeHtml, paragraphText, runsHtml } from "./runs.js";
+
+export interface ChaptersOptions {
+  bookTitle: string;
+  splitLevel: 1 | 2;
+  navLevel: 1 | 2 | 3 | 4;
+  structure?: StructureLabel[];
+}
+
+const REVIEW_TEXT_MAX_CHARS = 40;
+
+// A heading broken with a soft line break must not reach the table of contents as a stray space.
+const titleText = (text: string): string => text.replace(/\s*\n\s*/g, "");
+
+function hasPageBreak(p: Element): boolean {
+  return Array.from(p.getElementsByTagNameNS(W, "br")).some((br) => wAttr(br, "type") === "page");
+}
+
+const headingHtml = (tag: string, inner: string, align: string | null): string =>
+  align ? `<${tag} class="${align}">${inner}</${tag}>` : `<${tag}>${inner}</${tag}>`;
+
+/** Splits the body into chapters at its headings, with footnotes, images and the review list. */
+export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): ChaptersResult {
+  const styles = new StyleResolver(pkg.styles);
+  const body = wChild(pkg.document.documentElement, "body");
+  if (!body) throw new Error("Not a Word document: the body is missing");
+  const noteRoot = pkg.footnotes?.documentElement ?? null;
+  // Both are idempotent, so a package analyze already stripped is unchanged.
+  for (const root of [body, noteRoot]) {
+    if (!root) continue;
+    unwrapSdt(root);
+    stripHidden(root, styles);
+  }
+
+  const elements = bodyParagraphs(body);
+  const inTable = elements.map((p) => ancestor(p, "tbl") !== null);
+  const review: ReportItem[] = [];
+  const ctx: RunContext = {
+    styles,
+    dominantFont: dominantFontClass(elements.filter((_, i) => !inTable[i])),
+    footnotes: { ref: () => "" },
+    colours: new Set(),
+    droppedClasses: new Set(),
+  };
+  const footnotes = new Footnotes(loadFootnotes(noteRoot, ctx));
+  ctx.footnotes = footnotes;
+  const builder = new ChapterBuilder(pkg, opts, ctx, footnotes, review);
+  const labels = new Map((opts.structure ?? []).map((label) => [label.index, label.role]));
+
+  elements.forEach((p, index) => {
+    // Tables are not supported in this version: analyze reports them red.
+    if (inTable[index]) builder.closeLists();
+    else builder.paragraph(p, index, labels.get(index));
+  });
+  const pages = builder.finish();
+
+  if (!pages.some((page) => page.nav)) {
+    Object.assign(pages[0]!, { title: opts.bookTitle, untitled: false, nav: true, isFrontMatter: false });
+    pushItem(review, {
+      level: "yellow",
+      code: "no-headings",
+      message: "Word 內沒有章節標題，全書只有一章，可用 AI 判斷章節",
+    });
+  }
+  if (!builder.explicitHide) hideDividerHeadings(pages);
+  classifyPages(pages, opts.bookTitle);
+
+  for (const page of pages) {
+    for (const { tag, text } of underlinedHeadings(page.parts.join("\n"))) {
+      review.push(reviewItem("underlinedHeading", text, { chapter: page.title, detail: `<${tag}> 內有 <u>` }));
+    }
+  }
+  if (ctx.colours.size) {
+    pushItem(review, {
+      level: "yellow",
+      code: "inline-colour-dropped",
+      message: "Word 內的文字顏色不會輸出，請確認",
+      detail: [...ctx.colours].join(", "),
+    });
+  }
+  if (ctx.droppedClasses.size) {
+    pushItem(review, {
+      level: "yellow",
+      code: "guide-class-dropped",
+      message: "[u:] 或 [gap:] 標記內有製作指引沒有的 class，已略去",
+      detail: [...ctx.droppedClasses].join(", "),
+    });
+  }
+
+  return {
+    chapters: pages.map(({ untitled: _untitled, parts, ...page }) => ({ ...page, html: parts.join("\n") })),
+    footnoteCount: footnotes.count,
+    images: builder.images.images,
+    review,
+  };
+}
+
+type HeadingKind = 1 | 2 | 3 | 4 | "title" | null;
+
+class ChapterBuilder {
+  readonly images = new ImageStore();
+  explicitHide = false;
+  private readonly pages: Page[] = [];
+  private cur: Page | null = null;
+  private readonly lists = new ListBuilder();
+  private readonly wrapper = new BlockWrapper(this.lists);
+  /** Pictures and kicker lines that ride onto the page of a chapter heading coming next. */
+  private pending: string[] = [];
+  /** [keepimg] pictures, which stay on the current page. */
+  private pendingKeep: string[] = [];
+  private keepNext = false;
+  private kickNext = false;
+  /** Whether the first Heading 1 is still to come. */
+  private frontMatter = true;
+  private nextAnchor = 1;
+  /** Ordered top-level list items seen per numId, to spot Word continuing a list. */
+  private readonly numbered = new Map<string, number>();
+  private readonly formats: Map<string, boolean>;
+
+  constructor(
+    private readonly pkg: DocxPackage,
+    private readonly opts: ChaptersOptions,
+    private readonly ctx: RunContext,
+    private readonly footnotes: Footnotes,
+    private readonly review: ReportItem[],
+  ) {
+    this.formats = listFormats(pkg.numbering);
+  }
+
+  paragraph(p: Element, index: number, label: StructureLabel["role"] | undefined): void {
+    const styleId = wAttr(wChild(wChild(p, "pPr"), "pStyle"), "val") ?? "";
+    const styleName = this.ctx.styles.nameOf(styleId);
+    const kind = this.headingKind(styleId, styleName, label);
+    const text = paragraphText(p).trim();
+    const { marker } = parseMarker(text);
+    const images = paragraphImages(p, this.pkg);
+
+    // A page break splits the front matter, which has no heading to split at; body text stays reflowable.
+    const newPage = marker?.kind === "line" && marker.line === "newpage";
+    if (newPage || (this.frontMatter && hasPageBreak(p))) {
+      this.endPage();
+      if (newPage) return;
+    }
+
+    const startsChapter = kind === 1 || (kind === 2 && this.opts.splitLevel >= 2);
+    if (!images.length && !startsChapter) this.flushPending();
+
+    const isBlockMarker = marker?.kind === "open" || marker?.kind === "close";
+    const isHideTitle = marker?.kind === "line" && marker.line === "hide-title";
+    const plain = !images.length && text && !isBlockMarker && !isHideTitle && kind === null;
+    const item = plain ? paraListInfo(p, this.formats) : null;
+    if (!item) this.closeLists();
+    else {
+      this.listItem(p, index, text, item);
+      return;
+    }
+
+    const short = Array.from(text).length <= REVIEW_TEXT_MAX_CHARS;
+    if (plain && !this.frontMatter && short && marker?.kind !== "line" && wholeParagraphBoldUnderlined(p)) {
+      this.review.push(
+        reviewItem("missedHeading", text, {
+          chapter: this.chapterName(),
+          paragraph: index,
+          detail: "整段粗體＋底線，現為內文段落",
+        }),
+      );
+    }
+
+    if (images.length) {
+      this.addImages(images, index, text);
+      return;
+    }
+    if (marker?.kind === "line" && marker.line === "keepimg") {
+      this.keepNext = true;
+      return;
+    }
+    if (marker?.kind === "line" && marker.line === "kicker") {
+      this.kickNext = true;
+      return;
+    }
+    if (marker?.kind === "open") {
+      this.openBlock(BLOCK_CLASS[marker.block]);
+      return;
+    }
+    if (marker?.kind === "close") {
+      if (this.wrapper.current === null) this.unbalanced(`[/${marker.block}] 之前沒有開始標記`);
+      this.push(this.wrapper.close());
+      return;
+    }
+    if (isHideTitle) {
+      this.explicitHide = true;
+      if (this.cur) hideLastHeading(this.cur);
+      return;
+    }
+    if (!text) return;
+
+    const align = paraAlign(p);
+    if (startsChapter) {
+      if (kind === 1) this.frontMatter = false;
+      this.closeBlock();
+      if (this.cur) this.cur.parts.push(...this.pendingKeep.splice(0));
+      this.endChapter();
+      this.cur = this.newPage(text, kind, true);
+      this.cur.parts.push(...this.pending.splice(0));
+      this.cur.parts.push(headingHtml(`h${kind}`, runsHtml(p, this.ctx) || escapeHtml(text), align));
+      return;
+    }
+    if (typeof kind === "number") {
+      this.closeBlock();
+      const page = this.ensurePage();
+      let html = headingHtml(`h${kind}`, runsHtml(p, this.ctx) || escapeHtml(text), align);
+      if (this.opts.splitLevel < kind && kind <= this.opts.navLevel) {
+        const id = `nav${this.nextAnchor++}`;
+        html = html.replace(/^<h(\d)/, `<h$1 id="${id}"`);
+        page.subnav.push({ id, title: titleText(text), level: kind });
+      }
+      page.parts.push(html);
+      return;
+    }
+    if (kind === "title") {
+      this.closeBlock();
+      this.ensurePage().parts.push(`<h1 class="title">${runsHtml(p, this.ctx) || escapeHtml(text)}</h1>`);
+      return;
+    }
+
+    this.push(this.wrapper.enter(styleName, shadingBox(p)));
+    const html = paragraphHtml(p, this.ctx, this.wrapper.current);
+    if (!html) return;
+    if (this.kickNext) {
+      this.pending.push(html);
+      this.kickNext = false;
+    } else this.ensurePage().parts.push(html);
+  }
+
+  /** Ends the document, returning its pages. */
+  finish(): Page[] {
+    this.closeLists();
+    this.closeBlock();
+    this.flushPending();
+    this.endChapter();
+    if (!this.pages.length) this.pages.push({ ...this.newPage("", 1, false), parts: ["<p></p>"] });
+    return this.pages;
+  }
+
+  closeLists(): void {
+    this.push(this.lists.close());
+  }
+
+  private headingKind(styleId: string, styleName: string, label: StructureLabel["role"] | undefined): HeadingKind {
+    if (label) return label === "body" ? null : (Number(label[1]) as 1 | 2 | 3);
+    if (styleName === "Title") return "title";
+    // Headings below level 3 are not in the outline, but the reference build renders Heading 4.
+    if (styleName === "Heading 4") return 4;
+    return this.ctx.styles.headingLevel(styleId) || null;
+  }
+
+  /** The current chapter's title for the report, none for a page without a heading. */
+  private chapterName(): string | undefined {
+    return this.cur && !this.cur.untitled ? this.cur.title : undefined;
+  }
+
+  private listItem(p: Element, index: number, text: string, item: { ordered: boolean; level: number }): void {
+    const inner = runsHtml(p, this.ctx);
+    if (!inner) return;
+    const page = this.ensurePage();
+    if (item.ordered && item.level === 0) {
+      const numId = wAttr(wChild(wChild(wChild(p, "pPr"), "numPr"), "numId"), "val") ?? "";
+      const seen = (this.numbered.get(numId) ?? 0) + 1;
+      this.numbered.set(numId, seen);
+      if (this.lists.isEmpty && seen > 1) {
+        this.review.push(
+          reviewItem("listContinued", text, {
+            chapter: this.chapterName(),
+            paragraph: index,
+            detail: `Word 編號約為 ${seen}，EPUB 由 1 起`,
+          }),
+        );
+      }
+    }
+    page.parts.push(this.lists.push(item.level, item.ordered, inner));
+  }
+
+  private addImages(images: ReturnType<typeof paragraphImages>, index: number, text: string): void {
+    const { marker, rest } = parseMarker(text);
+    const utility = marker?.kind === "prefix" && marker.prefix === "u";
+    const { kept: classes, dropped } = validGuideClasses(utility ? (marker.classes ?? []) : []);
+    for (const name of dropped) this.ctx.droppedClasses.add(name);
+    const alt = utility ? rest : text;
+    for (const { relId, path, data } of images) {
+      if (!data || path === undefined) {
+        pushItem(this.review, {
+          level: "red",
+          code: "image-missing",
+          message: "Word 內的圖片檔案不見了，請重新插入圖片",
+          paragraph: index,
+          detail: relId,
+        });
+        continue;
+      }
+      const html = imageHtml(this.images.add(data, path, alt), classes, alt);
+      (this.keepNext ? this.pendingKeep : this.pending).push(html);
+    }
+    this.keepNext = false;
+    if (alt) {
+      pushItem(this.review, {
+        level: "yellow",
+        code: "image-text-as-alt",
+        message: "圖片所在段落的文字只會成為圖片的替代文字，不會顯示，請確認",
+        paragraph: index,
+        detail: alt,
+      });
+    }
+  }
+
+  private openBlock(cls: string): void {
+    const open = this.wrapper.current;
+    if (open !== null && open !== cls && this.wrapper.openedByMarker) {
+      this.unbalanced(`[${open}] 未有結束標記，已在下一個標記前關閉`);
+    }
+    this.push(this.wrapper.open(cls, true));
+  }
+
+  /** Closes the open block at a heading or the end, reporting a marker block left open. */
+  private closeBlock(): void {
+    if (this.wrapper.current !== null && this.wrapper.openedByMarker) {
+      this.unbalanced(`區塊 ${this.wrapper.current} 未有結束標記，已自動關閉`);
+    }
+    this.push(this.wrapper.close());
+  }
+
+  private unbalanced(detail: string): void {
+    pushItem(this.review, {
+      level: "yellow",
+      code: "marker-unbalanced",
+      message: "區塊標記沒有成對，請確認",
+      chapter: this.chapterName(),
+      detail,
+    });
+  }
+
+  private push(html: string): void {
+    if (html) this.ensurePage().parts.push(html);
+  }
+
+  private flushPending(): void {
+    if (!this.pending.length && !this.pendingKeep.length) return;
+    this.closeLists();
+    this.ensurePage().parts.push(...this.pending.splice(0), ...this.pendingKeep.splice(0));
+  }
+
+  /** Ends the page at an explicit or front-matter page break; the next content opens a page off the TOC. */
+  private endPage(): void {
+    this.closeLists();
+    this.closeBlock();
+    this.flushPending();
+    this.endChapter();
+  }
+
+  private endChapter(): void {
+    if (!this.cur) return;
+    const notes = this.footnotes.flush();
+    if (notes) this.cur.parts.push(notes);
+    this.pages.push(this.cur);
+    this.cur = null;
+  }
+
+  private newPage(title: string, level: 1 | 2 | 3, nav: boolean): Page {
+    return {
+      title: titleText(title),
+      untitled: !nav,
+      level,
+      nav,
+      isFrontMatter: !nav && this.frontMatter,
+      parts: [],
+      subnav: [],
+      hidden: false,
+      pageClass: "main",
+    };
+  }
+
+  // Content before any heading, or after a page break, goes on a page with no TOC entry.
+  private ensurePage(): Page {
+    this.cur ??= this.newPage("", 1, false);
+    return this.cur;
+  }
+}

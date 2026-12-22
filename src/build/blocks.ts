@@ -36,8 +36,17 @@ export class BlockWrapper {
     return this.cls;
   }
 
+  /** Whether the open block came from a marker, so it lasts until its closing marker. */
+  get openedByMarker(): boolean {
+    return this.byMarker;
+  }
+
   open(cls: string, byMarker = false): string {
-    if (this.cls === cls) return "";
+    if (this.cls === cls) {
+      // A marker for the block that shading or Subtitle opened makes it a marker block.
+      this.byMarker ||= byMarker;
+      return "";
+    }
     const closed = this.close();
     this.cls = cls;
     this.byMarker = byMarker;
