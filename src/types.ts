@@ -1,4 +1,6 @@
 import type { Document } from "@xmldom/xmldom";
+import type { FootnoteCollector } from "./build/footnotes.js";
+import type { StyleResolver } from "./docx/styles.js";
 
 export interface DocxPackage {
   document: Document;
@@ -59,3 +61,38 @@ export interface AnalyzeResult {
   headingsConsistent: boolean;
   report: ReportItem[];
 }
+
+/** The three-font palette: 明體, 黑體 and 楷體, as in the guide's mfont/gfont/kfont. */
+export type FontClass = "m" | "g" | "k";
+
+export interface RunContext {
+  styles: StyleResolver;
+  /** The body font, whose runs get no font class. */
+  dominantFont: FontClass;
+  footnotes: FootnoteCollector;
+  /** Inline colours as RRGGBB, which are not output, for `inline-colour-dropped`. */
+  colours: Set<string>;
+  /** [u:] and [gap:] classes that style-standard.css does not define. */
+  droppedClasses: Set<string>;
+}
+
+export type BlockName =
+  | "poem"
+  | "box"
+  | "summary"
+  | "intro"
+  | "recipe"
+  | "quote"
+  | "term"
+  | "doc"
+  | "tip"
+  | "colophon";
+
+export type Marker =
+  | { kind: "open" | "close"; block: BlockName }
+  | { kind: "prefix"; prefix: "tight" | "cap" | "u"; classes?: string[] }
+  | {
+      kind: "line";
+      line: "newpage" | "kicker" | "keepimg" | "hide-title" | "gap";
+      classes?: string[];
+    };

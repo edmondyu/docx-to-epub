@@ -1,0 +1,32 @@
+@charset "UTF-8";
+
+/* 目錄（EPUB nav）專用樣式表 —— 只由 nav.xhtml 連結，不影響任何內文頁。
+ *
+ * nav 文件以 <ol> 表示目錄，閱讀器預設會替每個項目加上 1. 2. 3. 自動編號；
+ * 商業電子書的目錄只顯示章名，不顯示編號。比照台灣商業 EPUB 的作法，
+ * 用一份獨立的 nav 樣式表把編號關掉（而非污染共用的 book-style.css）。
+ * 因為這支樣式表只在 nav 頁載入，選擇器無須再加 scope。
+ *
+ * 巢狀 <ol>（H2 章節掛在 H1 之下）保留 <ol> 的預設縮排，以呈現層級。 */
+
+nav#landmarks { display: none; }
+nav#page-list { display: none; }
+
+ol {
+  list-style-type: none;
+}
+
+li {
+  padding: 2px 0 2px 0;
+  margin: 0 16px 0 0;
+  line-height: 1.7;
+}
+
+/* 目錄連結只要一條底線（border-bottom）。nav 頁只連結這支樣式表、不連 book-style
+ * /指引樣式，所以不會繼承 .hltr a 的 text-decoration: underline，plain `a` 即可，
+ * 不需提高特異度。（比照 benchmark 的 sgc-nav.css 作法。） */
+a {
+  text-decoration: none;
+  border-bottom: 1px solid;
+  padding-bottom: 2px;
+}

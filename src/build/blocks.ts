@@ -1,0 +1,118 @@
+import type { Element } from "@xmldom/xmldom";
+import { wAttr, wChild } from "../docx/xml.js";
+import type { RunContext } from "../types.js";
+import type { ListBuilder } from "./lists.js";
+import { parseMarker, validGuideClasses } from "./markers.js";
+import { paragraphText, runsHtml } from "./runs.js";
+
+export function paraAlign(p: Element): "align-center" | "align-right" | null {
+  const jc = (wAttr(wChild(wChild(p, "pPr"), "jc"), "val") ?? "").toLowerCase();
+  if (jc === "right" || jc === "end") return "align-right";
+  return jc === "center" ? "align-center" : null;
+}
+
+/** The box a bordered paragraph belongs to: a blue fill makes it a summary. */
+export function shadingBox(p: Element): "box" | "bluesummary" | null {
+  const pPr = wChild(p, "pPr");
+  // A fill without a border is not a frame.
+  if (!wChild(pPr, "pBdr")) return null;
+  const fill = wAttr(wChild(pPr, "shd"), "fill") ?? "";
+  if (!/^[0-9a-f]{6}$/i.test(fill)) return "box";
+  const [r, , b] = [0, 2, 4].map((at) => parseInt(fill.slice(at, at + 2), 16)) as number[];
+  return b! >= r! && b! > 0x90 && b! - r! >= 6 ? "bluesummary" : "box";
+}
+
+/**
+ * The set-off div open at this point, of which there is at most one.
+ * Each method returns the markup it adds.
+ */
+export class BlockWrapper {
+  private cls: string | null = null;
+  private byMarker = false;
+
+  constructor(private readonly lists: ListBuilder) {}
+
+  get current(): string | null {
+    return this.cls;
+  }
+
+  open(cls: string, byMarker = false): string {
+    if (this.cls === cls) return "";
+    const closed = this.close();
+    this.cls = cls;
+    this.byMarker = byMarker;
+    return [closed, `<div class="${cls}">`].filter(Boolean).join("\n");
+  }
+
+  close(): string {
+    if (this.cls === null) return "";
+    this.cls = null;
+    return [this.lists.close(), "</div>"].filter(Boolean).join("\n");
+  }
+
+  /**
+   * Moves to an ordinary paragraph, given its style name and shading box.
+   * A block opened by a marker lasts until its closing marker,
+   * one opened by style or shading ends with the paragraphs that carry it.
+   */
+  enter(styleName: string, box: string | null): string {
+    if (styleName === "Subtitle") return this.open("intro");
+    if (box) return this.open(box);
+    return this.byMarker ? "" : this.close();
+  }
+}
+
+/** Removes a marker literal from rendered markup, with the wrappers that held nothing else. */
+function stripMarker(html: string, marker: RegExp): string {
+  const at = "\0";
+  let out = html.replace(marker, at);
+  let previous;
+  do {
+    previous = out;
+    out = out.replace(/<(span|u|sup|sub)\b[^>]*>\s*\0\s*<\/\1>/, at);
+  } while (out !== previous);
+  return out.replace(at, "");
+}
+
+function guideClasses(classes: string[], ctx: RunContext): string[] {
+  const { kept, dropped } = validGuideClasses(classes);
+  for (const name of dropped) ctx.droppedClasses.add(name);
+  return kept;
+}
+
+const paragraph = (classes: (string | null)[], inner: string): string => {
+  const cls = classes.filter(Boolean).join(" ");
+  return cls ? `<p class="${cls}">${inner}</p>` : `<p>${inner}</p>`;
+};
+
+/**
+ * An ordinary paragraph, given the class of the block it sits in.
+ * Headings, list items and paragraphs that are a block or line marker,
+ * other than [gap], are the caller's to handle.
+ * Returns "" for a paragraph with no content.
+ */
+export function paragraphHtml(p: Element, ctx: RunContext, block?: string | null): string {
+  let inner = runsHtml(p, ctx);
+  if (!inner) return "";
+  const text = paragraphText(p).trim();
+  const align = paraAlign(p);
+  if (block === "poem") return paragraph(["poem", align], inner);
+
+  const { marker } = parseMarker(text);
+  if (marker?.kind === "line" && marker.line === "gap") {
+    const classes = guideClasses(marker.classes ?? [], ctx);
+    return paragraph(classes.length ? classes : ["height-2em"], "&#160;");
+  }
+  if (marker?.kind === "prefix") {
+    const classes = guideClasses(marker.classes ?? [], ctx);
+    if (marker.prefix !== "u") {
+      inner = stripMarker(inner, new RegExp(`\\[${marker.prefix}\\]\\s*`));
+    }
+    if (marker.classes) inner = stripMarker(inner, /\[u:[^\]]*\]\s*/);
+    if (marker.prefix === "cap") return paragraph(["caption", ...classes], inner);
+    if (marker.prefix === "tight") return paragraph(["m-bottom-0", align], inner);
+    return paragraph([...classes, align], inner);
+  }
+  if (text.startsWith("#")) return paragraph(["hash"], inner);
+  return paragraph([align], inner);
+}

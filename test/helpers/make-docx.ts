@@ -6,6 +6,9 @@ export interface RunSpec {
   italic?: boolean;
   underline?: boolean;
   strike?: boolean;
+  dstrike?: boolean;
+  /** Wraps the run in a tracked change; removed text is written as w:delText. */
+  revision?: "ins" | "del" | "moveFrom" | "moveTo";
   vanish?: boolean;
   webHidden?: boolean;
   vertAlign?: "superscript" | "subscript";
@@ -108,6 +111,7 @@ function runXml(run: RunSpec): string {
     run.bold && "<w:b/>",
     run.italic && "<w:i/>",
     run.strike && "<w:strike/>",
+    run.dstrike && "<w:dstrike/>",
     run.vanish !== undefined && (run.vanish ? "<w:vanish/>" : val("vanish", 0)),
     run.webHidden && "<w:webHidden/>",
     run.color !== undefined && val("color", run.color),
@@ -117,7 +121,9 @@ function runXml(run: RunSpec): string {
   ]
     .filter(Boolean)
     .join("");
-  const xml = `<w:r>${rPr && `<w:rPr>${rPr}</w:rPr>`}${textXml(run.text)}</w:r>`;
+  const text = run.revision === "del" ? textXml(run.text).replaceAll("w:t ", "w:delText ").replaceAll("</w:t>", "</w:delText>") : textXml(run.text);
+  let xml = `<w:r>${rPr && `<w:rPr>${rPr}</w:rPr>`}${text}</w:r>`;
+  if (run.revision) xml = `<w:${run.revision} w:id="0" w:author="a">${xml}</w:${run.revision}>`;
   return run.sdt ? sdtXml(xml) : xml;
 }
 

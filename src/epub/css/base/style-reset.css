@@ -1,0 +1,87 @@
+@charset "UTF-8";
+/* 【3ook 修改】本檔以 dpublishing/epub3guide（commit fc14d0c，2019-12-19）原版為準，
+ * 只停用 Google Play Books 會拒收（Bad property，擋住送審）的屬性：
+ *   -webkit-line-break、-webkit-word-break、-webkit-hyphens（3 處）
+ * 每一條都在原位置改為註解保留（標「【3ook 停用】」），不是刪去；對應的標準寫法
+ * （無前綴）在 3ook-extra.css。其餘一字不改。（TAS-6807，2026-10-26） */
+
+
+
+/* 檔案資訊
+----------------------------------------------------------------
+【内容】
+重設CSS
+
+【CSS檔案版本】
+ver.1
+
+【細節】
+・css reset
+
+【更新紀錄】
+2016/10/13 ver.1.0b
+・初版
+---------------------------------------------------------------- */
+
+
+/* css reset
+---------------------------------------------------------------- */
+body {
+  margin:         0;
+  padding:        0;
+  font-size:      100%;
+  vertical-align: baseline;
+  line-height:    1.75;
+  background:     transparent;
+
+  word-spacing:   normal;
+  letter-spacing: normal;
+  white-space:    normal;
+  word-wrap:      break-word;
+  text-align:     justify;
+
+  /* 【3ook 停用】-webkit-line-break: normal;  —— Google Play 拒收（擋送審）而停用；標準寫法見 3ook-extra.css A1 */
+  /* 【3ook 停用】-webkit-word-break: normal;  —— Google Play 拒收（擋送審）而停用；標準寫法見 3ook-extra.css A1 */
+  /* 【3ook 停用】-webkit-hyphens: auto;  —— Google Play 拒收（擋送審）而停用；標準寫法見 3ook-extra.css A1 */
+  -webkit-text-underline-position: under left;
+}
+div,p {
+  display: block;
+  width:   auto;
+  height:  auto;
+  margin:  0;
+  padding: 0;
+}
+body,div,p {
+  text-indent: 0;
+}
+body > p,
+div  > p {
+  text-indent: inherit;
+}
+h1,h2,h3,h4,h5,h6 {
+  display:     block;
+  margin:      0;
+  padding:     0;
+  font-size:   100%;
+  font-weight: inherit;
+  background:  transparent;
+}
+img {
+  width:          auto;
+  height:         auto;
+  margin:         0;
+  padding:        0;
+  border:         none;
+  vertical-align: baseline;
+  background:     transparent;
+}
+a {
+  font-style:      inherit;
+  font-weight:     inherit;
+  text-decoration: inherit;
+  color:           inherit;
+  background:      transparent;
+}
+
+

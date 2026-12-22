@@ -3,7 +3,7 @@ import { stripHidden } from "./docx/hidden.js";
 import { openDocx } from "./docx/package.js";
 import { unwrapSdt } from "./docx/sdt.js";
 import { StyleResolver } from "./docx/styles.js";
-import { W, isOn, wAttr, wChild } from "./docx/xml.js";
+import { REMOVED_REVISIONS, W, isOn, wAttr, wChild } from "./docx/xml.js";
 import { pushItem } from "./report.js";
 import type {
   AnalyzeResult,
@@ -35,9 +35,17 @@ function ancestor(node: Node, name: string): Element | null {
 export const bodyParagraphs = (body: Element): Element[] =>
   paragraphsOf(body).filter((p) => !ancestor(p, "p"));
 
-/** The runs of the paragraph itself, not those of a text box anchored in it. */
+const isRemoved = (run: Element): boolean =>
+  [...REMOVED_REVISIONS].some((name) => ancestor(run, name) !== null);
+
+/**
+ * The runs of the paragraph itself, not those of a text box anchored in it,
+ * nor those a tracked change removed.
+ */
 const ownRuns = (p: Element): Element[] =>
-  Array.from(p.getElementsByTagNameNS(W, "r")).filter((run) => ancestor(run, "p") === p);
+  Array.from(p.getElementsByTagNameNS(W, "r")).filter(
+    (run) => ancestor(run, "p") === p && !isRemoved(run),
+  );
 
 const isPageBreak = (element: Element): boolean =>
   element.localName === "br" && wAttr(element, "type") === "page";

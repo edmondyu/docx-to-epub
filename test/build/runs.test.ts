@@ -1,0 +1,151 @@
+import { describe, expect, it } from "vitest";
+import { analyze } from "../../src/analyze.js";
+import { dominantFontClass, paragraphText, runsHtml } from "../../src/build/runs.js";
+import { validGuideClasses } from "../../src/build/markers.js";
+import { load } from "../helpers/run-context.js";
+import { makeDocx, type RunSpec } from "../helpers/make-docx.js";
+
+async function html(runs: RunSpec[] | string): Promise<string> {
+  const { ctx, paragraphs } = await load({ paragraphs: [{ runs }] });
+  return runsHtml(paragraphs[0]!, ctx);
+}
+
+describe("runsHtml", () => {
+  it.each<[string, Partial<RunSpec>, string]>([
+    ["bold", { bold: true }, '<span class="bold">字</span>'],
+    ["italic", { italic: true }, '<span class="italic">字</span>'],
+    ["underline", { underline: true }, "<u>字</u>"],
+    ["strike", { strike: true }, '<span class="line-through">字</span>'],
+    ["double strike", { dstrike: true }, '<span class="line-through">字</span>'],
+    ["superscript", { vertAlign: "superscript" }, "<sup>字</sup>"],
+    ["subscript", { vertAlign: "subscript" }, "<sub>字</sub>"],
+    ["sans font", { font: "PingFang Hei" }, '<span class="gfont">字</span>'],
+    ["kai font", { font: "標楷體" }, '<span class="kfont">字</span>'],
+    ["body font", { font: "PMingLiU" }, "字"],
+  ])("maps %s", async (_name, props, expected) => {
+    expect(await html([{ text: "字", ...props }])).toBe(expected);
+  });
+
+  it("wraps a 明體 run in mfont when the body font is 黑體", async () => {
+    const { ctx, paragraphs } = await load({
+      paragraphs: [{ runs: [{ text: "正文很長很長", font: "黑體" }, { text: "引", font: "宋體" }] }],
+    });
+    ctx.dominantFont = dominantFontClass(paragraphs);
+    expect(ctx.dominantFont).toBe("g");
+    expect(runsHtml(paragraphs[0]!, ctx)).toBe('正文很長很長<span class="mfont">引</span>');
+  });
+
+  it("nests wrappers from valign outwards to font", async () => {
+    const run = {
+      text: "字",
+      vertAlign: "superscript" as const,
+      italic: true,
+      bold: true,
+      underline: true,
+      strike: true,
+      font: "黑體",
+    };
+    expect(await html([run])).toBe(
+      '<span class="gfont"><span class="line-through"><u><span class="bold">' +
+        '<span class="italic"><sup>字</sup></span></span></u></span></span>',
+    );
+  });
+
+  it("takes bold from a character style", async () => {
+    const { ctx, paragraphs } = await load({
+      styles: [{ id: "Strong", name: "Strong", type: "character", bold: true }],
+      paragraphs: [{ runs: [{ text: "字", style: "Strong" }] }],
+    });
+    expect(runsHtml(paragraphs[0]!, ctx)).toBe('<span class="bold">字</span>');
+  });
+
+  it("turns line breaks into <br/> and tabs into a space, and escapes", async () => {
+    expect(await html("<甲>&\"'\n乙\t丙")).toBe("&lt;甲&gt;&amp;&quot;&apos;<br/>乙 丙");
+  });
+
+  it("collects colours without outputting them, ignoring near-black", async () => {
+    const { ctx, paragraphs } = await load({
+      paragraphs: [
+        {
+          runs: [
+            { text: "紅", color: "ff0000" },
+            { text: "黑", color: "000000" },
+            { text: "自", color: "auto" },
+          ],
+        },
+      ],
+    });
+    expect(runsHtml(paragraphs[0]!, ctx)).toBe("紅黑自");
+    expect([...ctx.colours]).toEqual(["FF0000"]);
+  });
+
+  it("inserts footnote references and keeps underline whole across them", async () => {
+    const { ctx, paragraphs } = await load({
+      paragraphs: [
+        {
+          runs: [
+            { text: "前", underline: true },
+            { text: "後", underline: true },
+          ],
+          footnotes: [{ afterRun: 0, text: "注" }],
+        },
+      ],
+    });
+    expect(runsHtml(paragraphs[0]!, ctx)).toBe("<u>前<sup>[1]</sup>後</u>");
+  });
+
+  it("leaves out tracked deletions and move sources", async () => {
+    const runs: RunSpec[] = [
+      { text: "甲" },
+      { text: "搬走", revision: "moveFrom" },
+      { text: "刪去", revision: "del" },
+      { text: "插入", revision: "ins" },
+      { text: "搬來", revision: "moveTo" },
+    ];
+    const { ctx, paragraphs } = await load({ paragraphs: [{ runs }] });
+    expect(runsHtml(paragraphs[0]!, ctx)).toBe("甲插入搬來");
+    expect(paragraphText(paragraphs[0]!)).toBe("甲插入搬來");
+    const result = await analyze(await makeDocx({ paragraphs: [{ runs }] }));
+    expect(result.paragraphs[0]!.text).toBe("甲插入搬來");
+  });
+});
+
+// Port of test_strike.py.
+describe("strikethrough survives", () => {
+  const paragraphs = [
+    {
+      runs: [
+        { text: "答案是：" },
+        { text: "無色刪除", strike: true },
+        { text: "，" },
+        { text: "黑色刪除", color: "000000", strike: true },
+        { text: "，" },
+        { text: "紅色刪除", color: "FF0000", strike: true },
+        { text: "，" },
+        { text: "雙線刪除", dstrike: true },
+        { text: "，以及沒有刪除的字。" },
+      ],
+    },
+    { runs: [{ text: "格內" }, { text: "錯答", strike: true }, { text: "正答" }] },
+    { runs: "應注意A. 錯誤" },
+    { runs: [{ text: "應注意" }, { text: "A. 錯誤", strike: true }] },
+  ];
+  const S = '<span class="line-through">';
+
+  it("wraps each struck string once and leaves plain text alone", async () => {
+    const { ctx, paragraphs: ps } = await load({ paragraphs });
+    const [body, cell, plain, struck] = ps.map((p) => runsHtml(p, ctx));
+    expect(body).toBe(
+      `答案是：${S}無色刪除</span>，${S}黑色刪除</span>，${S}紅色刪除</span>，` +
+        `${S}雙線刪除</span>，以及沒有刪除的字。`,
+    );
+    expect(cell).toBe(`格內${S}錯答</span>正答`);
+    expect(struck!.replace(/<[^>]+>/g, "")).toBe(plain);
+    // The red run is reported instead of getting a colour span.
+    expect([...ctx.colours]).toEqual(["FF0000"]);
+  });
+
+  it("uses a class style-standard.css defines", () => {
+    expect(validGuideClasses(["line-through"]).kept).toEqual(["line-through"]);
+  });
+});

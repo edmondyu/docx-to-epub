@@ -11,6 +11,9 @@ export function parseXml(source: string): Document {
   );
 }
 
+/** Tracked changes whose content is no longer part of the document. */
+export const REMOVED_REVISIONS: ReadonlySet<string> = new Set(["del", "moveFrom"]);
+
 /** The first direct child element named `name` in the w namespace. */
 export function wChild(parent: Element | null, name: string): Element | null {
   const child = Array.from(parent?.childNodes ?? []).find(

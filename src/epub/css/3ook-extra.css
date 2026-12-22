@@ -1,0 +1,691 @@
+@charset "UTF-8";
+
+/* =============================================================
+ * 3ook-extra.css — 3ook 出品的通用 CSS（第 2 層）
+ * 版本：2026-11-13（TAS-6807；K1 TAS-6802；B3 標題不留頁尾；D4 TAS-6646）
+ * -------------------------------------------------------------
+ * 【分層】每本書的 CSS 分三層，由先至後載入，後載入的同級規則勝出：
+ *
+ *   第 1 層  epub3guide 原版（dpublishing/epub3guide，commit fc14d0c，2019-12-19）
+ *            book-style.css ＋ 它 @import 的 style-reset／standard／advance／font。
+ *            原則上一字不改。唯一改動：停用 Google Play 會拒收（擋住送審）
+ *            的帶前綴屬性（reset 3 處、standard 9 處）——每一條在原位置改為
+ *            註解保留（標「【3ook 停用】」），其標準寫法放在本檔 A 組；
+ *            各檔檔頭有註明。
+ *   第 2 層  本檔。各書累積下來的通用做法，每組註明來源書和原因。
+ *            （可選）主題，例如 theme-pink-handbook.css，排在本檔之後。
+ *   第 3 層  單書 CSS（extra.css）：只用於該書的規則，最後載入。
+ *
+ *   要改原版的行為，就在本檔用「相同的選擇器」重新寫一次，不改原版檔。
+ *
+ * 【分組】
+ *   A. 底層修補   斷行／連字的標準寫法、標題粗體、字體直接列出系統字名（楷體）
+ *   B. 標題       標題字體、字級用 em（電子紙調字級時標題跟着縮放）、不單行分頁、書名置中
+ *   C. 段落模型   首行縮排 2em、段距 0；圖版頁退出縮排
+ *   D. 圖版與圖說 整頁圖高度上限、圖與圖說不分頁、圖說一律置中、有圖說的圖 px 限高
+ *   E. 區塊       引文框、重點摘要、引文／釋義／表單、食譜、小撇步、序、詩、分隔符號、下款
+ *   F. 清單       清單行距、三角項目符號
+ *   G. 書名頁與版權頁
+ *   H. 註釋       註釋清單、懸掛縮排、分隔線、長網址斷行
+ *   I. 表格
+ *   J. 其他       畫重點螢光筆、隱藏標題
+ *   K. 平台專用   只有真正為單一平台而設的規則才放這裏，並標【平台】
+ *
+ * 【標籤與註明】
+ *   ・【平台】標籤只加在真正為某一平台而設的規則；通則不加。
+ *   ・「目前只有《某書》用過」：建書工具會輸出這個 class，所以留在通用層；
+ *     日後如果確定只屬那本書，再搬去單書 CSS。
+ *
+ * 【技術備註】
+ *   ・段落版型（text-indent／margin）的勝出選擇器不得超過 (0,0,2)
+ *     （房規 2026-08-04）。
+ *   ・建書時可能在本檔末尾自動附加兩段逐書產生的規則（正文不是明體時的
+ *     字體覆寫、版權頁懸掛縮排的欄寬），不屬本檔原文。
+ * ============================================================= */
+
+
+/* =============================================================
+ * A. 底層修補（原本直接改在 style-reset／style-standard／font.css）
+ * ============================================================= */
+
+/* A1. 斷行與連字（原改在 style-reset.css body）
+ * 原版只寫 -webkit- 前綴，現代引擎（含 epub.js／Readium）只認無前綴寫法。 */
+body {
+  line-break: normal;
+  word-break: normal;
+  hyphens:    auto;
+}
+
+/* A2. 標題粗體（原改在 style-reset.css）
+ * 原版是 font-weight: inherit，而原版其後沒有任何規則把粗體加回來，結果
+ * 整本書的標題都是一般字重；h4–h6 連字級也是 1em，與內文完全無法分辨。
+ * 需要細字標題的書在單書 CSS 覆寫。 */
+h1, h2, h3, h4, h5, h6 {
+  font-weight: bold;
+}
+
+/* A3. 避頭點／自動換行工具類別補上無前綴寫法（原改在 style-standard.css） */
+.line-break-auto      { line-break: auto; }
+.line-break-loose     { line-break: loose; }
+.line-break-normal    { line-break: normal; }
+.line-break-strict    { line-break: strict; }
+.word-break-normal    { word-break: normal; }
+.word-break-break-all { word-break: break-all; }
+.word-break-keep-all  { word-break: keep-all; }
+
+/* A4. 字體：直接列出系統字名（原放在 font.css 與 book-style.css）
+ * 來源：《書23》——楷體全書顯示不出。
+ * 原因：只有 local()、沒有 url() 的 @font-face 在多數電子閱讀器不生效，
+ * 所以 serif-tw／sans-serif-tw／cursive-tw 形同未定義；generic cursive 在
+ * 中文閱讀器沒有楷體對應。【定案 2026-08-02】三個字體工具與根字體一律先列
+ * 實際字名，字族名只放最後當保險。【房規 2026-08-07】楷書一律用系統楷體
+ * 堆疊＋cursive，不嵌入、不子集任何開源字型。
+ * 下面的 @font-face 只是保險，勿倚賴其生效。 */
+@font-face {
+  font-family: "serif-tw";
+  src: local("PMingLiU"), local("新細明體"),
+       local("Songti TC"), local("Songti SC"), local("宋体"),
+       local("Source Han Serif TC"), local("Noto Serif CJK TC");
+}
+@font-face {
+  font-family: "sans-serif-tw";
+  src: local("Microsoft JhengHei"), local("微軟正黑體"),
+       local("PingFang TC"), local("PingFang SC"), local("Heiti TC"),
+       local("Source Han Sans TC"), local("Noto Sans CJK TC");
+}
+@font-face {
+  font-family: "cursive-tw";
+  src: local("標楷體"), local("DFKai-SB"), local("BiauKai"),
+       local("Kaiti TC"), local("Kaiti SC"), local("KaiTi"), local("楷体"),
+       local("TW-Kai"), local("AR PL UKai TW"), local("cwTeXKai");
+}
+@font-face { font-family: "serif-tw-v";   src: local("@新細明體"), local("PMingLiU"); }
+@font-face { font-family: "cursive-tw-v"; src: local("@標楷體"), local("DFKai-SB"); }
+
+html {
+  font-family: "PMingLiU", "新細明體", "Songti TC", "Songti SC",
+               "Source Han Serif TC", "Noto Serif CJK TC", serif-tw, serif;
+}
+.hltr .mfont,
+.vrtl .mfont {
+  font-family: "PMingLiU", "新細明體", "Songti TC", "Songti SC",
+               "Source Han Serif TC", "Noto Serif CJK TC", serif-tw, serif;
+}
+.hltr .gfont,
+.vrtl .gfont {
+  font-family: "Microsoft JhengHei", "微軟正黑體", "PingFang TC", "PingFang SC",
+               "Heiti TC", "Source Han Sans TC", "Noto Sans CJK TC",
+               sans-serif-tw, sans-serif;
+}
+.hltr .kfont,
+.vrtl .kfont {
+  font-family: "標楷體-繁", "標楷體", "BiauKai", kaiti, "Kaiti", "DFKai-SB",
+               "Kaiti TC", "Kaiti SC", "STKaiti", "楷体", cursive-tw, cursive;
+}
+.cursive-tw {
+  font-family: "標楷體-繁", "標楷體", "BiauKai", kaiti, "Kaiti", "DFKai-SB",
+               "Kaiti TC", "STKaiti", "楷体", cursive-tw, cursive-tw-v, cursive;
+}
+.serif-tw {
+  font-family: "PMingLiU", "新細明體", "Songti TC", "Songti SC",
+               "Source Han Serif TC", "Noto Serif CJK TC", serif-tw, serif;
+}
+.sans-serif-tw {
+  font-family: "Microsoft JhengHei", "微軟正黑體", "PingFang TC", "PingFang SC",
+               "Heiti TC", "Source Han Sans TC", "Noto Sans CJK TC",
+               sans-serif-tw, sans-serif;
+}
+
+
+/* =============================================================
+ * B. 標題
+ * ============================================================= */
+
+/* B1. 標題字體：同 A4，直接列字名（覆寫原版的 serif-tw, serif）。 */
+.hltr h1, .hltr h2, .hltr h3, .hltr h4, .hltr h5, .hltr h6 {
+  font-family: "PMingLiU", "新細明體", "Songti TC", "Songti SC",
+               "Source Han Serif TC", "Noto Serif CJK TC", serif-tw, serif;
+}
+.vrtl h1, .vrtl h2, .vrtl h3, .vrtl h4, .vrtl h5, .vrtl h6 {
+  font-family: "@新細明體", "@PMingLiU", "PMingLiU", "新細明體", "Songti TC",
+               "Songti SC", "Source Han Serif TC", "Noto Serif CJK TC",
+               serif-tw-v, serif-tw, serif;
+}
+
+/* B2. 標題用 em，不用 rem（覆寫原版的 rem）。
+ * 來源：《書13》benchmark。
+ * 【Kobo／Kindle／HyRead 電子紙】讀者調字級時只縮放內文、不縮放根字級，
+ * 用 rem 的標題會被釘死，字級調大時標題反而比內文小。 */
+.vrtl h1 { font-size: 1.6em; margin: 0 1em; }
+.vrtl h2 { font-size: 1.4em; margin: 0 1.1em; }
+.vrtl h3 { font-size: 1.2em; margin: 0 1.2em; }
+.vrtl h4 { font-size: 1em;   margin: 0 1.3em; }
+.vrtl h5 { font-size: 1em;   margin: 0 0.4em; }
+.vrtl h6 { font-size: 1em;   margin: 0 0.4em; }
+
+.hltr h1 { font-size: 1.6em; margin: 1em 0; }
+.hltr h2 { font-size: 1.4em; margin: 1.1em 0; }
+.hltr h3 { font-size: 1.2em; margin: 1.2em 0; }
+.hltr h4 { font-size: 1em;   margin: 1.3em 0; }
+.hltr h5 { font-size: 1em;   margin: 0.4em 0; }
+.hltr h6 { font-size: 1em;   margin: 0.4em 0; }
+
+/* B3. 標題不可單行分頁。 */
+h1, h2, h3, h4 { orphans: 2; widows: 2; }
+/* 標題不留頁尾：標題與下文同頁（《書41》epub.js 實測 h2 孤懸 7–10 處，2026-11-06）。
+ * 選擇器 (0,0,1)：單書要標題後換頁時，用 class 蓋過即可。 */
+h1, h2, h3, h4, h5, h6 { page-break-after: avoid; break-after: avoid; }
+
+/* B4. 書名頁標題置中。build_epub 輸出 <h1 class="title">，原本沒有規則，
+ * 每本書都是靠左的書名配置中的作者行。 */
+h1.title { text-align: center; }
+
+
+/* =============================================================
+ * C. 段落模型
+ * ============================================================= */
+
+/* C1. 段落預設：縮排 2em、段距 0（覆寫並擴充原版的 p）。
+ * 來源：《書29》——舊版「縮排＋空行」並排一看就像網頁文章。
+ * 中文段落界線只由首行縮排承擔（indent XOR space）。若印刷版確實以空行
+ * 分段（PDF 段間距 ≈ 2× 行距），在單書 CSS 加回 div.main > p { margin-bottom: 1em; }。 */
+p {
+  line-height: 1.7;
+  text-align: justify;
+  font-family: "PMingLiU", "新細明體", "Songti TC", "Songti SC",
+               "Source Han Serif TC", "Noto Serif CJK TC", serif-tw, serif;
+  text-indent: 2em;
+  margin: 0;
+  orphans: 2;
+  widows: 2;
+}
+
+/* C2. 以子選擇器奪回首行縮排。
+ * 原版 style-reset 的 `div > p { text-indent: inherit }` 是 (0,0,2)，會打敗
+ * 上面 (0,0,1) 的 p；正文都包在 div.main 內，inherit 便解析成 0——宣告了
+ * 2em，實際一路是 0。以同特異性、較後載入的規則奪回。 */
+body > p,
+div  > p {
+  text-indent: 2em;
+}
+p.align-center,
+p.align-right,
+p.align-end,
+p.align-left,
+p.align-start {
+  text-indent: 0;
+}
+
+/* C3. 非正文頁以容器 class 退出縮排，不抬高勝出選擇器。
+ * 來源：《書16》——單書 CSS 寫了 body.p-text .main p (0,2,2)，
+ * 版權頁與城市清單的 .m-bottom-0 全部失效。
+ * build_epub 為只有圖的頁面輸出 div.photo；.fit 是 inline-block，不退出縮排
+ * 會把整張圖推右 2em。 */
+div.photo > p,
+div.photo p {
+  text-indent: 0;
+}
+div.photo > p > img.fit {
+  display: block;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* C4. [tight]：一律輸出指引既有的 .m-bottom-0，本檔不另立類別。
+ * 來源：《書13》benchmark。 */
+
+
+/* =============================================================
+ * D. 圖版與圖說
+ * ============================================================= */
+
+/* D1. 整頁圖版高度上限用 vh，不用 %。
+ * 來源：《書34》（2026-09-16 實測）——.fit 的 max-height: 100% 在 auto
+ * 高度的 <p> 內無法解析，三張整頁圖每種頁高都被斷成兩頁；宣告值與算出值
+ * 一致，render_gate 看不出來。div.figure 另留 10vh 給圖說。 */
+div.photo > p > img.fit {
+  max-height: 100vh;
+}
+div.figure > p > img.fit {
+  max-height: 90vh;
+}
+
+/* D2. 圖與圖說是一個物件，不得被分頁拆開；盒子收縮成圖的寬度。
+ * 來源：《書17》——圖說跌落下一頁，編輯手工補了 82 組。
+ * page-break-inside 給舊式引擎；fit-content 在舊 RMSDK 可能退化成 auto，
+ * 所以圖說預設仍置中。 */
+div.figure {
+  page-break-inside: avoid;
+  break-inside:      avoid;
+  width: -moz-fit-content;
+  width: fit-content;
+  margin-left:  auto;
+  margin-right: auto;
+}
+div.figure > p {
+  text-indent: 0;
+}
+div.figure > p > img.fit {
+  display: block;
+  margin-left:  auto;
+  margin-right: auto;
+}
+
+/* D3. 圖說：明體、略小、一律置中，永不 justify。
+ * 來源：《書16》——單書 CSS 寫 text-align: left，15 條圖說全部
+ * 走位。只有在 div.figure 內且盒寬 == 圖寬時，單書 CSS 才可改為靠左
+ * （《書17》，2026-09-02 修訂）。 */
+p.caption, .caption {
+  text-indent: 0;
+  font-family: "PMingLiU", "新細明體", "Songti TC", "Songti SC",
+               "Source Han Serif TC", "Noto Serif CJK TC", serif-tw, serif;
+  font-size: 0.8em;
+  text-align: center;
+  padding: 0.3em 0 1em 0;
+}
+
+/* D4. 有圖說的圖版：px 高度上限，令圖說不跌落下一頁（.plate-cap）。
+ * 來源：《書10》（TAS-6646，2026-11-13）——圖 2.6–2.9、4.1 連圖說高過一頁，
+ * break-inside: avoid 履行不了，圖說被推去下一頁頂。build_epub 把每個有圖說的
+ * div.figure 內的圖都加上 plate-cap；圖本身矮過 400px 的，這條規則不起作用。
+ * 為甚麼是 px：3ook（epub.js）的 vh 對住遠高於頁框的 iframe 解析，vh／% 上限
+ * 在那裏等於沒有；em 釘寬（V4 試過）會跟讀者調大字級一齊變大，在 728×528
+ * 頁框仍跌頁。min() 讓 vh 正常的閱讀器（Apple Books、Kobo）跟頁高縮。
+ * !important 加 (0,3,5)，壓過 3ook 注入的 html:not([data-pre-paginated]) img
+ * (0,1,2) !important。epub.js 實測 7 種頁框 × 字級 100–175%，全部同頁。
+ * 驗證：paginate_gate.py 的 caption-orphan（真分頁）。 */
+html body div.figure > p > img.fit.plate-cap {
+  max-height: 400px !important;
+  max-height: min(400px, 60vh) !important;
+}
+
+
+/* =============================================================
+ * E. 區塊（build_epub 的 [box] [summary] [intro] [recipe] [quote]
+ *    [term] [doc] [tip] [poem] 標記所輸出的 div）
+ * 配色房規：只用淺底深字，永不深底淺字。
+ * Apple Books 深色模式會清走 background-color、保留 border，所以框一律
+ * 同時有邊框，底色只是錦上添花。
+ * ============================================================= */
+
+/* E1. 引文框 [box]：灰底黑框、略小、整框不跨頁。 */
+div.box {
+  box-sizing: border-box;
+  width: 90%;
+  margin: 1.5em auto;
+  padding: 1em;
+  border: 1px solid #808080;
+  background-color: #ededed;
+  page-break-inside: avoid !important;
+  break-inside: avoid !important;
+}
+div.box > p { text-indent: 0; font-size: 0.9em; margin: 0 0 0.4em 0; }
+
+/* E2. 重點摘要框 [summary]：藍底藍框。
+ * 用過：《書53》《書16》《書16》。 */
+div.bluesummary {
+  box-sizing: border-box;
+  width: 90%;
+  margin: 1.5em auto;
+  padding: 1em;
+  border: 1px solid #457895;
+  background-color: #dceaf7;
+  page-break-inside: avoid !important;
+  break-inside: avoid !important;
+}
+div.bluesummary > p {
+  text-indent: 0; font-size: 0.9em; font-weight: bold; color: #457895; margin: 0 0 0.4em 0;
+}
+
+/* E3. 引文／釋義／表單 [quote] [term] [doc]。預設中性灰；主題色由 theme 覆寫
+ * （例：theme-pink-handbook 把 quote 重映為 .lawbox）。顏色用字面值，不用 var()。
+ * doc：目前沒有書用過。 */
+div.quote {
+  box-sizing: border-box;
+  width: 92%;
+  margin: 1.4em auto;
+  padding: 0.3em 0.6em 0.3em 0.9em;
+  border-left: 4px solid #9a9a9a;
+  background-color: #f2f2f2;
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+div.quote > p { text-indent: 0; font-size: 0.9em; line-height: 1.5; margin: 0 0 0.3em 0; }
+
+div.term {
+  box-sizing: border-box;
+  width: 90%;
+  margin: 1.5em auto;
+  padding: 0.8em 1em;
+  border: 1px dashed #9a9a9a;
+  background-color: #efefef;
+  page-break-inside: avoid !important;
+  break-inside: avoid !important;
+}
+div.term > p { text-indent: 0; font-size: 0.88em; margin: 0 0 0.35em 0; }
+div.term > p:first-child { font-weight: bold; }
+
+div.doc {
+  box-sizing: border-box;
+  width: 94%;
+  margin: 1.5em auto;
+  padding: 0.9em 1em;
+  border: 1px solid #b0b0b0;
+  background-color: #fbfbfb;
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+div.doc > p { text-indent: 0; font-family: monospace; font-size: 0.85em; line-height: 1.6; margin: 0 0 0.3em 0; }
+
+/* E4. 食譜材料 [recipe]：區塊內各行聚攏，上下留較多行距。
+ * 目前只有《書08》用過。 */
+div.recipe { margin: 1.6em 0; }
+div.recipe > p { text-indent: 0; margin: 0 0 0.2em 0; line-height: 1.5; }
+
+/* E5. 小撇步 [tip]：淡底框；彩色標籤（div.tip::before）由單書 CSS 提供。
+ * 目前只有《書51》用過。 */
+div.tip {
+  margin: 1.2em 0;
+  padding: 0.6em 0.9em;
+  background: #f4f4f2;
+  border-radius: 4px;
+}
+div.tip > p { text-indent: 0; font-size: 0.9em; line-height: 1.55; margin: 0 0 0.4em 0; }
+div.tip > p:last-child { margin-bottom: 0; }
+
+/* E6. 序／引言 [intro]：黑體、不縮排，所以自帶段距。 */
+div.intro > p {
+  font-family: "Microsoft JhengHei", "微軟正黑體", "PingFang TC", "PingFang SC",
+               "Heiti TC", "Source Han Sans TC", "Noto Sans CJK TC",
+               sans-serif-tw, sans-serif;
+  text-indent: 0;
+  margin: 0 0 1em 0;
+}
+
+/* E7. 詩詞 [poem]：不縮排、靠左、左外邊界 2em；一段一個 div.poem，段間留白。 */
+p.poem,
+div.poem > p {
+  text-indent: 0;
+  text-align: left;
+  margin: 0.2em 0 0.2em 2em;
+}
+div.poem { padding: 0 0 1.2em 0; }
+
+/* E8. 置中分隔符號與下款（build_epub 按對齊輸出 .star／.date）。 */
+p.star { text-indent: 0; text-align: center; padding: 1em 0; }
+p.date { text-indent: 0; padding: 1em 0 0 0; text-align: right; }
+
+
+/* =============================================================
+ * F. 清單
+ * ============================================================= */
+
+/* F1. 清單項目：行距收斂、左右對齊。 */
+ul li, ol li {
+  line-height: 1.6;
+  text-align: justify;
+  font-family: "PMingLiU", "新細明體", "Songti TC", "Songti SC",
+               "Source Han Serif TC", "Noto Serif CJK TC", serif-tw, serif;
+  text-transform: none;
+}
+
+/* F2. 三角項目符號 ul.triangle（build_epub 的清單模板 class）。
+ * 來源：《書54》附錄用 ▼。目前已建的書沒有用過。 */
+ul.triangle { list-style-type: none; }
+ul.triangle > li {
+  text-indent: 0;
+  padding-left: 1.2em;
+}
+ul.triangle > li::before {
+  content: "▼";
+  display: inline-block;
+  margin-left: -1.2em;
+  width: 1.2em;
+  font-size: 0.7em;
+  vertical-align: 0.15em;
+}
+
+
+/* =============================================================
+ * G. 書名頁與版權頁
+ * ============================================================= */
+
+/* G1. 書名頁三級標題。預設段距歸零後必須自帶，否則主標、副標、作者會黏在一起。 */
+p.title1 { text-indent: 0; text-align: center; font-size: 1.5em; margin: 0 0 0.6em 0; }
+p.title2 { text-indent: 0; text-align: center; font-size: 1.2em; margin: 0 0 0.6em 0; }
+p.title3 { text-indent: 0; text-align: center; font-size: 1em;   margin: 0 0 0.6em 0; }
+
+/* G2. 版權頁 [colophon]：一組一個 div.copyright，組間留白；每行不縮排、靠左。
+ * 同一版式概念只准一條規則（house rule 2026-08-02，css_dedupe_check 把關）。
+ * 懸掛縮排的欄寬逐書量度，由 build_epub 附加在本檔末尾。 */
+div.copyright { padding: 0 0 1em 0; }
+div.copyright > p {
+  text-indent: 0; text-align: left; margin: 0; padding: 0;
+}
+
+
+/* =============================================================
+ * H. 註釋
+ * ============================================================= */
+
+/* H1. 章末註釋清單。div.footnote[epub:type="footnote"] 配合 noteref，閱讀器
+ * 以彈出視窗顯示。整組包在 div.endnote 內。 */
+div.endnote {
+  font-family: "PMingLiU", "新細明體", "Songti TC", "Songti SC",
+               "Source Han Serif TC", "Noto Serif CJK TC", serif-tw, serif;
+  font-size: 0.9em;
+  margin: 6% 0;
+}
+
+/* H2. 註釋行懸掛縮排：編號齊左，回行齊正文。
+ * 來源：《書22》打樣逐頁量度（2026-10-22，v2 確認）。
+ * 1.6em 容得下兩位數加一個空格。
+ * 【Readmoo 切直排】（TAS-6850，同 K1／TAS-6802）：負 text-indent 是邏輯方向，
+ * 原版的 padding-left／padding-bottom 是實體方向。讀者把橫排書切成直排時，第一行
+ * 往上推出 1.6em，上方沒有空位，行頭的字被切掉。做法同 K1：先寫實體（後備），
+ * 再寫邏輯屬性（後寫者勝）。
+ *   padding-inline-start: 1.6em  凸排位跟 writing-mode（橫排＝左，直排＝上）；
+ *   padding-block-end: 0.2em     行距跟 writing-mode（橫排＝下，直排＝左，同時
+ *                                蓋掉直排時留錯邊的 padding-left）；
+ *   padding-inline-end: 0        直排時把留錯邊的 padding-bottom 歸零。
+ *   照書本身方向（橫排）閱讀，結果與原版相同。不用 K1 的 block-end: 0，否則
+ *   橫排會失去 0.2em 下距。Google 版由 google_css_clean 刪去邏輯屬性＝原版。 */
+div.endnote > p,
+div.footnote > p,
+p.footnote {
+  text-indent: -1.6em;
+  padding-left: 1.6em;
+  text-align: left;
+  padding-bottom: 0.2em;
+  padding-inline-start: 1.6em;
+  padding-inline-end: 0;
+  padding-block-end: 0.2em;
+  word-wrap: break-word;
+}
+
+/* H3. 註釋分隔線：只畫 border-bottom，寬度以 em 綁字級。 */
+div.endnoteline {
+  margin: 4em 2em 0 0.2em;
+  border: none;
+  border-bottom: 1px solid #ccc;
+  width: 6em;
+}
+
+/* H4. 註釋內的長網址須可斷行，但英文單字及數字不可斷開。
+ * 原寫 word-break: break-all，令「13」拆成「1／3」、英文字在字中斷行（某出版社
+ * 出版社初校，2026-11-27）。改為 word-break: normal＋word-wrap: break-word：只有
+ * 整個 token 超出一行（長網址）才在字中斷，網址照常在 / 後換行。不用 overflow-wrap
+ * （Google Play 白名單未證實；word-wrap 是同義舊名）。hyphens: manual 防止
+ * lang="en" 段落自動加連字號。 */
+.word-wrap-break-word { word-wrap: break-word; word-break: normal; hyphens: manual; }
+
+
+/* =============================================================
+ * I. 表格（待決定去留；房規是 EPUB 不出 <table>）
+ * build_epub 由 docx 表格輸出 div.table-wrap。目前已建的書沒有用過。
+ * ============================================================= */
+div.table-wrap {
+  overflow-x: auto;
+  margin: 1em 0;
+}
+div.table-wrap table {
+  border-collapse: collapse;
+  font-size: 0.85em;
+  line-height: 1.5;
+}
+div.table-wrap th,
+div.table-wrap td {
+  border: 1px solid #999;
+  padding: 0.3em 0.6em;
+  text-align: left;
+  text-indent: 0;
+  vertical-align: top;
+}
+div.table-wrap th {
+  font-weight: bold;
+  background: #ededed;
+}
+
+
+/* =============================================================
+ * J. 其他
+ * ============================================================= */
+
+/* J1. 畫重點：以粗、低位移的底線當螢光筆，不用 background-color，避免閱讀器
+ * 在換行處出現色塊或割裂；不支援 thickness／offset 的舊閱讀器退回普通底線。 */
+u {
+  text-decoration: underline;
+  text-decoration-color: #dcdcdc;
+  text-decoration-thickness: 0.7em;
+  text-underline-offset: -0.3em;
+  text-decoration-skip-ink: none;
+}
+
+/* J2. 隱藏標題：篇章扉頁是整頁設計圖，<h1> 只為目錄保留（[hide-title]）。 */
+.displaynone { display: none; }
+
+
+/* =============================================================
+ * K. 平台專用
+ * ============================================================= */
+
+/* K1. 【Readmoo 切直排】凸排 .h-indent-Nem —— 因 Readmoo 直排切字（TAS-6802）而加。
+ * 來源：《書53》上 Readmoo，moo_check 報 91 個 M-CSS-002「直排被切字」。
+ * 原因：原版凸排用負 text-indent（邏輯方向）配實體 padding-left（.hltr）／
+ * padding-top（.vrtl）。Readmoo 讓讀者切換橫直排時只改 writing-mode，<html> 的
+ * class 不變，於是橫排書切直排後第一行往上推出 N em，上方卻沒有空位接住，
+ * 行頭的字被切掉；左邊反而多出 N em。直排書切橫排時反過來一樣。
+ * 做法：同一區塊內先寫原版的實體 padding（後備），再寫邏輯屬性（邏輯與實體
+ * 屬性按書寫次序決勝，支援的閱讀器由後者勝出）：
+ *   padding-inline-start  跟隨 writing-mode 留出凸排位（橫排＝左，直排＝上）；
+ *   padding-block-end／-start: 0  切換方向後，把原版那個留錯邊的實體 padding
+ *     歸零（橫排書切直排時 block-end＝左；直排書切橫排時 block-start＝上）。
+ *   照書本身方向閱讀時，結果與原版完全相同。
+ * ・不支援邏輯屬性的閱讀器（Adobe RMSDK、舊 Kobo）只讀到實體寫法＝原版。
+ * ・Google Play 不收邏輯屬性（會擋送審）：建書時 google_css_clean 見同一區塊有
+ *   實體 padding，便刪去兩個邏輯屬性，Google 版即回到原版寫法。所以這裏不用
+ *   @supports——若用 @supports 包住「實體歸零＋邏輯」，清理後只剩歸零，凸排在
+ *   所有支援 @supports 的閱讀器都會消失。
+ * ・style-advance「子元素排版方向改變」的重設規則（0,3,0）不用改：子元素方向
+ *   不同時，本組的邏輯屬性與它歸零的是不同的邊，結果仍正確。
+ * ・.h-indent-0／0em 沒有凸排，不用改。 */
+.hltr .h-indent-1em {
+  padding-left: 1em;
+  padding-inline-start: 1em;
+  padding-block-end: 0;
+}
+.hltr .h-indent-2em {
+  padding-left: 2em;
+  padding-inline-start: 2em;
+  padding-block-end: 0;
+}
+.hltr .h-indent-3em {
+  padding-left: 3em;
+  padding-inline-start: 3em;
+  padding-block-end: 0;
+}
+.hltr .h-indent-4em {
+  padding-left: 4em;
+  padding-inline-start: 4em;
+  padding-block-end: 0;
+}
+.hltr .h-indent-5em {
+  padding-left: 5em;
+  padding-inline-start: 5em;
+  padding-block-end: 0;
+}
+.hltr .h-indent-6em {
+  padding-left: 6em;
+  padding-inline-start: 6em;
+  padding-block-end: 0;
+}
+.hltr .h-indent-7em {
+  padding-left: 7em;
+  padding-inline-start: 7em;
+  padding-block-end: 0;
+}
+.hltr .h-indent-8em {
+  padding-left: 8em;
+  padding-inline-start: 8em;
+  padding-block-end: 0;
+}
+.hltr .h-indent-9em {
+  padding-left: 9em;
+  padding-inline-start: 9em;
+  padding-block-end: 0;
+}
+.hltr .h-indent-10em {
+  padding-left: 10em;
+  padding-inline-start: 10em;
+  padding-block-end: 0;
+}
+.vrtl .h-indent-1em {
+  padding-top: 1em;
+  padding-inline-start: 1em;
+  padding-block-start: 0;
+}
+.vrtl .h-indent-2em {
+  padding-top: 2em;
+  padding-inline-start: 2em;
+  padding-block-start: 0;
+}
+.vrtl .h-indent-3em {
+  padding-top: 3em;
+  padding-inline-start: 3em;
+  padding-block-start: 0;
+}
+.vrtl .h-indent-4em {
+  padding-top: 4em;
+  padding-inline-start: 4em;
+  padding-block-start: 0;
+}
+.vrtl .h-indent-5em {
+  padding-top: 5em;
+  padding-inline-start: 5em;
+  padding-block-start: 0;
+}
+.vrtl .h-indent-6em {
+  padding-top: 6em;
+  padding-inline-start: 6em;
+  padding-block-start: 0;
+}
+.vrtl .h-indent-7em {
+  padding-top: 7em;
+  padding-inline-start: 7em;
+  padding-block-start: 0;
+}
+.vrtl .h-indent-8em {
+  padding-top: 8em;
+  padding-inline-start: 8em;
+  padding-block-start: 0;
+}
+.vrtl .h-indent-9em {
+  padding-top: 9em;
+  padding-inline-start: 9em;
+  padding-block-start: 0;
+}
+.vrtl .h-indent-10em {
+  padding-top: 10em;
+  padding-inline-start: 10em;
+  padding-block-start: 0;
+}
