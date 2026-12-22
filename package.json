@@ -51,7 +51,8 @@
     "test:parity": "vitest run test/parity --passWithNoTests",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src/",
-    "lint:fix": "eslint src/ --fix"
+    "lint:fix": "eslint src/ --fix",
+    "parity:local": "node scripts/parity-local.mjs"
   },
   "publishConfig": {
     "access": "public",
