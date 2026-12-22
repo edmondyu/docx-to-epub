@@ -9,7 +9,7 @@ const EXTENSIONS: Record<string, string> = {
   "image/svg+xml": ".svg",
 };
 
-const COVER_TYPES = new Set(["image/jpeg", "image/png"]);
+const isCoverType = (type: string): type is CoverImage["mediaType"] => type === "image/jpeg" || type === "image/png";
 const COVER_MIN_SIDE = 1600;
 
 // By name as well, for a processor built against another copy of the package.
@@ -96,12 +96,11 @@ export async function processCover(
       data = srgb.data;
     }
     ({ data, mediaType } = await processor.fit(data, mediaType, COVER_BOX));
-    if (!COVER_TYPES.has(mediaType)) {
-      ({ data } = await processor.toSrgbJpeg(data));
-      mediaType = "image/jpeg";
-    }
+    let stored: CoverImage["mediaType"] = "image/jpeg";
+    if (isCoverType(mediaType)) stored = mediaType;
+    else ({ data } = await processor.toSrgbJpeg(data));
     const { width, height } = await processor.size(data);
-    return { cover: { data, mediaType, width, height }, report };
+    return { cover: { data, mediaType: stored, width, height }, report };
   } catch (error) {
     if (!isUnsupported(error)) throw error;
     report.push({

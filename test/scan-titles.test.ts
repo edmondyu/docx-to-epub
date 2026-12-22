@@ -47,6 +47,13 @@ describe("scan-titles", () => {
     expect(stdout).toContain("a.py:2");
   });
 
+  it("catches a title wrapped across blockquote lines", () => {
+    track("b.md", "前文\n> 引自《測試書\n> 名戊》一書\n");
+    const { status, stdout } = scan("測試書名戊");
+    expect(status).toBe(1);
+    expect(stdout).toContain("b.md:2");
+  });
+
   it("catches a title in a file path without repeating it", () => {
     track("測試書名丁.txt", "內文\n");
     const { status, stdout } = scan("測試書名丁");

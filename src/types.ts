@@ -198,7 +198,7 @@ export interface BookMeta {
 
 export interface CoverImage {
   data: Uint8Array;
-  mediaType: string;
+  mediaType: "image/jpeg" | "image/png";
   width: number;
   height: number;
 }

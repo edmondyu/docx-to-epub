@@ -18,9 +18,10 @@ const files = execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" })
   .filter(Boolean);
 
 // Titles also wrap across lines, often inside comments,
-// so each file is scanned a second time with line breaks, markers and spaces removed.
+// so each file is scanned a second time with line breaks, markers and spaces removed;
+// a Markdown blockquote's > is such a marker too.
 const squash = (text) => text.replace(/\s+/g, "");
-const COMMENT_MARKER = /^\s*(?:#+|\/\/+|\/\*+|\*+)?/;
+const COMMENT_MARKER = /^\s*(?:#+|\/\/+|\/\*+|\*+|>+)?/;
 
 function findTitleLines(text) {
   const lines = text.split("\n");
