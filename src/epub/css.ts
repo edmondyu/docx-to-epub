@@ -30,16 +30,10 @@ export function styleSheets(appendix: string): [name: string, css: string][] {
 
 // The sans and kai stacks name real faces first, since the guide's font families only resolve local() ones.
 const BODY_FONTS = {
-  g: {
-    name: "sans",
-    stack:
-      "\"Microsoft JhengHei\", \"微軟正黑體\", \"PingFang TC\", \"PingFang SC\", \"Heiti TC\", " +
-      "\"Source Han Sans TC\", \"Noto Sans CJK TC\", sans-serif-tw, sans-serif",
-  },
-  k: {
-    name: "kai",
-    stack: "\"DFKai-SB\", \"KaiTi\", \"Kaiti TC\", \"Kaiti SC\", \"BiauKai\", \"STKaiti\", \"楷体\", cursive",
-  },
+  g:
+    "\"Microsoft JhengHei\", \"微軟正黑體\", \"PingFang TC\", \"PingFang SC\", \"Heiti TC\", " +
+    "\"Source Han Sans TC\", \"Noto Sans CJK TC\", sans-serif-tw, sans-serif",
+  k: "\"DFKai-SB\", \"KaiTi\", \"Kaiti TC\", \"Kaiti SC\", \"BiauKai\", \"STKaiti\", \"楷体\", cursive",
 };
 
 // Headings, list items, captions and table cells set their own font, which a bare `p` rule does not outrank.
@@ -56,14 +50,14 @@ const BODY_FONT_SELECTORS = [
 export function houseAppendix(book: { dominantFont: FontClass; colophonEm: number }): string {
   let css = "";
   if (book.dominantFont !== "m") {
-    const { name, stack } = BODY_FONTS[book.dominantFont];
-    css += `\n/* body font override: dominant run font = ${name} (build_epub) */\n`;
+    const stack = BODY_FONTS[book.dominantFont];
+    css += "\n";
     css += BODY_FONT_SELECTORS.map((selector) => `${selector} { font-family: ${stack}; }\n`).join("");
   }
   if (book.colophonEm) {
     const width = `${book.colophonEm}em`;
     css +=
-      `\n/* colophon hanging indent: label column measured at ${width} (build_epub) */\n` +
+      "\n" +
       "div.copyright > p {\n" +
       `  text-indent: -${width};\n` +
       `  padding-left: ${width};\n` +

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import JSZip from "jszip";
 import { houseAppendix, measureColophonColumn } from "../../src/epub/css.js";
+import { writeEpub } from "../../src/epub/zip.js";
 import { chapter } from "../helpers/book.js";
 
 const colophon = (...lines: string[]): string =>
@@ -30,10 +32,27 @@ describe("houseAppendix", () => {
 
   it("re-points the body font and hangs the colophon", () => {
     const css = houseAppendix({ dominantFont: "g", colophonEm: 4.5 });
-    expect(css).toContain("/* body font override: dominant run font = sans (build_epub) */\n");
     expect(css).toContain('p { font-family: "Microsoft JhengHei",');
-    expect(css).toContain("/* colophon hanging indent: label column measured at 4.5em (build_epub) */\n");
     expect(css).toContain("  padding-inline-start: 4.5em;\n");
     expect(houseAppendix({ dominantFont: "k", colophonEm: 0 })).toContain('p { font-family: "DFKai-SB",');
+  });
+});
+
+describe("written stylesheets", () => {
+  it("carry no comments, which hold internal notes", async () => {
+    const epub = await writeEpub({
+      meta: { title: "書", author: "某" },
+      chapters: [chapter("章")],
+      images: [],
+      houseAppendix: houseAppendix({ dominantFont: "g", colophonEm: 4.5 }),
+    });
+    const zip = await JSZip.loadAsync(epub);
+    const sheets = zip.file(/\.css$/);
+    expect(sheets.length).toBeGreaterThan(5);
+    for (const sheet of sheets) {
+      const css = await sheet.async("string");
+      expect(css, sheet.name).not.toContain("/*");
+      expect(css, sheet.name).not.toMatch(/TAS-\d/);
+    }
   });
 });

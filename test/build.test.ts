@@ -264,7 +264,7 @@ describe("build text passes", () => {
     const font = "Microsoft JhengHei";
     const result = await run(doc([h1("第一章"), { runs: [{ text: "整本書都用黑體寫成。", font }] }]));
     const css = await (await unzip(result.epub))("OEBPS/Styles/3ook-extra.css");
-    expect(css).toContain("dominant run font = sans (build_epub)");
+    expect(css).toContain('p { font-family: "Microsoft JhengHei",');
   });
 });
 
