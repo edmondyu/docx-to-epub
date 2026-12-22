@@ -16,3 +16,6 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Three-level report (red, yellow, green), including epubcheck results.
 - Source-conservation check between the Word text and the EPUB text.
 - Python parity tests and a CI scan for book titles.
+- Report items for content the build cannot carry over: `object-unsupported`, `endnotes-present`,
+  `equation-present` (red), `symbol-font-char`, `numbering-label-dropped`, `structure-label-ignored` (yellow).
+- Ruby output as `<ruby>`, symbols output when they map to Unicode, and pictures in heading paragraphs kept after the heading.

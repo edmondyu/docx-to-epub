@@ -38,6 +38,8 @@ The browser entry does not.
 | `@likecoin/docx-to-epub/node` | Node; same exports, images are processed with `sharp` |
 | `@likecoin/docx-to-epub/rules` | Prompt and helpers for AI heading detection |
 
+Each entry also has a CommonJS build for `require`, without type declarations: the declarations describe the ES modules.
+
 ### Browser
 
 ```ts
@@ -111,10 +113,10 @@ docx-to-epub <docx> <out.epub> --title <title> --author <author> [options]
 | `--author <author>` | Required |
 | `--publisher <name>`, `--isbn <isbn>`, `--date <yyyy-mm-dd>`, `--lang <lang>`, `--description <text>` | Metadata |
 | `--tags <a,b,c>` | Comma-separated tags |
-| `--cover <file>` | JPEG or PNG, recognised by its content |
+| `--cover <file>` | JPEG or PNG, recognised by its content; any other file is reported `cover-unsupported` |
 | `--split-level 1\|2` | Heading level that starts a page |
 | `--nav-level 1\|2\|3\|4` | Deepest heading in the table of contents |
-| `--structure <labels.json>` | A JSON array of `{ index, role }` |
+| `--structure <labels.json>` | A JSON array of `{ index, role }`, `index` an integer; any other shape is a usage error |
 | `--report <report.json>` | Writes `{ report, conservation, outline }` |
 
 The EPUB is written even when the report has a red item.
@@ -177,7 +179,10 @@ const structure = [...labels.values()];
 | `image-missing` | red | A picture's file is not in the docx |
 | `image-unsupported` | red | A picture cannot be decoded and was left out |
 | `cover-missing` | red | No cover was given |
-| `cover-unsupported` | red | The cover cannot be decoded |
+| `cover-unsupported` | red | The cover is not a JPEG or PNG, or cannot be decoded |
+| `object-unsupported` | red | A chart, SmartArt, shape, linked picture, `altChunk`, or a table or picture in a footnote; `detail` names the kind |
+| `endnotes-present` | red | The body refers to endnotes, which are not supported |
+| `equation-present` | red | The document has an equation, which is not supported |
 | `epubcheck-error` | red | epubcheck found an error or fatal problem |
 | `conservation-failed` | red | The EPUB text differs from the Word text |
 | `epubcheck-warning` | yellow | epubcheck gave a warning |
@@ -196,8 +201,11 @@ const structure = [...labels.values()];
 | `guide-class-dropped` | yellow | A `[u:]` or `[gap:]` class that the style sheet lacks was ignored |
 | `footnote-only-paragraph` | yellow | A paragraph holds only footnote numbers |
 | `check-opening-quote` | yellow | A word-initial `‘` may be an apostrophe or an opening quote |
+| `symbol-font-char` | yellow | An Insert › Symbol character; output when it maps to Unicode, left out when it is a symbol font's private glyph |
+| `numbering-label-dropped` | yellow | Word's automatic numbering on a heading, or a list format other than bullets or `1.`, is not shown |
+| `structure-label-ignored` | yellow | A structure label with an unknown role, or on a table, picture-only or missing paragraph, was ignored |
 
-Messages are in Traditional Chinese.
+Messages are in Traditional Chinese and never quote the book; any quoted text is in `detail`.
 
 ### What the conservation ledger covers
 
@@ -207,9 +215,12 @@ Word hidden text, tracked deletions and layout markers are not counted as source
 It folds the house glyph changes (width variants, curly apostrophes, the ellipsis and the 破折號)
 and ignores all whitespace, so two Latin words joined together are not caught.
 
-It does **not** see content that is not ordinary Word text:
-endnotes, equations, inserted symbols and Word's automatic numbering are left out of the EPUB
-without any report item.
+Inserted symbols count when they map to Unicode, on both sides alike.
+Ruby annotations are left out on both sides.
+
+Content that is not ordinary Word text is outside the ledger, so the report covers it instead:
+`endnotes-present`, `equation-present` and `object-unsupported` are red,
+`symbol-font-char` and `numbering-label-dropped` are yellow.
 
 ## Word manuscript requirements
 
@@ -218,9 +229,8 @@ without any report item.
 - Give chapter titles the Word style Heading 1, sections Heading 2 and subsections Heading 3.
   Custom styles work too if they have an outline level or are based on a heading style.
   AI labels can suggest headings for an unstyled manuscript; without either, the book is one chapter.
-- Type chapter numbers as text. Word's automatic numbering on a heading is not output.
-- Do not put a picture inside a heading paragraph: that paragraph is then no longer a chapter heading,
-  and nothing reports it.
+- Type chapter numbers as text. Word's automatic numbering on a heading is not output (`numbering-label-dropped`).
+- A picture inside a heading paragraph is placed after the heading.
 - The Title style marks the book title, and Subtitle an introductory block.
 
 **Content**
@@ -229,9 +239,11 @@ without any report item.
 - Place pictures "In line with text", in a paragraph of their own.
   Use JPEG or PNG. Text in the same paragraph becomes the picture's alt text and also stays visible.
   A picture just before a chapter heading moves to that chapter's page (see `[keepimg]`).
-- Add footnotes with Word's footnote feature. Do not use endnotes.
-- Do not use equations or Insert › Symbol characters: they are lost without any warning.
-  Type characters directly, or use a picture.
+- Add footnotes with Word's footnote feature, text only. Endnotes are not supported (`endnotes-present`).
+- No charts, SmartArt, shapes or linked pictures (`object-unsupported`); use a picture.
+- No equations (`equation-present`). Insert › Symbol characters are reported (`symbol-font-char`):
+  type characters directly where you can.
+- Numbered lists show as 1. 2. 3.; other formats are reported (`numbering-label-dropped`).
 - Accept or reject all tracked changes first. Deleted and moved-away text is not output.
 - Hidden text is dropped.
 - Text colours are not output.
@@ -260,8 +272,8 @@ without any report item.
 - 章名請套用 Word 的「標題 1」樣式，節用「標題 2」，小節用「標題 3」。
   自訂樣式如設有大綱階層，或以標題樣式為基礎，亦可辨認。
   未套用樣式的書稿可由 AI 建議標題；兩者皆無，全書只有一章。
-- 章節編號請直接打字。Word 在標題上的自動編號不會輸出。
-- 請勿在標題段落內插入圖片：該段落會不再視作章節標題，而且報告不會提示。
+- 章節編號請直接打字。Word 在標題上的自動編號不會輸出（`numbering-label-dropped`）。
+- 標題段落內的圖片會放在標題之後。
 - 「Title」樣式代表書名，「Subtitle」樣式代表引言區塊。
 
 **內容**
@@ -270,9 +282,11 @@ without any report item.
 - 圖片請設為「與文字排列」，並單獨成段，格式用 JPEG 或 PNG。
   同段文字會作為圖片的替代文字，同時照常顯示。
   緊接章節標題之前的圖片，會移到該章的頁面（可用 `[keepimg]` 保留原位）。
-- 註腳請用 Word 的註腳功能，請勿使用章節附註（尾註）。
-- 請勿使用方程式或「插入 › 符號」的字元：這些內容會遺失，而且沒有任何提示。
-  請直接輸入字元，或改用圖片。
+- 註腳請用 Word 的註腳功能，只放文字。不支援章節附註（尾註，`endnotes-present`）。
+- 請勿使用圖表、SmartArt、圖案或連結圖片（`object-unsupported`），請改用圖片。
+- 不支援方程式（`equation-present`）。「插入 › 符號」的字元會列入報告（`symbol-font-char`），
+  能直接輸入的字元請直接輸入。
+- 編號清單會顯示為 1. 2. 3.，其他格式會列入報告（`numbering-label-dropped`）。
 - 請先接受或拒絕所有追蹤修訂。已刪除及已移走的文字不會輸出。
 - 隱藏文字會被移除。
 - 文字顏色不會輸出。
@@ -306,10 +320,16 @@ These change the output, on purpose:
 - Page and column breaks produce no `<br/>`.
 - Repeated references to one footnote get unique ids.
 - Paragraphs holding only footnote references are kept.
+- A paragraph whose mark is hidden is kept when it holds a note reference, a symbol or an equation.
+- Ruby is output as `<ruby>` with its annotation in `<rt>`.
+- A heading paragraph holding a picture stays a heading, with the picture after it.
+- Inserted symbols that map to Unicode are output.
 - Autolink keeps `&amp;` whole when trimming punctuation from a URL.
 - Tracked moves away (`w:moveFrom`) and deletions are not output.
 - The conservation check folds the house glyph changes and ignores whitespace
   (so joined Latin words are not caught), counts footnotes and skips the nav document.
+  It also fails on any deleted or added run of text, not only on the character ledger;
+  a moved run does not fail it.
 
 ## Development
 
@@ -331,7 +351,7 @@ Without one, the comparisons are skipped with a warning.
 
 ```sh
 PARITY_PYTHON=/path/to/python npm run test:parity
-npm run parity:local -- <docx> [cover] [--split-level 1|2]
+npm run parity:local -- <docx> <cover> [--split-level 1|2]
 ```
 
 `parity:local` runs the same comparison on a file of your own.
