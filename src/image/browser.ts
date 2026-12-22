@@ -3,6 +3,10 @@ import { JPEG_QUALITY, UnsupportedImageError, createImageProcessor } from "./pro
 
 /** Decoded upright, and converted from any embedded profile when drawn. */
 async function decode(data: Uint8Array): Promise<ImageBitmap> {
+  // Node has neither, and the image is not at fault there.
+  if (typeof createImageBitmap === "undefined" || typeof OffscreenCanvas === "undefined") {
+    throw new Error("browserImageProcessor needs a browser; use the node entry");
+  }
   try {
     return await createImageBitmap(new Blob([data.slice()]), { imageOrientation: "from-image" });
   } catch (cause) {

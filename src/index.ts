@@ -2,7 +2,7 @@ import { buildWith } from "./build.js";
 import { browserImageProcessor } from "./image/browser.js";
 import type { BuildInput, BuildResult } from "./types.js";
 
-export { VERSION } from "./version";
+export { VERSION } from "./version.js";
 export { analyze } from "./analyze.js";
 export type { AnalyzeResult, ParaInfo, ReportItem } from "./types.js";
 export { applyHouseTypo, auditHouseTypo, fixEllipsis } from "./text/typo.js";
