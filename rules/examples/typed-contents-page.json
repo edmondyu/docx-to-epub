@@ -1,0 +1,24 @@
+{
+  "paragraphs": [
+    {"index": 0, "text": "目錄", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 18, "bold": true, "centered": true, "pageBreakBefore": false, "inTable": false, "hasImage": false},
+    {"index": 1, "text": "第一章　種子\t3", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 12, "bold": false, "centered": false, "pageBreakBefore": false, "inTable": false, "hasImage": false},
+    {"index": 2, "text": "第二章　雨季\t27", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 12, "bold": false, "centered": false, "pageBreakBefore": false, "inTable": false, "hasImage": false},
+    {"index": 3, "text": "第三章　收成\t51", "styleId": "11", "styleName": "toc 1", "headingLevel": 0, "fontSizePt": 12, "bold": false, "centered": false, "pageBreakBefore": false, "inTable": false, "hasImage": false},
+    {"index": 4, "text": "", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 12, "bold": false, "centered": false, "pageBreakBefore": false, "inTable": false, "hasImage": false},
+    {"index": 5, "text": "第一章　種子", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 16, "bold": true, "centered": false, "pageBreakBefore": true, "inTable": false, "hasImage": false},
+    {"index": 6, "text": "祖母的抽屜裡藏著十二包種子，每包都寫了年份。", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 12, "bold": false, "centered": false, "pageBreakBefore": false, "inTable": false, "hasImage": false},
+    {"index": 7, "text": "第二章　雨季", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 16, "bold": true, "centered": false, "pageBreakBefore": true, "inTable": false, "hasImage": false},
+    {"index": 8, "text": "雨下到第九天，屋後的溝滿了。", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 12, "bold": false, "centered": false, "pageBreakBefore": false, "inTable": false, "hasImage": false},
+    {"index": 9, "text": "第三章　收成", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 16, "bold": true, "centered": false, "pageBreakBefore": true, "inTable": false, "hasImage": false},
+    {"index": 10, "text": "那年的番茄多得要分給整條街。", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 12, "bold": false, "centered": false, "pageBreakBefore": false, "inTable": false, "hasImage": false}
+  ],
+  "labels": [
+    {"index": 0, "role": "body", "reason": "手打目錄頁的標題，不作章節"},
+    {"index": 1, "role": "body", "reason": "手打目錄頁的條目，行末是頁碼"},
+    {"index": 2, "role": "body", "reason": "手打目錄頁的條目，行末是頁碼"},
+    {"index": 3, "role": "body", "reason": "手打目錄頁的條目，行末是頁碼"},
+    {"index": 5, "role": "h1", "reason": "分頁後的「第 N 章」，是正文的章名"},
+    {"index": 7, "role": "h1", "reason": "分頁後的「第 N 章」，是正文的章名"},
+    {"index": 9, "role": "h1", "reason": "分頁後的「第 N 章」，是正文的章名"}
+  ]
+}

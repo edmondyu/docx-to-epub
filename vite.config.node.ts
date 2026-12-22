@@ -3,7 +3,8 @@ import { resolve } from "path";
 import dts from "vite-plugin-dts";
 
 export default defineConfig({
-  plugins: [dts()],
+  // The rules import files outside src, which would otherwise move the declarations under dist/src.
+  plugins: [dts({ entryRoot: "src" })],
   build: {
     target: "node24",
     lib: {

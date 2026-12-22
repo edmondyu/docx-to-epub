@@ -24,6 +24,11 @@
       "types": "./dist/node.d.ts",
       "import": "./dist/node.js",
       "require": "./dist/node.cjs"
+    },
+    "./rules": {
+      "types": "./dist/rules/index.d.ts",
+      "import": "./dist/rules.js",
+      "require": "./dist/rules.cjs"
     }
   },
   "bin": {
@@ -40,7 +45,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "vite build && vite build --config vite.config.node.ts && vite build --config vite.config.cli.ts",
+    "build": "vite build && vite build --config vite.config.node.ts && vite build --config vite.config.rules.ts && vite build --config vite.config.cli.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:parity": "vitest run test/parity --passWithNoTests",

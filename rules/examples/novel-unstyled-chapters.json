@@ -1,0 +1,18 @@
+{
+  "paragraphs": [
+    {"index": 0, "text": "紙燈籠渡口", "styleId": "a3", "styleName": "Title", "headingLevel": 0, "fontSizePt": 24, "bold": true, "centered": true, "pageBreakBefore": false, "inTable": false, "hasImage": false},
+    {"index": 1, "text": "第 1 章　擺渡人", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 16, "bold": true, "centered": true, "pageBreakBefore": true, "inTable": false, "hasImage": false},
+    {"index": 2, "text": "天還未亮，阿禾已經把船繩解開，蹲在船頭等第一位客人。", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 12, "bold": false, "centered": false, "pageBreakBefore": false, "inTable": false, "hasImage": false},
+    {"index": 3, "text": "「今日風大。」岸上的老人說。", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 12, "bold": false, "centered": false, "pageBreakBefore": false, "inTable": false, "hasImage": false},
+    {"index": 4, "text": "", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 12, "bold": false, "centered": false, "pageBreakBefore": false, "inTable": false, "hasImage": false},
+    {"index": 5, "text": "第 2 章　空信封", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 16, "bold": true, "centered": true, "pageBreakBefore": true, "inTable": false, "hasImage": false},
+    {"index": 6, "text": "信封裡甚麼也沒有，只有一股淡淡的桂花味。", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 12, "bold": false, "centered": false, "pageBreakBefore": false, "inTable": false, "hasImage": false},
+    {"index": 7, "text": "尾聲", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 16, "bold": true, "centered": true, "pageBreakBefore": true, "inTable": false, "hasImage": false},
+    {"index": 8, "text": "多年以後，渡口建起了橋。", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 12, "bold": false, "centered": false, "pageBreakBefore": false, "inTable": false, "hasImage": false}
+  ],
+  "labels": [
+    {"index": 1, "role": "h1", "reason": "「第 N 章」，分頁後置中粗體大字"},
+    {"index": 5, "role": "h1", "reason": "與第 1 章的格式及形態相同"},
+    {"index": 7, "role": "h1", "reason": "分頁後的短句，格式與章名相同"}
+  ]
+}

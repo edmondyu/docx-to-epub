@@ -99,10 +99,12 @@ export type Marker =
       classes?: string[];
     };
 
+export const STRUCTURE_ROLES = ["h1", "h2", "h3", "body"] as const;
+
 /** An AI or editor's call on a paragraph, at its `ParaInfo.index`, overriding the Word heading level. */
 export interface StructureLabel {
   index: number;
-  role: "h1" | "h2" | "h3" | "body";
+  role: (typeof STRUCTURE_ROLES)[number];
   reason?: string;
 }
 
