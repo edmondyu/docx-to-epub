@@ -209,7 +209,9 @@ class ChapterBuilder {
       return;
     }
     if (marker?.kind === "close") {
-      if (this.wrapper.current === null) this.unbalanced(`[/${marker.block}] 之前沒有開始標記`);
+      const open = this.wrapper.current;
+      if (open === null) this.unbalanced(`[/${marker.block}] 之前沒有開始標記`);
+      else if (open !== BLOCK_CLASS[marker.block]) this.unbalanced(`[/${marker.block}] 與開始標記 [${open}] 不符`);
       this.push(this.wrapper.close());
       return;
     }

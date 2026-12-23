@@ -196,7 +196,7 @@ const structure = [...labels.values()];
 | `possible-missed-heading` | yellow | A short bold and underlined body line may be a subheading |
 | `underlined-chapter-heading` | yellow | A level 1 or 2 heading is underlined |
 | `list-numbering-continued` | yellow | Word continues a numbered list, but the EPUB restarts at 1 |
-| `marker-unbalanced` | yellow | A block marker has no matching opening or closing marker |
+| `marker-unbalanced` | yellow | A block marker has no matching opening or closing marker, or closes another block |
 | `inline-colour-dropped` | yellow | Text colours are not output |
 | `guide-class-dropped` | yellow | A `[u:]` or `[gap:]` class that the style sheet lacks was ignored |
 | `footnote-only-paragraph` | yellow | A paragraph holds only footnote numbers |
@@ -315,6 +315,8 @@ These change the output, on purpose:
 - Headings are also detected from an outline level, including one inherited through `basedOn`.
 - A box made by Word borders and shading closes at the first paragraph without them,
   instead of staying open until the next heading.
+- Inside a marker block, a shaded or Subtitle paragraph stays in that block
+  instead of closing it and opening a box or introduction.
 - `[gap] text` keeps its text.
 - The text of a picture's paragraph is also output as a paragraph, not only as alt text.
 - Page and column breaks produce no `<br/>`.

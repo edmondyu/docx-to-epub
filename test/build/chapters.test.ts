@@ -368,6 +368,36 @@ describe("buildChapters blocks", () => {
     expect(list[0]!.html).toBe('<h1>第一章</h1>\n<div class="box">\n<p>框一</p>\n<p>框二</p>\n</div>\n<p>正文</p>');
   });
 
+  it("keeps a marker block open across a shaded or Subtitle paragraph inside it", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "[poem]" },
+      { runs: "詩行一" },
+      { runs: "詩行二", shading: "grey" },
+      { runs: "詩行三", style: "Subtitle" },
+      { runs: "詩行四" },
+      { runs: "[/poem]" },
+    ]);
+    expect(list[0]!.html).toBe(
+      '<h1>第一章</h1>\n<div class="poem">\n<p class="poem">詩行一</p>\n<p class="poem">詩行二</p>\n' +
+        '<p class="poem">詩行三</p>\n<p class="poem">詩行四</p>\n</div>',
+    );
+  });
+
+  it("reports a closing marker that does not match the open block", async () => {
+    const result = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "[poem]" },
+      { runs: "詩行" },
+      { runs: "[/box]" },
+      { runs: "正文" },
+    ]);
+    expect(result.chapters[0]!.html).toBe('<h1>第一章</h1>\n<div class="poem">\n<p class="poem">詩行</p>\n</div>\n<p>正文</p>');
+    expect(result.review).toContainEqual(
+      expect.objectContaining({ code: "marker-unbalanced", detail: "[/box] 與開始標記 [poem] 不符" }),
+    );
+  });
+
   it("keeps a shaded box open across a blank line", async () => {
     const { chapters: list } = await chapters([
       { runs: "第一章", style: "Heading1" },

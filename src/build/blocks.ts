@@ -61,14 +61,14 @@ export class BlockWrapper {
 
   /**
    * Moves to an ordinary paragraph, given its style name and shading box.
-   * A block opened by a marker lasts until its closing marker,
+   * A block opened by a marker lasts until its closing marker, whatever style or shading is inside it;
    * one opened by style or shading ends with the paragraphs that carry it.
    * Unlike the Python, which keeps a shaded box open to the next heading, swallowing plain text.
    */
   enter(styleName: string, box: string | null): string {
+    if (this.byMarker) return "";
     if (styleName === "Subtitle") return this.open("intro");
-    if (box) return this.open(box);
-    return this.byMarker ? "" : this.close();
+    return box ? this.open(box) : this.close();
   }
 }
 
