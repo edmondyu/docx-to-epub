@@ -1,8 +1,8 @@
 name: Publish to npm
 
 on:
-  push:
-    tags: ["v*"]
+  release:
+    types: [published]
 
 concurrency:
   group: publish-${{ github.ref }}
@@ -11,7 +11,6 @@ concurrency:
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
-    secrets: inherit
 
   publish:
     needs: ci
@@ -26,15 +25,6 @@ jobs:
           node-version: 24
           cache: npm
           registry-url: https://registry.npmjs.org
-      - name: Check the tag matches package.json
-        run: |
-          version="$(node -p "require('./package.json').version")"
-          if [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
-            echo "Tag $GITHUB_REF_NAME does not match package.json version $version"
-            exit 1
-          fi
       - run: npm ci
       - run: npm run build
-      - run: npm publish --provenance
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - run: npm publish
