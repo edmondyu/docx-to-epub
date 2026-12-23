@@ -1,0 +1,698 @@
+import { describe, expect, it } from "vitest";
+import JSZip from "jszip";
+import { buildChapters } from "../../src/build/chapters.js";
+import { analyze } from "../../src/analyze.js";
+import { openDocx } from "../../src/docx/package.js";
+import { chapterXhtml } from "../../src/epub/chapter.js";
+import { buildBook } from "../helpers/book.js";
+import { makeDocx, type DocSpec, type ParaSpec } from "../helpers/make-docx.js";
+import type { ChaptersResult, StructureLabel } from "../../src/types.js";
+
+const PNG_A = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+const PNG_B = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 4, 5, 6]);
+
+interface Opts {
+  splitLevel?: 1 | 2;
+  navLevel?: 1 | 2 | 3 | 4;
+  structure?: StructureLabel[];
+}
+
+const chapters = (spec: DocSpec | ParaSpec[], opts: Opts = {}): Promise<ChaptersResult> => buildBook(spec, opts);
+
+const codes = (result: ChaptersResult): string[] => result.review.map((item) => item.code);
+
+describe("buildChapters splitting", () => {
+  it("puts a Title page before two Heading 1 chapters", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "書名", style: "Title" },
+      { runs: "作者：某人" },
+      { runs: "第一章", style: "Heading1" },
+      { runs: "正文一" },
+      { runs: "第二章", style: "Heading1" },
+      { runs: "正文二" },
+    ]);
+    expect(list).toHaveLength(3);
+    expect(list[0]).toMatchObject({ isFrontMatter: true, nav: false, title: "書名" });
+    expect(list[0]!.html).toContain('<h1 class="title">書名</h1>');
+    expect(list[0]!.html).toContain("<p>作者：某人</p>");
+    expect(list[1]).toMatchObject({ title: "第一章", level: 1, nav: true, isFrontMatter: false });
+    expect(list[1]!.html).toBe("<h1>第一章</h1>\n<p>正文一</p>");
+    expect(list[2]!.title).toBe("第二章");
+  });
+
+  it("splits at Heading 2 with splitLevel 2", async () => {
+    const { chapters: list } = await chapters(
+      [
+        { runs: "第一部", style: "Heading1" },
+        { runs: "第一篇", style: "Heading2" },
+        { runs: "正文" },
+      ],
+      { splitLevel: 2 },
+    );
+    expect(list.map((c) => [c.title, c.level])).toEqual([
+      ["第一部", 1],
+      ["第一篇", 2],
+    ]);
+    expect(list[1]!.html).toBe("<h2>第一篇</h2>\n<p>正文</p>");
+  });
+
+  it("keeps Heading 2 in its chapter but lists it in subnav with navLevel 2", async () => {
+    const { chapters: list } = await chapters(
+      [
+        { runs: "第一章", style: "Heading1" },
+        { runs: "一節", style: "Heading2" },
+        { runs: "正文" },
+        { runs: "二節", style: "Heading2" },
+      ],
+      { splitLevel: 1, navLevel: 2 },
+    );
+    expect(list).toHaveLength(1);
+    expect(list[0]!.subnav).toEqual([
+      { id: "nav1", title: "一節", level: 2 },
+      { id: "nav2", title: "二節", level: 2 },
+    ]);
+    expect(list[0]!.html).toContain('<h2 id="nav1">一節</h2>');
+  });
+
+  it("leaves Heading 2 out of subnav when navLevel is 1", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "一節", style: "Heading2" },
+    ]);
+    expect(list[0]!.subnav).toEqual([]);
+    expect(list[0]!.html).toContain("<h2>一節</h2>");
+  });
+
+  it("lets a structure label turn a Normal paragraph into a chapter", async () => {
+    const { chapters: list } = await chapters(
+      [
+        { runs: "第一章", style: "Heading1" },
+        { runs: "正文一" },
+        { runs: "正文二" },
+        { runs: "第二章" },
+        { runs: "正文三" },
+      ],
+      { structure: [{ index: 3, role: "h1" }] },
+    );
+    expect(list.map((c) => c.title)).toEqual(["第一章", "第二章"]);
+    expect(list[1]!.html).toBe("<h1>第二章</h1>\n<p>正文三</p>");
+  });
+
+  it("lets a body label demote a Word heading", async () => {
+    const { chapters: list } = await chapters(
+      [
+        { runs: "第一章", style: "Heading1" },
+        { runs: "誤標", style: "Heading1" },
+      ],
+      { structure: [{ index: 1, role: "body" }] },
+    );
+    expect(list).toHaveLength(1);
+    expect(list[0]!.html).toBe("<h1>第一章</h1>\n<p>誤標</p>");
+  });
+
+  it("makes one chapter named after the book when there are no headings", async () => {
+    const result = await chapters([{ runs: "只有正文" }, { runs: "第二段" }]);
+    expect(result.chapters).toHaveLength(1);
+    expect(result.chapters[0]).toMatchObject({ title: "測試書", nav: true, isFrontMatter: false });
+    expect(result.review).toContainEqual(expect.objectContaining({ level: "yellow", code: "no-headings" }));
+  });
+
+  it("splits front matter at a page break but not the body", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "書名頁" },
+      { runs: "獻詞", pageBreakBefore: true },
+      { runs: "第一章", style: "Heading1" },
+      { runs: "正文" },
+      { runs: "仍在第一章", pageBreakBefore: true },
+    ]);
+    expect(list.map((c) => [c.title, c.nav, c.isFrontMatter])).toEqual([
+      ["測試書", false, true],
+      ["測試書", false, true],
+      ["第一章", true, false],
+    ]);
+    expect(list[1]!.html).toBe("<p>獻詞</p>");
+    expect(list[2]!.html).toContain("<p>仍在第一章</p>");
+  });
+
+  it("splits front matter at a page-break-before property, its own or its style's, unless switched off", async () => {
+    const { chapters: list } = await chapters({
+      styles: [{ id: "Dedication", name: "Dedication", basedOn: "Normal", pageBreakBefore: true }],
+      paragraphs: [
+        { runs: "書名頁" },
+        { runs: "獻詞", breakBeforeProp: true },
+        { runs: "版權頁", style: "Dedication" },
+        { runs: "同一頁", style: "Dedication", breakBeforeProp: false },
+        { runs: "第一章", style: "Heading1" },
+      ],
+    });
+    expect(list.map((c) => c.html)).toEqual([
+      "<p>書名頁</p>",
+      "<p>獻詞</p>",
+      "<p>版權頁</p>\n<p>同一頁</p>",
+      "<h1>第一章</h1>",
+    ]);
+  });
+
+  it("opens a non-nav page at [newpage]", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "正文" },
+      { runs: "[newpage]" },
+      { runs: "新頁" },
+    ]);
+    expect(list.map((c) => [c.title, c.nav, c.isFrontMatter])).toEqual([
+      ["第一章", true, false],
+      ["第一章", false, false],
+    ]);
+    expect(list[1]!.html).toBe("<p>新頁</p>");
+  });
+
+  it("keeps the alignment a heading or paragraph takes from its style", async () => {
+    const { chapters: list } = await chapters({
+      styles: [
+        { id: "Heading1", name: "heading 1", basedOn: "Normal", outlineLvl: 0, align: "center" },
+        { id: "Centred", name: "Centred", basedOn: "Normal", align: "center" },
+      ],
+      paragraphs: [
+        { runs: "第一章", style: "Heading1" },
+        { runs: "置中", style: "Centred" },
+      ],
+    });
+    expect(list[0]!.html).toBe('<h1 class="align-center">第一章</h1>\n<p class="align-center">置中</p>');
+  });
+
+  it("keeps a heading's alignment", async () => {
+    const { chapters: list } = await chapters([{ runs: "第一章", style: "Heading1", align: "center" }]);
+    expect(list[0]!.html).toBe('<h1 class="align-center">第一章</h1>');
+  });
+});
+
+describe("buildChapters structure label indexes", () => {
+  it("addresses the paragraph analyze lists at the same index, tables included", async () => {
+    const spec: DocSpec = {
+      paragraphs: [
+        { runs: "開首" },
+        { table: [["甲", "乙"], ["丙", "丁"]] },
+        { runs: "表後一" },
+        { runs: "隱藏", markVanish: true },
+        { runs: [{ text: "藏", vanish: true }, { text: "表後二" }] },
+        { runs: "表後三" },
+      ],
+    };
+    const docx = await makeDocx(spec);
+    const { paragraphs } = await analyze(docx);
+    const candidates = paragraphs.filter((p) => !p.inTable && p.text.trim());
+    expect(candidates.length).toBeGreaterThan(2);
+    for (const para of candidates) {
+      const result = buildChapters(await openDocx(docx), {
+        bookTitle: "測試書",
+        splitLevel: 1,
+        navLevel: 1,
+        structure: [{ index: para.index, role: "h1" }],
+      });
+      const heading = result.chapters.find((c) => c.nav);
+      expect(heading?.title).toBe(para.text.trim());
+    }
+  });
+});
+
+describe("buildChapters images", () => {
+  it("hides the heading of a chapter holding only a plate that carries its title", async () => {
+    const result = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "正文" },
+      { runs: "第一部", style: "Heading1" },
+      { runs: "", image: { png: PNG_A, alt: "第一部" } },
+    ]);
+    const [body, plate] = result.chapters;
+    expect(plate).toMatchObject({ hidden: true, pageClass: "photo", title: "第一部" });
+    expect(plate!.html).toBe(
+      '<h1 class="displaynone">第一部</h1>\n' +
+        '<p class="align-center"><img class="fit" src="../Images/image_001.png" alt="第一部"/></p>',
+    );
+    expect(body).toMatchObject({ hidden: false, pageClass: "main" });
+    expect(result.images).toMatchObject([
+      { id: "image_001", href: "Images/image_001.png", data: PNG_A, mediaType: "image/png", alt: "第一部" },
+    ]);
+  });
+
+  it("keeps the text of an image paragraph as a paragraph after the picture", async () => {
+    const result = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: [{ text: "圖說", bold: true }], image: { png: PNG_A, alt: "描述" } },
+      { runs: "正文" },
+    ]);
+    expect(result.chapters[0]!.html).toBe(
+      "<h1>第一章</h1>\n" +
+        '<p class="align-center"><img class="fit" src="../Images/image_001.png" alt="圖說"/></p>\n' +
+        '<p><span class="bold">圖說</span></p>\n' +
+        "<p>正文</p>",
+    );
+    expect(result.images[0]!.alt).toBe("圖說");
+    expect(result.review.map((item) => item.code)).not.toContain("image-text-as-alt");
+  });
+
+  it("moves an image paragraph's text with its picture onto the next chapter", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "扉頁字", image: { png: PNG_A } },
+      { runs: "第二章", style: "Heading1" },
+    ]);
+    expect(list[0]!.html).toBe("<h1>第一章</h1>");
+    expect(list[1]!.html).toBe(
+      '<p class="align-center"><img class="fit" src="../Images/image_001.png" alt="扉頁字"/></p>\n' +
+        "<p>扉頁字</p>\n<h1>第二章</h1>",
+    );
+  });
+
+  it("keeps the heading when the plate is decorative", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "第一部", style: "Heading1" },
+      { runs: "", image: { png: PNG_A } },
+    ]);
+    expect(list[0]).toMatchObject({ hidden: false, pageClass: "main" });
+  });
+
+  it("hides the heading at [hide-title]", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "第一部", style: "Heading1" },
+      { runs: "[hide-title]" },
+      { runs: "引文" },
+    ]);
+    expect(list[0]!.hidden).toBe(true);
+    expect(list[0]!.html).toBe('<h1 class="displaynone">第一部</h1>\n<p>引文</p>');
+  });
+
+  it("moves an image just before a chapter heading onto the new chapter, unless [keepimg]", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "[keepimg]" },
+      { runs: "", image: { png: PNG_A } },
+      { runs: "", image: { png: PNG_B } },
+      { runs: "第二章", style: "Heading1" },
+      { runs: "正文" },
+    ]);
+    expect(list[0]!.html).toContain("image_001.png");
+    expect(list[0]!.html).not.toContain("image_002.png");
+    expect(list[1]!.html.indexOf("image_002.png")).toBeLessThan(list[1]!.html.indexOf("<h1>"));
+  });
+
+  it("applies a line or block marker in a picture's paragraph and keeps it out of the text and alt", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "[poem]", image: { png: PNG_A, alt: "圖一" } },
+      { runs: "詩行" },
+      { runs: "[/poem]" },
+      { runs: "[keepimg]", image: { png: PNG_B } },
+      { runs: "第二章", style: "Heading1" },
+    ]);
+    expect(list[0]!.html).toBe(
+      '<h1>第一章</h1>\n<div class="poem">\n' +
+        '<p class="align-center"><img class="fit" src="../Images/image_001.png" alt="圖一"/></p>\n' +
+        '<p class="poem">詩行</p>\n</div>\n' +
+        '<p class="align-center"><img class="fit" src="../Images/image_002.png" alt=""/></p>',
+    );
+    expect(list[1]!.html).toBe("<h1>第二章</h1>");
+  });
+
+  it("starts a page at [newpage] in a picture's paragraph without outputting the marker", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "正文" },
+      { runs: "[newpage]", image: { png: PNG_A } },
+    ]);
+    expect(list.map((c) => c.html)).toEqual([
+      "<h1>第一章</h1>\n<p>正文</p>",
+      '<p class="align-center"><img class="fit" src="../Images/image_001.png" alt=""/></p>',
+    ]);
+  });
+
+  it("leaves a prefix marker out of a picture's alt", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "[cap] 圖說", image: { png: PNG_A } },
+    ]);
+    expect(list[0]!.html).toContain('alt="圖說"');
+    expect(list[0]!.html).toContain('<p class="caption">圖說</p>');
+  });
+
+  it("places an image inline before ordinary text", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "", image: { png: PNG_A } },
+      { runs: "正文" },
+    ]);
+    expect(list[0]!.html).toBe(
+      "<h1>第一章</h1>\n" +
+        '<p class="align-center"><img class="fit" src="../Images/image_001.png" alt=""/></p>\n' +
+        "<p>正文</p>",
+    );
+  });
+
+  it("stores identical images once", async () => {
+    const result = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "", image: { png: PNG_A } },
+      { runs: "正文" },
+      { runs: "", image: { png: new Uint8Array(PNG_A) } },
+      { runs: "正文" },
+    ]);
+    expect(result.images).toHaveLength(1);
+    expect(result.chapters[0]!.html.match(/image_001\.png/g)).toHaveLength(2);
+  });
+
+  it("puts [u:] classes on the picture, not the alt", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "[u:width-050per] 圖", image: { png: PNG_A } },
+      { runs: "正文" },
+    ]);
+    expect(list[0]!.html).toContain(
+      '<img class="fit width-050per" src="../Images/image_001.png" alt="圖"/></p>\n<p>圖</p>',
+    );
+  });
+
+  it("reports an image whose file is missing from the docx", async () => {
+    const docx = await makeDocx({
+      paragraphs: [
+        { runs: "第一章", style: "Heading1" },
+        { runs: "", image: { png: PNG_A } },
+      ],
+    });
+    const zip = await JSZip.loadAsync(docx);
+    zip.remove("word/media/image1.png");
+    const pkg = await openDocx(await zip.generateAsync({ type: "uint8array" }));
+    const result = buildChapters(pkg, { bookTitle: "測試書", splitLevel: 1, navLevel: 1 });
+    expect(result.review).toContainEqual(
+      expect.objectContaining({ level: "red", code: "image-missing", paragraph: 1, detail: "rIdImage1" }),
+    );
+    expect(result.images).toEqual([]);
+  });
+});
+
+describe("buildChapters blocks", () => {
+  it("closes an unclosed marker block at the next chapter heading and reports it", async () => {
+    const result = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "[poem]" },
+      { runs: "詩行" },
+      { runs: "第二章", style: "Heading1" },
+      { runs: "正文" },
+    ]);
+    expect(result.chapters[0]!.html).toBe('<h1>第一章</h1>\n<div class="poem">\n<p class="poem">詩行</p>\n</div>');
+    expect(result.chapters[1]!.html).toBe("<h1>第二章</h1>\n<p>正文</p>");
+    expect(result.review).toContainEqual(
+      expect.objectContaining({ level: "yellow", code: "marker-unbalanced", chapter: "第一章" }),
+    );
+  });
+
+  it("closes an unclosed marker block at the end of the document and reports it", async () => {
+    const result = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "[quote]" },
+      { runs: "引文" },
+    ]);
+    expect(result.chapters[0]!.html).toBe('<h1>第一章</h1>\n<div class="quote">\n<p>引文</p>\n</div>');
+    expect(codes(result)).toContain("marker-unbalanced");
+  });
+
+  it("does not report a balanced marker block", async () => {
+    const result = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "[quote]" },
+      { runs: "引文" },
+      { runs: "[/quote]" },
+      { runs: "正文" },
+    ]);
+    expect(result.chapters[0]!.html).toBe('<h1>第一章</h1>\n<div class="quote">\n<p>引文</p>\n</div>\n<p>正文</p>');
+    expect(codes(result)).not.toContain("marker-unbalanced");
+  });
+
+  it("turns a shaded box into a marker block when [box] follows", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "框一", shading: "grey" },
+      { runs: "[box]" },
+      { runs: "框二" },
+      { runs: "[/box]" },
+      { runs: "正文" },
+    ]);
+    expect(list[0]!.html).toBe('<h1>第一章</h1>\n<div class="box">\n<p>框一</p>\n<p>框二</p>\n</div>\n<p>正文</p>');
+  });
+
+  it("keeps a marker block open across a shaded or Subtitle paragraph inside it", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "[poem]" },
+      { runs: "詩行一" },
+      { runs: "詩行二", shading: "grey" },
+      { runs: "詩行三", style: "Subtitle" },
+      { runs: "詩行四" },
+      { runs: "[/poem]" },
+    ]);
+    expect(list[0]!.html).toBe(
+      '<h1>第一章</h1>\n<div class="poem">\n<p class="poem">詩行一</p>\n<p class="poem">詩行二</p>\n' +
+        '<p class="poem">詩行三</p>\n<p class="poem">詩行四</p>\n</div>',
+    );
+  });
+
+  it("opens a box for shading after a marker block has closed", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "[poem]" },
+      { runs: "詩行" },
+      { runs: "[/poem]" },
+      { runs: "框", shading: "grey" },
+      { runs: "引言", style: "Subtitle" },
+    ]);
+    expect(list[0]!.html).toBe(
+      '<h1>第一章</h1>\n<div class="poem">\n<p class="poem">詩行</p>\n</div>\n' +
+        '<div class="box">\n<p>框</p>\n</div>\n<div class="intro">\n<p>引言</p>\n</div>',
+    );
+  });
+
+  it("reports a closing marker that does not match the open block", async () => {
+    const result = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "[poem]" },
+      { runs: "詩行" },
+      { runs: "[/box]" },
+      { runs: "正文" },
+    ]);
+    expect(result.chapters[0]!.html).toBe('<h1>第一章</h1>\n<div class="poem">\n<p class="poem">詩行</p>\n</div>\n<p>正文</p>');
+    expect(result.review).toContainEqual(
+      expect.objectContaining({ code: "marker-unbalanced", detail: "[/box] 與開始標記 [poem] 不符" }),
+    );
+  });
+
+  it("keeps a shaded box open across a blank line", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "框一", shading: "grey" },
+      { runs: "" },
+      { runs: "框二", shading: "grey" },
+    ]);
+    expect(list[0]!.html).toBe('<h1>第一章</h1>\n<div class="box">\n<p>框一</p>\n<p>框二</p>\n</div>');
+  });
+
+  it("carries a [kicker] line above the next chapter heading", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "正文" },
+      { runs: "[kicker]" },
+      { runs: "二〇二六年" },
+      { runs: "第二章", style: "Heading1" },
+    ]);
+    expect(list[0]!.html).toBe("<h1>第一章</h1>\n<p>正文</p>");
+    expect(list[1]!.html).toBe("<p>二〇二六年</p>\n<h1>第二章</h1>");
+  });
+
+  it("builds lists", async () => {
+    const { chapters: list } = await chapters({
+      paragraphs: [
+        { runs: "第一章", style: "Heading1" },
+        { runs: "一", list: { numId: 1, ilvl: 0 } },
+        { runs: "二", list: { numId: 1, ilvl: 0 } },
+        { runs: "正文" },
+      ],
+      numbering: [{ numId: 1, fmt: "bullet" }],
+    });
+    expect(list[0]!.html).toBe("<h1>第一章</h1>\n<ul>\n<li>一\n</li>\n<li>二\n</li></ul>\n<p>正文</p>");
+  });
+
+  it("moves list items in and out of a shaded box as their shading says", async () => {
+    const bullet = (runs: string, shading?: "grey"): ParaSpec => ({ runs, list: { numId: 1, ilvl: 0 }, shading });
+    const { chapters: list } = await chapters({
+      paragraphs: [
+        { runs: "第一章", style: "Heading1" },
+        { runs: "框", shading: "grey" },
+        bullet("框外一"),
+        bullet("框內一", "grey"),
+        bullet("框內二", "grey"),
+        bullet("框外二"),
+      ],
+      numbering: [{ numId: 1, fmt: "bullet" }],
+    });
+    expect(list[0]!.html).toBe(
+      '<h1>第一章</h1>\n<div class="box">\n<p>框</p>\n</div>\n<ul>\n<li>框外一\n</li></ul>\n' +
+        '<div class="box">\n<ul>\n<li>框內一\n</li>\n<li>框內二\n</li></ul>\n</div>\n<ul>\n<li>框外二\n</li></ul>',
+    );
+  });
+
+  it("reports inline colours once with their distinct values", async () => {
+    const result = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: [{ text: "紅", color: "FF0000" }, { text: "藍", color: "0000ff" }, { text: "紅", color: "ff0000" }] },
+    ]);
+    const items = result.review.filter((item) => item.code === "inline-colour-dropped");
+    expect(items).toEqual([expect.objectContaining({ level: "yellow", detail: "FF0000, 0000FF" })]);
+  });
+});
+
+describe("buildChapters review list", () => {
+  it("reports a numbered list that Word continues after other paragraphs", async () => {
+    const result = await chapters({
+      paragraphs: [
+        { runs: "第一章", style: "Heading1" },
+        { runs: "一", list: { numId: 1, ilvl: 0 } },
+        { runs: "插話" },
+        { runs: "二", list: { numId: 1, ilvl: 0 } },
+      ],
+      numbering: [{ numId: 1, fmt: "decimal" }],
+    });
+    const items = result.review.filter((item) => item.code === "list-numbering-continued");
+    expect(items).toEqual([
+      expect.objectContaining({
+        level: "yellow",
+        message: "待確認（列表續號）",
+        chapter: "第一章",
+        paragraph: 3,
+        detail: "二｜Word 編號約為 2，EPUB 由 1 起",
+      }),
+    ]);
+    expect(result.chapters[0]!.html).toContain("<ol>\n<li>二");
+  });
+
+  it("restarts and reports a numbered list Word continues right after another list", async () => {
+    const result = await chapters({
+      paragraphs: [
+        { runs: "第一章", style: "Heading1" },
+        { runs: "一", list: { numId: 1, ilvl: 0 } },
+        { runs: "甲", list: { numId: 2, ilvl: 0 } },
+        { runs: "二", list: { numId: 1, ilvl: 0 } },
+      ],
+      numbering: [
+        { numId: 1, fmt: "decimal" },
+        { numId: 2, fmt: "decimal" },
+      ],
+    });
+    expect(result.chapters[0]!.html.replace(/\n/g, "")).toBe(
+      "<h1>第一章</h1><ol><li>一</li></ol><ol><li>甲</li></ol><ol><li>二</li></ol>",
+    );
+    expect(result.review).toContainEqual(
+      expect.objectContaining({ code: "list-numbering-continued", paragraph: 3 }),
+    );
+  });
+
+  it("reports a short body line wholly bold and underlined", async () => {
+    const result = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: [{ text: "像標題", bold: true, underline: true }, { text: "[必考]", bold: true, underline: true, color: "FF0000" }] },
+      { runs: [{ text: "只是粗體", bold: true }] },
+    ]);
+    const items = result.review.filter((item) => item.code === "possible-missed-heading");
+    expect(items).toEqual([expect.objectContaining({ level: "yellow", chapter: "第一章", paragraph: 1 })]);
+    expect(items[0]!.message).toBe("待確認（疑似漏升小標題）");
+    expect(items[0]!.detail).toContain("像標題");
+    expect(result.chapters[0]!.html).toContain('<p><u><span class="bold">像標題</span>');
+  });
+
+  it("reports an underlined chapter heading", async () => {
+    const result = await chapters([
+      { runs: [{ text: "第一章", underline: true }], style: "Heading1" },
+      { runs: "正文" },
+    ]);
+    expect(result.review).toContainEqual(
+      expect.objectContaining({
+        level: "yellow",
+        code: "underlined-chapter-heading",
+        message: "待確認（章標題帶底線）",
+        chapter: "第一章",
+        detail: "第一章｜<h1> 內有 <u>",
+      }),
+    );
+    expect(result.chapters[0]!.html).toContain("<h1><u>第一章</u></h1>");
+  });
+});
+
+describe("buildChapters for the build pipeline", () => {
+  it("unescapes a page title taken from markup, so the page escapes it once", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "A & B <書>", style: "Title" },
+      { runs: "第一章", style: "Heading1" },
+      { runs: "正文" },
+    ]);
+    expect(list[0]!.title).toBe("A & B <書>");
+    expect(chapterXhtml(list[0]!, "zh-TW", "測試書")).toContain("<title>A &amp; B &lt;書&gt;</title>");
+  });
+
+  it("unescapes a title taken from a plate's alt text", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "正文" },
+      { runs: "[newpage]" },
+      { runs: "", image: { png: PNG_A, alt: "甲 & 乙" } },
+    ]);
+    expect(list.at(-1)!.title).toBe("甲 & 乙");
+  });
+
+  it("returns the dominant font class", async () => {
+    const result = await chapters([
+      { runs: [{ text: "第一章", font: "Microsoft JhengHei" }], style: "Heading1" },
+      { runs: [{ text: "黑體寫成的正文段落", font: "Microsoft JhengHei" }] },
+    ]);
+    expect(result.dominantFont).toBe("g");
+  });
+
+  it("records where each picture first appears", async () => {
+    const result = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "正文" },
+      { runs: "", image: { png: PNG_A } },
+    ]);
+    expect(result.images).toMatchObject([{ paragraph: 2, relId: "rIdImage1" }]);
+  });
+
+  it("spaces CJK and Latin within and across runs, in titles and notes, when asked", async () => {
+    const pkg = await openDocx(
+      await makeDocx({
+        paragraphs: [
+          { runs: "第1章", style: "Heading1" },
+          { runs: [{ text: "中文" }, { text: "ABC", italic: true }, { text: "之後" }], footnotes: [{ afterRun: 2, text: "註腳n次" }] },
+          { runs: [{ text: "網址" }, { text: "https://a.hk/x1之後" }] },
+        ],
+      }),
+    );
+    const result = buildChapters(pkg, {
+      bookTitle: "測試書",
+      splitLevel: 1,
+      navLevel: 1,
+      pangu: { dash: "space", ellipsis: "space" },
+    });
+    const [chapter] = result.chapters;
+    expect(chapter!.title).toBe("第 1 章");
+    expect(chapter!.html).toContain("<h1>第 1 章</h1>");
+    expect(chapter!.html).toContain('中文<span class="italic"> ABC</span> 之後');
+    expect(chapter!.html).toContain("註腳 n 次");
+    expect(chapter!.html).toContain("網址 https://a.hk/x1 之後");
+  });
+
+  it("leaves spacing alone without the option", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "第1章", style: "Heading1" },
+      { runs: [{ text: "中文" }, { text: "ABC" }] },
+    ]);
+    expect(list[0]!.title).toBe("第1章");
+    expect(list[0]!.html).toContain("中文ABC");
+  });
+});

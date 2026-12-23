@@ -1,0 +1,22 @@
+{
+  "paragraphs": [
+    {"index": 0, "text": "序", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 18, "bold": false, "centered": true, "pageBreakBefore": true, "inTable": false, "hasImage": false},
+    {"index": 1, "text": "這些短文寫於搬家前後的一年。", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 12, "bold": false, "centered": false, "pageBreakBefore": false, "inTable": false, "hasImage": false},
+    {"index": 2, "text": "窗台上的事", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 18, "bold": false, "centered": true, "pageBreakBefore": true, "inTable": false, "hasImage": false},
+    {"index": 3, "text": "早上", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 14, "bold": true, "centered": false, "pageBreakBefore": false, "inTable": false, "hasImage": false},
+    {"index": 4, "text": "麻雀比鬧鐘早到半個小時。", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 12, "bold": false, "centered": false, "pageBreakBefore": false, "inTable": false, "hasImage": false},
+    {"index": 5, "text": "黃昏", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 14, "bold": true, "centered": false, "pageBreakBefore": false, "inTable": false, "hasImage": false},
+    {"index": 6, "text": "對面樓的燈一盞一盞亮起來。", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 12, "bold": false, "centered": false, "pageBreakBefore": false, "inTable": false, "hasImage": false},
+    {"index": 7, "text": "願你今晚好睡。", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 12, "bold": false, "centered": true, "pageBreakBefore": false, "inTable": false, "hasImage": false},
+    {"index": 8, "text": "後記", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 18, "bold": false, "centered": true, "pageBreakBefore": true, "inTable": false, "hasImage": false},
+    {"index": 9, "text": "稿子交出去那天，下了整日的雨。", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 12, "bold": false, "centered": false, "pageBreakBefore": false, "inTable": false, "hasImage": false}
+  ],
+  "labels": [
+    {"index": 0, "role": "h1", "reason": "「序」獨佔一頁開首"},
+    {"index": 2, "role": "h1", "reason": "分頁後置中大字短句，是篇名"},
+    {"index": 3, "role": "h2", "reason": "篇內的小標題"},
+    {"index": 5, "role": "h2", "reason": "與上一個小標題格式相同"},
+    {"index": 7, "role": "body", "reason": "不確定是否小標題：置中短句，但字號同內文而且是完整句子"},
+    {"index": 8, "role": "h1", "reason": "「後記」，格式與「序」相同"}
+  ]
+}

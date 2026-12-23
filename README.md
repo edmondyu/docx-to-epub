@@ -1,0 +1,373 @@
+# @likecoin/docx-to-epub
+
+Turns a Word (`.docx`) manuscript and a cover image into an EPUB 3 that follows the 3ook.com house rules,
+in the browser or in Node.
+
+- **AI only labels structure.** A model may say which paragraphs are headings; it never rewrites text.
+  The package calls no model itself.
+- **Every build is checked** by [epubcheck](https://www.npmjs.com/package/@likecoin/epubcheck-ts)
+  and by a source-conservation ledger,
+  which compares the Word text with the EPUB text to show that no character was deleted or added
+  (see [what the ledger covers](#what-the-conservation-ledger-covers)).
+
+It is a TypeScript port of an internal Python builder.
+
+- [Installation](#installation)
+- [Usage](#usage): [browser](#browser), [Node](#node), [command line](#command-line), [AI rules](#ai-rules)
+- [The report](#the-report)
+- [Word manuscript requirements](#word-manuscript-requirements) ([繁體中文](#word-稿件要求))
+- [Differences from the Python reference](#differences-from-the-python-reference)
+- [Development](#development)
+
+## Installation
+
+```sh
+npm install @likecoin/docx-to-epub
+npm install sharp   # Node and command line only
+```
+
+`sharp` is an optional peer dependency.
+Building in Node or from the command line needs it, unless you pass your own `images` processor.
+The browser entry does not.
+
+## Usage
+
+| Entry | Use |
+| --- | --- |
+| `@likecoin/docx-to-epub` | Browser; images are processed with `createImageBitmap` and `OffscreenCanvas` |
+| `@likecoin/docx-to-epub/node` | Node; same exports, images are processed with `sharp` |
+| `@likecoin/docx-to-epub/rules` | Prompt and helpers for AI heading detection |
+
+Each entry also has a CommonJS build for `require`, without type declarations: the declarations describe the ES modules.
+
+### Browser
+
+```ts
+import { analyze, build } from "@likecoin/docx-to-epub";
+
+const docx = await docxFile.arrayBuffer();
+
+// Optional: inspect paragraphs, the outline and early problems before building.
+const { paragraphs, outline, headingsConsistent, report } = await analyze(docx);
+
+const result = await build({
+  docx,
+  cover: { data: new Uint8Array(await coverFile.arrayBuffer()), mediaType: "image/jpeg" },
+  meta: { title: "My Book", author: "An Author" },
+});
+
+// The package always returns the EPUB: blocking a download is the caller's job.
+const blocked = result.report.some((item) => item.level === "red");
+```
+
+`build` resolves to:
+
+| Field | Content |
+| --- | --- |
+| `epub` | The EPUB as a `Uint8Array` |
+| `report` | `ReportItem[]`: `level`, `code`, `message`, and optionally `paragraph`, `chapter`, `detail` |
+| `conservation` | `{ ok, ledger: { deleted, added }, findings }` |
+| `outline` | The pages in the table of contents: `{ file, level, title }` |
+
+Its input:
+
+| Field | Content |
+| --- | --- |
+| `docx` | `Uint8Array` or `ArrayBuffer` |
+| `cover` | `{ data, mediaType }`, `image/jpeg` or `image/png`; without it the report has `cover-missing` |
+| `meta` | `title`, `author`, and optionally `publisher`, `isbn`, `date`, `lang` (default `zh-TW`), `description`, `tags` |
+| `structure` | `{ index, role }[]` with role `h1`, `h2`, `h3` or `body`, overriding the Word heading level of `ParaInfo.index` |
+| `options.splitLevel` | `1` (default) or `2`: the heading level that starts a page |
+| `options.navLevel` | `1` to `4`: the deepest heading in the table of contents; defaults to, and is never above, `splitLevel` |
+| `options.pangu` | Spacing between CJK and Latin text, on by default |
+| `options.autolink` | Bare URLs made into links, on by default |
+| `images` | Your own `ImageProcessor` |
+
+The text functions used by the build (`applyHouseTypo`, `auditHouseTypo`, `fixEllipsis`,
+`panguSpace`, `panguBoundary`, `normalizeDashes`, `autolink`),
+`checkConservation(docx, epub)` and `writeEpub` are exported too.
+
+### Node
+
+```ts
+import { readFile, writeFile } from "node:fs/promises";
+import { build } from "@likecoin/docx-to-epub/node";
+
+const { epub, report } = await build({
+  docx: await readFile("book.docx"),
+  cover: { data: await readFile("cover.jpg"), mediaType: "image/jpeg" },
+  meta: { title: "My Book", author: "An Author" },
+});
+await writeFile("book.epub", epub);
+```
+
+### Command line
+
+```sh
+docx-to-epub <docx> <out.epub> --title <title> --author <author> [options]
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--title <title>` | Required |
+| `--author <author>` | Required |
+| `--publisher <name>`, `--isbn <isbn>`, `--date <yyyy-mm-dd>`, `--lang <lang>`, `--description <text>` | Metadata |
+| `--tags <a,b,c>` | Comma-separated tags |
+| `--cover <file>` | JPEG or PNG, recognised by its content; any other file is reported `cover-unsupported` |
+| `--split-level 1\|2` | Heading level that starts a page |
+| `--nav-level 1\|2\|3\|4` | Deepest heading in the table of contents |
+| `--structure <labels.json>` | A JSON array of `{ index, role }`, `index` an integer; any other shape is a usage error |
+| `--report <report.json>` | Writes `{ report, conservation, outline }` |
+
+The EPUB is written even when the report has a red item.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | No red item |
+| `2` | The report has a red item |
+| `1` | Usage or runtime error |
+
+### AI rules
+
+`@likecoin/docx-to-epub/rules` holds what a server needs to ask a model which paragraphs are headings:
+
+| Export | Purpose |
+| --- | --- |
+| `STRUCTURE_PROMPT` | The instructions to the model (in Traditional Chinese) |
+| `STRUCTURE_EXAMPLES` | Example paragraphs and their expected labels |
+| `STRUCTURE_RESPONSE_SCHEMA` | Reply schema, in the subset Vertex AI's `responseSchema` accepts |
+| `toPromptLines(paragraphs, maxChars = 80)` | One `index\|style\|size\|bold\|center\|break\|text` line per paragraph |
+| `chunkParagraphs(paragraphs, size = 400, overlap = 20)` | Overlapping batches |
+| `parseStructureResponse(raw, validIndexes)` | The usable labels of a reply; never throws |
+
+Batches overlap, so **you must merge their labels; the last label of an index wins**:
+
+```ts
+import { analyze } from "@likecoin/docx-to-epub";
+import {
+  STRUCTURE_PROMPT,
+  STRUCTURE_RESPONSE_SCHEMA,
+  chunkParagraphs,
+  parseStructureResponse,
+  toPromptLines,
+  type StructureLabel,
+} from "@likecoin/docx-to-epub/rules";
+
+const { paragraphs } = await analyze(docx);
+const labels = new Map<number, StructureLabel>();
+for (const batch of chunkParagraphs(paragraphs)) {
+  // callModel is yours.
+  const reply = await callModel(STRUCTURE_PROMPT, toPromptLines(batch), STRUCTURE_RESPONSE_SCHEMA);
+  const indexes = new Set(batch.map((p) => p.index));
+  for (const label of parseStructureResponse(reply, indexes)) labels.set(label.index, label);
+}
+const structure = [...labels.values()];
+```
+
+## The report
+
+| Level | Meaning |
+| --- | --- |
+| `red` | The book must not be offered for download |
+| `yellow` | The author needs to confirm it |
+| `green` | Informational; part of the type, but no current code uses it |
+
+| Code | Level | Meaning |
+| --- | --- | --- |
+| `table-present` | red | The document has a table, which is not supported |
+| `textbox-present` | red | The document has a text box, which is not supported |
+| `image-missing` | red | A picture's file is not in the docx |
+| `image-unsupported` | red | A picture cannot be decoded and was left out |
+| `cover-missing` | red | No cover was given |
+| `cover-unsupported` | red | The cover is not a JPEG or PNG, or cannot be decoded |
+| `object-unsupported` | red | A chart, SmartArt, shape, linked picture, `altChunk`, or a table or picture in a footnote; `detail` names the kind |
+| `endnotes-present` | red | The body refers to endnotes, which are not supported |
+| `equation-present` | red | The document has an equation, which is not supported |
+| `epubcheck-error` | red | epubcheck found an error or fatal problem |
+| `conservation-failed` | red | The EPUB text differs from the Word text |
+| `epubcheck-warning` | yellow | epubcheck gave a warning |
+| `cover-low-resolution` | yellow | The cover's short side is under 1600 px |
+| `cover-reencoded` | yellow | The cover was converted to an sRGB JPEG; check its colours |
+| `hidden-text-removed` | yellow | Word hidden text was removed |
+| `hidden-toc-page-numbers-removed` | yellow | Web-hidden text, such as contents page numbers, was removed |
+| `hidden-paragraph-mark-kept` | yellow | A paragraph with a hidden mark has visible content and was kept |
+| `headings-inconsistent` | yellow | No Heading 1, or some lines look like titles without a heading style |
+| `no-headings` | yellow | No chapter heading at all, so the book is a single chapter |
+| `possible-missed-heading` | yellow | A short bold and underlined body line may be a subheading |
+| `underlined-chapter-heading` | yellow | A level 1 or 2 heading is underlined |
+| `list-numbering-continued` | yellow | Word continues a numbered list, but the EPUB restarts at 1 |
+| `marker-unbalanced` | yellow | A block marker has no matching opening or closing marker, or closes another block |
+| `inline-colour-dropped` | yellow | Text colours are not output |
+| `guide-class-dropped` | yellow | A `[u:]` or `[gap:]` class that the style sheet lacks was ignored |
+| `footnote-only-paragraph` | yellow | A paragraph holds only footnote numbers |
+| `check-opening-quote` | yellow | A word-initial `‘` may be an apostrophe or an opening quote |
+| `symbol-font-char` | yellow | An Insert › Symbol character; output when it maps to Unicode, left out when it is a symbol font's private glyph |
+| `numbering-label-dropped` | yellow | Word's automatic numbering on a heading, or a list format other than bullets or `1.`, is not shown |
+| `structure-label-ignored` | yellow | A structure label with an unknown role, or on a table, picture-only or missing paragraph, was ignored |
+
+Messages are in Traditional Chinese and never quote the book; any quoted text is in `detail`.
+
+### What the conservation ledger covers
+
+It compares the ordinary text (`w:t` and non-breaking hyphens) of the body and of the referenced footnotes
+with the text of the EPUB's pages.
+Word hidden text, tracked deletions and layout markers are not counted as source text.
+It folds the house glyph changes (width variants, curly apostrophes, the ellipsis and the 破折號)
+and ignores all whitespace, so two Latin words joined together are not caught.
+
+Inserted symbols count when they map to Unicode, on both sides alike.
+Ruby annotations are left out on both sides.
+
+Content that is not ordinary Word text is outside the ledger, so the report covers it instead:
+`endnotes-present`, `equation-present` and `object-unsupported` are red,
+`symbol-font-char` and `numbering-label-dropped` are yellow.
+
+## Word manuscript requirements
+
+**Headings**
+
+- Give chapter titles the Word style Heading 1, sections Heading 2 and subsections Heading 3.
+  Custom styles work too if they have an outline level or are based on a heading style.
+  AI labels can suggest headings for an unstyled manuscript; without either, the book is one chapter.
+- Type chapter numbers as text. Word's automatic numbering on a heading is not output (`numbering-label-dropped`).
+- A picture inside a heading paragraph is placed after the heading.
+- The Title style marks the book title, and Subtitle an introductory block.
+
+**Content**
+
+- No tables and no text boxes in this version.
+- Place pictures "In line with text", in a paragraph of their own.
+  Use JPEG or PNG. Text in the same paragraph becomes the picture's alt text and also stays visible.
+  A picture just before a chapter heading moves to that chapter's page (see `[keepimg]`).
+- Add footnotes with Word's footnote feature, text only. Endnotes are not supported (`endnotes-present`).
+- No charts, SmartArt, shapes or linked pictures (`object-unsupported`); use a picture.
+- No equations (`equation-present`). Insert › Symbol characters are reported (`symbol-font-char`):
+  type characters directly where you can.
+- Numbered lists show as 1. 2. 3.; other formats are reported (`numbering-label-dropped`).
+- Accept or reject all tracked changes first. Deleted and moved-away text is not output.
+- Hidden text is dropped.
+- Text colours are not output.
+
+**Cover and layout**
+
+- Cover: JPEG or PNG, short side at least 1600 px. It is scaled to a long edge of at most 1600 px.
+- Horizontal text only.
+
+**Layout markers** (optional, typed in the document)
+
+| Marker | Effect |
+| --- | --- |
+| `[poem]`, `[box]`, `[summary]`, `[intro]`, `[recipe]`, `[quote]`, `[term]`, `[doc]`, `[tip]`, `[colophon]` | Opens a block; close it with `[/poem]` and so on. Each on its own line |
+| `[newpage]` | Starts a new page |
+| `[kicker]` | Moves the next paragraph onto the following chapter's page |
+| `[keepimg]` | Keeps the next picture on the current page |
+| `[hide-title]` | Hides the heading above, which stays in the table of contents |
+| `[gap]`, `[gap:class]` | A blank space |
+| `[tight]`, `[cap]`, `[u:class]` | At the start of a paragraph: no bottom margin, caption, style-sheet class |
+
+## Word 稿件要求
+
+**標題**
+
+- 章名請套用 Word 的「標題 1」樣式，節用「標題 2」，小節用「標題 3」。
+  自訂樣式如設有大綱階層，或以標題樣式為基礎，亦可辨認。
+  未套用樣式的書稿可由 AI 建議標題；兩者皆無，全書只有一章。
+- 章節編號請直接打字。Word 在標題上的自動編號不會輸出（`numbering-label-dropped`）。
+- 標題段落內的圖片會放在標題之後。
+- 「Title」樣式代表書名，「Subtitle」樣式代表引言區塊。
+
+**內容**
+
+- 本版本不支援表格及文字方塊。
+- 圖片請設為「與文字排列」，並單獨成段，格式用 JPEG 或 PNG。
+  同段文字會作為圖片的替代文字，同時照常顯示。
+  緊接章節標題之前的圖片，會移到該章的頁面（可用 `[keepimg]` 保留原位）。
+- 註腳請用 Word 的註腳功能，只放文字。不支援章節附註（尾註，`endnotes-present`）。
+- 請勿使用圖表、SmartArt、圖案或連結圖片（`object-unsupported`），請改用圖片。
+- 不支援方程式（`equation-present`）。「插入 › 符號」的字元會列入報告（`symbol-font-char`），
+  能直接輸入的字元請直接輸入。
+- 編號清單會顯示為 1. 2. 3.，其他格式會列入報告（`numbering-label-dropped`）。
+- 請先接受或拒絕所有追蹤修訂。已刪除及已移走的文字不會輸出。
+- 隱藏文字會被移除。
+- 文字顏色不會輸出。
+
+**封面與版面**
+
+- 封面用 JPEG 或 PNG，短邊至少 1600 px。輸出時長邊會縮至最多 1600 px。
+- 只支援橫排。
+
+**版面標記**（選用，直接打在文件內）
+
+| 標記 | 效果 |
+| --- | --- |
+| `[poem]`、`[box]`、`[summary]`、`[intro]`、`[recipe]`、`[quote]`、`[term]`、`[doc]`、`[tip]`、`[colophon]` | 開始一個區塊，以 `[/poem]` 等結束；各佔一行 |
+| `[newpage]` | 另起一頁 |
+| `[kicker]` | 下一段移到之後一章的頁面 |
+| `[keepimg]` | 下一張圖片留在目前頁面 |
+| `[hide-title]` | 隱藏上方標題，但保留在目錄 |
+| `[gap]`、`[gap:class]` | 留白 |
+| `[tight]`、`[cap]`、`[u:class]` | 寫在段首：取消段後距、圖片說明、套用樣式表類別 |
+
+## Differences from the Python reference
+
+These change the output, on purpose:
+
+- Headings are also detected from an outline level, including one inherited through `basedOn`.
+- Centred and right alignment is also taken from a paragraph's style, not only from the paragraph itself.
+- A box made by Word borders and shading closes at the first paragraph without them,
+  instead of staying open until the next heading.
+- Inside a marker block, a shaded or Subtitle paragraph stays in that block
+  instead of closing it and opening a box or introduction.
+- List items enter and leave a shaded box or introduction as other paragraphs do,
+  and a list never straddles the edge of a block.
+- `[gap] text` keeps its text.
+- The EPUB has no `font.css`: the template's sheet only pointed Thai text at a font it never defined.
+- The text of a picture's paragraph is also output as a paragraph, not only as alt text.
+  A marker in that paragraph is left out of both; a line or block marker applies as if on its own line before the picture.
+- Page and column breaks produce no `<br/>`.
+- Front matter is also split at a paragraph set to start on a new page, by itself or by its style,
+  and not at a page break in a tracked deletion.
+- Repeated references to one footnote get unique ids,
+  and a note referred to from several chapters is listed once, in the first, the others linking to it there.
+- Paragraphs holding only footnote references are kept,
+  as are the references of a picture's paragraph without text and of a marker line.
+- A paragraph whose mark is hidden is kept when it holds a note reference, a symbol or an equation.
+- Ruby is output as `<ruby>` with its annotation in `<rt>`.
+- A heading paragraph holding a picture stays a heading, with the picture after it.
+- Inserted symbols that map to Unicode are output.
+- Lists applied through a paragraph style are built as lists (the Python reads only a paragraph's own numbering).
+- Lists nest by their Word level, so items of a level that skips another stay siblings;
+  a new Word list starts a new EPUB list even right after another,
+  and a level whose numbering format is none shows no marker.
+- Autolink keeps `&amp;` whole when trimming punctuation from a URL.
+- A picture or cover larger than its display box is always scaled down,
+  even when its original file is smaller than the scaled JPEG.
+- Tracked moves away (`w:moveFrom`) and deletions are not output.
+- Alternate content is read from its first choice, or from its fallback when it has no choice,
+  never from more than one branch.
+- The conservation check folds the house glyph changes and ignores whitespace
+  (so joined Latin words are not caught), counts footnotes and skips the nav document.
+  It also fails on any deleted or added run of text, not only on the character ledger;
+  a moved run does not fail it, nor text that only splits into paragraphs differently.
+
+## Development
+
+Requires Node.js 24 or later.
+
+```sh
+npm ci
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+### Book titles
+
+This repository is public, so no real book title, author or text may appear in it.
+Tests generate their documents with invented content.
+Do not print titles in logs either.
+
+## Licence
+
+BSD-2-Clause

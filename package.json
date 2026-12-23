@@ -1,0 +1,91 @@
+{
+  "name": "@likecoin/docx-to-epub",
+  "version": "0.1.0",
+  "description": "Build EPUB from Word (docx) manuscripts in the browser or Node",
+  "keywords": [
+    "epub",
+    "ebook",
+    "docx",
+    "word",
+    "converter",
+    "typescript"
+  ],
+  "type": "module",
+  "main": "dist/index.cjs",
+  "module": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": "./dist/index.cjs"
+    },
+    "./node": {
+      "import": {
+        "types": "./dist/node.d.ts",
+        "default": "./dist/node.js"
+      },
+      "require": "./dist/node.cjs"
+    },
+    "./rules": {
+      "import": {
+        "types": "./dist/rules/index.d.ts",
+        "default": "./dist/rules.js"
+      },
+      "require": "./dist/rules.cjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "docx-to-epub": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "repository": "https://github.com/likecoin/docx-to-epub",
+  "homepage": "https://github.com/likecoin/docx-to-epub",
+  "bugs": "https://github.com/likecoin/docx-to-epub/issues",
+  "license": "BSD-2-Clause",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "vite build && vite build --config vite.config.node.ts && vite build --config vite.config.rules.ts && vite build --config vite.config.cli.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src/",
+    "lint:fix": "eslint src/ --fix"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "peerDependenciesMeta": {
+    "sharp": {
+      "optional": true
+    }
+  },
+  "peerDependencies": {
+    "sharp": ">=0.32.0"
+  },
+  "dependencies": {
+    "@likecoin/epubcheck-ts": "^0.7.1",
+    "@xmldom/xmldom": "^0.9.12",
+    "jszip": "^3.10.2"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@types/node": "^24.19.5",
+    "eslint": "^9.39.5",
+    "sharp": "^0.35.6",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.77.0",
+    "vite": "^6.4.6",
+    "vite-node": "^3.2.4",
+    "vite-plugin-dts": "^4.5.4",
+    "vitest": "^3.2.7"
+  }
+}
