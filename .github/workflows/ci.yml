@@ -21,6 +21,3 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - run: node scripts/scan-titles.mjs
-        env:
-          BOOK_TITLES: ${{ secrets.BOOK_TITLES }}

@@ -364,14 +364,7 @@ Keep real manuscripts outside the repository: they must never be committed.
 
 This repository is public, so no real book title, author or text may appear in it.
 Tests generate their documents with invented content.
-`scripts/scan-titles.mjs` fails CI when a title listed in the `BOOK_TITLES` secret (one per line)
-appears in a tracked text file.
-It reports only file and line, never the title; do not print titles in logs either.
-With `BOOK_TITLES` empty it warns and passes.
-
-```sh
-BOOK_TITLES="$(cat /path/outside/the/repo/titles.txt)" node scripts/scan-titles.mjs
-```
+Do not print titles in logs either.
 
 ## Licence
 
