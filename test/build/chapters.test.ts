@@ -442,6 +442,21 @@ describe("buildChapters blocks", () => {
     );
   });
 
+  it("opens a box for shading after a marker block has closed", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "[poem]" },
+      { runs: "詩行" },
+      { runs: "[/poem]" },
+      { runs: "框", shading: "grey" },
+      { runs: "引言", style: "Subtitle" },
+    ]);
+    expect(list[0]!.html).toBe(
+      '<h1>第一章</h1>\n<div class="poem">\n<p class="poem">詩行</p>\n</div>\n' +
+        '<div class="box">\n<p>框</p>\n</div>\n<div class="intro">\n<p>引言</p>\n</div>',
+    );
+  });
+
   it("reports a closing marker that does not match the open block", async () => {
     const result = await chapters([
       { runs: "第一章", style: "Heading1" },

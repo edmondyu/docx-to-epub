@@ -56,6 +56,7 @@ export class BlockWrapper {
   close(): string {
     if (this.cls === null) return "";
     this.cls = null;
+    this.byMarker = false;
     return [this.lists.close(), "</div>"].filter(Boolean).join("\n");
   }
 
