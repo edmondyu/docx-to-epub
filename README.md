@@ -323,7 +323,8 @@ These change the output, on purpose:
 - Page and column breaks produce no `<br/>`.
 - Front matter is also split at a paragraph set to start on a new page, by itself or by its style,
   and not at a page break in a tracked deletion.
-- Repeated references to one footnote get unique ids.
+- Repeated references to one footnote get unique ids,
+  and a note referred to from several chapters is listed once, in the first, the others linking to it there.
 - Paragraphs holding only footnote references are kept.
 - A paragraph whose mark is hidden is kept when it holds a note reference, a symbol or an equation.
 - Ruby is output as `<ruby>` with its annotation in `<rt>`.

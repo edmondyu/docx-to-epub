@@ -3,6 +3,7 @@ import { bodyParagraphs, prepareParts } from "../docx/body.js";
 import { listFormats, type ListLevel } from "../docx/numbering.js";
 import { StyleResolver, styleHeadingKind, type HeadingKind } from "../docx/styles.js";
 import { ancestor, contentElements, isPageBreak, isW, paraStyleId } from "../docx/xml.js";
+import { chapterFile } from "../epub/chapter.js";
 import { panguSpace } from "../text/pangu.js";
 import { escapeHtml } from "../text/html.js";
 import type {
@@ -442,8 +443,7 @@ class ChapterBuilder {
 
   private endChapter(): void {
     if (!this.cur) return;
-    const notes = this.footnotes.flush();
-    if (notes) this.cur.parts.push(notes);
+    this.footnotes.flush(chapterFile(this.pages.length), this.cur.parts);
     this.pages.push(this.cur);
     this.cur = null;
   }

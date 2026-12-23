@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { buildChapters } from "../../src/build/chapters.js";
 import { footnoteDiv } from "../../src/build/footnotes.js";
 import { openDocx } from "../../src/docx/package.js";
-import { buildBook } from "../helpers/book.js";
+import { checkConservation } from "../../src/index.js";
+import { buildBook, epubOf } from "../helpers/book.js";
 import { makeDocx, type ParaSpec } from "../helpers/make-docx.js";
 
 const chapters = (paragraphs: ParaSpec[]) => buildBook(paragraphs);
@@ -62,6 +63,26 @@ describe("footnotes in chapters", () => {
     expect(html.match(/href="#note_1"/g)).toHaveLength(2);
     expect(html.match(/id="note_1"/g)).toHaveLength(1);
     expect(html).toContain('<a href="#back_note_1" title="返回">1</a>');
+  });
+
+  it("lists a note referenced from two chapters once, linking across files", async () => {
+    // A second reference to note 1, as Word makes with a cross-reference.
+    const again = '<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="1"/></w:r>';
+    const docx = await makeDocx({
+      paragraphs: [
+        { runs: "第一章", style: "Heading1" },
+        { runs: "正文一", footnotes: [{ afterRun: 0, text: "同一個註" }] },
+        { runs: "第二章", style: "Heading1" },
+        { runs: "正文二", raw: again },
+      ],
+    });
+    const result = buildChapters(await openDocx(docx), { bookTitle: "測試書", splitLevel: 1, navLevel: 1 });
+    const [one, two] = result.chapters;
+    expect(one!.html).toContain('id="note_1"');
+    expect(two!.html).not.toContain('id="note_1"');
+    expect(two!.html).toContain('href="chapter_001.xhtml#note_1" id="back_note_1_2"');
+    expect(two!.html).not.toContain("endnote");
+    expect(await checkConservation(docx, await epubOf(docx))).toMatchObject({ ok: true });
   });
 
   it("keeps the emphasis of note text", async () => {

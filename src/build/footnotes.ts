@@ -31,19 +31,23 @@ export function loadFootnotes(root: Element | null, ctx: RunContext): Map<string
   return notes;
 }
 
-/** One note, which the epub:type pair with its reference lets readers show as a popup. */
-export function footnoteDiv(n: number, paras: string[]): string {
+/**
+ * One note, which the epub:type pair with its reference lets readers show as a popup.
+ * `back` is the id of the reference its number links back to.
+ */
+export function footnoteDiv(n: number, paras: string[], back = `back_note_${n}`): string {
   const body = (paras.length ? paras : [""])
-    .map((text, i) => (i === 0 ? `<a href="#back_note_${n}" title="返回">${n}</a> ${text}` : text))
+    .map((text, i) => (i === 0 ? `<a href="#${back}" title="返回">${n}</a> ${text}` : text))
     .map((text) => `<p class="word-wrap-break-word">${text}</p>`)
     .join("");
   return `<div class="footnote" epub:type="footnote" id="note_${n}">${body}</div>`;
 }
 
-/** A reference made in the current chapter: the note's number and w:id. */
+/** A reference made in the current chapter: the note's number, its w:id and the reference's own id. */
 export interface NoteUse {
   n: number;
   id: string;
+  anchor: string;
 }
 
 /** Numbers notes across the whole book and lists those of each chapter at its end. */
@@ -52,6 +56,8 @@ export class Footnotes implements FootnoteCollector {
   /** References made so far to each note, to keep their ids unique. */
   private readonly refs = new Map<number, number>();
   private used: NoteUse[] = [];
+  /** The file each note is listed in, which is the first to refer to it. */
+  private readonly homes = new Map<number, string>();
 
   constructor(private readonly notes: Map<string, string[]>) {}
 
@@ -65,13 +71,12 @@ export class Footnotes implements FootnoteCollector {
       n = this.numbers.size + 1;
       this.numbers.set(noteId, n);
     }
-    this.used.push({ n, id: noteId });
     const seen = (this.refs.get(n) ?? 0) + 1;
     this.refs.set(n, seen);
-    // The note's backlink goes to the first reference.
-    const id = seen === 1 ? `back_note_${n}` : `back_note_${n}_${seen}`;
+    const anchor = seen === 1 ? `back_note_${n}` : `back_note_${n}_${seen}`;
+    this.used.push({ n, id: noteId, anchor });
     return (
-      `<sup><small><a epub:type="noteref" class="noteref" href="#note_${n}" id="${id}" ` +
+      `<sup><small><a epub:type="noteref" class="noteref" href="#note_${n}" id="${anchor}" ` +
       `role="doc-noteref" title="${n}">${n}</a></small></sup>`
     );
   }
@@ -91,15 +96,25 @@ export class Footnotes implements FootnoteCollector {
     this.used.push(...uses);
   }
 
-  /** The note list of the chapter now ending, "" when it refers to none. */
-  flush(): string {
-    if (!this.used.length) return "";
-    const seen = new Set<number>();
-    const divs = this.used
-      .sort((a, b) => a.n - b.n)
-      .filter(({ n }) => !seen.has(n) && seen.add(n))
-      .map(({ n, id }) => footnoteDiv(n, this.notes.get(id) ?? []));
+  /**
+   * Ends the chapter in `file`, whose markup is `parts`.
+   * Lists there each note it is the first to refer to, linking back to its first reference there;
+   * a reference to a note listed in an earlier file is pointed at that file.
+   */
+  flush(file: string, parts: string[]): void {
+    const first = new Map<number, NoteUse>();
+    for (const use of this.used) if (!first.has(use.n)) first.set(use.n, use);
     this.used = [];
-    return `<div class="endnoteline"></div>\n<div class="endnote">\n${divs.join("\n")}\n</div>`;
+    const divs: string[] = [];
+    for (const { n, id, anchor } of [...first.values()].sort((a, b) => a.n - b.n)) {
+      const home = this.homes.get(n);
+      if (home === undefined) {
+        this.homes.set(n, file);
+        divs.push(footnoteDiv(n, this.notes.get(id) ?? [], anchor));
+      } else {
+        for (let i = 0; i < parts.length; i++) parts[i] = parts[i]!.replaceAll(`href="#note_${n}"`, `href="${home}#note_${n}"`);
+      }
+    }
+    if (divs.length) parts.push(`<div class="endnoteline"></div>\n<div class="endnote">\n${divs.join("\n")}\n</div>`);
   }
 }
