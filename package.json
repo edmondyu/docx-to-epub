@@ -69,7 +69,7 @@
     }
   },
   "peerDependencies": {
-    "sharp": ">=0.33.0"
+    "sharp": ">=0.32.0"
   },
   "dependencies": {
     "@likecoin/epubcheck-ts": "^0.7.1",
