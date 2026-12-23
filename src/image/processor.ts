@@ -84,8 +84,12 @@ export function createImageProcessor(codec: ImageCodec): ImageProcessor {
         return { data, mediaType };
       }
       const jpeg = await codec.toJpeg(data, box);
-      // An EPUB image is kept as it is when recompressing would not make it smaller.
-      return type && jpeg.length >= data.length ? { data, mediaType: type } : { data: jpeg, mediaType: "image/jpeg" };
+      // An EPUB image already inside the box is kept as it is when recompressing would not make it smaller.
+      if (type && jpeg.length >= data.length) {
+        const { width, height } = await codec.size(data);
+        if (width <= box.maxWidth && height <= box.maxHeight) return { data, mediaType: type };
+      }
+      return { data: jpeg, mediaType: "image/jpeg" };
     },
 
     async toSrgbJpeg(data): Promise<{ data: Uint8Array; changed: boolean }> {

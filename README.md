@@ -332,6 +332,8 @@ These change the output, on purpose:
 - Inserted symbols that map to Unicode are output.
 - Lists applied through a paragraph style are built as lists (the Python reads only a paragraph's own numbering).
 - Autolink keeps `&amp;` whole when trimming punctuation from a URL.
+- A picture or cover larger than its display box is always scaled down,
+  even when its original file is smaller than the scaled JPEG.
 - Tracked moves away (`w:moveFrom`) and deletions are not output.
 - The conservation check folds the house glyph changes and ignores whitespace
   (so joined Latin words are not caught), counts footnotes and skips the nav document.

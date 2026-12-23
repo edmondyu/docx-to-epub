@@ -64,6 +64,12 @@ describe("fit", () => {
     expect(out).toEqual({ data, mediaType: "image/png" });
   });
 
+  it("scales an oversized original down even when its file is smaller than the JPEG", async () => {
+    const data = await canvas(3000, 2000).png({ palette: true, colours: 2 }).toBuffer();
+    const out = await processor.fit(data, "image/png", COVER_BOX);
+    expect(await processor.size(out.data)).toEqual({ width: 1600, height: 1067 });
+  });
+
   it("never keeps a format that is not an EPUB image", async () => {
     const data = await canvas(10, 10).tiff({ compression: "deflate" }).toBuffer();
     expect((await processor.fit(data, "image/jpeg", IMAGE_BOX)).mediaType).toBe("image/jpeg");
