@@ -163,7 +163,7 @@ class ChapterBuilder {
 
     // A page break splits the front matter, which has no heading to split at; body text stays reflowable.
     const newPage = marker?.kind === "line" && marker.line === "newpage";
-    if (newPage || (this.frontMatter && hasPageBreak(p))) {
+    if (newPage || (this.frontMatter && (hasPageBreak(p) || this.ctx.styles.pageBreakBefore(p)))) {
       this.endPage();
       if (newPage && !images.length) return;
     }

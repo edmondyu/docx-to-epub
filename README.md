@@ -320,6 +320,8 @@ These change the output, on purpose:
 - `[gap] text` keeps its text.
 - The text of a picture's paragraph is also output as a paragraph, not only as alt text.
 - Page and column breaks produce no `<br/>`.
+- Front matter is also split at a paragraph set to start on a new page, by itself or by its style,
+  and not at a page break in a tracked deletion.
 - Repeated references to one footnote get unique ids.
 - Paragraphs holding only footnote references are kept.
 - A paragraph whose mark is hidden is kept when it holds a note reference, a symbol or an equation.

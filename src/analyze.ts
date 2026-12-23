@@ -13,7 +13,6 @@ import {
   ancestor,
   contentElements,
   isNs,
-  isOn,
   isPageBreak,
   isW,
   leafText,
@@ -68,7 +67,6 @@ function paraInfo(p: Element, index: number, styles: StyleResolver): ParaInfo {
   const visible = runs.filter((run) => run.text.trim()).map((run) => wChild(run.element, "rPr"));
   const size = visible.length ? styles.runValue(visible[0]!, styleId, "sz") : null;
   const jc = styles.paragraphProperty(pPr, styleId, "jc");
-  const breakBefore = styles.paragraphProperty(pPr, styleId, "pageBreakBefore");
 
   return {
     index,
@@ -80,7 +78,7 @@ function paraInfo(p: Element, index: number, styles: StyleResolver): ParaInfo {
     bold: visible.length > 0 && visible.every((rPr) => styles.toggle(rPr, styleId, "b")),
     centered: wAttr(jc, "val") === "center",
     pageBreakBefore:
-      (breakBefore !== null && isOn(breakBefore)) ||
+      styles.pageBreakBefore(p) ||
       runs.some((run) => Array.from(run.element.childNodes).some(isPageBreak)),
     inTable: ancestor(p, "tbl") !== null,
     hasImage: runs.some(({ element }) => hasPicture(element)),

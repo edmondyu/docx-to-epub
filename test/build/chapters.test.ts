@@ -134,6 +134,25 @@ describe("buildChapters splitting", () => {
     expect(list[2]!.html).toContain("<p>仍在第一章</p>");
   });
 
+  it("splits front matter at a page-break-before property, its own or its style's, unless switched off", async () => {
+    const { chapters: list } = await chapters({
+      styles: [{ id: "Dedication", name: "Dedication", basedOn: "Normal", pageBreakBefore: true }],
+      paragraphs: [
+        { runs: "書名頁" },
+        { runs: "獻詞", breakBeforeProp: true },
+        { runs: "版權頁", style: "Dedication" },
+        { runs: "同一頁", style: "Dedication", breakBeforeProp: false },
+        { runs: "第一章", style: "Heading1" },
+      ],
+    });
+    expect(list.map((c) => c.html)).toEqual([
+      "<p>書名頁</p>",
+      "<p>獻詞</p>",
+      "<p>版權頁</p>\n<p>同一頁</p>",
+      "<h1>第一章</h1>",
+    ]);
+  });
+
   it("opens a non-nav page at [newpage]", async () => {
     const { chapters: list } = await chapters([
       { runs: "第一章", style: "Heading1" },

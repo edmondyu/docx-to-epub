@@ -1,5 +1,5 @@
 import type { Document, Element } from "@xmldom/xmldom";
-import { W, wAttr, wChild, wToggle } from "./xml.js";
+import { W, isOn, paraStyleId, wAttr, wChild, wToggle } from "./xml.js";
 
 const MAX_DEPTH = 20;
 
@@ -106,6 +106,12 @@ export class StyleResolver {
       wChild(pPr, prop) ??
       this.inherited(this.paragraphStyle(styleId), (style) => wChild(style.pPr, prop))
     );
+  }
+
+  /** Whether w:pageBreakBefore, the paragraph's own or its style's, is on. */
+  pageBreakBefore(p: Element): boolean {
+    const element = this.paragraphProperty(wChild(p, "pPr"), paraStyleId(p), "pageBreakBefore");
+    return element !== null && isOn(element);
   }
 
   // A missing or unknown id means the default paragraph style.
