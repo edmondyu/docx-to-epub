@@ -3,7 +3,7 @@ import type { DocxPackage } from "../types.js";
 import { stripHidden } from "./hidden.js";
 import { unwrapSdt } from "./sdt.js";
 import type { StyleResolver } from "./styles.js";
-import { W, ancestor, wChild } from "./xml.js";
+import { W, ancestor, inOutsideContent, wChild } from "./xml.js";
 
 export function docxBody(pkg: DocxPackage): Element {
   const body = wChild(pkg.document.documentElement, "body");
@@ -27,9 +27,10 @@ export function prepareParts(pkg: DocxPackage, styles: StyleResolver): { body: E
 }
 
 /**
- * The body's paragraphs in document order, tables included and text boxes left out.
+ * The body's paragraphs in document order, tables included,
+ * text boxes, tracked removals and unread alternate content left out.
  * Positions here are `ParaInfo.index`,
  * given a body already through unwrapSdt and stripHidden.
  */
 export const bodyParagraphs = (body: Element): Element[] =>
-  Array.from(body.getElementsByTagNameNS(W, "p")).filter((p) => !ancestor(p, "p"));
+  Array.from(body.getElementsByTagNameNS(W, "p")).filter((p) => !ancestor(p, "p") && !inOutsideContent(p));

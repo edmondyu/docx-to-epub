@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { analyze } from "../../src/analyze.js";
+import { docxBlocks } from "../../src/conservation/blocks.js";
 import { dominantFontClass, paragraphText, runsHtml } from "../../src/build/runs.js";
 import { validGuideClasses } from "../../src/build/markers.js";
 import { load } from "../helpers/run-context.js";
@@ -118,6 +119,20 @@ describe("runsHtml", () => {
     expect(paragraphText(paragraphs[0]!)).toBe("甲插入搬來");
     const result = await analyze(await makeDocx({ paragraphs: [{ runs }] }));
     expect(result.paragraphs[0]!.text).toBe("甲插入搬來");
+  });
+
+  it("reads only the first of several choices, and a fallback only when there is no choice", async () => {
+    const choice = (text: string) => `<mc:Choice Requires="w14"><w:r><w:t>${text}</w:t></w:r></mc:Choice>`;
+    const raw =
+      `<mc:AlternateContent>${choice("乙")}${choice("乙")}<mc:Fallback><w:r><w:t>乙</w:t></w:r></mc:Fallback></mc:AlternateContent>` +
+      "<mc:AlternateContent><mc:Fallback><w:r><w:t>丙</w:t></w:r></mc:Fallback></mc:AlternateContent>";
+    const spec = { paragraphs: [{ runs: "甲", raw }] };
+    const { ctx, paragraphs } = await load(spec);
+    expect(runsHtml(paragraphs[0]!, ctx)).toBe("甲乙丙");
+    expect(paragraphText(paragraphs[0]!)).toBe("甲乙丙");
+    expect((await analyze(await makeDocx(spec))).paragraphs[0]!.text).toBe("甲乙丙");
+    const { body } = await docxBlocks(await makeDocx(spec));
+    expect(body.map((block) => block.text)).toEqual(["甲乙丙"]);
   });
 
   it("reads alternate content once, from its choice", async () => {

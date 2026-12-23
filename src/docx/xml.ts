@@ -123,13 +123,33 @@ export function* descendantElements(root: Element, skip?: (element: Element) => 
 }
 
 /**
+ * Whether an element is a branch of alternate content that is not read.
+ * Every branch renders the same content, so the first mc:Choice is read, and mc:Fallback only when there is none.
+ */
+export function isUnreadBranch(element: Element): boolean {
+  if (element.namespaceURI !== MC || (element.localName !== "Choice" && element.localName !== "Fallback")) return false;
+  for (let sibling = element.previousSibling; sibling; sibling = sibling.previousSibling) {
+    if (isNs(sibling, MC, "Choice")) return true;
+  }
+  return false;
+}
+
+/**
  * Whether an element is outside a paragraph's own content, with all inside it:
- * the fallback of alternate content, which repeats its choice,
- * a text box, which is not supported, or a tracked deletion or move away.
+ * an unread branch of alternate content, a text box, which is not supported,
+ * or a tracked deletion or move away.
  */
 export const isOutsideContent = (element: Element): boolean =>
-  isNs(element, MC, "Fallback") ||
+  isUnreadBranch(element) ||
   (element.namespaceURI === W && (element.localName === "txbxContent" || REMOVED_REVISIONS.has(element.localName!)));
+
+/** Whether the node lies inside an element that `isOutsideContent` accepts. */
+export function inOutsideContent(node: Node): boolean {
+  for (let parent = node.parentNode; parent; parent = parent.parentNode) {
+    if (parent.nodeType === 1 && isOutsideContent(parent as Element)) return true;
+  }
+  return false;
+}
 
 /** The descendant elements of a paragraph's own content, in document order. */
 export const contentElements = (root: Element): Generator<Element> => descendantElements(root, isOutsideContent);

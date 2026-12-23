@@ -65,8 +65,20 @@ const isElement = (node: Node): node is Element => node.nodeType === 1;
 // ---------------------------------------------------------------- source side
 
 /**
+ * Whether an element is a branch of alternate content that is not source.
+ * Every branch holds the same text, so the first mc:Choice is read, and mc:Fallback only when there is none.
+ */
+function unreadBranch(element: Element): boolean {
+  if (!isNs(element, MC, "Choice") && !isNs(element, MC, "Fallback")) return false;
+  for (let sibling = element.previousSibling; sibling; sibling = sibling.previousSibling) {
+    if (isNs(sibling, MC, "Choice")) return true;
+  }
+  return false;
+}
+
+/**
  * A paragraph's w:t text, as Python's `_docx_blocks` reads it, text boxes anchored in it included.
- * Unlike the Python, tracked moves away and the fallback copy of alternate content are left out,
+ * Unlike the Python, tracked moves away and all but one branch of alternate content are left out,
  * and a non-breaking hyphen counts, as the builder outputs one.
  */
 function paragraphText(p: Element, refs: string[]): string {
@@ -74,7 +86,7 @@ function paragraphText(p: Element, refs: string[]): string {
   const walk = (element: Element): void => {
     for (const child of childElements(element)) {
       if (child.namespaceURI === W && REMOVED_REVISIONS.has(child.localName!)) continue;
-      if (isNs(child, MC, "Fallback")) continue;
+      if (unreadBranch(child)) continue;
       // A ruby annotation is a reading aid, which the EPUB side skips as <rt>.
       if (isW(child, "rt")) continue;
       if (isW(child, "t")) text += child.textContent ?? "";
@@ -116,7 +128,7 @@ export async function docxBlocks(docx: Uint8Array): Promise<Blocks> {
     for (const child of childElements(element)) {
       if (isW(child, "p")) para(child, "p");
       else if (isW(child, "tbl")) for (const p of outermostParagraphs(child)) para(p, "td");
-      else walk(child);
+      else if (!unreadBranch(child)) walk(child);
     }
   };
   walk(body);

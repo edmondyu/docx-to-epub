@@ -42,6 +42,14 @@ describe("paragraphImages", () => {
     expect(paragraphImages(p, pkg)).toHaveLength(1);
   });
 
+  it("reads only the first of several choices", () => {
+    const p = paragraph(
+      `<w:r><mc:AlternateContent><mc:Choice Requires="wps">${drawing}</mc:Choice>` +
+        `<mc:Choice Requires="v">${pict}</mc:Choice><mc:Fallback>${pict}</mc:Fallback></mc:AlternateContent></w:r>`,
+    );
+    expect(paragraphImages(p, pkg)).toHaveLength(1);
+  });
+
   it("leaves out a picture inside a text box", () => {
     expect(paragraphImages(paragraph(textBox(drawing)), pkg)).toEqual([]);
   });

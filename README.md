@@ -335,6 +335,8 @@ These change the output, on purpose:
 - A picture or cover larger than its display box is always scaled down,
   even when its original file is smaller than the scaled JPEG.
 - Tracked moves away (`w:moveFrom`) and deletions are not output.
+- Alternate content is read from its first choice, or from its fallback when it has no choice,
+  never from more than one branch.
 - The conservation check folds the house glyph changes and ignores whitespace
   (so joined Latin words are not caught), counts footnotes and skips the nav document.
   It also fails on any deleted or added run of text, not only on the character ledger;
