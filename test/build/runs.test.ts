@@ -119,6 +119,19 @@ describe("runsHtml", () => {
     const result = await analyze(await makeDocx({ paragraphs: [{ runs }] }));
     expect(result.paragraphs[0]!.text).toBe("甲插入搬來");
   });
+
+  it("reads alternate content once, from its choice", async () => {
+    // The fallback is bold, so analyze would read the line as bold if it looked there.
+    const raw =
+      '<mc:AlternateContent><mc:Choice Requires="w14"><w:r><w:t>乙</w:t></w:r></mc:Choice>' +
+      "<mc:Fallback><w:r><w:rPr><w:b/></w:rPr><w:t>乙</w:t></w:r></mc:Fallback></mc:AlternateContent>";
+    const spec = { paragraphs: [{ runs: "甲", raw }] };
+    const { ctx, paragraphs } = await load(spec);
+    expect(runsHtml(paragraphs[0]!, ctx)).toBe("甲乙");
+    expect(paragraphText(paragraphs[0]!)).toBe("甲乙");
+    const result = await analyze(await makeDocx(spec));
+    expect(result.paragraphs[0]).toMatchObject({ text: "甲乙", bold: false });
+  });
 });
 
 // Port of test_strike.py.

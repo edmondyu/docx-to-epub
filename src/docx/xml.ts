@@ -123,9 +123,13 @@ export function* descendantElements(root: Element, skip?: (element: Element) => 
 }
 
 /**
- * The descendant elements of a paragraph's own content, in document order.
- * Leaves out the fallback of alternate content, which repeats its choice,
- * and text boxes, which are not supported.
+ * Whether an element is outside a paragraph's own content, with all inside it:
+ * the fallback of alternate content, which repeats its choice,
+ * a text box, which is not supported, or a tracked deletion or move away.
  */
-export const contentElements = (root: Element): Generator<Element> =>
-  descendantElements(root, (element) => isNs(element, MC, "Fallback") || isW(element, "txbxContent"));
+export const isOutsideContent = (element: Element): boolean =>
+  isNs(element, MC, "Fallback") ||
+  (element.namespaceURI === W && (element.localName === "txbxContent" || REMOVED_REVISIONS.has(element.localName!)));
+
+/** The descendant elements of a paragraph's own content, in document order. */
+export const contentElements = (root: Element): Generator<Element> => descendantElements(root, isOutsideContent);

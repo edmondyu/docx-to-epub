@@ -2,7 +2,7 @@ import type { Document, Element } from "@xmldom/xmldom";
 import type { ParaInfo, ReportItem } from "../types.js";
 import { labelDropped, levelKey, listFormats, paraNumbering, type ListLevel } from "./numbering.js";
 import { styleHeadingKind, type StyleResolver } from "./styles.js";
-import { A, M, R, REMOVED_REVISIONS, VML, W, contentElements, isNs, isW, wAttr } from "./xml.js";
+import { A, M, R, VML, W, contentElements, isNs, isW, wAttr } from "./xml.js";
 
 const DRAWINGML = "http://schemas.openxmlformats.org/drawingml/2006/";
 const PICTURE_URI = `${DRAWINGML}picture`;
@@ -19,17 +19,6 @@ const OBJECT_KINDS: Record<string, string> = {
 
 const descendants = (element: Element, ns: string, name: string): Element[] =>
   Array.from(element.getElementsByTagNameNS(ns, name));
-
-/** `contentElements`, leaving out tracked deletions and moves away too, as they are not output. */
-function* liveElements(root: Element): Generator<Element> {
-  for (const element of contentElements(root)) {
-    let removed = false;
-    for (let node: Element | null = element; node && node !== root; node = node.parentNode as Element | null) {
-      if (node.namespaceURI === W && REMOVED_REVISIONS.has(node.localName!)) removed = true;
-    }
-    if (!removed) yield element;
-  }
-}
 
 /** Turns a body element into the `ParaInfo.index` of its paragraph. */
 export type Locate = (element: Element) => number | undefined;
@@ -76,7 +65,7 @@ export function unsupportedContent(
     if (isNs(element, M, "oMath")) math.add(at);
   };
 
-  for (const element of liveElements(body)) {
+  for (const element of contentElements(body)) {
     const at = locate(element);
     for (const kind of droppedObjects(element)) {
       red("object-unsupported", "Word 內有無法轉換的物件（圖表、SmartArt、連結圖片等），請改成圖片或文字", at, kind);
@@ -86,7 +75,7 @@ export function unsupportedContent(
 
   const referenceAt = (name: string): Map<string, number | undefined> => {
     const refs = new Map<string, number | undefined>();
-    for (const ref of liveElements(body)) {
+    for (const ref of contentElements(body)) {
       if (!isW(ref, name)) continue;
       const id = wAttr(ref, "id") ?? "";
       if (!refs.has(id)) refs.set(id, locate(ref));
@@ -102,7 +91,7 @@ export function unsupportedContent(
 
   for (const note of referenced(notes.footnotes, "footnote", footnoteRefs)) {
     const at = footnoteRefs.get(wAttr(note, "id") ?? "");
-    const live = [...liveElements(note)];
+    const live = [...contentElements(note)];
     if (live.some((e) => isW(e, "tbl"))) red("object-unsupported", "腳註內有表格，請改成文字", at, "footnote-table");
     const pictures = live.some((e) => ["drawing", "pict", "object"].some((name) => isW(e, name)));
     if (pictures) red("object-unsupported", "腳註內有圖片，請移到正文", at, "footnote-picture");

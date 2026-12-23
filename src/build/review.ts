@@ -1,5 +1,5 @@
 import type { Element } from "@xmldom/xmldom";
-import { W, wChild } from "../docx/xml.js";
+import { contentElements, isW, wChild } from "../docx/xml.js";
 import { stripTags } from "../text/html.js";
 import type { ReportItem } from "../types.js";
 import { runToggle } from "./runs.js";
@@ -29,8 +29,8 @@ export function reviewItem(
  * Runs in another colour count too, as a red tag splits the line into several runs.
  */
 export function wholeParagraphBoldUnderlined(p: Element): boolean {
-  const runs = Array.from(p.getElementsByTagNameNS(W, "t"))
-    .filter((t) => (t.textContent ?? "").trim())
+  const runs = [...contentElements(p)]
+    .filter((t) => isW(t, "t") && (t.textContent ?? "").trim())
     .map((t) => wChild(t.parentNode as Element, "rPr"));
   return runs.length > 0 && runs.every((rPr) => runToggle(rPr, "b") && runToggle(rPr, "u"));
 }

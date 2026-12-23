@@ -1,11 +1,11 @@
 import type { Element } from "@xmldom/xmldom";
-import { REMOVED_REVISIONS, W, isLineBreak, isOn, leafText, symChar, wAttr, wChild } from "../docx/xml.js";
+import { W, isLineBreak, isOn, isOutsideContent, leafText, symChar, wAttr, wChild } from "../docx/xml.js";
 import { escapeHtml } from "../text/html.js";
 import { panguBoundary, panguSpace } from "../text/pangu.js";
 import type { FontClass, RunContext } from "../types.js";
 
-// Text boxes are not supported, and properties hold no text, only w:tab settings.
-const SKIPPED = new Set([...REMOVED_REVISIONS, "pPr", "rPr", "txbxContent"]);
+// Properties hold no text, only w:tab settings.
+const PROPERTIES = new Set(["pPr", "rPr"]);
 const LEAVES = new Set(["t", "br", "cr", "tab", "noBreakHyphen", "sym", "ruby", "footnoteReference"]);
 
 const KAI = ["kai", "楷"];
@@ -33,7 +33,7 @@ function* inlineContent(root: Element): Generator<Inline> {
     if (child.nodeType !== 1) continue;
     const node = child as Element;
     const name = node.namespaceURI === W ? node.localName! : "";
-    if (SKIPPED.has(name)) continue;
+    if (PROPERTIES.has(name) || isOutsideContent(node)) continue;
     if (LEAVES.has(name)) yield { node, rPr: frame.rPr };
     else frames.push({ next: node.firstChild, rPr: name === "r" ? wChild(node, "rPr") : frame.rPr });
   }

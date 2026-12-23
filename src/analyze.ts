@@ -8,11 +8,10 @@ import { droppedNumbering, unsupportedContent } from "./docx/unsupported.js";
 import {
   A,
   MC,
-  REMOVED_REVISIONS,
   VML,
   W,
   ancestor,
-  descendantElements,
+  contentElements,
   isNs,
   isOn,
   isPageBreak,
@@ -35,17 +34,9 @@ const TITLE_MAX_CHARS = 40;
 
 const paragraphsOf = (root: Element): Element[] => Array.from(root.getElementsByTagNameNS(W, "p"));
 
-const isRemoved = (run: Element): boolean =>
-  [...REMOVED_REVISIONS].some((name) => ancestor(run, name) !== null);
-
-/**
- * The runs of the paragraph itself, not those of a text box anchored in it,
- * nor those a tracked change removed, nor a ruby annotation.
- */
+/** The runs of the paragraph's own content, less a ruby annotation. */
 const ownRuns = (p: Element): Element[] =>
-  Array.from(p.getElementsByTagNameNS(W, "r")).filter(
-    (run) => ancestor(run, "p") === p && !isRemoved(run) && !ancestor(run, "rt"),
-  );
+  [...contentElements(p)].filter((element) => isW(element, "r") && !ancestor(element, "rt"));
 
 function runText(run: Element): string {
   let text = "";
@@ -64,7 +55,7 @@ function runText(run: Element): string {
 
 /** Whether the run holds a picture, DrawingML or VML. */
 function hasPicture(run: Element): boolean {
-  for (const element of descendantElements(run)) {
+  for (const element of contentElements(run)) {
     if (isNs(element, A, "blip") || isNs(element, VML, "imagedata")) return true;
   }
   return false;

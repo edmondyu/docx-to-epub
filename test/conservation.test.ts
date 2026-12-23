@@ -197,6 +197,19 @@ describe("checkConservation", () => {
     expect(result).toEqual({ ok: true, ledger: { deleted: 0, added: 0 }, findings: [] });
   });
 
+  it("reads text-bearing alternate content once on both sides", async () => {
+    const result = await check([
+      { runs: "第一章", style: "Heading1" },
+      {
+        runs: "前面的文字，",
+        raw:
+          '<mc:AlternateContent><mc:Choice Requires="w14"><w:r><w:t>選擇裡的文字。</w:t></w:r></mc:Choice>' +
+          "<mc:Fallback><w:r><w:t>選擇裡的文字。</w:t></w:r></mc:Fallback></mc:AlternateContent>",
+      },
+    ]);
+    expect(result).toEqual({ ok: true, ledger: { deleted: 0, added: 0 }, findings: [] });
+  });
+
   it("counts table text, so a table v1 drops is reported deleted", async () => {
     const result = await check([
       { runs: "第一章", style: "Heading1" },

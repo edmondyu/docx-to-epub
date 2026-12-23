@@ -45,6 +45,11 @@ describe("paragraphImages", () => {
   it("leaves out a picture inside a text box", () => {
     expect(paragraphImages(paragraph(textBox(drawing)), pkg)).toEqual([]);
   });
+
+  it("leaves out a picture a tracked change removed", () => {
+    const p = paragraph(`<w:del><w:r>${drawing}</w:r></w:del><w:moveFrom><w:r>${pict}</w:r></w:moveFrom>`);
+    expect(paragraphImages(p, pkg)).toEqual([]);
+  });
 });
 
 describe("hasPageBreak", () => {
@@ -54,5 +59,9 @@ describe("hasPageBreak", () => {
 
   it("ignores one inside a text box", () => {
     expect(hasPageBreak(paragraph(textBox('<w:br w:type="page"/>')))).toBe(false);
+  });
+
+  it("ignores one a tracked change removed", () => {
+    expect(hasPageBreak(paragraph('<w:del><w:r><w:br w:type="page"/></w:r></w:del>'))).toBe(false);
   });
 });
