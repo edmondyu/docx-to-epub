@@ -121,6 +121,35 @@ describe("footnotes in chapters", () => {
     expect(two!.html).toContain('id="note_1"');
   });
 
+  it("keeps the note of a picture whose paragraph has no text", async () => {
+    const docx = await makeDocx({
+      paragraphs: [
+        { runs: "第一章", style: "Heading1" },
+        { runs: "", image: { png: new Uint8Array([0x89, 0x50, 0x4e, 0x47]) }, footnotes: [{ afterRun: 0, text: "圖片來源的註" }] },
+        { runs: "正文" },
+      ],
+    });
+    const result = buildChapters(await openDocx(docx), { bookTitle: "測試書", splitLevel: 1, navLevel: 1 });
+    const html = result.chapters[0]!.html;
+    expect(html).toContain(`<p>${noteref(1)}</p>`);
+    expect(html).toContain("圖片來源的註");
+    expect(await checkConservation(docx, await epubOf(docx))).toMatchObject({ ok: true });
+  });
+
+  it("keeps the note of a block marker line", async () => {
+    const docx = await makeDocx({
+      paragraphs: [
+        { runs: "第一章", style: "Heading1" },
+        { runs: "[quote]", footnotes: [{ afterRun: 0, text: "引文出處的註" }] },
+        { runs: "引文" },
+        { runs: "[/quote]" },
+      ],
+    });
+    const result = buildChapters(await openDocx(docx), { bookTitle: "測試書", splitLevel: 1, navLevel: 1 });
+    expect(result.chapters[0]!.html).toContain(`<div class="quote">\n<p>${noteref(1)}</p>\n<p>引文</p>`);
+    expect(await checkConservation(docx, await epubOf(docx))).toMatchObject({ ok: true });
+  });
+
   it("lists the note of a [kicker] line with the chapter it rides onto", async () => {
     const result = await chapters([
       { runs: "第一章", style: "Heading1" },

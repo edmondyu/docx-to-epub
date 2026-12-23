@@ -328,7 +328,8 @@ These change the output, on purpose:
   and not at a page break in a tracked deletion.
 - Repeated references to one footnote get unique ids,
   and a note referred to from several chapters is listed once, in the first, the others linking to it there.
-- Paragraphs holding only footnote references are kept.
+- Paragraphs holding only footnote references are kept,
+  as are the references of a picture's paragraph without text and of a marker line.
 - A paragraph whose mark is hidden is kept when it holds a note reference, a symbol or an equation.
 - Ruby is output as `<ruby>` with its annotation in `<rt>`.
 - A heading paragraph holding a picture stays a heading, with the picture after it.

@@ -2,7 +2,7 @@ import type { Element } from "@xmldom/xmldom";
 import { bodyParagraphs, prepareParts } from "../docx/body.js";
 import { listFormats, type ListLevel } from "../docx/numbering.js";
 import { StyleResolver, styleHeadingKind, type HeadingKind } from "../docx/styles.js";
-import { ancestor, contentElements, isPageBreak, isW, paraStyleId } from "../docx/xml.js";
+import { ancestor, contentElements, isPageBreak, isW, paraStyleId, wAttr } from "../docx/xml.js";
 import { chapterFile } from "../epub/chapter.js";
 import { panguSpace } from "../text/pangu.js";
 import { escapeHtml } from "../text/html.js";
@@ -205,7 +205,10 @@ class ChapterBuilder {
       this.addImages(p, images, index, text, marker, rest);
       return;
     }
-    if (this.directive(marker)) return;
+    if (this.directive(marker)) {
+      this.push(this.noteRefs(p));
+      return;
+    }
     if (!text) {
       this.noteOnly(p, index);
       return;
@@ -348,8 +351,8 @@ class ChapterBuilder {
     buffer.push(...this.imageParts(images, index, classes, rest));
     // Unlike the Python, which keeps it only as the alt, the text also stays visible after the picture.
     const mark = this.footnotes.mark;
-    // [u:] classes size the picture, not the text.
-    const html = paragraphHtml(p, this.ctx, this.wrapper.current, { text, marker, bare: utility });
+    // [u:] classes size the picture, not the text; with no text, its note references stay.
+    const html = paragraphHtml(p, this.ctx, this.wrapper.current, { text, marker, bare: utility }) || this.noteRefs(p);
     if (!html) return;
     if (buffer === this.pending) this.addPending(html, mark);
     else buffer.push(html);
@@ -386,16 +389,24 @@ class ChapterBuilder {
    * Paragraphs holding only breaks stay skipped.
    */
   private noteOnly(p: Element, index: number): void {
-    const hasRef = [...contentElements(p)].some((e) => isW(e, "footnoteReference"));
-    const inner = hasRef ? runsHtml(p, this.ctx) : "";
-    if (!inner) return;
-    this.ensurePage().parts.push(`<p>${inner}</p>`);
+    const html = this.noteRefs(p);
+    if (!html) return;
+    this.ensurePage().parts.push(html);
     this.review.push({
       level: "yellow",
       code: "footnote-only-paragraph",
       message: "段落只有註腳編號，沒有正文，請確認",
       paragraph: index,
     });
+  }
+
+  /** A paragraph of the paragraph's note references alone, "" when it has none. */
+  private noteRefs(p: Element): string {
+    const refs = [...contentElements(p)].flatMap((element) => {
+      const id = isW(element, "footnoteReference") ? wAttr(element, "id") : null;
+      return id === null ? [] : [this.ctx.footnotes.ref(id)];
+    });
+    return refs.length ? `<p>${refs.join("")}</p>` : "";
   }
 
   private openBlock(cls: string): void {
