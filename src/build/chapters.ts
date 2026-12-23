@@ -211,7 +211,7 @@ class ChapterBuilder {
       return;
     }
 
-    const align = paraAlign(p);
+    const align = paraAlign(p, this.ctx.styles);
     if (startsChapter) {
       if (kind === 1) this.frontMatter = false;
       this.closeBlock();

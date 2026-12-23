@@ -146,15 +146,29 @@ describe("stripping a marker keeps every real space", () => {
 
 describe("paragraph shading and alignment", () => {
   it("reads grey as box, blue as bluesummary", async () => {
-    const { paragraphs } = await load({
+    const { paragraphs, ctx } = await load({
+      styles: [
+        { id: "Centred", name: "Centred", basedOn: "Normal", align: "center" },
+        { id: "Flush", name: "Flush", basedOn: "Centred", align: "right" },
+      ],
       paragraphs: [
         { runs: "灰", shading: "grey" },
         { runs: "藍", shading: "blue" },
         { runs: "無", align: "center" },
+        { runs: "樣式置中", style: "Centred" },
+        { runs: "樣式靠右", style: "Flush" },
+        { runs: "段落蓋過樣式", style: "Flush", align: "center" },
       ],
     });
-    expect(paragraphs.map(shadingBox)).toEqual(["box", "bluesummary", null]);
-    expect(paragraphs.map(paraAlign)).toEqual([null, null, "align-center"]);
+    expect(paragraphs.map(shadingBox)).toEqual(["box", "bluesummary", null, null, null, null]);
+    expect(paragraphs.map((p) => paraAlign(p, ctx.styles))).toEqual([
+      null,
+      null,
+      "align-center",
+      "align-center",
+      "align-right",
+      "align-center",
+    ]);
   });
 });
 

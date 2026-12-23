@@ -167,6 +167,20 @@ describe("buildChapters splitting", () => {
     expect(list[1]!.html).toBe("<p>新頁</p>");
   });
 
+  it("keeps the alignment a heading or paragraph takes from its style", async () => {
+    const { chapters: list } = await chapters({
+      styles: [
+        { id: "Heading1", name: "heading 1", basedOn: "Normal", outlineLvl: 0, align: "center" },
+        { id: "Centred", name: "Centred", basedOn: "Normal", align: "center" },
+      ],
+      paragraphs: [
+        { runs: "第一章", style: "Heading1" },
+        { runs: "置中", style: "Centred" },
+      ],
+    });
+    expect(list[0]!.html).toBe('<h1 class="align-center">第一章</h1>\n<p class="align-center">置中</p>');
+  });
+
   it("keeps a heading's alignment", async () => {
     const { chapters: list } = await chapters([{ runs: "第一章", style: "Heading1", align: "center" }]);
     expect(list[0]!.html).toBe('<h1 class="align-center">第一章</h1>');

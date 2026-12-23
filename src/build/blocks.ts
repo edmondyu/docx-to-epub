@@ -1,12 +1,14 @@
 import type { Element } from "@xmldom/xmldom";
-import { wAttr, wChild } from "../docx/xml.js";
+import type { StyleResolver } from "../docx/styles.js";
+import { paraStyleId, wAttr, wChild } from "../docx/xml.js";
 import type { Marker, RunContext } from "../types.js";
 import type { ListBuilder } from "./lists.js";
 import { guideClasses, parseMarker } from "./markers.js";
 import { paragraphText, runsHtml } from "./runs.js";
 
-export function paraAlign(p: Element): "align-center" | "align-right" | null {
-  const jc = (wAttr(wChild(wChild(p, "pPr"), "jc"), "val") ?? "").toLowerCase();
+/** The alignment class of a paragraph, its own or its style's. */
+export function paraAlign(p: Element, styles: StyleResolver): "align-center" | "align-right" | null {
+  const jc = (wAttr(styles.paragraphProperty(wChild(p, "pPr"), paraStyleId(p), "jc"), "val") ?? "").toLowerCase();
   if (jc === "right" || jc === "end") return "align-right";
   return jc === "center" ? "align-center" : null;
 }
@@ -120,7 +122,7 @@ export function paragraphHtml(p: Element, ctx: RunContext, block?: string | null
     return cls ? `<p class="${cls}">${inner}</p>` : `<p>${inner}</p>`;
   };
   let inner = runsHtml(p, ctx);
-  const align = paraAlign(p);
+  const align = paraAlign(p, ctx.styles);
   if (block === "poem") return paragraph(["poem", align], inner);
 
   // [gap] followed by text is no marker, unlike the Python, which would delete that text.

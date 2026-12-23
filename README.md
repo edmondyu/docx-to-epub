@@ -313,6 +313,7 @@ Content that is not ordinary Word text is outside the ledger, so the report cove
 These change the output, on purpose:
 
 - Headings are also detected from an outline level, including one inherited through `basedOn`.
+- Centred and right alignment is also taken from a paragraph's style, not only from the paragraph itself.
 - A box made by Word borders and shading closes at the first paragraph without them,
   instead of staying open until the next heading.
 - Inside a marker block, a shaded or Subtitle paragraph stays in that block
