@@ -198,6 +198,18 @@ describe("analyze", () => {
     expect(result.report).toMatchObject([{ level: "red", code: "table-present", paragraph: 1 }]);
     expect(hasRed(result.report)).toBe(true);
   });
+  it("does not report a text box a tracked change removed", async () => {
+    const box = "<w:pict><v:textbox><w:txbxContent><w:p><w:r><w:t>框</w:t></w:r></w:p></w:txbxContent></v:textbox></w:pict>";
+    const result = await run({
+      paragraphs: [
+        heading("第一章"),
+        { runs: "段落。", raw: `<w:del w:id="1" w:author="a"><w:r>${box}</w:r></w:del>` },
+        { runs: "段落。", raw: `<w:moveFrom w:id="2" w:author="a"><w:r>${box}</w:r></w:moveFrom>` },
+      ],
+    });
+    expect(codes(result)).not.toContain("textbox-present");
+  });
+
   it("reports each text box once, against its anchoring paragraph", async () => {
     const docx = await makeDocx({
       paragraphs: [heading("第一章"), { runs: "前一段。" }, { runs: "錨定兩個文字框的段落。" }],

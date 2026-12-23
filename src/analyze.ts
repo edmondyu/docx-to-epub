@@ -7,11 +7,11 @@ import { StyleResolver } from "./docx/styles.js";
 import { droppedNumbering, unsupportedContent } from "./docx/unsupported.js";
 import {
   A,
-  MC,
   VML,
   W,
   ancestor,
   contentElements,
+  inOutsideContent,
   isNs,
   isPageBreak,
   isW,
@@ -85,19 +85,9 @@ function paraInfo(p: Element, index: number, styles: StyleResolver): ParaInfo {
   };
 }
 
-/** Whether the node sits in an mc:Fallback, the copy Word keeps for older readers. */
-function inFallback(node: Node): boolean {
-  for (let parent = node.parentNode; parent; parent = parent.parentNode) {
-    if (isNs(parent, MC, "Fallback")) return true;
-  }
-  return false;
-}
-
-/** The body's text boxes, each counted once: not its fallback copy, nor a box inside another. */
+/** The body's text boxes, each counted once: not a copy in an unread branch, a removed one, nor a box inside another. */
 const textBoxes = (body: Element): Element[] =>
-  Array.from(body.getElementsByTagNameNS(W, "txbxContent")).filter(
-    (box) => !inFallback(box) && !ancestor(box, "txbxContent"),
-  );
+  Array.from(body.getElementsByTagNameNS(W, "txbxContent")).filter((box) => !inOutsideContent(box));
 
 /** Bold centred short lines that open a page, likely titles missing a heading style. */
 function unstyledTitles(paragraphs: ParaInfo[]): ParaInfo[] {
