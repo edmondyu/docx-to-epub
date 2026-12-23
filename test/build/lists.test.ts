@@ -14,6 +14,8 @@ async function build(paragraphs: ParaSpec[], styles?: StyleSpec[]): Promise<stri
     numbering: [
       { numId: 1, fmt: "bullet" },
       { numId: 2, fmt: "decimal" },
+      { numId: 3, fmt: "decimal" },
+      { numId: 4, fmt: "none", lvlText: "" },
     ],
   });
   const formats = listFormats(pkg.numbering);
@@ -21,7 +23,7 @@ async function build(paragraphs: ParaSpec[], styles?: StyleSpec[]): Promise<stri
   const parts = elements.map((p) => {
     const info = paraListInfo(p, formats, ctx.styles);
     return info
-      ? lists.push(info.level, info.ordered, runsHtml(p, ctx))
+      ? lists.push(info, runsHtml(p, ctx)).html
       : `${lists.close()}<p>${runsHtml(p, ctx)}</p>`;
   });
   return [...parts, lists.close()].join("");
@@ -47,6 +49,21 @@ describe("ListBuilder", () => {
     expect(body.replace(/\n/g, "")).toBe(
       "<ul><li>甲<ul><li>子</li></ul></li><li>乙</li></ul><ol><li>一</li></ol>",
     );
+  });
+
+  it("keeps items of one skipped level siblings", async () => {
+    const body = await build([item("甲", 0), item("乙", 2), item("丙", 2), item("丁", 1)]);
+    expect(body.replace(/\n/g, "")).toBe("<ul><li>甲<ul><li>乙</li><li>丙</li></ul><ul><li>丁</li></ul></li></ul>");
+  });
+
+  it("starts a new list where Word starts another list", async () => {
+    const body = await build([item("甲", 0, 2), item("乙", 0, 3)]);
+    expect(body.replace(/\n/g, "")).toBe("<ol><li>甲</li></ol><ol><li>乙</li></ol>");
+  });
+
+  it("shows no markers for a level whose format is none", async () => {
+    const body = await build([item("甲", 0, 4), item("乙", 0, 4)]);
+    expect(body.replace(/\n/g, "")).toBe('<ul class="unmarked"><li>甲</li><li>乙</li></ul>');
   });
 
   it("closes the list at a non-list paragraph", async () => {

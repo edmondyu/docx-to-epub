@@ -428,6 +428,9 @@ ul li, ol li {
   text-transform: none;
 }
 
+/* F1a. Word 編號格式為「無」的清單：不顯示項目符號。 */
+ul.unmarked { list-style-type: none; }
+
 /* F2. 三角項目符號 ul.triangle（build_epub 的清單模板 class）。
  * 來源：《書54》附錄用 ▼。目前已建的書沒有用過。 */
 ul.triangle { list-style-type: none; }

@@ -315,10 +315,11 @@ class ChapterBuilder {
     if (!inner) return;
     this.push(this.wrapper.enter(this.ctx.styles.nameOf(paraStyleId(p)), shadingBox(p)));
     const page = this.ensurePage();
-    if (item.ordered && item.level === 0) {
+    const { html, opened } = this.lists.push(item, inner);
+    if (item.kind === "ol" && item.level === 0) {
       const seen = (this.numbered.get(item.numId) ?? 0) + 1;
       this.numbered.set(item.numId, seen);
-      if (this.lists.isEmpty && seen > 1) {
+      if (opened && seen > 1) {
         this.review.push(
           reviewItem("listContinued", text, {
             chapter: this.chapterName(),
@@ -328,7 +329,7 @@ class ChapterBuilder {
         );
       }
     }
-    page.parts.push(this.lists.push(item.level, item.ordered, inner));
+    page.parts.push(html);
   }
 
   private addImages(

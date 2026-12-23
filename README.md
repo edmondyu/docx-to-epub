@@ -334,6 +334,9 @@ These change the output, on purpose:
 - A heading paragraph holding a picture stays a heading, with the picture after it.
 - Inserted symbols that map to Unicode are output.
 - Lists applied through a paragraph style are built as lists (the Python reads only a paragraph's own numbering).
+- Lists nest by their Word level, so items of a level that skips another stay siblings;
+  a new Word list starts a new EPUB list even right after another,
+  and a level whose numbering format is none shows no marker.
 - Autolink keeps `&amp;` whole when trimming punctuation from a URL.
 - A picture or cover larger than its display box is always scaled down,
   even when its original file is smaller than the scaled JPEG.

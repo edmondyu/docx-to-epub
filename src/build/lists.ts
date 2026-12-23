@@ -2,8 +2,11 @@ import type { Element } from "@xmldom/xmldom";
 import { levelKey, paraNumbering, type ListLevel } from "../docx/numbering.js";
 import type { StyleResolver } from "../docx/styles.js";
 
+/** Numbered, bulleted, or a level whose format is none, which shows no marker. */
+export type ListKind = "ol" | "ul" | "none";
+
 export interface ListItemInfo {
-  ordered: boolean;
+  kind: ListKind;
   level: number;
   numId: string;
 }
@@ -12,36 +15,41 @@ export function paraListInfo(p: Element, formats: Map<string, ListLevel>, styles
   const numbering = paraNumbering(p, styles);
   if (!numbering) return null;
   const def = formats.get(levelKey(numbering.numId, numbering.ilvl));
-  return { ordered: def?.ordered ?? false, level: Number(numbering.ilvl), numId: numbering.numId };
+  const kind = def?.format === "none" ? "none" : def?.ordered ? "ol" : "ul";
+  return { kind, level: Number(numbering.ilvl), numId: numbering.numId };
 }
+
+const OPENING: Record<ListKind, string> = { ol: "<ol>", ul: "<ul>", none: "<ul class=\"unmarked\">" };
 
 /**
  * Builds nested lists item by item, returning the markup each step adds.
  * An item stays open so that a deeper one nests inside it.
  */
 export class ListBuilder {
-  private readonly open: ("ol" | "ul")[] = [];
+  /** The open lists, outermost first, each with the Word level and list it was opened for. */
+  private readonly open: ListItemInfo[] = [];
 
   get isEmpty(): boolean {
     return this.open.length === 0;
   }
 
-  push(level: number, ordered: boolean, liHtml: string): string {
+  /** The item's markup, `opened` when it starts a new outermost list. */
+  push(item: ListItemInfo, liHtml: string): { html: string; opened: boolean } {
     const parts: string[] = [];
-    const tag = ordered ? "ol" : "ul";
-    // Going more than one level deeper would put a list directly in a list.
-    const depth = Math.min(level, this.open.length);
-    while (this.open.length > depth + 1) parts.push(this.pop());
-    if (this.open.length === depth + 1) {
-      if (this.open[depth] === tag) parts.push("</li>");
-      else parts.push(this.pop());
-    }
-    if (this.open.length === depth) {
-      parts.push(`<${tag}>`);
-      this.open.push(tag);
+    // Lists are matched by Word level, so items of a level that skips another stay siblings,
+    // nested one deeper only, as a list directly in a list is not valid.
+    while ((this.open.at(-1)?.level ?? -1) > item.level) parts.push(this.pop());
+    const top = this.open.at(-1);
+    let opened = false;
+    if (top?.level === item.level && top.kind === item.kind && top.numId === item.numId) parts.push("</li>");
+    else {
+      if (top?.level === item.level) parts.push(this.pop());
+      parts.push(OPENING[item.kind]);
+      this.open.push(item);
+      opened = this.open.length === 1;
     }
     parts.push(`<li>${liHtml}`);
-    return parts.join("\n");
+    return { html: parts.join("\n"), opened };
   }
 
   /** Ends every open list. */
@@ -52,6 +60,6 @@ export class ListBuilder {
   }
 
   private pop(): string {
-    return `</li></${this.open.pop()}>`;
+    return `</li></${this.open.pop()!.kind === "ol" ? "ol" : "ul"}>`;
   }
 }

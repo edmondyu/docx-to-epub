@@ -573,6 +573,27 @@ describe("buildChapters review list", () => {
     expect(result.chapters[0]!.html).toContain("<ol>\n<li>二");
   });
 
+  it("restarts and reports a numbered list Word continues right after another list", async () => {
+    const result = await chapters({
+      paragraphs: [
+        { runs: "第一章", style: "Heading1" },
+        { runs: "一", list: { numId: 1, ilvl: 0 } },
+        { runs: "甲", list: { numId: 2, ilvl: 0 } },
+        { runs: "二", list: { numId: 1, ilvl: 0 } },
+      ],
+      numbering: [
+        { numId: 1, fmt: "decimal" },
+        { numId: 2, fmt: "decimal" },
+      ],
+    });
+    expect(result.chapters[0]!.html.replace(/\n/g, "")).toBe(
+      "<h1>第一章</h1><ol><li>一</li></ol><ol><li>甲</li></ol><ol><li>二</li></ol>",
+    );
+    expect(result.review).toContainEqual(
+      expect.objectContaining({ code: "list-numbering-continued", paragraph: 3 }),
+    );
+  });
+
   it("reports a short body line wholly bold and underlined", async () => {
     const result = await chapters([
       { runs: "第一章", style: "Heading1" },

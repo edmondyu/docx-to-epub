@@ -197,7 +197,7 @@ describe("BlockWrapper", () => {
     const lists = new ListBuilder();
     const blocks = new BlockWrapper(lists);
     blocks.open("recipe", true);
-    lists.push(0, false, "料");
+    lists.push({ kind: "ul", level: 0, numId: "1" }, "料");
     expect(blocks.close()).toBe("</li></ul>\n</div>");
   });
 });
