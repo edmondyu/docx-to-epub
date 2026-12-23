@@ -319,6 +319,7 @@ These change the output, on purpose:
   instead of closing it and opening a box or introduction.
 - `[gap] text` keeps its text.
 - The text of a picture's paragraph is also output as a paragraph, not only as alt text.
+  A marker in that paragraph is left out of both; a line or block marker applies as if on its own line before the picture.
 - Page and column breaks produce no `<br/>`.
 - Front matter is also split at a paragraph set to start on a new page, by itself or by its style,
   and not at a page break in a tracked deletion.

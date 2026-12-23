@@ -193,33 +193,18 @@ class ChapterBuilder {
     }
 
     if (images.length) {
+      // A line or block marker sharing the picture's paragraph acts as if on its own line before it.
+      if (marker && marker.kind !== "prefix") {
+        this.flushPending();
+        if (this.directive(marker)) {
+          this.addImages(p, images, index, "", null, "");
+          return;
+        }
+      }
       this.addImages(p, images, index, text, marker, rest);
       return;
     }
-    if (marker?.kind === "line" && marker.line === "keepimg") {
-      this.keepNext = true;
-      return;
-    }
-    if (marker?.kind === "line" && marker.line === "kicker") {
-      this.kickNext = true;
-      return;
-    }
-    if (marker?.kind === "open") {
-      this.openBlock(BLOCK_CLASS[marker.block]);
-      return;
-    }
-    if (marker?.kind === "close") {
-      const open = this.wrapper.current;
-      if (open === null) this.unbalanced(`[/${marker.block}] 之前沒有開始標記`);
-      else if (open !== BLOCK_CLASS[marker.block]) this.unbalanced(`[/${marker.block}] 與開始標記 [${open}] 不符`);
-      this.push(this.wrapper.close());
-      return;
-    }
-    if (isHideTitle) {
-      this.explicitHide = true;
-      if (this.cur) hideLastHeading(this.cur);
-      return;
-    }
+    if (this.directive(marker)) return;
     if (!text) {
       this.noteOnly(p, index);
       return;
@@ -270,6 +255,27 @@ class ChapterBuilder {
       this.addPending(html, mark);
       this.kickNext = false;
     } else this.ensurePage().parts.push(html);
+  }
+
+  /** Applies a line or block marker that outputs nothing itself, returning whether it was one. */
+  private directive(marker: Marker | null): boolean {
+    if (marker?.kind === "line") {
+      // The page break of [newpage] is made before.
+      if (marker.line === "newpage") return true;
+      if (marker.line === "keepimg") this.keepNext = true;
+      else if (marker.line === "kicker") this.kickNext = true;
+      else if (marker.line === "hide-title") {
+        this.explicitHide = true;
+        if (this.cur) hideLastHeading(this.cur);
+      } else return false;
+    } else if (marker?.kind === "open") this.openBlock(BLOCK_CLASS[marker.block]);
+    else if (marker?.kind === "close") {
+      const open = this.wrapper.current;
+      if (open === null) this.unbalanced(`[/${marker.block}] 之前沒有開始標記`);
+      else if (open !== BLOCK_CLASS[marker.block]) this.unbalanced(`[/${marker.block}] 與開始標記 [${open}] 不符`);
+      this.push(this.wrapper.close());
+    } else return false;
+    return true;
   }
 
   /** Ends the document, returning its pages. */
@@ -335,8 +341,8 @@ class ChapterBuilder {
     const classes = guideClasses(utility ? (marker.classes ?? []) : [], this.ctx);
     const buffer = this.keepNext ? this.pendingKeep : this.pending;
     this.keepNext = false;
-    // The paragraph's text is the alt, as in the Python, else Word's own alt text.
-    buffer.push(...this.imageParts(images, index, classes, utility ? rest : text));
+    // The paragraph's text less any marker is the alt, as in the Python, else Word's own alt text.
+    buffer.push(...this.imageParts(images, index, classes, rest));
     // Unlike the Python, which keeps it only as the alt, the text also stays visible after the picture.
     const mark = this.footnotes.mark;
     // [u:] classes size the picture, not the text.

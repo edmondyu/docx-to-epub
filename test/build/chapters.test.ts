@@ -283,6 +283,45 @@ describe("buildChapters images", () => {
     expect(list[1]!.html.indexOf("image_002.png")).toBeLessThan(list[1]!.html.indexOf("<h1>"));
   });
 
+  it("applies a line or block marker in a picture's paragraph and keeps it out of the text and alt", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "[poem]", image: { png: PNG_A, alt: "圖一" } },
+      { runs: "詩行" },
+      { runs: "[/poem]" },
+      { runs: "[keepimg]", image: { png: PNG_B } },
+      { runs: "第二章", style: "Heading1" },
+    ]);
+    expect(list[0]!.html).toBe(
+      '<h1>第一章</h1>\n<div class="poem">\n' +
+        '<p class="align-center"><img class="fit" src="../Images/image_001.png" alt="圖一"/></p>\n' +
+        '<p class="poem">詩行</p>\n</div>\n' +
+        '<p class="align-center"><img class="fit" src="../Images/image_002.png" alt=""/></p>',
+    );
+    expect(list[1]!.html).toBe("<h1>第二章</h1>");
+  });
+
+  it("starts a page at [newpage] in a picture's paragraph without outputting the marker", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "正文" },
+      { runs: "[newpage]", image: { png: PNG_A } },
+    ]);
+    expect(list.map((c) => c.html)).toEqual([
+      "<h1>第一章</h1>\n<p>正文</p>",
+      '<p class="align-center"><img class="fit" src="../Images/image_001.png" alt=""/></p>',
+    ]);
+  });
+
+  it("leaves a prefix marker out of a picture's alt", async () => {
+    const { chapters: list } = await chapters([
+      { runs: "第一章", style: "Heading1" },
+      { runs: "[cap] 圖說", image: { png: PNG_A } },
+    ]);
+    expect(list[0]!.html).toContain('alt="圖說"');
+    expect(list[0]!.html).toContain('<p class="caption">圖說</p>');
+  });
+
   it("places an image inline before ordinary text", async () => {
     const { chapters: list } = await chapters([
       { runs: "第一章", style: "Heading1" },
