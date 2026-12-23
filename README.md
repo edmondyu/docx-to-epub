@@ -321,6 +321,7 @@ These change the output, on purpose:
 - List items enter and leave a shaded box or introduction as other paragraphs do,
   and a list never straddles the edge of a block.
 - `[gap] text` keeps its text.
+- The EPUB has no `font.css`: the template's sheet only pointed Thai text at a font it never defined.
 - The text of a picture's paragraph is also output as a paragraph, not only as alt text.
   A marker in that paragraph is left out of both; a line or block marker applies as if on its own line before the picture.
 - Page and column breaks produce no `<br/>`.

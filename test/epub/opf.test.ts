@@ -71,7 +71,7 @@ describe("content.opf", () => {
     const opf = await (await build({ images: [image(new Uint8Array([1]))] }))("OEBPS/content.opf");
     expect(opf).toContain('<item id="image_001" href="Images/image_001.png" media-type="image/png"/>');
     expect(opf).toContain('<item id="css-3ook-extra.css" href="Styles/3ook-extra.css" media-type="text/css"/>');
-    expect(opf).toContain('<item id="font.css" href="Styles/font.css" media-type="text/css"/>');
+    expect(opf).not.toContain("font.css");
   });
 
   it("writes the metadata, escaped, and shares the identifier with the ncx", async () => {

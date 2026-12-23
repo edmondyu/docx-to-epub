@@ -1,6 +1,5 @@
 import houseStyle from "./css/3ook-extra.css?raw";
 import bookStyle from "./css/base/book-style.css?raw";
-import fontStyle from "./css/base/font.css?raw";
 import advanceStyle from "./css/base/style-advance.css?raw";
 import resetStyle from "./css/base/style-reset.css?raw";
 import standardStyle from "./css/base/style-standard.css?raw";
@@ -23,7 +22,6 @@ export function styleSheets(appendix: string): [name: string, css: string][] {
     ["style-reset.css", resetStyle],
     ["style-standard.css", standardStyle],
     ["style-advance.css", advanceStyle],
-    ["font.css", fontStyle],
     ["3ook-extra.css", houseStyle + appendix],
     [NAV_SHEET, navStyle],
   ];

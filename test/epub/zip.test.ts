@@ -47,7 +47,7 @@ describe("writeEpub", () => {
   it("packages the style sheets, the appendix on 3ook-extra only", async () => {
     const read = await unzip(await writeEpub(input));
     expect(await read("OEBPS/Styles/3ook-extra.css")).toMatch(/\/\* extra \(build_epub\) \*\/\n$/);
-    for (const name of ["book-style", "style-reset", "style-standard", "style-advance", "font"]) {
+    for (const name of ["book-style", "style-reset", "style-standard", "style-advance"]) {
       expect(await read(`OEBPS/Styles/${name}.css`)).not.toContain("(build_epub)");
     }
     expect(await read("OEBPS/Styles/style-nav.css")).toContain("list-style-type: none");
