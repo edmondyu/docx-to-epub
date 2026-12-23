@@ -69,7 +69,9 @@ export function toPromptLines(paragraphs: ParaInfo[], maxChars = 80): string {
 
 /** Batches of at most `size` paragraphs, each repeating the last `overlap` of the one before. */
 export function chunkParagraphs(paragraphs: ParaInfo[], size = 400, overlap = 20): ParaInfo[][] {
-  if (overlap >= size) throw new RangeError("overlap must be smaller than size");
+  if (!Number.isInteger(size) || !Number.isInteger(overlap) || overlap < 0 || overlap >= size) {
+    throw new RangeError("size and overlap must be integers, with 0 <= overlap < size");
+  }
   const chunks: ParaInfo[][] = [];
   for (let start = 0; start < paragraphs.length; start += size - overlap) {
     chunks.push(paragraphs.slice(start, start + size));

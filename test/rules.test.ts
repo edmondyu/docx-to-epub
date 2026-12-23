@@ -68,6 +68,15 @@ describe("chunkParagraphs", () => {
   it("refuses an overlap that would never advance", () => {
     expect(() => chunkParagraphs(paragraphs, 20, 20)).toThrow(RangeError);
   });
+
+  it.each([
+    [0, 0],
+    [2.5, 0],
+    [2, -1],
+    [4, 1.5],
+  ])("refuses size %s with overlap %s, which would skip or cut paragraphs", (size, overlap) => {
+    expect(() => chunkParagraphs(paragraphs, size, overlap)).toThrow(RangeError);
+  });
 });
 
 describe("parseStructureResponse", () => {
