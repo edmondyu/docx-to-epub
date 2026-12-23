@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import JSZip from "jszip";
 import { BLOCK_CLASS } from "../src/build/markers.js";
 import { norm } from "../src/conservation/blocks.js";
-import { SequenceMatcher } from "../src/conservation/compare.js";
+import { SequenceMatcher, compare } from "../src/conservation/compare.js";
 import { checkConservation } from "../src/index.js";
 import { autolink } from "../src/text/autolink.js";
 import { normalizeDashes, panguSpace } from "../src/text/pangu.js";
@@ -72,6 +72,11 @@ describe("checkConservation", () => {
     expect(result.findings).toContainEqual(
       expect.objectContaining({ kind: "count-mismatch", text: "她提著行李箱,沿著石級慢慢走到候船室門前。" }),
     );
+  });
+
+  it("finds nothing when the text is the same but split into other blocks", () => {
+    const blocks = (...texts: string[]) => texts.map((n) => ({ where: "", tag: "p", text: n, n }));
+    expect(compare(blocks("甲乙丙丁戊己庚辛", "甲乙丙丁戊己庚辛"), blocks("甲乙丙丁戊己庚辛", "甲乙丙丁", "戊己庚辛"), 8)).toEqual([]);
   });
 
   it("keeps a short where: a chapter file and at most 20 characters of text", async () => {

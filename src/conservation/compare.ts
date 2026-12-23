@@ -173,6 +173,8 @@ function blockAt(blocks: Block[], starts: number[], start: number, offset: numbe
 export function compare(src: Block[], epub: Block[], minRun: number, minAnchor = 2): ConservationFinding[] {
   const a = src.map((b) => b.n);
   const b = epub.map((e) => e.n);
+  // Only paragraph boundaries differ, which the block counts below would misread as copies.
+  if (a.join("") === b.join("")) return [];
   const [srcStarts, epubStarts] = [offsets(src), offsets(epub)];
 
   const deleted: ConservationFinding[] = [];

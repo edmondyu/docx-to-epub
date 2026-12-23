@@ -336,7 +336,7 @@ These change the output, on purpose:
 - The conservation check folds the house glyph changes and ignores whitespace
   (so joined Latin words are not caught), counts footnotes and skips the nav document.
   It also fails on any deleted or added run of text, not only on the character ledger;
-  a moved run does not fail it.
+  a moved run does not fail it, nor text that only splits into paragraphs differently.
 
 ## Development
 
