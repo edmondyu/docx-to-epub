@@ -22,7 +22,7 @@ describe("package.json", () => {
     }
   });
 
-  it("lists vite-node, which the CLI tests and parity script run", () => {
+  it("lists vite-node, which the CLI tests run", () => {
     expect(pkg.devDependencies["vite-node"]).toBeDefined();
   });
 });

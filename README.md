@@ -352,22 +352,6 @@ npm test
 npm run build
 ```
 
-### Parity tests
-
-`npm run test:parity` builds generated documents with both the Python builder and this port and compares them.
-The Python builder is private: set `PARITY_REFERENCE_DIR` to a local copy of it.
-It needs a Python with `python-docx` and `Pillow`; set `PARITY_PYTHON` if that is not `python3`.
-Without either, the comparisons are skipped with a warning; CI does not run them.
-
-```sh
-PARITY_REFERENCE_DIR=/path/to/copy PARITY_PYTHON=/path/to/python npm run test:parity
-PARITY_REFERENCE_DIR=/path/to/copy npm run parity:local -- <docx> <cover> [--split-level 1|2]
-```
-
-`parity:local` runs the same comparison on a file of your own.
-It prints short excerpts of differences and report codes only.
-Keep real manuscripts outside the repository: they must never be committed.
-
 ### Book titles
 
 This repository is public, so no real book title, author or text may appear in it.

@@ -55,11 +55,9 @@
     "build": "vite build && vite build --config vite.config.node.ts && vite build --config vite.config.rules.ts && vite build --config vite.config.cli.ts",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:parity": "vitest run test/parity --passWithNoTests",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src/",
-    "lint:fix": "eslint src/ --fix",
-    "parity:local": "node scripts/parity-local.mjs"
+    "lint:fix": "eslint src/ --fix"
   },
   "publishConfig": {
     "access": "public",
