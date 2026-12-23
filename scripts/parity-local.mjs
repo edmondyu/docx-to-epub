@@ -28,7 +28,11 @@ if (!process.env.PARITY_LOCAL_VITE) {
 const { build } = await import("../src/node.ts");
 const { sniffCoverType } = await import("../src/build/assets.ts");
 const { compareEpubs } = await import("../test/parity/compare.ts");
-const { PYTHON, runPython } = await import("../test/parity/run-python.ts");
+const { PYTHON, REFERENCE_DIR, runPython } = await import("../test/parity/run-python.ts");
+if (!REFERENCE_DIR) {
+  console.error("Set PARITY_REFERENCE_DIR to the private copy of the Python builder.");
+  process.exit(64);
+}
 
 const { values, positionals } = parseArgs({
   args: process.argv.slice(2).filter((arg) => arg !== "--"),

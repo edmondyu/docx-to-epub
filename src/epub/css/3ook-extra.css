@@ -2,11 +2,10 @@
 
 /* =============================================================
  * 3ook-extra.css — 3ook 出品的通用 CSS（第 2 層）
- * 版本：2026-11-13（TAS-6807；K1 TAS-6802；B3 標題不留頁尾；D4 TAS-6646）
  * -------------------------------------------------------------
  * 【分層】每本書的 CSS 分三層，由先至後載入，後載入的同級規則勝出：
  *
- *   第 1 層  epub3guide 原版（dpublishing/epub3guide，commit fc14d0c，2019-12-19）
+ *   第 1 層  epub3guide 原版（dpublishing/epub3guide，commit fc14d0c）
  *            book-style.css ＋ 它 @import 的 style-reset／standard／advance／font。
  *            原則上一字不改。唯一改動：停用 Google Play 會拒收（擋住送審）
  *            的帶前綴屬性（reset 3 處、standard 9 處）——每一條在原位置改為
@@ -38,7 +37,7 @@
  *
  * 【技術備註】
  *   ・段落版型（text-indent／margin）的勝出選擇器不得超過 (0,0,2)
- *     （房規 2026-08-04）。
+ *     （房規）。
  *   ・建書時可能在本檔末尾自動附加兩段逐書產生的規則（正文不是明體時的
  *     字體覆寫、版權頁懸掛縮排的欄寬），不屬本檔原文。
  * ============================================================= */
@@ -77,8 +76,8 @@ h1, h2, h3, h4, h5, h6 {
  * 來源：《書23》——楷體全書顯示不出。
  * 原因：只有 local()、沒有 url() 的 @font-face 在多數電子閱讀器不生效，
  * 所以 serif-tw／sans-serif-tw／cursive-tw 形同未定義；generic cursive 在
- * 中文閱讀器沒有楷體對應。【定案 2026-08-02】三個字體工具與根字體一律先列
- * 實際字名，字族名只放最後當保險。【房規 2026-08-07】楷書一律用系統楷體
+ * 中文閱讀器沒有楷體對應。【定案】三個字體工具與根字體一律先列
+ * 實際字名，字族名只放最後當保險。【房規】楷書一律用系統楷體
  * 堆疊＋cursive，不嵌入、不子集任何開源字型。
  * 下面的 @font-face 只是保險，勿倚賴其生效。 */
 @font-face {
@@ -172,7 +171,7 @@ html {
 
 /* B3. 標題不可單行分頁。 */
 h1, h2, h3, h4 { orphans: 2; widows: 2; }
-/* 標題不留頁尾：標題與下文同頁（《書41》epub.js 實測 h2 孤懸 7–10 處，2026-11-06）。
+/* 標題不留頁尾：標題與下文同頁（《書41》epub.js 實測 h2 孤懸 7–10 處）。
  * 選擇器 (0,0,1)：單書要標題後換頁時，用 class 蓋過即可。 */
 h1, h2, h3, h4, h5, h6 { page-break-after: avoid; break-after: avoid; }
 
@@ -240,7 +239,7 @@ div.photo > p > img.fit {
  * ============================================================= */
 
 /* D1. 整頁圖版高度上限用 vh，不用 %。
- * 來源：《書34》（2026-09-16 實測）——.fit 的 max-height: 100% 在 auto
+ * 來源：《書34》（實測）——.fit 的 max-height: 100% 在 auto
  * 高度的 <p> 內無法解析，三張整頁圖每種頁高都被斷成兩頁；宣告值與算出值
  * 一致，render_gate 看不出來。div.figure 另留 10vh 給圖說。 */
 div.photo > p > img.fit {
@@ -274,7 +273,7 @@ div.figure > p > img.fit {
 /* D3. 圖說：明體、略小、一律置中，永不 justify。
  * 來源：《書16》——單書 CSS 寫 text-align: left，15 條圖說全部
  * 走位。只有在 div.figure 內且盒寬 == 圖寬時，單書 CSS 才可改為靠左
- * （《書17》，2026-09-02 修訂）。 */
+ * （《書17》修訂）。 */
 p.caption, .caption {
   text-indent: 0;
   font-family: "PMingLiU", "新細明體", "Songti TC", "Songti SC",
@@ -285,7 +284,7 @@ p.caption, .caption {
 }
 
 /* D4. 有圖說的圖版：px 高度上限，令圖說不跌落下一頁（.plate-cap）。
- * 來源：《書10》（TAS-6646，2026-11-13）——圖 2.6–2.9、4.1 連圖說高過一頁，
+ * 來源：《書10》——圖 2.6–2.9、4.1 連圖說高過一頁，
  * break-inside: avoid 履行不了，圖說被推去下一頁頂。build_epub 把每個有圖說的
  * div.figure 內的圖都加上 plate-cap；圖本身矮過 400px 的，這條規則不起作用。
  * 為甚麼是 px：3ook（epub.js）的 vh 對住遠高於頁框的 iframe 解析，vh／% 上限
@@ -456,7 +455,7 @@ p.title2 { text-indent: 0; text-align: center; font-size: 1.2em; margin: 0 0 0.6
 p.title3 { text-indent: 0; text-align: center; font-size: 1em;   margin: 0 0 0.6em 0; }
 
 /* G2. 版權頁 [colophon]：一組一個 div.copyright，組間留白；每行不縮排、靠左。
- * 同一版式概念只准一條規則（house rule 2026-08-02，css_dedupe_check 把關）。
+ * 同一版式概念只准一條規則（house rule，css_dedupe_check 把關）。
  * 懸掛縮排的欄寬逐書量度，由 build_epub 附加在本檔末尾。 */
 div.copyright { padding: 0 0 1em 0; }
 div.copyright > p {
@@ -478,9 +477,9 @@ div.endnote {
 }
 
 /* H2. 註釋行懸掛縮排：編號齊左，回行齊正文。
- * 來源：《書22》打樣逐頁量度（2026-10-22，v2 確認）。
+ * 來源：《書22》打樣逐頁量度（v2 確認）。
  * 1.6em 容得下兩位數加一個空格。
- * 【Readmoo 切直排】（TAS-6850，同 K1／TAS-6802）：負 text-indent 是邏輯方向，
+ * 【Readmoo 切直排】（同 K1）：負 text-indent 是邏輯方向，
  * 原版的 padding-left／padding-bottom 是實體方向。讀者把橫排書切成直排時，第一行
  * 往上推出 1.6em，上方沒有空位，行頭的字被切掉。做法同 K1：先寫實體（後備），
  * 再寫邏輯屬性（後寫者勝）。
@@ -513,7 +512,7 @@ div.endnoteline {
 
 /* H4. 註釋內的長網址須可斷行，但英文單字及數字不可斷開。
  * 原寫 word-break: break-all，令「13」拆成「1／3」、英文字在字中斷行（某出版社
- * 出版社初校，2026-11-27）。改為 word-break: normal＋word-wrap: break-word：只有
+ * 出版社初校）。改為 word-break: normal＋word-wrap: break-word：只有
  * 整個 token 超出一行（長網址）才在字中斷，網址照常在 / 後換行。不用 overflow-wrap
  * （Google Play 白名單未證實；word-wrap 是同義舊名）。hyphens: manual 防止
  * lang="en" 段落自動加連字號。 */
@@ -569,7 +568,7 @@ u {
  * K. 平台專用
  * ============================================================= */
 
-/* K1. 【Readmoo 切直排】凸排 .h-indent-Nem —— 因 Readmoo 直排切字（TAS-6802）而加。
+/* K1. 【Readmoo 切直排】凸排 .h-indent-Nem —— 因 Readmoo 直排切字而加。
  * 來源：《書53》上 Readmoo，moo_check 報 91 個 M-CSS-002「直排被切字」。
  * 原因：原版凸排用負 text-indent（邏輯方向）配實體 padding-left（.hltr）／
  * padding-top（.vrtl）。Readmoo 讓讀者切換橫直排時只改 writing-mode，<html> 的

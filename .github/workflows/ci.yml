@@ -24,18 +24,3 @@ jobs:
       - run: node scripts/scan-titles.mjs
         env:
           BOOK_TITLES: ${{ secrets.BOOK_TITLES }}
-
-  parity:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.x"
-      - run: pip install python-docx==1.2.0 Pillow==13.0.0
-      - run: npm ci
-      - run: npm run test:parity

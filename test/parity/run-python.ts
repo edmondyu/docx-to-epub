@@ -2,14 +2,13 @@ import { execFile } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 
 export const PYTHON = process.env.PARITY_PYTHON || "python3";
 
-const BUILD_EPUB = resolve(
-  fileURLToPath(new URL(".", import.meta.url)),
-  "../../reference/python/gdocs-to-epub/scripts/build_epub.py",
-);
+/** The private copy of the Python builder, kept outside this public repository. */
+export const REFERENCE_DIR = process.env.PARITY_REFERENCE_DIR;
+
+const buildEpub = (): string => resolve(REFERENCE_DIR ?? "", "python/gdocs-to-epub/scripts/build_epub.py");
 
 const MESSAGE_MAX = 200;
 const EXCEPTION_MESSAGE_MAX = 80;
@@ -36,18 +35,18 @@ export interface PythonArgs {
 }
 
 /**
- * Builds the EPUB with the Python reference.
+ * Builds the EPUB with the Python builder in `PARITY_REFERENCE_DIR`.
  * It runs isolated (-I) from an empty temporary directory, so nothing beside the docx or in the cwd is imported,
  * and with --no-render-gate, which also skips the Google Play CSS pass that would rewrite the stylesheets.
  * Its stdout lists the book's outline, so it is never printed; a failure shows only `pythonFailure`.
- * -B keeps it from writing __pycache__ into the reference tree.
+ * -B keeps it from writing __pycache__ into the reference copy.
  */
 export async function runPython(docxPath: string, outPath: string, args: PythonArgs): Promise<void> {
   const cwd = await mkdtemp(join(tmpdir(), "docx-to-epub-python-"));
   const argv = [
     "-I",
     "-B",
-    BUILD_EPUB,
+    buildEpub(),
     resolve(docxPath),
     resolve(outPath),
     "--title",

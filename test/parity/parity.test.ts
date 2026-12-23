@@ -8,10 +8,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { build } from "../../src/node.js";
 import { makeDocx, type DocSpec, type ParaSpec } from "../helpers/make-docx.js";
 import { compareEpubs } from "./compare.js";
-import { PYTHON, runPython } from "./run-python.js";
+import { PYTHON, REFERENCE_DIR, runPython } from "./run-python.js";
 
-/** Why the Python reference cannot run here, or null when it can. */
+/** Why the Python builder cannot run here, or null when it can. */
 function pythonMissing(): string | null {
+  if (!REFERENCE_DIR) return "PARITY_REFERENCE_DIR is not set";
   try {
     execFileSync(PYTHON, ["-I", "-c", "import docx, PIL"], { cwd: tmpdir(), stdio: "pipe" });
     return null;
@@ -22,7 +23,7 @@ function pythonMissing(): string | null {
 }
 
 const missing = pythonMissing();
-if (missing) console.warn(`Skipping Python parity tests (${missing}); set PARITY_PYTHON to a python with python-docx and Pillow.`);
+if (missing) console.warn(`Skipping Python parity tests (${missing}); set PARITY_REFERENCE_DIR to the Python builder's copy and PARITY_PYTHON to a python with python-docx and Pillow.`);
 
 const META = { title: "測試書", author: "某作者" };
 const h1 = (text: string): ParaSpec => ({ runs: text, style: "Heading1" });

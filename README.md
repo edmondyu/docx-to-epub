@@ -10,7 +10,7 @@ in the browser or in Node.
   which compares the Word text with the EPUB text to show that no character was deleted or added
   (see [what the ledger covers](#what-the-conservation-ledger-covers)).
 
-It is a TypeScript port of the Python builder kept under [`reference/`](reference/README.md).
+It is a TypeScript port of an internal Python builder.
 
 - [Installation](#installation)
 - [Usage](#usage): [browser](#browser), [Node](#node), [command line](#command-line), [AI rules](#ai-rules)
@@ -346,13 +346,14 @@ npm run build
 
 ### Parity tests
 
-`npm run test:parity` builds generated documents with both the Python reference and this port and compares them.
+`npm run test:parity` builds generated documents with both the Python builder and this port and compares them.
+The Python builder is private: set `PARITY_REFERENCE_DIR` to a local copy of it.
 It needs a Python with `python-docx` and `Pillow`; set `PARITY_PYTHON` if that is not `python3`.
-Without one, the comparisons are skipped with a warning.
+Without either, the comparisons are skipped with a warning; CI does not run them.
 
 ```sh
-PARITY_PYTHON=/path/to/python npm run test:parity
-npm run parity:local -- <docx> <cover> [--split-level 1|2]
+PARITY_REFERENCE_DIR=/path/to/copy PARITY_PYTHON=/path/to/python npm run test:parity
+PARITY_REFERENCE_DIR=/path/to/copy npm run parity:local -- <docx> <cover> [--split-level 1|2]
 ```
 
 `parity:local` runs the same comparison on a file of your own.
@@ -371,12 +372,6 @@ With `BOOK_TITLES` empty it warns and passes.
 ```sh
 BOOK_TITLES="$(cat /path/outside/the/repo/titles.txt)" node scripts/scan-titles.mjs
 ```
-
-### Reference snapshot
-
-[`reference/`](reference/README.md) is a frozen, redacted copy of the Python toolchain
-(snapshots of 2026-12-21 and 2026-12-22), used for porting and parity tests.
-Do not edit it.
 
 ## Licence
 

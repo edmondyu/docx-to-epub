@@ -6,7 +6,7 @@ import { chapter, image, unzip } from "../helpers/book.js";
 
 const UUID_V4 = /^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-// The port of reference/python/gdocs-to-epub/scripts/test_urn.py.
+// Ported from the Python builder's test_urn.py.
 describe("urnFor", () => {
   it("keeps a uuid whose digits number 13 as a uuid", () => {
     const id = "87169481-4812-1abc-8def-0123456789ab";

@@ -19,6 +19,6 @@ export default tseslint.config(
     },
   },
   {
-    ignores: ["dist/", "node_modules/", "test/", "reference/"],
+    ignores: ["dist/", "node_modules/", "test/"],
   },
 );
