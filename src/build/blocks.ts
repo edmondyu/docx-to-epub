@@ -55,11 +55,13 @@ export class BlockWrapper {
     return [closed, `<div class="${cls}">`].filter(Boolean).join("\n");
   }
 
+  /** Ends the open block, and any list, which must not straddle a block's edge. */
   close(): string {
-    if (this.cls === null) return "";
+    const lists = this.lists.close();
+    if (this.cls === null) return lists;
     this.cls = null;
     this.byMarker = false;
-    return [this.lists.close(), "</div>"].filter(Boolean).join("\n");
+    return [lists, "</div>"].filter(Boolean).join("\n");
   }
 
   /**
@@ -71,7 +73,8 @@ export class BlockWrapper {
   enter(styleName: string, box: string | null): string {
     if (this.byMarker) return "";
     if (styleName === "Subtitle") return this.open("intro");
-    return box ? this.open(box) : this.close();
+    if (box) return this.open(box);
+    return this.cls === null ? "" : this.close();
   }
 }
 

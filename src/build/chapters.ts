@@ -313,6 +313,7 @@ class ChapterBuilder {
   private listItem(p: Element, index: number, text: string, item: ListItemInfo): void {
     const inner = runsHtml(p, this.ctx);
     if (!inner) return;
+    this.push(this.wrapper.enter(this.ctx.styles.nameOf(paraStyleId(p)), shadingBox(p)));
     const page = this.ensurePage();
     if (item.ordered && item.level === 0) {
       const seen = (this.numbered.get(item.numId) ?? 0) + 1;

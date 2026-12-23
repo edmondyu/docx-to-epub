@@ -318,6 +318,8 @@ These change the output, on purpose:
   instead of staying open until the next heading.
 - Inside a marker block, a shaded or Subtitle paragraph stays in that block
   instead of closing it and opening a box or introduction.
+- List items enter and leave a shaded box or introduction as other paragraphs do,
+  and a list never straddles the edge of a block.
 - `[gap] text` keeps its text.
 - The text of a picture's paragraph is also output as a paragraph, not only as alt text.
   A marker in that paragraph is left out of both; a line or block marker applies as if on its own line before the picture.

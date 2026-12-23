@@ -520,6 +520,25 @@ describe("buildChapters blocks", () => {
     expect(list[0]!.html).toBe("<h1>第一章</h1>\n<ul>\n<li>一\n</li>\n<li>二\n</li></ul>\n<p>正文</p>");
   });
 
+  it("moves list items in and out of a shaded box as their shading says", async () => {
+    const bullet = (runs: string, shading?: "grey"): ParaSpec => ({ runs, list: { numId: 1, ilvl: 0 }, shading });
+    const { chapters: list } = await chapters({
+      paragraphs: [
+        { runs: "第一章", style: "Heading1" },
+        { runs: "框", shading: "grey" },
+        bullet("框外一"),
+        bullet("框內一", "grey"),
+        bullet("框內二", "grey"),
+        bullet("框外二"),
+      ],
+      numbering: [{ numId: 1, fmt: "bullet" }],
+    });
+    expect(list[0]!.html).toBe(
+      '<h1>第一章</h1>\n<div class="box">\n<p>框</p>\n</div>\n<ul>\n<li>框外一\n</li></ul>\n' +
+        '<div class="box">\n<ul>\n<li>框內一\n</li>\n<li>框內二\n</li></ul>\n</div>\n<ul>\n<li>框外二\n</li></ul>',
+    );
+  });
+
   it("reports inline colours once with their distinct values", async () => {
     const result = await chapters([
       { runs: "第一章", style: "Heading1" },
