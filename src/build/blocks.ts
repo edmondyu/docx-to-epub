@@ -72,16 +72,28 @@ export class BlockWrapper {
   }
 }
 
-/** Removes a marker literal from rendered markup, with the wrappers that held nothing else. */
+/**
+ * Removes a marker literal from rendered markup, with the wrappers that held nothing else.
+ * The marker is matched in the text between tags, as differently formatted runs may split it.
+ */
 function stripMarker(html: string, marker: RegExp): string {
-  const at = "\0";
-  let out = html.replace(marker, at);
+  const at: number[] = [];
+  let text = "";
+  for (const { 0: piece, index } of html.matchAll(/<[^>]*>|[^<]+/g)) {
+    if (piece.startsWith("<")) continue;
+    for (let i = 0; i < piece.length; i++) at.push(index + i);
+    text += piece;
+  }
+  const found = marker.exec(text);
+  if (!found) return html;
+  const cut = new Set(at.slice(found.index, found.index + found[0].length));
+  let out = Array.from({ length: html.length }, (_, i) => (cut.has(i) ? "\0" : html[i])).join("");
   let previous;
   do {
     previous = out;
-    out = out.replace(/<(span|u|sup|sub)\b[^>]*>\s*\0\s*<\/\1>/, at);
+    out = out.replace(/<(span|u|sup|sub)\b[^>]*>\0+<\/\1>/g, "\0");
   } while (out !== previous);
-  return out.replace(at, "");
+  return out.replaceAll("\0", "");
 }
 
 export interface ParagraphOptions {

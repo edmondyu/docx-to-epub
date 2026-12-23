@@ -128,11 +128,19 @@ describe("stripping a marker keeps every real space", () => {
       "indent-0em",
     ],
     ["[tight] with split runs", bold("[tight] 2. ", "lost", " ", "in", " ", "games"), "2. lost in games", "m-bottom-0"],
+    ["[tight] split across differently formatted runs", [...bold("[ti"), { text: "ght] 文字" }], "文字", "m-bottom-0"],
+    [
+      "[u:] split across differently formatted runs",
+      [{ text: "[u:ind" }, { text: "ent-0em] 在", italic: true }, { text: "某處" }],
+      "在某處",
+      "indent-0em",
+    ],
   ])("%s", async (_name, runs, text, cls) => {
     const [out] = (await render([{ runs }])).html;
     expect(out).toMatch(new RegExp(`^<p class="${cls}">`));
     expect(out!.replace(/<[^>]+>/g, "")).toBe(text);
     expect(out).not.toMatch(/\[u:|\[tight\]|<span[^>]*><\/span>/);
+    expect(out!.match(/<span\b/g)?.length).toBe(out!.match(/<\/span>/g)?.length);
   });
 });
 
