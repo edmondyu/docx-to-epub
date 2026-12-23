@@ -55,7 +55,7 @@ export function navXhtml(entries: TocEntry[], lang: string): string {
       list += "</li>\n";
       closeTo(entry.depth);
     }
-    list += `${indent()}<li><a href="${entry.href}">${escapeHtml(entry.title)}</a>`;
+    list += `${indent()}<li><a href="${escapeHtml(entry.href)}">${escapeHtml(entry.title)}</a>`;
   }
   if (depth) list += "</li>\n";
   closeTo(0);

@@ -150,8 +150,17 @@ describe("pages", () => {
     expect(nav.match(/<ol>/g)).toHaveLength(2);
   });
 
-  it("is well-formed XML throughout", async () => {
-    const read = await build();
+  it.each([
+    ["as built", {}],
+    [
+      "with an ampersand in a sub-heading id and an image path",
+      {
+        chapters: [chapter("第一章", { subnav: [{ id: "a&b", title: "小節", level: 2 }] })],
+        images: [{ ...image(new Uint8Array([1])), id: "image&1", href: "Images/a&b.png" }],
+      },
+    ],
+  ])("is well-formed XML throughout, %s", async (_name, extra) => {
+    const read = await build(extra);
     const files = ["content.opf", "ncx/toc.ncx", "Text/nav.xhtml", "Text/cover.xhtml", "Text/chapter_001.xhtml"];
     const errors: string[] = [];
     for (const file of files) {

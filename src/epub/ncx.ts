@@ -13,7 +13,7 @@ export function tocNcx(title: string, entries: TocEntry[], identifier: string): 
     points +=
       `<navPoint id="navPoint-${i + 1}" playOrder="${i + 1}">\n` +
       `<navLabel><text>${escapeHtml(entry.title)}</text></navLabel>\n` +
-      `<content src="../Text/${entry.href}"/>\n`;
+      `<content src="../Text/${escapeHtml(entry.href)}"/>\n`;
     open += 1;
   });
   closeTo(0);

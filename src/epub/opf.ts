@@ -19,8 +19,9 @@ export function urnFor(isbn: string | undefined): string {
 // An XML ID cannot start with a digit, as 3ook-extra.css does.
 const sheetId = (name: string): string => (/^[A-Za-z_]/.test(name) ? name : `css-${name}`);
 
+// Image ids and paths may come from a caller of writeEpub.
 const item = (id: string, href: string, mediaType: string, properties?: string): string =>
-  `    <item id="${id}" href="${href}" media-type="${mediaType}"` +
+  `    <item id="${escapeHtml(id)}" href="${escapeHtml(href)}" media-type="${escapeHtml(mediaType)}"` +
   `${properties ? ` properties="${properties}"` : ""}/>\n`;
 
 const itemref = (id: string): string => `    <itemref idref="${id}"/>\n`;
