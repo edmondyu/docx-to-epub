@@ -81,6 +81,7 @@ Its input:
 | `options.navLevel` | `1` to `4`: the deepest heading in the table of contents; defaults to, and is never above, `splitLevel` |
 | `options.pangu` | Spacing between CJK and Latin text, on by default; `{ dash: "space", ellipsis: "space" }` also spaces —— and …… |
 | `options.altCaptions` | Pictures' alt texts shown as captions; `analyze` lists them in `captionAlts`, and `alt-text-not-shown` is reported until you choose |
+| `options.stripTitleMarks` | Takes the 《》 or 〈〉 off chapter titles when most of the book's stand in them; `build` lists them in `markedTitles`, and `titles-in-marks` is reported until you choose |
 | `options.sceneBreaks` | Paragraphs whose blank lines before them become a scene break; `build` lists them in `blankLines`, and `blank-lines-dropped` is reported until you choose |
 | `options.autolink` | Bare URLs made into links, on by default |
 | `images` | Your own `ImageProcessor` |
@@ -144,6 +145,7 @@ The EPUB is written even when the report has a red item.
 | `chunkParagraphs(paragraphs, size = 400, overlap = 20)` | Overlapping batches |
 | `parseStructureResponse(raw, validIndexes)` | The usable labels of a reply; never throws |
 | `reviewChapterNumbers(paragraphs, headings)` | Checks 第 N 章 headings against their sequence: missed ones, odd levels, gaps, and sentences mistaken for headings |
+| `findUnnumberedHeadings(paragraphs, headings)` | Finds lines such as 番外 or 後記 that are not headings, for a person to confirm |
 | `dropSentenceHeadings(labels, paragraphs)` | The labels less headings given to plain sentences |
 
 Batches overlap, so **you must merge their labels; the last label of an index wins**:
@@ -204,6 +206,7 @@ const structure = [...labels.values()];
 | `underlined-chapter-heading` | yellow | A level 1 or 2 heading is underlined |
 | `blank-lines-dropped` | yellow | Blank lines that stand out from the usual spacing, perhaps scene breaks, are not output; `detail` lists them |
 | `alt-text-missing` | yellow | How many pictures have no alt text, one that Word or a camera wrote not counted as any |
+| `titles-in-marks` | yellow | Most chapter titles stand in 《》 or 〈〉; see `options.stripTitleMarks` |
 | `possible-scene-break` | yellow | A line of only a number or a 破折號 may number a section or break a scene; it is output as it is |
 | `alt-text-not-shown` | yellow | Pictures have alt texts that may be captions; see `options.altCaptions` |
 | `possible-caption` | yellow | Short lines right after a picture may be captions lacking Word's Caption style |

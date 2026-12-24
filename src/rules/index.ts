@@ -17,6 +17,8 @@ export {
   type HeadingLevel,
 } from "./chapter-numbers.js";
 
+export { findUnnumberedHeadings } from "./unnumbered-headings.js";
+
 /** A heading the manuscript already styles, as in `AnalyzeResult.outline`. */
 export interface KnownHeading {
   index: number;

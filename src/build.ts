@@ -99,6 +99,7 @@ export async function buildWith(input: BuildInput, processor: ImageProcessor): P
     structure: input.structure,
     altCaptions: options.altCaptions,
     sceneBreaks: options.sceneBreaks,
+    stripTitleMarks: options.stripTitleMarks,
     pangu: options.pangu === false ? undefined : { ...PANGU, ...(options.pangu === true ? {} : options.pangu) },
   });
   const { chapters } = built;
@@ -115,7 +116,7 @@ export async function buildWith(input: BuildInput, processor: ImageProcessor): P
     cover: cover.cover,
     houseAppendix: houseAppendix({ dominantFont: built.dominantFont, colophonEm }),
   });
-  const conservation = await checkConservation(docx, epub);
+  const conservation = await checkConservation(docx, epub, { strippedTitles: options.stripTitleMarks ? built.markedTitles : [] });
   const report = mergeReport(
     analysis.report,
     built.review,
@@ -125,5 +126,5 @@ export async function buildWith(input: BuildInput, processor: ImageProcessor): P
     await validateEpub(epub),
     conservationItems(conservation),
   );
-  return { epub, report, conservation, outline: outlineOf(chapters), blankLines: built.blankLines };
+  return { epub, report, conservation, outline: outlineOf(chapters), blankLines: built.blankLines, markedTitles: built.markedTitles };
 }

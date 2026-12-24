@@ -270,6 +270,15 @@ describe("build text passes", () => {
     expect(page).toContain('data-source="alt">渡口的黃昏</p>');
   });
 
+  it("takes the marks off titles without upsetting the checks", async () => {
+    const spec = doc(["《甲》", "第二章《乙》", "《丙》"].flatMap((title) => [h1(title), { runs: "《丁》" }, { runs: "正文的一段。" }]));
+    const result = await run(spec, { options: { stripTitleMarks: true } });
+    expect(result.outline.map(({ title }) => title)).toEqual(["甲", "第二章乙", "丙"]);
+    expect(result.markedTitles).toHaveLength(3);
+    expect(result.conservation.ok).toBe(true);
+    expect(codes(result.report)).not.toContain("titles-in-marks");
+  });
+
   it("sets scene breaks, typed and added, without upsetting the checks", async () => {
     const many = Array.from({ length: 6 }, (_, i) => ({ runs: `第${i}段的文字。` }));
     const spec = doc([h1("第一章"), ...many, { runs: "* * *" }, ...many, { runs: "-----" }, ...many, { runs: "" }, { runs: "過了一夜。" }]);

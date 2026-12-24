@@ -45,7 +45,7 @@ const TITLE_MAX_CHARS = 40;
 /** No book counts this far, and a number past it would make its gap endless. */
 const NUMBER_MAX = 9999;
 // A contents entry ends in its page number, after a tab, dots or a run of spaces.
-const CONTENTS_ENTRY = /(?:\t|[.．·…⋯]{2,}|\s{2,})\s*[0-9０-９]+\s*$/u;
+export const CONTENTS_ENTRY = /(?:\t|[.．·…⋯]{2,}|\s{2,})\s*[0-9０-９]+\s*$/u;
 const SENTENCE_END = /[。，；]["'」』”’）)]*$/u;
 
 /** 七十八, 一百零三, 一〇三, 廿一 or 78 as a number, null when it is none. */

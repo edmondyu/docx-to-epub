@@ -7,6 +7,7 @@ import { A, VML, W, ancestor, contentElements, isLineBreak, isNs, isPageBreak, i
 import { chapterFile } from "../epub/chapter.js";
 import { panguSpace } from "../text/pangu.js";
 import { SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
+import { markedTitles, stripTitleMarks, withoutTitleMarks } from "../text/title-marks.js";
 import { escapeHtml } from "../text/html.js";
 import type {
   ChaptersResult,
@@ -44,6 +45,8 @@ export interface ChaptersOptions {
   altCaptions?: boolean;
   /** The paragraphs whose blank lines before them become a scene break; reported when not given. */
   sceneBreaks?: number[];
+  /** Whether chapter titles lose the 《》 or 〈〉 around them; reported when not given. */
+  stripTitleMarks?: boolean;
 }
 
 /** A scene break in place of blank lines, marked so the conservation check knows it is not from the text. */
@@ -153,6 +156,8 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   let chapter = 0;
   let blanks: number | null = null;
   const flows = elements.map((p, index) => (inTable[index] ? "other" : builder.flowOf(p, labels.get(index))));
+  const marked = markedTitles(elements.flatMap((p, i) => (flows[i] === "chapter" ? [titleText(paragraphText(p).trim())] : [])));
+  builder.stripsMarks = opts.stripTitleMarks === true && marked.length > 0;
   // A frame that holds a chapter's title lays the page out, so it is no box.
   const layouts = new Set(elements.flatMap((p, i) => (flows[i] === "chapter" ? [frameOf(p)?.id] : [])));
   const frames = elements.map(frameOf).map((frame) => (frame && !layouts.has(frame.id) ? frame : null));
@@ -230,12 +235,20 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     ["possible-caption", "緊接圖片的短段可能是圖說；如是，請在 Word 套用「圖說」樣式", builder.possibleCaptions],
     ["caption-in-picture-paragraph", "與圖片同段的文字已當作圖說；如是正文，請在 Word 另起一段", builder.takenCaptions],
     ["picture-among-text", "圖片與文字同段，請核對圖片的位置；圖片最好在 Word 獨立成段", builder.unsurePictures],
-    ["possible-scene-break", "單獨成段的數字或破折號，可能是小節編號或場景分隔，已照原樣輸出，請確認", builder.possibleBreaks],
+    ["possible-scene-break", "單獨成段的數字、破折號或底線，可能是小節編號、場景分隔或填寫的空位，已照原樣輸出，請確認", builder.possibleBreaks],
     ["small-picture-moved", "句中的小圖已移到段落之後，句子可能缺字，請在 Word 改用文字或符號", builder.movedSigns],
   ];
   for (const [code, message, found] of listed) {
     if (!found.length) continue;
     review.push({ level: "yellow", code, message, paragraph: found[0]!.paragraph, detail: found.map(({ text }) => text).join("\n") });
+  }
+  if (marked.length && opts.stripTitleMarks === undefined) {
+    review.push({
+      level: "yellow",
+      code: "titles-in-marks",
+      message: `有 ${marked.length} 個章名整個放在書名號內；如不是作品名稱，可選擇除去書名號`,
+      detail: marked.join("\n"),
+    });
   }
   const blankLines = unusualBlankLines(chapter ? spacings.filter((spacing) => spacing.chapter) : spacings);
   if (!opts.sceneBreaks) review.push(...droppedBlankLines(blankLines));
@@ -264,6 +277,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     review,
     dominantFont: ctx.dominantFont,
     blankLines,
+    markedTitles: marked,
   };
 }
 
@@ -360,14 +374,16 @@ class ChapterBuilder {
   readonly takenCaptions: { paragraph: number; text: string }[] = [];
   /** Other text sharing a picture's paragraph, where Word may show the picture elsewhere. */
   readonly unsurePictures: { paragraph: number; text: string }[] = [];
-  /** Sentences that a small picture was moved out of. */
   /** How many pictures are output without an alt text. */
   missingAlts = 0;
+  /** Sentences that a small picture was moved out of. */
   readonly movedSigns: { paragraph: number; text: string }[] = [];
-  /** Lines of only a number or a 破折號. */
+  /** Lines of only a number, a 破折號 or an underline. */
   readonly possibleBreaks: { paragraph: number; text: string }[] = [];
   /** Whether blank lines before the next paragraph become a scene break. */
   breakNext = false;
+  /** Whether chapter titles lose the 《》 or 〈〉 around them. */
+  stripsMarks = false;
   private readonly formats: Map<string, ListLevel>;
 
   constructor(
@@ -456,11 +472,14 @@ class ChapterBuilder {
       this.closeBlock();
       if (this.cur) this.cur.parts.push(...this.pendingKeep.splice(0));
       this.endChapter();
-      this.cur = this.newPage(text, kind, true);
+      const bare = withoutTitleMarks(titleText(text).trim());
+      const strips = this.stripsMarks && bare !== titleText(text).trim();
+      const title = strips ? bare : text.trim();
+      this.cur = this.newPage(title, kind, true);
       this.release(this.pending.splice(0));
       // Rendered only now, so its note references land in the chapter it opens.
       this.cur.parts.push(
-        headingHtml(`h${kind}`, this.headingInner(p, text), align),
+        headingHtml(`h${kind}`, strips ? stripTitleMarks(this.headingInner(p, text)) : this.headingInner(p, text), align),
         ...this.headingPictures(headingImages, index),
       );
       return;
@@ -494,7 +513,7 @@ class ChapterBuilder {
         this.push(`<p class="star">${isOrnament(text) ? runsHtml(p, this.ctx) : SCENE_BREAK}</p>`);
         return;
       }
-      if (/^(?:[\d０-９]{1,3}|[〇一二三四五六七八九十百]{1,4}|[—―─]{1,4})$/.test(text)) this.possibleBreaks.push({ paragraph: index, text });
+      if (/^(?:[\d０-９]{1,3}|[〇一二三四五六七八九十百]{1,4}|[—―─]{1,4}|[_＿\s]{3,})$/.test(text)) this.possibleBreaks.push({ paragraph: index, text });
     }
     const mark = this.footnotes.mark;
     const caption = !marker && hasCaptionStyle(p, this.ctx.styles);
@@ -603,7 +622,9 @@ class ChapterBuilder {
   private listItem(p: Element, item: ListItemInfo): void {
     const inner = runsHtml(p, this.ctx);
     if (!inner) return;
+    if (this.breakNext) this.closeLists();
     this.enterBlock(p);
+    if (this.breakNext) this.push(ADDED_BREAK);
     const page = this.ensurePage();
     page.parts.push(this.lists.push(item, inner));
   }

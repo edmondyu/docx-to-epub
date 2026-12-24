@@ -8,7 +8,8 @@ import { paragraphText } from "./runs.js";
 
 /** Names of files and of pictures without one. */
 const FILE_NAMES = [
-  /\.(?:jpe?g|png|gif|webp|heic|tiff?|bmp|svg|emf|wmf)$/i,
+  // One name, with what a system adds after it; a sentence may also end in a file's name.
+  /^[^\s，。、：；「」]+(?:[\s_-]+\(?\d[\d.:_-]*\)?)*\.(?:jpe?g|png|gif|webp|heic|tiff?|bmp|svg|emf|wmf)$/i,
   /^(?:IMG|DSC|DCIM|PXL|P|image|picture|photo|screenshot|圖片|圖像|图片|相片|照片|螢幕擷取畫面)[\s_-]*[\d\s_.()-]*$/i,
 ];
 
@@ -20,17 +21,21 @@ const AUTOMATIC = [
   /^https?:\/\//i,
 ];
 
-/** Descriptions Word writes, in full, unlike an author's own words about a picture made by AI. */
+/** What Word writes, by the notice it ends in or its set wording, unlike an author's words about a picture made by AI. */
 const MACHINE_ALT = [
-  /自動產生的|自动生成的|AI\s*(?:產生|生成|产生)的(?:內容|内容)可能/i,
-  /automatically generated|AI[- ]generated content may be/i,
+  /(?:自動產生|自动生成)的(?:描述|說明|说明)[。.]?\s*$/,
+  /AI\s*(?:產生|生成|产生)的(?:內容|内容)可能[^，。]*[。.]?\s*$/i,
+  /Description (?:automatically generated|generated with \w+(?: \w+)? confidence)\.?\s*$/i,
+  /AI[- ]generated content may be \w+\.?\s*$/i,
+  /^A picture containing [^.。]+$/i,
+  /^一[張张]含有[^，。]+的[圖图]片$/,
   ...FILE_NAMES,
 ];
 
 /** A picture's alt text, "" for one that Word or a camera wrote. */
 export const writtenAlt = (text: string): string => (MACHINE_ALT.some((pattern) => pattern.test(text)) ? "" : text);
 
-const isWritten = (text: string): boolean => /[\p{L}\p{N}]/u.test(text) && !AUTOMATIC.some((pattern) => pattern.test(text));
+const isWritten = (text: string): boolean => /[\p{L}\p{N}]/u.test(writtenAlt(text)) && !AUTOMATIC.some((pattern) => pattern.test(text));
 
 /** Whether a paragraph carries Word's Caption style, which LibreOffice may save as caption1. */
 export const hasCaptionStyle = (p: Element, styles: StyleResolver): boolean =>

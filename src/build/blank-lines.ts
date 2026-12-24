@@ -38,7 +38,7 @@ export function droppedBlankLines(found: BlankLines[]): ReportItem[] {
     {
       level: "yellow",
       code: "blank-lines-dropped",
-      message: `有 ${found.length} 處空行可能用來分隔場景，EPUB 不會保留；如要分隔，請在該處加入一行「＊＊＊」`,
+      message: `有 ${found.length} 處空行可能用來分隔場景，EPUB 不會保留；如要分隔，請選擇保留，或在 Word 該處加入一行「＊＊＊」`,
       detail: found.map(({ blanks, at }) => `${at}之前空 ${blanks} 行`).join("\n"),
     },
   ];
