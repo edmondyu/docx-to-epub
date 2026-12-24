@@ -4,6 +4,17 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Emphasis marks (著重號) are kept, always below the text.
+
+### Changed
+
+- For documents saved by LibreOffice: `numbering-label-dropped` leaves out headings whose numbering shows nothing,
+  and a style named `caption1` makes a caption.
+
 ## [0.1.1] - 2026-12-24
 
 ### Added

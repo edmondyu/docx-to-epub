@@ -14,6 +14,15 @@ describe("analyze: automatic numbering the EPUB does not show", () => {
     expect(found).toEqual([expect.objectContaining({ level: "yellow", paragraph: 1 })]);
   });
 
+  it("leaves out a heading whose numbering shows nothing, as LibreOffice writes", async () => {
+    const found = await dropped({
+      numbering: [{ numId: 1, fmt: "none", lvlText: "" }],
+      styles: [{ id: "Heading1", name: "heading 1", numId: 1 }],
+      paragraphs: [{ runs: "開始", style: "Heading1" }],
+    });
+    expect(found).toEqual([]);
+  });
+
   it("reports a heading numbered through its style chain", async () => {
     const found = await dropped({
       numbering: [{ numId: 3, fmt: "chineseCounting", lvlText: "第%1章" }],
