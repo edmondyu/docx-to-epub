@@ -368,7 +368,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     pageBreaks,
     typedNotes,
     tables: tables.map(({ info }) => info),
-    shownTables: tables.flatMap(({ info, paragraphs, names }) => (info.shownAs ? [{ number: info.number, paragraphs, shownAs: info.shownAs, names }] : [])),
+    shownTables: tables.flatMap(({ info, paragraphs, names, captured }) => (info.shownAs ? [{ number: info.number, paragraphs, shownAs: info.shownAs, names, repeatedLines: captured?.pictures.map((picture) => picture.repeatedLines) ?? [] }] : [])),
     markedTitles: marked,
   };
 }
@@ -379,7 +379,7 @@ interface Table extends TableUse {
   elements: Element[];
   paragraphs: number[];
   plan: RowsPlan | null;
-  names: number[];
+  names: number[][];
 }
 
 const OPENING_CHARS = 20;
@@ -410,9 +410,9 @@ function readTableUses(
       isShaded: isShaded(table),
       shownAs: rows && opts.tablesAsRows?.includes(paragraphs[0]!) ? "rows" : captured?.pictures.length ? "pictures" : null,
     };
-    const header = new Set(rows?.columns === 3 && info.shownAs === "rows" ? rows.header.flat().map(({ p }) => p) : []);
+    const header = rows?.columns === 3 && info.shownAs === "rows" ? rows.header : [];
     const all = paragraphs.map((index) => elements[index]!);
-    return [{ info, captured, hasNotes: all.some(hasNoteReference), elements: all, paragraphs, plan: rows, names: paragraphs.filter((index) => header.has(elements[index]!)) }];
+    return [{ info, captured, hasNotes: all.some(hasNoteReference), elements: all, paragraphs, plan: rows, names: header.map((cell) => cell.map(({ p }) => elements.indexOf(p))) }];
   });
 }
 
@@ -557,6 +557,11 @@ class ChapterBuilder {
   /** Sets a table in its place, as pictures or as lines of text; one that is neither is reported red. */
   table({ info, captured, elements, plan }: Table, frame: Frame | null, longFrames: Set<string>): void {
     this.closeLists();
+    // Word counts the table's own items too, so a list goes on after it from where it is.
+    for (const p of elements) {
+      const item = paraListInfo(p, this.formats, this.ctx.styles);
+      if (item) this.lists.count(item);
+    }
     if (!info.shownAs) return;
     this.enterFrame(frame, frame, longFrames);
     this.flushPending();

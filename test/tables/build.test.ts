@@ -55,6 +55,50 @@ describe("a table in a book", () => {
     expect(report.map(({ code }) => code)).toContain("conservation-failed");
   });
 
+  it("fails the conservation check where an alt text says more than the table, other than its numbers", async () => {
+    const spec: DocSpec = {
+      ...around(table(row(cell("浸種", NUMBERED), cell("一晚")), row(cell("鬆土", NUMBERED), cell("一日")))),
+      numbering: [{ numId: 1, fmt: "decimal", lvlText: "%1." }],
+    };
+    const docx = await makeDocx(spec);
+    const page = tableOn([["1.浸種", "一晚"], ["2.鬆土", "一日"]], { at: [40, 100], widths: [160, 160] });
+    const okWith = async (from: string, to: string): Promise<boolean> => {
+      const capture = await captureTables(docx, makePdf([page]));
+      const [picture] = capture.tables[0]!.pictures;
+      expect(picture!.alt).toBe("1. 浸種｜一晚\n2. 鬆土｜一日");
+      picture!.alt = picture!.alt.replace(from, to);
+      return (await build({ docx, meta: { title: "園地", author: "某人" }, tables: capture })).conservation.ok;
+    };
+    expect(await okWith("", "")).toBe(true);
+    expect(await okWith("2. 鬆", "鬆")).toBe(true);
+    for (const [from, to] of [["1. ", "額外文字"], ["1. ", "1. 額外"], ["一晚", "3. 一晚"], ["2. ", "2. • "], ["一日", "一日。"], ["鬆土", ""]] as const) expect(await okWith(from, to)).toBe(false);
+  });
+
+  it("takes a header said again in a second picture for no added text", async () => {
+    const HEAD = ["地塊", "作物", "收成"];
+    const rows = Array.from({ length: 23 }, (_, i) => [`地${i + 1}`, "黃瓜", "三斤"]);
+    const at = { widths: [100, 110, 110] };
+    const pages = [tableOn([HEAD, ...rows.slice(0, 11)], { ...at, at: [40, 212] }), tableOn([HEAD, ...rows.slice(11)], { ...at, at: [40, 60] })];
+    const docx = await makeDocx(around({ table: [HEAD, ...rows] }));
+    const capture = await captureTables(docx, makePdf(pages));
+    const { pictures } = capture.tables[0]!;
+    expect(pictures.map(({ repeatedLines }) => repeatedLines)).toEqual([0, 1]);
+    const okOf = async () => (await build({ docx, meta: { title: "園地", author: "某人" }, tables: capture })).conservation.ok;
+    expect(await okOf()).toBe(true);
+    pictures[1]!.alt = pictures[1]!.alt.replace("地塊", "額外");
+    expect(await okOf()).toBe(false);
+  });
+
+  it("counts on after a table as Word does, however the table is set", async () => {
+    const item = (text: string): DocSpec["paragraphs"][number] => ({ raw: `<w:p><w:pPr>${NUMBERED}</w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>` });
+    const spec: DocSpec = {
+      paragraphs: [HEADING, item("選地"), table(row(cell("浸種", NUMBERED), cell("一晚")), row(cell("鬆土", NUMBERED), cell("一日"))), item("澆水")],
+      numbering: [{ numId: 1, fmt: "decimal", lvlText: "%1." }],
+    };
+    const page = tableOn([["2.浸種", "一晚"], ["3.鬆土", "一日"]], { at: [40, 100], widths: [160, 160] });
+    for (const made of [await make(spec, {}, [page]), await make(spec, { tablesAsRows: [2] }), await make(spec)]) expect(made.html).toMatch(/<ol start="4">\s*<li>澆水/);
+  });
+
   it("says why a table was not cut out, and what differs", async () => {
     const other = together(tableOn(ROWS.map((cells) => cells.map((text) => (text === "四斤" ? "五斤" : text))), { at: [40, 100], widths: [100, 110, 110] }));
     const { report } = await make(around({ table: ROWS }), {}, [other]);
@@ -93,6 +137,15 @@ describe("a table as lines of text", () => {
     const { lines, codes, conservation, tables } = await make(around(table(row(bold("地塊"), bold("作物"), bold("收成")), row(cell("甲"), cell("黃瓜"), cell("三斤")), row(cell("乙"), cell("番茄"), cell("")))), { tablesAsRows: [2] });
     expect(lines).toEqual([["row-line", "地塊：甲"], ["row-item", "作物：黃瓜"], ["row-item", "收成：三斤"], ["row-line", "地塊：乙"], ["row-item", "作物：番茄"]]);
     expect({ codes, ok: conservation.ok, shownAs: tables[0]!.shownAs }).toEqual({ codes: ["tables-as-rows"], ok: true, shownAs: "rows" });
+  });
+
+  it("knows a column's name of several paragraphs, or with a number, when it is said again", async () => {
+    const two = `<w:tc>${["地塊", "編號"].map((text) => `<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>${text}</w:t></w:r></w:p>`).join("")}</w:tc>`;
+    const numbered = bold("作物").replace("<w:p>", `<w:p><w:pPr>${NUMBERED}</w:pPr>`);
+    const spec: DocSpec = { ...around(table(row(two, numbered, bold("收成")), row(cell("甲"), cell("黃瓜"), cell("三斤")))), numbering: [{ numId: 1, fmt: "decimal", lvlText: "%1." }] };
+    const { lines, conservation } = await make(spec, { tablesAsRows: [2] });
+    expect(lines).toEqual([["row-line", "地塊 編號：甲"], ["row-item", "1.作物：黃瓜"], ["row-item", "收成：三斤"]]);
+    expect(conservation.ok).toBe(true);
   });
 
   it("puts two columns side by side under their names, with the numbers Word gives", async () => {

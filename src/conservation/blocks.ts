@@ -30,8 +30,8 @@ export interface Blocks {
 }
 
 export interface BookBlocks extends Blocks {
-  /** The alt texts of each table's pictures, by the table's number, a line for each picture. */
-  alts: Map<string, string>;
+  /** The alt texts of each table's pictures, by the table's number. */
+  alts: Map<string, string[]>;
   /** The names of columns said again in each table set as lines, by its number. */
   names: Map<string, Set<string>>;
 }
@@ -327,7 +327,7 @@ export async function epubBlocks(epub: Uint8Array): Promise<BookBlocks> {
     for (const element of Array.from(body.getElementsByTagName("*"))) {
       const table = element.getAttribute("data-table");
       if (!table) continue;
-      if (element.localName === "img") out.alts.set(table, `${out.alts.get(table) ?? ""}${element.getAttribute("alt") ?? ""}\n`);
+      if (element.localName === "img") out.alts.set(table, [...(out.alts.get(table) ?? []), element.getAttribute("alt") ?? ""]);
       else {
         const names = Array.from(element.getElementsByTagName("span")).filter((span) => span.getAttribute("data-source") === "name");
         out.names.set(table, new Set(names.map((span) => norm(span.textContent ?? "").replace(/:$/, ""))));

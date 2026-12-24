@@ -4,6 +4,8 @@ import type { PdfPage, PdfSource, Raster } from "../../src/tables/pdf.js";
 export interface PageSpec {
   texts: { x: number; y: number; text: string; size?: number }[];
   boxes?: { box: [number, number, number, number]; grey?: number }[];
+  /** The turn the page is stored with; what it shows stands as given all the same. */
+  rotate?: 0 | 90 | 180 | 270;
 }
 
 export const PAGE = { width: 400, height: 560 };
@@ -32,14 +34,17 @@ export function makePdf(pages: PageSpec[]): PdfSource & { drawn: { page: number;
   return {
     drawn,
     numPages: pages.length,
-    page: async (number): Promise<PdfPage> => ({
-      view: [0, 0, PAGE.width, PAGE.height],
-      items: pages[number - 1]!.texts.map(({ x, y, text, size = SIZE }) => ({
-        str: text,
-        transform: [size, 0, 0, size, x, PAGE.height - y],
-        width: Array.from(text).length * size,
-      })),
-    }),
+    page: async (number): Promise<PdfPage> => {
+      const { texts, rotate = 0 } = pages[number - 1]!;
+      const { width: w, height: h } = PAGE;
+      const stored = (x: number, y: number, s: number): number[] =>
+        ({ 0: [s, 0, 0, s, x, h - y], 90: [0, s, -s, 0, y, x], 180: [-s, 0, 0, -s, w - x, y], 270: [0, -s, s, 0, h - y, w - x] })[rotate];
+      return {
+        view: rotate % 180 ? [0, 0, h, w] : [0, 0, w, h],
+        ...(rotate && { rotate }),
+        items: texts.map(({ x, y, text, size = SIZE }) => ({ str: text, transform: stored(x, y, size), width: Array.from(text).length * size })),
+      };
+    },
     render: async (number, scale): Promise<Raster> => {
       drawn.push({ page: number, scale });
       const width = Math.ceil(PAGE.width * scale);

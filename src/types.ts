@@ -172,8 +172,10 @@ export interface TableShown {
   /** The `ParaInfo.index` of all its paragraphs. */
   paragraphs: number[];
   shownAs: "pictures" | "rows";
-  /** Those of `paragraphs` that name the columns, where the lines of text say them again for each row. */
-  names: number[];
+  /** Those of `paragraphs` that name the columns, by the column, where the lines of text say them again for each row. */
+  names: number[][];
+  /** For each picture, how many of its alt text's first lines repeat the header that the first picture has. */
+  repeatedLines: number[];
 }
 
 export interface ImageRef {

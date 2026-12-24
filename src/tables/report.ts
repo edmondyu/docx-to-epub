@@ -15,7 +15,7 @@ const PROBLEMS: Record<NonNullable<CapturedTable["problem"]>, string> = {
   "not-found": `PDF 內找不到這個表格；請用同一份稿重新另存 PDF。${SCREENSHOT}`,
   several: "PDF 內有幾個文字完全相同的表格，數目與 Word 不同，分不出是哪一個；請用同一份稿重新另存 PDF",
   differs: `這個表格的文字，與從 PDF 讀到的字不同；請用同一份稿重新另存 PDF。${SCREENSHOT}`,
-  "not-clean": `這個表格與旁邊的文字或圖片太近，未能完整擷取；請在 Word 把它們分開，再另存 PDF。${SCREENSHOT}`,
+  "not-clean": `PDF 內這個表格有 Word 沒有的內容，或與旁邊的文字、圖片太近，未能完整擷取；請核對兩份檔案是否同一份稿，並把表格與旁邊的內容分開，再另存 PDF。${SCREENSHOT}`,
   "too-small": "表格欄數太多，在手機上字會太小，看不清楚；請在 Word 減少欄數，或把表格拆開，再另存 PDF",
 };
 
@@ -59,7 +59,7 @@ export function tableItems(uses: TableUse[], capture: TableCapture | undefined):
     items.push({
       level: "yellow",
       code: "pdf-text-differs",
-      message: "Word 有些段落，在 PDF 讀到的字不同，PDF 可能是另一個版本；表格的文字已核對相同，請確認表格是最新的",
+      message: "Word 有些段落，在 PDF 讀到的字不同，PDF 可能是另一個版本，也可能只是字型令 PDF 的字讀錯；表格的文字已核對相同，請確認表格是最新的",
       detail: listed(capture.missingParagraphs.map((text) => Array.from(text).slice(0, 40).join(""))),
     });
   }

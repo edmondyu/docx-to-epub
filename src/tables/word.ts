@@ -15,13 +15,27 @@ export const NUMBER = "\u0002";
 const RADICALS = "⺝⺟⺠⺩⺫⻁⻄⻅⻆⻉⻋⻑⻓⻔⻘⻙⻚⻛⻜⻝⻢⻣⻤⻥⻦⻧⻨⻩⻬⻮⻰⻲⻳";
 const CHARACTERS = "月母民王目虎西见角贝车長长门青韦页风飞食马骨鬼鱼鸟卤麦黄齐齿龙亀龟";
 
-/** A text as both sides are compared: no spaces or invisible characters, width variants, radicals and hyphens folded. */
-export const clean = (text: string): string =>
-  text
+/** Characters with the marks that go on them, which become one where Unicode has one for both. */
+export const clusters = (text: string): string[] => text.match(/.[\p{M}\uff9e\uff9f\u1160-\u11ff]*/gsu) ?? [];
+
+const cleanCluster = (cluster: string): string =>
+  cluster
     .normalize("NFKC")
     .replace(/[\u2e80-\u2eff]/gu, (radical) => CHARACTERS[RADICALS.indexOf(radical)] ?? radical)
     .replace(/[\s\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2064\ufeff]/gu, "")
     .replace(/[\u2010\u2011]/gu, "-");
+
+/**
+ * A text as both sides are compared: no spaces or invisible characters, width variants, radicals and hyphens folded.
+ * Taken by the cluster, so that any split of a text between clusters gives the same.
+ */
+export const clean = (text: string): string => clusters(text).map(cleanCluster).join("");
+
+/** A number or bullet such as Word puts before a paragraph. */
+export const LABEL = /^(?:[(（〔[]?(?:\d+|[ivxlcdm]{1,9}(?![a-zA-Z])|[IVXLCDM]{1,9}(?![a-zA-Z])|[a-zA-Z]{1,4}|[一二三四五六七八九十百]+|[甲乙丙丁戊己庚辛壬癸])(?:\.\d+)*[)）〕\].、:：]?|[•·●○■□◆◇▪▫‧\uf000-\uf0ff-])/u;
+/** The longest of them looked for. */
+export const LABEL_MAX = 12;
+export const isLabel = (text: string): boolean => LABEL.exec(text)?.[0] === text;
 
 export interface WordCell {
   row: number;
@@ -29,8 +43,9 @@ export interface WordCell {
   col: number;
   /** The text as Word has it, a space between paragraphs, with NOTE and NUMBER where they stand. */
   raw: string;
-  /** How many rows the cell covers. */
+  /** How many rows the cell covers, and how many grid columns. */
   rows: number;
+  cols: number;
 }
 
 export interface WordTable {
@@ -75,16 +90,17 @@ function readCells(table: Element, styles: StyleResolver): WordCell[] {
     for (const tc of wChildren(tr, "tc")) {
       const tcPr = wChild(tc, "tcPr");
       const merge = wChild(tcPr, "vMerge");
+      const cols = Number(wAttr(wChild(tcPr, "gridSpan"), "val") ?? 1);
       const above = merge && wAttr(merge, "val") !== "restart" ? merged.get(col) : undefined;
       if (above) above.rows = row - above.row + 1;
       else {
         const raw = wChildren(tc, "p").map((p) => paragraphRaw(p, styles)).filter((text) => text.trim()).join(" ");
-        const cell = { row, col, raw, rows: 1 };
+        const cell = { row, col, raw, rows: 1, cols };
         cells.push(cell);
         if (merge) merged.set(col, cell);
         else merged.delete(col);
       }
-      col += Number(wAttr(wChild(tcPr, "gridSpan"), "val") ?? 1);
+      col += cols;
     }
   });
   return cells;

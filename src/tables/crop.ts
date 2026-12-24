@@ -102,7 +102,7 @@ export async function cropTable(
         if (patch.isTable) continue;
         const [x0, y0, x1, y1] = patch.box;
         const overlaps = y0 < table[3] && y1 > table[1] && x0 < table[2] && x1 > table[0];
-        const isLineNear = x1 - x0 >= wide && y1 - y0 <= LINE_MAX * scale && y0 - table[3] <= REACH * scale && table[1] - y1 <= REACH * scale;
+        const isLineNear = x0 < table[2] && x1 > table[0] && x1 - x0 >= wide && y1 - y0 <= LINE_MAX * scale && y0 - table[3] <= REACH * scale && table[1] - y1 <= REACH * scale;
         if (!overlaps && !isLineNear) continue;
         patch.isTable = true;
         grew = true;

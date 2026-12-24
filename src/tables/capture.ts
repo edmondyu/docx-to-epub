@@ -2,7 +2,7 @@ import { cropTable, drawGroup, groupParts, phoneSize, type TablePart } from "./c
 import { locateTables, missingParagraphs, type Difference, type TableHit } from "./locate.js";
 import { readPdf, type PdfRead, type PdfSource, type Raster } from "./pdf.js";
 import { encodePng } from "./png.js";
-import { clean, NOTE, NUMBER, readTables } from "./word.js";
+import { clean, clusters, NOTE, NUMBER, readTables } from "./word.js";
 
 export interface TablePicture {
   data: Uint8Array;
@@ -11,6 +11,8 @@ export interface TablePicture {
   height: number;
   /** All the text of the table the picture shows, a line for each row, with the numbers Word gave. */
   alt: string;
+  /** How many of the first lines repeat the header, which a picture before this one has too. */
+  repeatedLines: number;
 }
 
 export type TableProblem =
@@ -63,10 +65,11 @@ const INK_SCALE = 2.7;
 
 const plain = (raw: string): string => raw.replaceAll(NUMBER, "").replaceAll(NOTE, "").replace(/\s+/g, " ").trim();
 
-/** The text the pages of a picture show, so that each of two pictures has its own. */
-function altOf(pdf: PdfRead, hit: TableHit, pages: Set<number>): string {
+/** The text the pages of a picture show, so that each of two pictures has its own, and the first `headerRows` rows, which it repeats. */
+function altOf(pdf: PdfRead, hit: TableHit, pages: Set<number>, headerRows: number): Pick<TablePicture, "alt" | "repeatedLines"> {
   const rows = new Map<number, string[]>();
   for (const { cell, at, labels } of hit.spans) {
+    const isRepeated = cell.row < headerRows;
     let unit = 0;
     let text = "";
     // What takes no unit of its own, such as a space, goes with the text before it, and a number with that after.
@@ -76,16 +79,16 @@ function altOf(pdf: PdfRead, hit: TableHit, pages: Set<number>): string {
       text += label;
       label = "";
     };
-    for (const c of cell.raw) {
+    for (const c of clusters(cell.raw)) {
       const length = c === NOTE || c === NUMBER ? 1 : Array.from(clean(c)).length;
       if (c === NUMBER) {
         flush();
         const found = labels.get(unit);
-        if (found && pages.has(found.page)) label = `${found.text} `;
+        if (found && (isRepeated || pages.has(found.page))) label = `${found.text} `;
       } else if (c !== NOTE) {
         if (length) {
           flush();
-          isShown = pages.has(pdf.chars[at[unit]!]!.page);
+          isShown = isRepeated || pages.has(pdf.chars[at[unit]!]!.page);
         }
         if (isShown) text += c;
       }
@@ -95,7 +98,10 @@ function altOf(pdf: PdfRead, hit: TableHit, pages: Set<number>): string {
     const shown = text.replace(/\s+/g, " ").trim();
     if (shown) rows.set(cell.row, [...(rows.get(cell.row) ?? []), shown]);
   }
-  return [...rows.values()].map((cells) => cells.join("｜")).join("\n");
+  return {
+    alt: [...rows.values()].map((cells) => cells.join("｜")).join("\n"),
+    repeatedLines: [...rows.keys()].filter((row) => row < headerRows).length,
+  };
 }
 
 /** Whether the rows of a merged cell stand on more than one page. */
@@ -167,18 +173,23 @@ export async function captureTables(docx: Uint8Array | ArrayBuffer, source: PdfS
     else {
       // The pages of a header left out for its repeat go with the picture after it.
       let from = 0;
+      const repeatedRows = ({ page }: TablePart, own: Set<number>): number => {
+        const header = hit.extras.find((extra) => extra.kind === "header" && pdf.chars[extra.from]!.page === page);
+        const isOwn = hit.spans.some(({ cell, at }) => cell.row === 0 && at.some((i) => i >= 0 && own.has(pdf.chars[i]!.page)));
+        return header && !isOwn ? header.rows! : 0;
+      };
       for (const group of groups) {
         const to = group.at(-1)!.page;
         const pages = new Set(parts.map(({ page }) => page).filter((page) => page > from && page <= to));
         from = to;
-        found.pictures.push(await picture(group, source, altOf(pdf, hit, pages)));
+        found.pictures.push(await picture(group, source, altOf(pdf, hit, pages, repeatedRows(group[0]!, pages))));
       }
     }
   }
   return { tables, missingParagraphs: missingParagraphs(pdf, word.body).map(plain), hasText: pdf.chars.length > 0 };
 }
 
-async function picture(group: TablePart[], source: PdfSource, alt: string): Promise<TablePicture> {
+async function picture(group: TablePart[], source: PdfSource, text: Pick<TablePicture, "alt" | "repeatedLines">): Promise<TablePicture> {
   const raster = await drawGroup(group, (page, scale) => source.render(page, scale));
-  return { data: await encodePng(raster), mediaType: "image/png", width: raster.width, height: raster.height, alt };
+  return { data: await encodePng(raster), mediaType: "image/png", width: raster.width, height: raster.height, ...text };
 }

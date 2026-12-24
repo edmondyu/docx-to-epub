@@ -1,4 +1,4 @@
-import { clean } from "./word.js";
+import { clean, clusters } from "./word.js";
 
 /** A page's picture, four bytes a pixel. */
 export interface Raster {
@@ -17,6 +17,8 @@ export interface PdfText {
 export interface PdfPage {
   /** The corners of the page, in points. */
   view: number[];
+  /** How far the page is turned to be read, in degrees clockwise, as `render` draws it; 0 unless given. */
+  rotate?: number;
   items: PdfText[];
 }
 
@@ -44,11 +46,36 @@ export interface PdfRead {
   chars: PdfChar[];
   /** One UTF-16 unit for each of `chars`, so that their positions agree. */
   text: string;
+  /** The unit that stands for a character, a text's own where it is one long. */
+  unit: (c: string) => string;
   pages: { start: number; end: number; width: number; height: number }[];
 }
 
-/** Stands for a character beyond the basic plane, one unit long. */
-export const oneUnit = (c: string): string => (c.length === 1 ? c : "\ufffc");
+const UNITS_FROM = 0xdc00;
+const UNITS_MAX = 0x400;
+
+/** Gives each character beyond the basic plane a unit of its own: half of a pair, which no text has alone. */
+function unitsOf(): (c: string) => string {
+  const given = new Map<string, string>();
+  return (c) => {
+    if (c.length === 1) return c;
+    const unit = given.get(c) ?? (given.size < UNITS_MAX ? String.fromCharCode(UNITS_FROM + given.size) : "\ufffc");
+    given.set(c, unit);
+    return unit;
+  };
+}
+
+type Point = [x: number, y: number];
+
+/** Where a point of a page stands when the page is drawn as it is read, from its top left. */
+function placing([left, bottom, right, top]: [number, number, number, number], rotate: number): (point: Point) => Point {
+  switch (((rotate % 360) + 360) % 360) {
+    case 90: return ([x, y]) => [y - bottom, x - left];
+    case 180: return ([x, y]) => [right - x, y - bottom];
+    case 270: return ([x, y]) => [top - y, right - x];
+    default: return ([x, y]) => [x - left, top - y];
+  }
+}
 
 const ASCENT = 0.88;
 export const DESCENT = 0.14;
@@ -56,28 +83,35 @@ export const DESCENT = 0.14;
 const LATIN_WIDTH = 0.55;
 
 export async function readPdf(source: PdfSource): Promise<PdfRead> {
+  const unit = unitsOf();
   const chars: PdfChar[] = [];
   const pages: PdfRead["pages"] = [];
   for (let number = 1; number <= source.numPages; number += 1) {
-    const { view, items } = await source.page(number);
-    const [left, bottom, right, top] = view as [number, number, number, number];
+    const { view, items, rotate = 0 } = await source.page(number);
+    const corners = view as [number, number, number, number];
+    const place = placing(corners, rotate);
     const start = chars.length;
     for (const { str, transform, width } of items) {
       const [a, b, c, d, e, f] = transform as [number, number, number, number, number, number];
       const size = Math.hypot(c, d) || Math.hypot(a, b);
-      const letters = Array.from(str);
+      const letters = clusters(str);
       const widths = letters.map((letter) => (letter.codePointAt(0)! < 0x250 ? LATIN_WIDTH : 1));
       const total = widths.reduce((sum, one) => sum + one, 0);
-      let x = e - left;
+      // One along the text and one up from its line, each a point long.
+      const along = Math.hypot(a, b) || 1;
+      const up = Math.hypot(c, d) || 1;
+      const corner = (x: number, y: number): Point => place([e + (a / along) * x + (c / up) * y, f + (b / along) * x + (d / up) * y]);
+      let x = 0;
       letters.forEach((letter, i) => {
         const own = (width * widths[i]!) / total;
-        for (const one of clean(letter)) {
-          chars.push({ c: one, page: number, x0: x, x1: x + own, y0: top - f - size * ASCENT, y1: top - f + size * DESCENT, size });
-        }
+        const [p, q] = [corner(x, -size * DESCENT), corner(x + own, size * ASCENT)];
+        const box = { x0: Math.min(p[0], q[0]), y0: Math.min(p[1], q[1]), x1: Math.max(p[0], q[0]), y1: Math.max(p[1], q[1]) };
+        for (const one of clean(letter)) chars.push({ c: one, page: number, ...box, size });
         x += own;
       });
     }
-    pages.push({ start, end: chars.length, width: right - left, height: top - bottom });
+    const [p, q] = [place([corners[0], corners[1]]), place([corners[2], corners[3]])];
+    pages.push({ start, end: chars.length, width: Math.abs(p[0] - q[0]), height: Math.abs(p[1] - q[1]) });
   }
-  return { chars, pages, text: chars.map(({ c }) => oneUnit(c)).join("") };
+  return { chars, pages, unit, text: chars.map(({ c }) => unit(c)).join("") };
 }
