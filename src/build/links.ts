@@ -31,7 +31,7 @@ function fieldLink(instruction: string): Link | null {
   rest.forEach(({ text, isSwitch }, i) => {
     const before = rest[i - 1];
     if (isSwitch) return;
-    if (!before?.isSwitch || !/^\\[lot]$/i.test(before.text)) target ??= text;
+    if (!before?.isSwitch || !/^\\[lot*]$/i.test(before.text)) target ??= text;
     else if (/^\\l$/i.test(before.text)) fragment = text;
   });
   return target === null ? null : linkTo(target, fragment);
@@ -72,29 +72,41 @@ export function collectLinks(p: Element, rels: ReadonlyMap<string, string>, link
   }
 }
 
-const plain = (address: string): string => {
-  const text = address.trim().replace(/^mailto:/i, "").replace(/\/$/, "");
-  try {
-    return decodeURIComponent(text).toLowerCase();
-  } catch {
-    return text.toLowerCase();
-  }
-};
+const MAIL = /^(?:mailto:)?[^\s@/]+@[^\s@/]+\.[^\s@/]+$/i;
 
-/** Whether the words of a link are an address, and not the one it leads to. */
-export function showsAnother(shown: string, target: string): boolean {
-  const address = trimUrl(shown.trim());
-  if (!/^(?:https?:\/\/|www\.)\S+$/i.test(address) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) return false;
-  const bare = (text: string): string => plain(text).replace(/^https?:\/\//, "");
-  return /^www\./i.test(address) ? bare(address) !== bare(target) : plain(address) !== plain(target);
+/** Whether the whole of a link's words is a web or mail address. */
+export const isAddress = (shown: string): boolean =>
+  /^(?:https?:\/\/|www\.)\S+$/i.test(trimUrl(shown.trim())) || MAIL.test(trimUrl(shown.trim()));
+
+/**
+ * An address in the form two are compared in: only what cannot lead elsewhere is folded,
+ * the case of the host, needless escapes and, by the house rule, a slash at the end.
+ */
+function comparable(address: string): string {
+  if (MAIL.test(address.split("?")[0]!)) return address.replace(/^mailto:/i, "").split("?")[0]!.toLowerCase();
+  if (!URL.canParse(address)) return address;
+  const { href } = new URL(address);
+  try {
+    return decodeURI(href).replace(/\/$/, "");
+  } catch {
+    return href.replace(/\/$/, "");
+  }
+}
+
+/** Whether a link's words are the very address it leads to, with or without the punctuation of the sentence. */
+export function isOwnAddress(shown: string, target: string): boolean {
+  const scheme = /^https?:\/\//i.exec(target)?.[0] ?? "https://";
+  return [shown.trim(), trimUrl(shown.trim())].some(
+    (text) => comparable(/^www\./i.test(text) ? scheme + text : text) === comparable(target),
+  );
 }
 
 /** The links of a paragraph that lead from a picture alone, which stays while its link goes. */
 export function pictureLinks(p: Element, links: ReadonlyMap<Element, Link>): LinkIssue[] {
   const runs = [...contentElements(p)].filter((element) => links.has(element));
-  const worded = new Set(runs.filter((run) => wText(run).trim()).map((run) => links.get(run)!.target));
+  const worded = new Set(runs.filter((run) => wText(run).trim()).map((run) => links.get(run)!));
   const holdsPicture = (run: Element): boolean =>
     ["drawing", "pict", "object"].some((name) => run.getElementsByTagNameNS(W, name).length);
-  const targets = new Set(runs.filter(holdsPicture).map((run) => links.get(run)!.target));
-  return [...targets].filter((target) => !worded.has(target)).map((target) => ({ kind: "dropped", shown: "圖片", target }));
+  const pictured = new Set(runs.filter(holdsPicture).map((run) => links.get(run)!));
+  return [...pictured].filter((link) => !worded.has(link)).map(({ target }) => ({ kind: "dropped", shown: "圖片", target }));
 }

@@ -108,18 +108,51 @@ describe("links", () => {
     expect(differs).toBe("正文：https://example.com/old → https://example.com/new");
   });
 
+  it("tells apart addresses that differ in more than form", async () => {
+    const pairs = [
+      ["https://example.com/Guide", "https://example.com/guide"],
+      ["https://example.com/a%2Fb", "https://example.com/a/b"],
+      ["https://example.com/search?q=done!", "https://example.com/search?q=done!"],
+      ["HTTPS://Example.com/x/", "https://example.com/x"],
+      ["https://example.com/書", "https://example.com/%E6%9B%B8"],
+      ["A@example.com", "mailto:a@example.com?subject=hi"],
+    ];
+    const { differs } = await paragraph(
+      pairs.map(([shown], i) => link(`r${i}`, run(shown!)) + run("、")).join(""),
+      Object.fromEntries(pairs.map(([, target], i) => [`r${i}`, target!])),
+    );
+    expect(differs?.split("\n").map((line) => line.split(" → ")[0])).toEqual([
+      "正文：https://example.com/Guide", "正文：https://example.com/a%2Fb",
+    ]);
+  });
+
+  it("checks each of the links side by side with one target, or one address split over them", async () => {
+    const targets = { a: "https://example.com/new" };
+    const side = await paragraph(link("a", run("https://example.com/old")) + link("a", run(" read more")), targets);
+    expect(side.differs).toBe("正文：https://example.com/old → https://example.com/new");
+    expect((await paragraph(link("a", run("https://exam")) + link("a", run("ple.com/new")), targets)).differs).toBeUndefined();
+  });
+
+  it("skips the argument of a field's format switch", async () => {
+    const { html, dropped } = await paragraph(
+      field('HYPERLINK \\l "_Toc2" \\* MERGEFORMAT', run("甲")) + field('HYPERLINK \\* MERGEFORMAT "https://example.com/"', run("乙")),
+    );
+    expect(html).toBe('<p>見甲<a href="https://example.com/">乙</a></p>');
+    expect(dropped).toBeUndefined();
+  });
+
   it("leaves links out of headings and says so, unless the words are the address", async () => {
     const { html, dropped } = await built(
       {
         paragraphs: [
-          { runs: "第一章", style: "Heading1", raw: link("a", run("附連結")) },
+          { runs: "第一章", style: "Heading1", raw: link("a", run("附 @連結")) },
           { runs: "", style: "Heading2", raw: link("a", run("https://example.com/a")) },
         ],
       },
       { a: "https://example.com/a" },
     );
-    expect(html).toBe("<h1>第一章附連結</h1>\n<h2>https://example.com/a</h2>");
-    expect(dropped).toBe("標題：附連結 → https://example.com/a");
+    expect(html).toBe("<h1>第一章附 @連結</h1>\n<h2>https://example.com/a</h2>");
+    expect(dropped).toBe("標題：附 @連結 → https://example.com/a");
   });
 
   it("makes no empty link, and none inside or around a note reference", async () => {
@@ -141,7 +174,7 @@ describe("links", () => {
     const png = new Uint8Array(await sharp({ create: { width: 9, height: 9, channels: 3, background: "#36c" } }).png().toBuffer());
     const drawing = '<w:r><w:drawing><a:blip r:embed="rIdImage1"/></w:drawing></w:r>';
     const { html, dropped } = await built(
-      { paragraphs: [{ runs: "第一章", style: "Heading1" }, { runs: "", raw: link("a", drawing) }, { runs: "文" }, { runs: "", image: { png } }] },
+      { paragraphs: [{ runs: "第一章", style: "Heading1" }, { runs: "", raw: link("a", drawing) + link("a", run("另一")) }, { runs: "文" }, { runs: "", image: { png } }] },
       { a: "https://example.com/" },
     );
     expect(html.match(/<img /g)).toHaveLength(2);

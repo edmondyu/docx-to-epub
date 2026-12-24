@@ -3,7 +3,7 @@ import { W, ancestor, isLineBreak, isOn, isOutsideContent, leafText, symChar, wA
 import { escapeHtml } from "../text/html.js";
 import { panguBoundary, panguSpace } from "../text/pangu.js";
 import type { FontClass, Link, RunContext } from "../types.js";
-import { showsAnother } from "./links.js";
+import { isAddress, isOwnAddress } from "./links.js";
 
 // Properties hold no text, only w:tab settings.
 const PROPERTIES = new Set(["pPr", "rPr"]);
@@ -134,17 +134,23 @@ function wrapEmphasis(html: string, rPr: Element | null, ctx: RunContext, isLink
 const healUnderline = (html: string): string =>
   html.replace(/<\/u>((?:<sup>.*?<\/sup>)+)<u>/gs, "$1").replaceAll("</u><u>", "");
 
-/** The words of a link as an <a>, or as they are when the link is left out, which is reported. */
-function linkHtml(html: string, shown: string, link: Link, ctx: RunContext): string {
-  if (!shown.trim()) return html;
+/**
+ * The words of a link as an <a>, or as they are when the link is left out, which is reported.
+ * `labels` are the words of each of Word's links joined here, which all have one target.
+ */
+function linkHtml(html: string, labels: string[], link: Link, ctx: RunContext): string {
+  const shown = labels.join("").trim();
+  if (!shown) return html;
   const { href, target } = link;
-  const differs = showsAnother(shown, target);
+  // Word may split one address over several links, so the parts count only when the whole is not it.
+  const isOwn = isOwnAddress(shown, target);
   if (href === null || ctx.plainLinks) {
     // Nothing is lost where the words are the address.
-    if (href === null || differs || !/^(?:https?:|www\.)|@/i.test(shown.trim())) ctx.linkIssues.push({ kind: "dropped", shown: shown.trim(), target });
+    if (href === null || !isOwn) ctx.linkIssues.push({ kind: "dropped", shown, target });
     return html;
   }
-  if (differs) ctx.linkIssues.push({ kind: "differs", shown: shown.trim(), target });
+  const others = isOwn ? [] : isAddress(shown) ? [shown] : labels.filter((label) => isAddress(label) && !isOwnAddress(label, target));
+  for (const other of others) ctx.linkIssues.push({ kind: "differs", shown: other.trim(), target });
   const [, before, words, after] = /^(\s*)(.*?)(\s*)$/s.exec(html)!;
   return `${before}<a href="${escapeHtml(href)}">${words}</a>${after}`;
 }
@@ -155,19 +161,21 @@ function inlineHtml(root: Element, ctx: RunContext, state: { prev: string }): st
   let html = "";
   // The link the markup in `html` belongs to, and its words as Word has them.
   let link: Link | undefined;
-  let shown = "";
+  let labels: string[] = [];
   const endLink = (): void => {
-    done += link ? linkHtml(html, shown, link, ctx) : html;
-    html = shown = "";
+    done += link ? linkHtml(html, labels, link, ctx) : html;
+    html = "";
+    labels = [];
     link = undefined;
   };
   for (const { node, rPr, run } of inlineContent(root)) {
     // A note reference is a link itself, which cannot stand in another.
     const own = run && node.localName !== "footnoteReference" ? ctx.links.get(run) : undefined;
     if (own?.target !== link?.target) endLink();
+    if (own && own !== link) labels.push("");
     link = own;
     const isLink = link !== undefined;
-    if (link) shown += leafText(node) ?? (node.localName === "ruby" ? paragraphText(wChild(node, "rubyBase") ?? node) : "");
+    if (link) labels[labels.length - 1] += leafText(node) ?? (node.localName === "ruby" ? paragraphText(wChild(node, "rubyBase") ?? node) : "");
     if (node.localName === "t") {
       let text = node.textContent ?? "";
       if (ctx.pangu) {
