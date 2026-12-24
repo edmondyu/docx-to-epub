@@ -2,7 +2,7 @@ import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { captureTables } from "../../src/tables/capture.js";
 import { makeDocx, type DocSpec } from "../helpers/make-docx.js";
-import { PAGE, line, makePdf, tableOn, together, type PageSpec } from "../helpers/make-pdf.js";
+import { PAGE, PAGE, line, makePdf, tableOn, together, type PageSpec } from "../helpers/make-pdf.js";
 
 const HEAD = ["地塊", "作物", "收成"];
 const ROWS = [HEAD, ["甲", "黃瓜", "三斤"], ["乙", "番茄", "四斤"], ["丙", "菠菜", "兩斤"]];
@@ -94,6 +94,72 @@ describe("captureTables", () => {
     for (const [inner, page, own, pdf] of [[plain, grid("8²"), "82", "8²"], [plain, raised(4), "82", "8²"], [up, grid("82"), "8²", "82"], [run("8²"), grid("82"), "8²", "82"], [down, raised(4), "8₂", "8²"], [plain, raised(-2), "82", "8₂"]] as const) {
       expect(await tableOf(inner, page)).toMatchObject({ problem: "differs", pictures: [], differences: [{ row: 2, word: own, pdf }] });
     }
+  });
+
+  it("takes only small or raised characters for a note's mark, and leaves their size aside", async () => {
+    const cell = (text: string, isNoted = false): string => `<w:tc><w:p><w:r><w:t>${text}</w:t></w:r>${isNoted ? '<w:r><w:footnoteReference w:id="2"/></w:r>' : ""}</w:p></w:tc>`;
+    const word = (first: string, second: string): DocSpec => ({ paragraphs: [{ raw: `<w:tbl><w:tr>${cell("地塊")}${cell("收成")}${cell("備註")}</w:tr><w:tr>${cell("甲")}${cell(first, true)}${cell(second)}</w:tr></w:tbl>` }] });
+    const page = (first: string, mark: string, second: string, size = 7): PageSpec => {
+      const own = tableOn([["地塊", "收成", "備註"], ["甲", first, second]], { at: [40, 100], widths: [170, 170, 170] });
+      const { x, y } = own.texts[4]!;
+      return { ...own, texts: own.texts.toSpliced(5, 0, ...(mark ? [{ x: x + first.length * 12, y: y - (size < 12 ? 5 : 0), text: mark, size }] : [])) };
+    };
+    const tableOf = async (doc: DocSpec, own: PageSpec) => (await capture(doc, [own])).tables[0]!;
+    for (const mark of ["1", "12", "iv", ""]) expect(await tableOf(word("4", "好"), page("4", mark, "好"))).toMatchObject({ problem: null, pictures: [{ alt: "地塊｜收成｜備註\n甲｜4｜好" }] });
+    expect((await tableOf(word("4", "好"), page("4", "1", "好"))).phoneSize).toBe((await tableOf(word("4", "好"), page("4", "", "好"))).phoneSize);
+    expect(await tableOf(word("黃瓜", "67"), page("黃瓜", "1", "67"))).toMatchObject({ problem: null, pictures: [{ alt: "地塊｜收成｜備註\n甲｜黃瓜｜67" }] });
+    for (const digits of ["5", "123"]) expect(await tableOf(word("4", "好"), page("4", digits, "好", 12))).toMatchObject({ problem: "differs", pictures: [] });
+    expect(await tableOf(word("黃瓜", "67"), page("黃瓜", "1", "68"))).toMatchObject({ problem: "differs", differences: [{ row: 2, word: "67", pdf: "68" }] });
+  });
+
+  it("keeps a table's pictures, and gives none where one may be left out", async () => {
+    const picture = "<w:p><w:r><w:drawing/></w:r></w:p>";
+    const cell = (inner: string): string => `<w:tc>${inner || "<w:p/>"}</w:tc>`;
+    const text = (own: string): string => `<w:p><w:r><w:t>${own}</w:t></w:r></w:p>`;
+    const word = (...rows: string[][]): DocSpec => ({ paragraphs: [{ raw: `<w:tbl>${rows.map((own) => `<w:tr>${own.map(cell).join("")}</w:tr>`).join("")}</w:tbl>` }] });
+    const page = (...boxes: [number, number, number, number][]): PageSpec => ({ ...tableOn([["甲地"], ["乙地"]], { at: [40, 100], widths: [100], rowHeight: 60, isRuled: false }), boxes: boxes.map((box) => ({ box, grey: 90 })) });
+    const tableOf = async (doc: DocSpec, own: PageSpec) => (await capture(doc, [own])).tables[0]!;
+    const beside = word([text("甲地"), picture], [text("乙地"), picture]);
+    const whole = await tableOf(beside, page([200, 105, 300, 155], [200, 165, 300, 215]));
+    expect(whole.problem).toBeNull();
+    // 46 to 300 across and 105 to 215 down, and what is kept around them.
+    expect(whole.pictures[0]!.width / whole.pictures[0]!.height).toBeCloseTo(262 / 126, 1);
+    const below = word([text("甲地")], [text("乙地")], [picture]);
+    expect((await tableOf(below, page([46, 230, 146, 280]))).problem).toBe("not-clean");
+    expect((await tableOf(below, page())).problem).toBe("not-clean");
+  });
+
+  it("draws no page larger than a browser can, however narrow the table", async () => {
+    const pdf = makePdf([tableOn([["甲", "三"], ["乙", "四"]], { at: [40, 100], widths: [30, 30] })]);
+    const { tables } = await captureTables(await makeDocx(docOf([["甲", "三"], ["乙", "四"]])), pdf);
+    expect(tables[0]!.problem).toBeNull();
+    for (const { scale } of pdf.drawn) expect(PAGE.width * PAGE.height * scale ** 2).toBeLessThan(16.1e6);
+    expect(tables[0]!.pictures[0]!.width).toBeGreaterThan(300);
+  });
+
+  it("tells tables of the same text apart by their rows and columns", async () => {
+    const words = ["甲", "乙", "丙", "丁", "戊", "己"];
+    const [two, three] = [[words.slice(0, 3), words.slice(3)], [words.slice(0, 2), words.slice(2, 4), words.slice(4)]];
+    const doc: DocSpec = { paragraphs: [{ table: two }, { runs: "中間的一段。" }, { table: three }] };
+    const page = together(tableOn(two, { at: [40, 100], widths: [90, 90, 90] }), line("中間的一段。", 200), tableOn(three, { at: [40, 260], widths: [90, 90] }));
+    const { tables } = await capture(doc, [page]);
+    expect(tables.map(({ problem }) => problem)).toEqual([null, null]);
+    expect(tables.map(({ pictures }) => pictures[0]!.alt.split("\n").length)).toEqual([2, 3]);
+  });
+
+  it("reads a table in alternate content once, and none that was removed", async () => {
+    const own = (first: string): string => `<w:tbl><w:tr><w:tc><w:p><w:r><w:t>${first}</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>三斤</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`;
+    const MC = 'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"';
+    const raw = `<mc:AlternateContent ${MC}><mc:Choice Requires="wps">${own("黃瓜")}</mc:Choice><mc:Fallback>${own("黃瓜")}</mc:Fallback></mc:AlternateContent>`;
+    const { tables } = await capture({ paragraphs: [{ raw }] }, [tableOn([["黃瓜", "三斤"]], { at: [40, 100], widths: [100, 100] })]);
+    expect(tables.map(({ problem }) => problem)).toEqual([null]);
+  });
+
+  it("shows the empty cells where the same text stands further along its row", async () => {
+    const rows = [["地塊", "月份", "斤數", "備註"], ["乙", "4", "56", "佳"], ["甲", "12", "", "好"]];
+    const moved = [...rows.slice(0, 2), ["甲", "", "12", "好"]];
+    const { tables } = await capture(docOf(rows), [tableOn(moved, { at: [40, 100], widths: [100, 100, 100, 100] })]);
+    expect(tables[0]).toMatchObject({ problem: "differs", differences: [{ row: 3, word: "甲｜12｜（空）｜好", pdf: "甲｜（空）｜12｜好" }] });
   });
 
   it("tells a circled number, a fraction and a unit from plain text, but not a wide digit", async () => {
@@ -199,7 +265,7 @@ describe("captureTables", () => {
 
   it("says when the text would come out small, and gives no picture where it is too small", async () => {
     const at = (size: number) => capture(docOf(ROWS), [pageOf(ROWS, { size })]);
-    expect((await at(7)).tables[0]).toMatchObject({ problem: null, isSmall: true, pictures: [{ width: 1600 }] });
+    expect((await at(7)).tables[0]).toMatchObject({ problem: null, pictures: [{ width: 1600 }] });
     expect((await at(5)).tables[0]).toMatchObject({ problem: "too-small", pictures: [] });
   });
 });

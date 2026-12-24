@@ -92,6 +92,36 @@ function linesIn(pdf: PdfRead, from: number, to: number): { chars: PdfChar[]; fr
   return lines;
 }
 
+const baseOf = ({ y1, size }: PdfChar): number => y1 - size * DESCENT;
+
+const NOTE_MARK = /[\d*†‡§a-z()[\]（）①-⑳]/iu;
+const NOTE_MARK_MAX = 6;
+
+/**
+ * How many characters from `p` are a note's mark, after the text it belongs to.
+ * It is smaller than that text or above its line, and close to it: a digit of the text's own size may be a wrong number.
+ */
+function noteMarkAt(pdf: PdfRead, p: number, before: PdfChar[], isFirst: boolean): number {
+  const { chars } = pdf;
+  const first = chars[p];
+  const last = before.at(-1);
+  if (!first || !last) return 0;
+  const size = Math.max(...before.map((char) => char.size));
+  const isClose = first.page === last.page && first.x0 - last.x1 > -size * 0.3 && first.x0 - last.x1 < size * 1.2 && first.y0 < last.y1 && first.y1 > last.y0;
+  if (!isFirst && !isClose) return 0;
+  const isOff = first.size < size * 0.85 || (!isFirst && baseOf(last) - baseOf(first) > size * 0.15);
+  if (!isOff) return 0;
+  let length = 0;
+  while (length < NOTE_MARK_MAX) {
+    const char = chars[p + length];
+    if (!char || !NOTE_MARK.test(char.c) || Math.abs(char.size - first.size) > 0.2) break;
+    const previous = chars[p + length - 1]!;
+    if (length && (!isOneLine(previous, char) || Math.abs(char.x0 - previous.x1) > first.size * 0.3)) break;
+    length += 1;
+  }
+  return length;
+}
+
 const wordsOf = (chars: PdfChar[]): string => chars.map(({ c }) => c).join("").replace(/\d+/g, "");
 
 /** Whether another page has the same line at the same height, page numbers aside, as a header or footer. */
@@ -207,11 +237,12 @@ function follow(pdf: PdfRead, cells: Cell[], start: number, headers: Header[]): 
       }
       if (unit === NOTE) {
         at.push(-1);
-        const mark = /^[[(（]?\d{1,4}[\])）]?/u.exec(text.slice(p, p + 6));
-        if (mark && own[i + 1] !== text[p]) {
-          extras.push({ kind: "note", from: p, to: p + mark[0].length });
-          p += mark[0].length;
-        }
+        const read = at.filter((one) => one >= 0).map((one) => chars[one]!);
+        // A mark before any text of its cell is held against the cell before.
+        const before = read.length ? read : (spans.at(-1)?.at ?? []).filter((one) => one >= 0).map((one) => chars[one]!);
+        const length = noteMarkAt(pdf, p, before, !read.length);
+        if (length) extras.push({ kind: "note", from: p, to: p + length });
+        p += length;
         continue;
       }
       // What stands at the head of a page may begin with the very character looked for.
@@ -242,6 +273,9 @@ export const boxOf = (pdf: PdfRead, at: number[]): Box =>
 const CELL_GAP_MIN = 0.15;
 /** How far apart two parts of a line stand in two cells, in points. */
 const CELLS_APART = 3;
+
+/** An empty cell, where a difference is only in which cells are. */
+const EMPTY = "（空）";
 
 /** A row whose text stands in other cells of the PDF, with the same characters in all; null where there is none. */
 function misplacedRow(pdf: PdfRead, spans: CellSpan[]): Difference | null {
@@ -275,13 +309,22 @@ function misplacedRow(pdf: PdfRead, spans: CellSpan[]): Difference | null {
     const [last, char] = [pdf.chars[line[n - 1] ?? i]!, pdf.chars[i]!];
     return (n && (!isOneLine(last, char) || char.x0 - last.x1 > CELLS_APART) ? "｜" : "") + char.c;
   });
-  return { row: row + 1, word: own.map(({ at, cell }) => (at.length ? clean(cell.raw).replaceAll(NUMBER, "").replaceAll(NOTE, "") : "")).join("｜"), pdf: text.join("").slice(0, SHOWN_MAX) };
+  const texts = own.map(({ cell }) => withoutMarks(clean(cell.raw)));
+  const difference = { row: row + 1, word: texts.join("｜"), pdf: text.join("").slice(0, SHOWN_MAX) };
+  if (difference.word !== difference.pdf) return difference;
+  // The same cells further along the row: only the empty ones show it.
+  const columns = [...columnsOf(pdf, cells.filter(({ cell }) => cell.row !== row))].sort(([a], [b]) => a - b);
+  const shown = (textAt: (col: number, box: [number, number]) => string): string => columns.map(([col, box]) => textAt(col, box) || EMPTY).join("｜");
+  const moved = own.map(({ at }, i) => ({ text: texts[i]!, box: boxOf(pdf, at.filter((one) => one >= 0)) }));
+  return {
+    row: row + 1,
+    word: shown((col) => own.map(({ cell }, i) => (cell.col === col ? texts[i] : "")).join("")),
+    pdf: shown((_, [left, right]) => moved.filter(({ box }) => box[0] < right && box[2] > left).map((one) => one.text).join("")),
+  };
 }
 
-const baseOf = ({ y1, size }: PdfChar): number => y1 - size * DESCENT;
-
 /** Which way a character of a cell stands off its line, undefined where the cell has no text on the line to tell by. */
-function raisedIn(cell: PdfChar[], char: PdfChar): Raise | null | undefined {
+export function raisedIn(cell: PdfChar[], char: PdfChar): Raise | null | undefined {
   if (char.raised) return char.raised;
   const size = Math.max(...cell.map((one) => one.size));
   if (char.size > size * 0.9) return null;
@@ -434,6 +477,7 @@ function differencesOf(pdf: PdfRead, cells: Cell[], headerRows: number, from: nu
     else if (between) flush(between, cell.row);
     p = q + text.length;
     placed.push({ cell, at: Array.from({ length: text.length }, (_, j) => q + j) });
+    if (own.endsWith(NOTE)) p += noteMarkAt(pdf, p, pdf.chars.slice(q, p), false);
   });
   if (waiting.length) flush(pdf.text.slice(p, p + waiting.reduce((sum, { text }) => sum + text.length, 0)), waiting[0]!.row);
   // The same words, but not laid out as a table.
@@ -444,7 +488,7 @@ function differencesOf(pdf: PdfRead, cells: Cell[], headerRows: number, from: nu
 export function locateTables(pdf: PdfRead, tables: WordTable[]): Location[] {
   const read = tables.map((table) => {
     const cells = table.cells.map((cell) => ({ cell, text: unitsIn(pdf, cell.raw) })).filter(({ text }) => text);
-    return { table, cells, key: cells.map(({ text }) => text).join("\n"), ...(cells.length ? hitsOf(pdf, cells, table.headerRows) : { hits: [], misplaced: null }) };
+    return { table, cells, key: cells.map(({ cell: { row, col, rows, cols }, text }) => [row, col, rows, cols, text].join("\t")).join("\n"), ...(cells.length ? hitsOf(pdf, cells, table.headerRows) : { hits: [], misplaced: null }) };
   });
   const found = read.map(({ table, cells, key, hits }): Location | null => {
     if (!cells.length) return { table, problem: "no-text" };

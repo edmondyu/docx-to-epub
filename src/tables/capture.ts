@@ -1,4 +1,4 @@
-import { cropTable, drawGroup, groupParts, phoneSize, type TablePart } from "./crop.js";
+import { cropTable, drawGroup, groupParts, phoneSize, scaleWithin, type TablePart } from "./crop.js";
 import { locateTables, missingParagraphs, type Difference, type TableHit } from "./locate.js";
 import { readPdf, type PdfRead, type PdfSource, type Raster } from "./pdf.js";
 import { encodePng } from "./png.js";
@@ -131,8 +131,10 @@ export async function captureTables(docx: Uint8Array | ArrayBuffer, source: PdfS
   const ink = async (page: number): Promise<Raster & { scale: number }> => {
     if (last?.page !== page) {
       // Named one by one, as a browser's ImageData has none of its own to spread.
-      const { data, width, height } = await source.render(page, INK_SCALE);
-      last = { page, ink: { data, width, height, scale: INK_SCALE } };
+      const size = pdf.pages[page - 1]!;
+      const scale = scaleWithin(INK_SCALE, size.width * size.height);
+      const { data, width, height } = await source.render(page, scale);
+      last = { page, ink: { data, width, height, scale } };
     }
     return last.ink;
   };
@@ -162,7 +164,7 @@ export async function captureTables(docx: Uint8Array | ArrayBuffer, source: PdfS
       continue;
     }
     const { hit } = location;
-    const parts = await cropTable(pdf, hit, table.headerRows, ink);
+    const parts = await cropTable(pdf, hit, table, ink);
     const groups = groupParts(parts);
     found.pages = parts.map(({ page }) => page);
     found.phoneSize = Math.min(...groups.map(phoneSize));

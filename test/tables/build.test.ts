@@ -134,7 +134,9 @@ describe("a table in a book", () => {
     const noted = `<w:tc><w:p><w:r><w:t>黃瓜</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p></w:tc>`;
     const spec = around(table(row(cell("甲"), noted), row(cell("乙"), cell("番茄"))));
     spec.paragraphs.push({ runs: "另有一註。", footnotes: [{ afterRun: 0, text: "本地品種。" }] });
-    const page = tableOn([["甲", "黃瓜1"], ["乙", "番茄"]], { at: [40, 100], widths: [160, 160] });
+    const page = tableOn([["甲", "黃瓜"], ["乙", "番茄"]], { at: [40, 100], widths: [160, 160] });
+    const { x, y } = page.texts[1]!;
+    page.texts.splice(2, 0, { x: x + 24, y: y - 5, text: "1", size: 7 });
     const { html, codes, conservation } = await make(spec, {}, [page]);
     expect(codes).toContain("table-notes");
     expect(conservation.ok).toBe(true);

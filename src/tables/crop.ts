@@ -1,20 +1,23 @@
-import { boxOf, type Box, type TableHit } from "./locate.js";
+import { boxOf, raisedIn, type Box, type TableHit } from "./locate.js";
 import { DESCENT, type PdfRead, type Raster } from "./pdf.js";
+import type { WordTable } from "./word.js";
 
 /** The part of a table on one page, in points from the page's top left. */
 export interface TablePart {
   page: number;
+  /** The whole page, in square points. */
+  pageArea: number;
   /** What is cut out. */
   crop: Box;
   /** The table itself, its lines included. */
   tight: Box;
-  /** The size of the smallest text. */
+  /** The size of the smallest text, notes' marks and raised or lowered characters aside. */
   size: number;
   /** Where the header row the PDF repeats ends and the rows after it begin; null when it repeats none. */
   afterHeader: [number, number] | null;
   isHeaderOnly: boolean;
-  /** Other text within the cut, or ink cut through; empty when the cut is clean. */
-  faults: ("other-text" | "cut-ink")[];
+  /** Other text within the cut, ink cut through, or a picture that may be the table's left out; empty when the cut is clean. */
+  faults: ("other-text" | "cut-ink" | "picture-out")[];
 }
 
 /** Lines count as the table's this far from its text. */
@@ -26,6 +29,13 @@ const PAD_SIDE = 4;
 const PAD_BLOCK = 8;
 /** Lighter than this is paper. */
 const PAPER = 250;
+
+/** A patch of ink larger than this both ways, in points, may be a picture. */
+const PICTURE_MIN = 5;
+
+/** As many pixels as a page may be drawn at, within what browsers on phones allow a canvas. */
+const PIXELS_MAX = 16_000_000;
+export const scaleWithin = (scale: number, area: number): number => Math.min(scale, Math.sqrt(PIXELS_MAX / area));
 
 const range = (from: number, to: number): number[] => Array.from({ length: to - from }, (_, i) => from + i);
 
@@ -71,17 +81,27 @@ function patchesOf(isInk: (x: number, y: number) => boolean, width: number, top:
 export async function cropTable(
   pdf: PdfRead,
   hit: TableHit,
-  headerRows: number,
+  { headerRows, pictures }: Pick<WordTable, "headerRows" | "pictures">,
   ink: (page: number) => Promise<Raster & { scale: number }>,
 ): Promise<TablePart[]> {
   const cellChars = hit.spans.flatMap(({ at }) => at.filter((i) => i >= 0));
   const own = new Set([...cellChars, ...hit.extras.flatMap(({ from, to }) => range(from, to))]);
   const pageOf = (i: number): number => pdf.chars[i]!.page;
+  const onLine = hit.spans.flatMap(({ at }) => {
+    const here = at.filter((i) => i >= 0);
+    const chars = here.map((i) => pdf.chars[i]!);
+    return here.filter((_, i) => !raisedIn(chars, chars[i]!));
+  });
+  const sizes = onLine.map((i) => pdf.chars[i]!.size);
+  // A repeated header has sizes its own cells have, so that a mark in it is known by its size.
+  const isRead = (size: number): boolean => sizes.some((one) => Math.abs(one - size) < 0.1);
+  const readable = new Set([...onLine, ...hit.extras.filter(({ kind }) => kind !== "note").flatMap(({ kind, from, to }) => range(from, to).filter((i) => kind === "number" || isRead(pdf.chars[i]!.size)))]);
   const parts: TablePart[] = [];
-  for (const page of [...new Set([...own].map(pageOf))].sort((a, b) => a - b)) {
+  const pagesOn = [...new Set([...own].map(pageOf))].sort((a, b) => a - b);
+  for (const page of pagesOn) {
     const here = [...own].filter((i) => pageOf(i) === page);
     const text = boxOf(pdf, here);
-    const { start, end, height } = pdf.pages[page - 1]!;
+    const { start, end, width, height } = pdf.pages[page - 1]!;
     const others = range(start, end).filter((i) => !own.has(i)).map((i) => pdf.chars[i]!);
     const ceiling = Math.max(0, ...others.filter(({ y1 }) => y1 <= text[1] + 3).map(({ y1, size }) => y1 - size * DESCENT));
     const floor = Math.min(height, ...others.filter(({ y0 }) => y0 >= text[3] - 3).map(({ y0, size }) => y0 + size * 0.04));
@@ -95,6 +115,7 @@ export async function cropTable(
     };
     const patches = patchesOf(isInk, W, top, bottom);
     let table = text.map((value) => value * scale) as Box;
+    const isLarge = ({ box: [x0, y0, x1, y1] }: Patch): boolean => Math.min(x1 - x0, y1 - y0) > PICTURE_MIN * scale;
     const wide = (text[2] - text[0]) * scale * 0.5;
     for (let grew = true; grew; ) {
       grew = false;
@@ -103,7 +124,8 @@ export async function cropTable(
         const [x0, y0, x1, y1] = patch.box;
         const overlaps = y0 < table[3] && y1 > table[1] && x0 < table[2] && x1 > table[0];
         const isLineNear = x0 < table[2] && x1 > table[0] && x1 - x0 >= wide && y1 - y0 <= LINE_MAX * scale && y0 - table[3] <= REACH * scale && table[1] - y1 <= REACH * scale;
-        if (!overlaps && !isLineNear) continue;
+        const isPictureBeside = pictures.isAny && isLarge(patch) && y0 < table[3] && y1 > table[1];
+        if (!overlaps && !isLineNear && !isPictureBeside) continue;
         patch.isTable = true;
         grew = true;
         table = [Math.min(table[0], x0), Math.min(table[1], y0), Math.max(table[2], x1), Math.max(table[3], y1)];
@@ -135,6 +157,12 @@ export async function cropTable(
       return x > crop[0] && x < crop[2] && y > crop[1] && y < crop[3];
     };
     if (others.some(isWithin)) faults.push("other-text");
+    // A picture in a row without text shows only as ink above or below; one that is on another page shows not at all.
+    const isPictureOut =
+      (pictures.isAny && patches.some((patch) => !patch.isTable && isLarge(patch))) ||
+      (pictures.isFirstRow && page === pagesOn[0] && text[1] * scale - table[1] < REACH * scale) ||
+      (pictures.isLastRow && page === pagesOn.at(-1) && table[3] - text[3] * scale < REACH * scale);
+    if (isPictureOut) faults.push("picture-out");
     const [cx0, cy0, cx1, cy1] = crop.map((value) => Math.round(value * scale)) as Box;
     const isCutAcross = (y: number): boolean => y > 0 && y < H && range(cx0, cx1).some((x) => isInk(x, y - 1) && isInk(x, y));
     const isCutDown = (x: number): boolean => x > 0 && x < W && range(cy0, cy1).some((y) => isInk(x - 1, y) && isInk(x, y));
@@ -144,9 +172,10 @@ export async function cropTable(
     const cellsHere = cellChars.filter((i) => pageOf(i) === page);
     parts.push({
       page,
+      pageArea: width * height,
       crop,
       tight: table.map((value) => value / scale) as Box,
-      size: Math.min(...here.map((i) => pdf.chars[i]!.size)),
+      size: Math.min(...(here.some((i) => readable.has(i)) ? here.filter((i) => readable.has(i)) : here).map((i) => pdf.chars[i]!.size)),
       afterHeader: header ? [boxOf(pdf, range(header.from, header.to))[3], boxOf(pdf, cellsHere)[1]] : null,
       isHeaderOnly: hit.spans.every(({ cell, at }) => cell.row < headerRows || !at.some((i) => i >= 0 && pageOf(i) === page)),
       faults,
@@ -200,8 +229,11 @@ const SOFT = 64;
 
 /** One picture of a group's parts, drawn anew from the PDF at the size wanted, with one line where two meet. */
 export async function drawGroup(group: TablePart[], render: (page: number, scale: number) => Promise<Raster>): Promise<Raster> {
-  const width = phoneSize(group) >= SMALL_TEXT ? WIDTH : WIDTH_SMALL_TEXT;
-  const scale = width / Math.max(...group.map(widthOf));
+  const widest = Math.max(...group.map(widthOf));
+  const wanted = (phoneSize(group) >= SMALL_TEXT ? WIDTH : WIDTH_SMALL_TEXT) / widest;
+  // The whole page is drawn for a table that may be a small part of it.
+  const scale = Math.min(...group.map(({ pageArea }) => scaleWithin(wanted, pageArea)));
+  const width = Math.round(widest * scale);
   const slices: { image: Raster; x: number; y: number; width: number; height: number; endsInLine: boolean }[] = [];
   for (const [i, part] of group.entries()) {
     const image = await render(part.page, scale);

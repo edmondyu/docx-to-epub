@@ -3,7 +3,7 @@ import { bodyParagraphs, outerTables, prepareParts } from "../docx/body.js";
 import { openDocx } from "../docx/package.js";
 import { paraNumbering } from "../docx/numbering.js";
 import { StyleResolver } from "../docx/styles.js";
-import { REMOVED_REVISIONS, W, childElements, isOn, isUnreadBranch, isW, paraStyleId, symChar, wAttr, wChild, wChildren } from "../docx/xml.js";
+import { REMOVED_REVISIONS, W, childElements, contentElements, isOn, isUnreadBranch, isW, paraStyleId, symChar, wAttr, wChild, wChildren } from "../docx/xml.js";
 
 /** Stands in a cell's text where Word shows a note's number, which the PDF has as text. */
 export const NOTE = "\u0001";
@@ -67,6 +67,8 @@ export interface WordTable {
   /** The `ParaInfo.index` of all its paragraphs. */
   paragraphs: number[];
   cells: WordCell[];
+  /** Whether it holds pictures, and whether its first or last row has nothing else. */
+  pictures: { isAny: boolean; isFirstRow: boolean; isLastRow: boolean };
   /** How many rows at the top Word repeats on each page, at least one. */
   headerRows: number;
 }
@@ -92,7 +94,7 @@ function rawText(element: Element, pStyle: string, styles: StyleResolver): strin
   let text = "";
   for (const child of childElements(element)) {
     if (child.namespaceURI === W && REMOVED_REVISIONS.has(child.localName!)) continue;
-    if (isUnreadBranch(child) || isW(child, "tbl") || isW(child, "pPr") || isW(child, "rPr") || isW(child, "instrText")) continue;
+    if (isUnreadBranch(child) || isW(child, "tbl") || isW(child, "pPr") || isW(child, "rPr") || isW(child, "rt") || isW(child, "instrText")) continue;
     if (isW(child, "t")) text += child.textContent ?? "";
     else if (isW(child, "sym")) text += symChar(child) ?? "";
     else if (isW(child, "noBreakHyphen")) text += "-";
@@ -143,6 +145,15 @@ function countHeaderRows(table: Element): number {
   return Math.max(at < 0 ? rows.length : at, 1);
 }
 
+const PICTURES = new Set(["drawing", "pict", "object"]);
+const hasPicture = (element: Element): boolean => [...contentElements(element)].some((one) => one.namespaceURI === W && PICTURES.has(one.localName!));
+
+function picturesIn(table: Element, cells: WordCell[]): WordTable["pictures"] {
+  const rows = wChildren(table, "tr");
+  const isOnlyPictures = (at: number): boolean => hasPicture(rows[at]!) && !cells.some(({ row, raw }) => row === at && clean(raw));
+  return { isAny: hasPicture(table), isFirstRow: isOnlyPictures(0), isLastRow: isOnlyPictures(rows.length - 1) };
+}
+
 const holds = (table: Element, p: Element): boolean => {
   for (let node = p.parentNode; node; node = node.parentNode) if (node === table) return true;
   return false;
@@ -157,12 +168,16 @@ export async function readTables(docx: Uint8Array | ArrayBuffer): Promise<WordTa
   const tables = outerTables(body);
   const owner = paragraphs.map((p) => tables.find((table) => holds(table, p)));
   return {
-    tables: tables.map((table, i) => ({
-      number: i + 1,
-      paragraphs: owner.flatMap((one, index) => (one === table ? [index] : [])),
-      cells: readCells(table, styles),
-      headerRows: countHeaderRows(table),
-    })),
+    tables: tables.map((table, i) => {
+      const cells = readCells(table, styles);
+      return {
+        number: i + 1,
+        paragraphs: owner.flatMap((one, index) => (one === table ? [index] : [])),
+        cells,
+        pictures: picturesIn(table, cells),
+        headerRows: countHeaderRows(table),
+      };
+    }),
     body: paragraphs.filter((_, i) => !owner[i]).map((p) => paragraphRaw(p, styles)),
   };
 }
