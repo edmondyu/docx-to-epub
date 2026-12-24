@@ -3,7 +3,7 @@ import { bodyParagraphs, prepareParts } from "../docx/body.js";
 import { frameOf, type Frame } from "../docx/frames.js";
 import { listFormats, type ListLevel } from "../docx/numbering.js";
 import { StyleResolver, styleHeadingKind, type HeadingKind } from "../docx/styles.js";
-import { A, VML, ancestor, contentElements, isNs, isPageBreak, isW, paraStyleId, wAttr } from "../docx/xml.js";
+import { A, VML, ancestor, contentElements, isLineBreak, isNs, isPageBreak, isW, paraStyleId, wAttr } from "../docx/xml.js";
 import { chapterFile } from "../epub/chapter.js";
 import { panguSpace } from "../text/pangu.js";
 import { escapeHtml } from "../text/html.js";
@@ -226,7 +226,8 @@ function longFrames(elements: Element[], frames: (Frame | null)[]): Set<string> 
     const frame = frames[index];
     if (!frame) return;
     const hasPicture = [...contentElements(p)].some((element) => isNs(element, A, "blip") || isNs(element, VML, "imagedata"));
-    const own = hasPicture ? Infinity : Math.ceil(paragraphText(p).trim().length / BOX_LINE_CHARS);
+    const breaks = [...contentElements(p)].filter(isLineBreak).length;
+    const own = hasPicture ? Infinity : Math.max(breaks + 1, Math.ceil(paragraphText(p).trim().length / BOX_LINE_CHARS) + breaks / 2);
     lines.set(frame.id, (lines.get(frame.id) ?? 0) + own);
   });
   return new Set([...lines].filter(([, count]) => count > SHORT_BOX_LINES).map(([id]) => id));
@@ -583,7 +584,11 @@ class ChapterBuilder {
 
   /** Moves into the box of a paragraph's frame, or out of the last one; `holding` is null for an empty paragraph. */
   private enterFrame(holding: Frame | null, frame: Frame | null, longFrames: Set<string>): void {
-    if (this.frame !== null && this.frame !== frame?.id) this.closeBlock();
+    if (this.frame !== null && this.frame !== frame?.id) {
+      // A block opened by a marker inside the frame lasts until its closing marker.
+      if (this.wrapper.openedByMarker) this.frame = null;
+      else this.closeBlock();
+    }
     // A block the author marked goes on through a frame.
     if (!holding || this.wrapper.current !== null && (this.frame !== null || this.wrapper.openedByMarker)) return;
     // A shaded box right before the frame is one of its own.
