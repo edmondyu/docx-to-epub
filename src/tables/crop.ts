@@ -13,6 +13,8 @@ export interface TablePart {
   tight: Box;
   /** The size of the smallest text, notes' marks and raised or lowered characters aside. */
   size: number;
+  /** How many of the header's rows it has of its own, and how many it repeats. */
+  headerRows: { own: number; repeated: number };
   /** Where the header row the PDF repeats ends and the rows after it begin; null when it repeats none. */
   afterHeader: [number, number] | null;
   isHeaderOnly: boolean;
@@ -219,6 +221,7 @@ export async function cropTable(
       tight: table.map((value) => value / scale) as Box,
       size: Math.min(...(here.some((i) => readable.has(i)) ? here.filter((i) => readable.has(i)) : here).map((i) => pdf.chars[i]!.size)),
       afterHeader: header ? [boxOf(pdf, range(header.from, header.to))[3], boxOf(pdf, cellsHere)[1]] : null,
+      headerRows: { own: Math.max(0, ...hit.spans.filter(({ cell, at }) => cell.row < headerRows && at.some((i) => i >= 0 && pageOf(i) === page)).map(({ cell }) => cell.row + 1)), repeated: header?.rows ?? 0 },
       isHeaderOnly: hit.spans.every(({ cell, at }) => cell.row < headerRows || !at.some((i) => i >= 0 && pageOf(i) === page)),
       faults,
     });
@@ -241,7 +244,7 @@ const SAME_WIDTH = 1;
 
 /**
  * The parts that go into one picture each. A part goes on the one before where they are as wide and not too tall together;
- * one with only the header always goes with the next, or is left out where the next repeats it.
+ * one with only the header always goes with the next, or is left out where the next repeats all of it.
  */
 export function groupParts(parts: TablePart[]): TablePart[][] {
   const heightOf = (part: TablePart, isJoined: boolean): number =>
@@ -250,7 +253,7 @@ export function groupParts(parts: TablePart[]): TablePart[][] {
   for (const part of parts) {
     const group = groups.at(-1);
     const isHeaderOnly = group?.every((one) => one.isHeaderOnly) ?? false;
-    if (group && isHeaderOnly && part.afterHeader) {
+    if (group && isHeaderOnly && part.afterHeader && group.every(({ headerRows }) => headerRows.own <= part.headerRows.repeated)) {
       groups[groups.length - 1] = [part];
       continue;
     }

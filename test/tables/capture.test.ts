@@ -376,17 +376,21 @@ describe("a table over two pages", () => {
     const none = line("8", 540, 200);
     const added = (y: number): PageSpec => tableOn([["丁", "通菜", "一斤"]], { ...AT, at: [40, y], isRuled: false });
     const problemOf = async (...args: Parameters<typeof pages>) => (await capture(spec, pages(...args))).tables[0]!;
-    expect(await problemOf(none, line("園地記事", 40))).toMatchObject({ problem: null });
+    expect(await problemOf(none, line("園地記事", 40), true)).toMatchObject({ problem: null });
+    expect(await problemOf(none, line("園地記事", 40))).toMatchObject({ problem: "differs" });
     expect(await problemOf({ texts: [{ x: 40, y: 500, text: "1本地品種。", size: 9 }] }, none)).toMatchObject({ problem: null });
     expect(await problemOf(none, added(30), true)).toMatchObject({ problem: null });
     expect(await problemOf(none, added(76))).toMatchObject({ problem: "differs", pictures: [], differences: [{ word: "", pdf: "丁通菜一斤" }] });
     expect(await problemOf(added(476), none)).toMatchObject({ problem: "differs", pictures: [], differences: [{ word: "", pdf: "丁通菜一斤" }] });
     expect(await problemOf(none, line("丁", 92, 46))).toMatchObject({ problem: "differs", pictures: [] });
-    // Numbers in two columns are a row's, though a page's own number has no words either.
-    const numbers = (y: number): PageSpec => tableOn([["", "9", "8"]], { ...AT, at: [40, y], isRuled: false });
-    expect(await problemOf(none, numbers(76))).toMatchObject({ problem: "differs", pictures: [], differences: [{ word: "", pdf: "98" }] });
-    expect(await problemOf(numbers(476), none)).toMatchObject({ problem: "differs", pictures: [] });
-    expect(await problemOf(line("12 / 34", 540, 150), none)).toMatchObject({ problem: null });
+    // Whatever the numbers look like, only a page's own is left out.
+    const extra = (cells: string[], y: number): PageSpec => tableOn([cells], { ...AT, at: [40, y], isRuled: false });
+    for (const amount of ["8", "4,300", "3.5", "50%", "$30", "12/24", "-5", "–"]) {
+      expect(await problemOf(none, extra(["", "61", amount], 76))).toMatchObject({ problem: "differs", pictures: [], differences: [{ word: "", pdf: `61${amount}` }] });
+      expect(await problemOf(extra(["", "61", amount], 476), none)).toMatchObject({ problem: "differs", pictures: [] });
+    }
+    for (const one of [["", "", "8"], ["", "3.5", ""], ["丁", "", ""]]) expect(await problemOf(none, extra(one, 76))).toMatchObject({ problem: "differs", pictures: [] });
+    for (const number of ["– 3 –", "12 / 34", "第 3 頁", "iv"]) expect(await problemOf(line(number, 540, 150), none)).toMatchObject({ problem: null });
   });
 
   it("never takes two rare characters for one, however many the PDF has", async () => {
@@ -404,6 +408,40 @@ describe("a table over two pages", () => {
     expect(pictures).toHaveLength(1);
     expect(pictures[0]!.height / pictures[0]!.width).toBeGreaterThan(1.33);
     expect(await linesIn(pictures[0]!.data)).toBe(20);
+  });
+
+  it("gives no picture where a table without lines has a row more than the manuscript at either end", async () => {
+    const own = [HEAD, ...rows(1, 4)];
+    const problemOf = async (inPdf: string[][], ...after: string[]) => {
+      const table = tableOn(inPdf, { ...AT, isRuled: false });
+      const tail = after.map((text, i) => line(text, table.bottom + 14 + i * 20));
+      return (await capture(docOf(own, "春天的園地。", after[0] ?? "以上是記錄。"), [together(line("春天的園地。", 60), table, ...tail)])).tables[0]!;
+    };
+    expect(await problemOf(own, "以上是記錄。")).toMatchObject({ problem: null });
+    expect(await problemOf([...own, ["丁", "通菜", "一斤"]], "以上是記錄。")).toMatchObject({ problem: "differs", pictures: [], differences: [{ row: 5, word: "", pdf: "丁通菜一斤" }] });
+    expect(await problemOf([...own, ["", "61", "4,300"]], "以上是記錄。")).toMatchObject({ problem: "differs", pictures: [] });
+    expect(await problemOf([["甲", "乙", "丙"], ...own], "以上是記錄。")).toMatchObject({ problem: "differs", pictures: [] });
+    // The manuscript's own line, though set in the table's columns.
+    const signed = tableOn([["記錄", "春日", "園丁"]], { ...AT, at: [40, 100 + own.length * 24], isRuled: false });
+    const page = together(line("春天的園地。", 60), tableOn(own, { ...AT, at: [40, 100], isRuled: false }), signed);
+    expect((await capture(docOf(own, "春天的園地。", "記錄　春日　園丁"), [page])).tables[0]).toMatchObject({ problem: null });
+    // On the page after, too.
+    const [first, second] = split(own, [["丁", "通菜", "一斤"]]);
+    expect((await capture(docOf(own), [first!, second!])).tables[0]).toMatchObject({ problem: "differs", differences: [{ pdf: "丁通菜一斤" }] });
+  });
+
+  it("keeps a header alone at a page's foot where the next page repeats only some of its rows", async () => {
+    const cells = (own: string[]): string => own.map((text) => `<w:tc><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`).join("");
+    const heads = [HEAD, ["編號", "名稱", "斤兩"]];
+    const spec: DocSpec = {
+      paragraphs: [{ runs: "春天的園地。" }, { raw: `<w:tbl>${heads.map((row) => `<w:tr><w:trPr><w:tblHeader/></w:trPr>${cells(row)}</w:tr>`).join("")}${rows(1, 5).map((row) => `<w:tr>${cells(row)}</w:tr>`).join("")}</w:tbl>` }, { runs: "以上是記錄。" }],
+    };
+    const some = (await capture(spec, split(heads, [HEAD, ...rows(1, 5)]))).tables[0]!;
+    expect(some).toMatchObject({ problem: null });
+    expect(some.pictures).toHaveLength(1);
+    expect(await linesIn(some.pictures[0]!.data)).toBe(7);
+    const all = (await capture(spec, split(heads, [...heads, ...rows(1, 5)]))).tables[0]!;
+    expect(await linesIn(all.pictures[0]!.data)).toBe(7);
   });
 
   it("leaves out a header alone where the next page repeats it", async () => {

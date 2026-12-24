@@ -77,7 +77,9 @@ export function planRows(table: Element, styles: StyleResolver, labels: Map<Elem
   const names = hasNames ? header.map((cell) => cell.map(({ p, label }) => label + paragraphText(p).replace(/\s+/g, " ").trim()).join(" ")) : null;
   // The names of three columns are shown row by row, so that one never shown, or with a note, would lose something.
   const isNoteLost = header.flat().some(({ p }) => hasNote(p));
-  if (columns === 3 && (isNoteLost || names?.some((name, col) => name && rows.every((row) => !row[col]!.length)))) return "header";
+  // They are said again as plain text, which has no raised or lowered characters.
+  const isRaised = header.flat().some(({ p }) => [...inlineContent(p)].some(({ node, rPr }) => leafText(node)?.trim() && /^su/.test(styles.runValue(rPr, paraStyleId(p), "vertAlign") ?? "")));
+  if (columns === 3 && (isNoteLost || isRaised || names?.some((name, col) => name && rows.every((row) => !row[col]!.length)))) return "header";
   return { names, header, rows, columns };
 }
 

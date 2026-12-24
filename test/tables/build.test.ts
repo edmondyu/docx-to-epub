@@ -189,6 +189,8 @@ describe("a table as lines of text", () => {
     const problem = async (raw: { raw: string }, numbering?: DocSpec["numbering"]) => (await make({ ...around(raw), numbering }, { tablesAsRows: [2] })).tables[0]!;
     const two = row(cell("甲"), cell("黃瓜"));
     expect((await problem(table(two, row(cell("乙", "", '<w:gridSpan w:val="2"/>'))))).rowsProblem).toBe("merged-cells");
+    const area = `<w:tc><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>面積m</w:t></w:r><w:r><w:rPr><w:b/><w:vertAlign w:val="superscript"/></w:rPr><w:t>2</w:t></w:r></w:p></w:tc>`;
+    expect((await problem(table(row(bold("甲"), area, bold("丙")), row(cell("甲"), cell("乙"), cell("丙"))))).rowsProblem).toBe("header");
     const shifted = `<w:tr><w:trPr><w:gridBefore w:val="1"/></w:trPr>${cell("乙")}${cell("番茄")}</w:tr>`;
     expect((await problem(table(two, shifted))).rowsProblem).toBe("merged-cells");
     expect((await problem(table(row(cell("甲"), cell("乙"), cell("丙"), cell("丁")), row(cell("甲"), cell("乙"), cell("丙"), cell("丁"))))).rowsProblem).toBe("columns");
