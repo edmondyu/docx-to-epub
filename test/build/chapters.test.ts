@@ -555,6 +555,28 @@ describe("buildChapters blocks", () => {
   });
 });
 
+describe("buildChapters without Heading 1", () => {
+  const spec = [
+    { runs: "渡口", style: "Heading2" },
+    { runs: "內文" },
+    { runs: "", style: "Heading2" },
+    { runs: "燈塔", style: "Heading2" },
+    { runs: "內文" },
+  ];
+
+  it("says the chapters are Heading 2 rather than that there are none", async () => {
+    const codes = (await chapters(spec)).review.map((item) => item.code);
+    expect(codes).toContain("only-second-level-headings");
+    expect(codes).not.toContain("no-headings");
+  });
+
+  it("splits at Heading 2 when asked, skipping a blank one", async () => {
+    const result = await chapters(spec, { splitLevel: 2, navLevel: 2 });
+    expect(result.chapters.filter((chapter) => chapter.nav).map((chapter) => chapter.title)).toEqual(["渡口", "燈塔"]);
+    expect(result.review.map((item) => item.code)).not.toContain("only-second-level-headings");
+  });
+});
+
 describe("buildChapters review list", () => {
   it("reports a numbered list that Word continues after other paragraphs", async () => {
     const result = await chapters({

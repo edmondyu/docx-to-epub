@@ -241,7 +241,10 @@ export function analyzePackage(pkg: DocxPackage): AnalyzeResult {
     headingLevel && text.trim() ? [{ index, level: headingLevel, text }] : [],
   );
   const suspects = unstyledTitles(paragraphs);
-  const headingsConsistent = outline.some((entry) => entry.level === 1) && suspects.length === 0;
+  // Several Heading 2s with no Heading 1 are chapters styled one level down, while a lone one says little.
+  const hasChapters =
+    outline.some((entry) => entry.level === 1) || outline.filter((entry) => entry.level === 2).length > 1;
+  const headingsConsistent = hasChapters && suspects.length === 0;
   if (!headingsConsistent) {
     report.push({
       level: "yellow",

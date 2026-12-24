@@ -6,6 +6,15 @@ import prompt from "../../rules/structure.md?raw";
 import { STRUCTURE_ROLES, type ParaInfo, type StructureLabel } from "../types.js";
 
 export type { ParaInfo, StructureLabel } from "../types.js";
+export {
+  chapterNumber,
+  parseChineseNumber,
+  reviewChapterNumbers,
+  type ChapterGap,
+  type ChapterNumber,
+  type ChapterNumberReview,
+  type HeadingLevel,
+} from "./chapter-numbers.js";
 
 /** A heading the manuscript already styles, as in `AnalyzeResult.outline`. */
 export interface KnownHeading {

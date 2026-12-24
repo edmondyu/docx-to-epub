@@ -112,11 +112,20 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
 
   if (!pages.some((page) => page.nav)) {
     Object.assign(pages[0]!, { title: opts.bookTitle, untitled: false, nav: true, isFrontMatter: false });
-    review.push({
-      level: "yellow",
-      code: "no-headings",
-      message: "Word 內沒有章節標題，全書只有一章，可用 AI 判斷章節",
-    });
+    const hasSections = pages.some((page) => page.parts.some((part) => /^<h2\b/.test(part)));
+    review.push(
+      hasSections
+        ? {
+            level: "yellow",
+            code: "only-second-level-headings",
+            message: "Word 內只有「標題 2」，沒有「標題 1」，所以全書只有一章；可選「H1＋H2」分章",
+          }
+        : {
+            level: "yellow",
+            code: "no-headings",
+            message: "Word 內沒有章節標題，全書只有一章，可用 AI 判斷章節",
+          },
+    );
   }
   if (!builder.explicitHide) hideDividerHeadings(pages);
   classifyPages(pages, opts.bookTitle);

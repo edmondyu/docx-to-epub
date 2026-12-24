@@ -95,6 +95,14 @@ describe("analyze", () => {
     expect(codes(result)).toEqual(["headings-inconsistent"]);
   });
 
+  it("takes several Heading 2s without a Heading 1 as chapters, but not one", async () => {
+    const section = { runs: "渡口", style: "Heading2" };
+    const styles = [{ id: "Heading2", name: "heading 2" }];
+    const blank = { runs: "", style: "Heading2" };
+    expect((await run({ paragraphs: [section, { runs: "內文" }, section], styles })).headingsConsistent).toBe(true);
+    expect((await run({ paragraphs: [section, { runs: "內文" }, blank], styles })).headingsConsistent).toBe(false);
+  });
+
   it("counts a title after a break-only paragraph as starting a page", async () => {
     const title = { ...fakeTitle("第一章"), pageBreakBefore: false };
     const result = await run({
