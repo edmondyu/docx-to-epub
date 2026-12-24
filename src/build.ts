@@ -102,6 +102,7 @@ export async function buildWith(input: BuildInput, processor: ImageProcessor): P
     captions: options.captions,
     stripTitleMarks: options.stripTitleMarks,
     dropContentsPages: options.dropContentsPages,
+    typedNotes: options.typedNotes,
     pangu: options.pangu === false ? undefined : { ...PANGU, ...(options.pangu === true ? {} : options.pangu) },
   });
   const { chapters } = built;
@@ -121,6 +122,7 @@ export async function buildWith(input: BuildInput, processor: ImageProcessor): P
   const conservation = await checkConservation(docx, epub, {
     strippedTitles: options.stripTitleMarks ? built.markedTitles : [],
     droppedPages: options.dropContentsPages ? built.contentsPages : [],
+    movedNotes: built.typedNotes.filter(({ paragraph, problems }) => !problems.length && options.typedNotes?.includes(paragraph)),
   });
   const report = mergeReport(
     analysis.report,
@@ -131,6 +133,6 @@ export async function buildWith(input: BuildInput, processor: ImageProcessor): P
     await validateEpub(epub),
     conservationItems(conservation),
   );
-  const { blankLines, possibleCaptions, contentsPages, markedTitles } = built;
-  return { epub, report, conservation, outline: outlineOf(chapters), blankLines, possibleCaptions, contentsPages, markedTitles };
+  const { blankLines, possibleCaptions, contentsPages, typedNotes, markedTitles } = built;
+  return { epub, report, conservation, outline: outlineOf(chapters), blankLines, possibleCaptions, contentsPages, typedNotes, markedTitles };
 }

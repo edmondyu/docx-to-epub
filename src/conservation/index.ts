@@ -1,6 +1,7 @@
-import type { ConservationOptions, ConservationResult, ContentsPage } from "../types.js";
+import type { ConservationOptions, ConservationResult, ContentsPage, TypedNotes } from "../types.js";
 import { docxBlocks, epubBlocks, norm, normalOf, type Block } from "./blocks.js";
 import { charLedger, compare } from "./compare.js";
+import { parseChineseNumber } from "../rules/chapter-numbers.js";
 import { withoutTitleMarks } from "../text/title-marks.js";
 
 const DEFAULT_MIN_RUN = 8;
@@ -17,7 +18,8 @@ export async function checkConservation(
 ): Promise<ConservationResult> {
   const [source, book] = await Promise.all([docxBlocks(docx), epubBlocks(epub)]);
   // Notes follow the body on both sides, so each stream lines up with its own kind.
-  const src = [...withoutPages(source.body, opts.droppedPages ?? []), ...source.notes];
+  const moved = moveNotes(withoutPages(source.body, opts.droppedPages ?? []), opts.movedNotes ?? []);
+  const src = [...moved.body, ...source.notes, ...moved.notes];
   const out = [...book.body, ...book.notes];
   restoreTitleMarks(out, opts.strippedTitles ?? []);
   const ledger = charLedger(src, out);
@@ -28,12 +30,44 @@ export async function checkConservation(
 }
 
 /** The blocks without the pages left out, each only where its lines stand together, so that any others lost still show. */
-function withoutPages(blocks: Block[], pages: ContentsPage[]): Block[] {
+function withoutPages(blocks: Block[], pages: Pick<ContentsPage, "lines">[]): Block[] {
   return pages.reduce((left, { lines }) => {
     const page = lines.map(normalOf).filter(Boolean);
     const at = left.findIndex((_, i) => page.every((line, j) => left[i + j]?.n === line));
     return at < 0 || !page.length ? left : [...left.slice(0, at), ...left.slice(at + page.length)];
   }, blocks);
+}
+
+/**
+ * The source with typed notes among the notes and their marks out of the text, as the author chose.
+ * Only a mark that stands where it was found and gives its note's own number goes, one for each note,
+ * so that any other number lost still shows.
+ */
+function moveNotes(blocks: Block[], moves: TypedNotes[]): { body: Block[]; notes: Block[] } {
+  let body = blocks;
+  const notes: Block[] = [];
+  for (const { title, notes: typed, marks, texts } of moves) {
+    const lines = [title, ...typed.flatMap((note) => note.lines)];
+    const left = withoutPages(body, [{ lines }]);
+    if (left === body || marks.length !== typed.length) continue;
+    body = [...left];
+    for (const { prefix, lines: own } of typed) {
+      for (const [i, line] of own.entries()) {
+        const text = i ? line : line.slice(prefix.length);
+        notes.push({ where: "", tag: "note", text, n: normalOf(text) });
+      }
+    }
+    for (const [paragraph, text] of Object.entries(texts)) {
+      let bare = text;
+      for (const { n, at, mark } of marks.filter((one) => one.paragraph === Number(paragraph)).sort((a, b) => b.at - a.at)) {
+        const digits = /[0-9]+|[一二三四五六七八九十百]+/.exec(mark.normalize("NFKC"))?.[0] ?? "";
+        if (bare.startsWith(mark, at) && parseChineseNumber(digits) === n) bare = bare.slice(0, at) + bare.slice(at + mark.length);
+      }
+      const at = body.findIndex((block) => block.n === normalOf(text));
+      if (at >= 0) body[at] = { ...body[at]!, text: bare, n: normalOf(bare) };
+    }
+  }
+  return { body: body.filter(({ n }) => n), notes };
 }
 
 /** Gives the headings their marks back, in the titles' order, so that any others lost still show. */

@@ -2,7 +2,7 @@ import type { Element } from "@xmldom/xmldom";
 import { bodyParagraphs, prepareParts, startsFile } from "../docx/body.js";
 import { hasBreak, picturesBeforeBreak, sectionEnds, type BreakPlace } from "../docx/breaks.js";
 import { frameOf, type Frame } from "../docx/frames.js";
-import { listFormats, type ListLevel } from "../docx/numbering.js";
+import { levelKey, listFormats, type ListLevel } from "../docx/numbering.js";
 import { StyleResolver, styleHeadingKind, type HeadingKind } from "../docx/styles.js";
 import { A, VML, W, ancestor, contentElements, isLineBreak, isNs, isPageBreak, isW, paraStyleId, wAttr } from "../docx/xml.js";
 import { chapterFile } from "../epub/chapter.js";
@@ -10,6 +10,8 @@ import { panguSpace } from "../text/pangu.js";
 import { numberedLineBreaks } from "../text/numbered-lines.js";
 import { SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
 import { contentsItems, findContentsPages } from "./contents-page.js";
+import { dropStart, isPlain, letters, placeReferences } from "./note-text.js";
+import { findTypedNotes, typedNotesItems } from "./typed-notes.js";
 import { markedTitles, stripTitleMarks, withoutTitleMarks } from "../text/title-marks.js";
 import { escapeHtml } from "../text/html.js";
 import type {
@@ -21,13 +23,14 @@ import type {
   ReportItem,
   RunContext,
   StructureLabel,
+  TypedNotes,
   PossibleCaption,
 } from "../types.js";
 import { BlockWrapper, boxOf, paraAlign, paragraphHtml, shadingBox } from "./blocks.js";
 import { captionAlts, hasCaptionStyle, writtenAlt } from "./alt-captions.js";
 import { droppedBlankLines, unusualBlankLines, type Spacing } from "./blank-lines.js";
 import { isAltCaption, altCaptionHtml, groupFigures, isPicture, isTitleAbove, maybeCaption } from "./figures.js";
-import { Footnotes, loadFootnotes, type NoteUse } from "./footnotes.js";
+import { Footnotes, noteParagraphs, loadFootnotes, type NoteUse } from "./footnotes.js";
 import { ImageStore, imageHtml, paragraphImages, pictureRelId, type ParagraphImage } from "./images.js";
 import { collectLinks, pictureLinks } from "./links.js";
 import { ListBuilder, paraListInfo, type ListItemInfo } from "./lists.js";
@@ -55,6 +58,8 @@ export interface ChaptersOptions {
   stripTitleMarks?: boolean;
   /** Whether the manuscript's own list of contents is left out. */
   dropContentsPages?: boolean;
+  /** The typed notes made footnotes; reported when not given. */
+  typedNotes?: number[];
 }
 
 /** A scene break in place of blank lines, marked so the conservation check knows it is not from the text. */
@@ -178,6 +183,16 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   review.push(...contentsItems(contentsPages, opts.dropContentsPages));
   for (const index of dropped) flows[index] = "other";
   builder.isBeforeChapters = flows.includes("chapter");
+  const typedNotes = builder.typedNotes(elements, inTable, flows, labels, dropped);
+  const moved = typedNotes.filter(({ paragraph, problems }) => !problems.length && opts.typedNotes?.includes(paragraph));
+  for (const one of moved) {
+    const ids = builder.makeFootnotes(one, elements);
+    for (const index of ids) {
+      dropped.add(index);
+      flows[index] = "other";
+    }
+  }
+  review.push(...typedNotesItems(typedNotes, opts.typedNotes));
   const marked = markedTitles(elements.flatMap((p, i) => (flows[i] === "chapter" ? [titleText(paragraphText(p).trim())] : [])));
   builder.stripsMarks = opts.stripTitleMarks === true && marked.length > 0;
   builder.endsSection = sectionEnds(body);
@@ -305,6 +320,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     blankLines,
     possibleCaptions: builder.possibleCaptions,
     contentsPages,
+    typedNotes,
     markedTitles: marked,
   };
 }
@@ -630,6 +646,53 @@ class ChapterBuilder {
     // A break the author typed needs no blank line.
     if (parseMarker(text).marker || !/[\p{L}\p{N}]/u.test(text)) return "other";
     return "body";
+  }
+
+  /** The number Word shows before each paragraph that is an item of a plain numbered list. */
+  private itemNumbers(elements: Element[]): (number | null)[] {
+    const lists = new ListBuilder();
+    return elements.map((p) => {
+      const item = paragraphText(p).trim() ? paraListInfo(p, this.formats, this.ctx.styles) : null;
+      if (item?.kind !== "ol") return null;
+      const { n } = lists.count(item);
+      const format = this.formats.get(levelKey(item.numId, String(item.level)))?.format ?? "";
+      return item.level === 0 && /^(?:decimal|chinese|taiwanese|ideographDigital|japaneseCounting)/.test(format) ? n : null;
+    });
+  }
+
+  /** The notes typed at the ends of chapters, as `findTypedNotes` pairs them. */
+  typedNotes(elements: Element[], inTable: boolean[], flows: string[], labels: Map<number, StructureLabel["role"]>, dropped: Set<number>): TypedNotes[] {
+    const items = this.itemNumbers(elements);
+    const found = findTypedNotes(
+      elements.map((p, i) => {
+        const { text, letters: from } = letters(p);
+        return {
+          text,
+          isRaised: from.map(({ isRaised }) => isRaised),
+          item: items[i]!,
+          isChapter: flows[i] === "chapter",
+          isHeading: !inTable[i] && text.trim() !== "" && this.isHeading(p, labels.get(i)),
+          isOther: inTable[i]! || dropped.has(i) || paragraphImages(p, this.pkg).length > 0,
+          hasFootnote: hasNoteReference(p),
+        };
+      }),
+    );
+    return found.map((one) =>
+      one.marks.every((mark) => isPlain(letters(elements[mark.paragraph]!).letters, mark)) ? one : { ...one, problems: [...one.problems, "註號內有符號，不能轉換"] },
+    );
+  }
+
+  /** Turns typed notes into footnotes, and returns the paragraphs that no longer stand in the text. */
+  makeFootnotes({ paragraph, notes, marks }: TypedNotes, elements: Element[]): number[] {
+    const idOf = (n: number): string => `typed-${paragraph}-${n}`;
+    for (const index of new Set(marks.map((mark) => mark.paragraph))) {
+      placeReferences(elements[index]!, marks.filter((mark) => mark.paragraph === index), idOf, this.ctx.links);
+    }
+    for (const { n, prefix, paragraphs } of notes) {
+      dropStart(elements[paragraphs[0]!]!, prefix.length);
+      this.footnotes.add(idOf(n), noteParagraphs(paragraphs.map((index) => elements[index]!), this.ctx));
+    }
+    return [paragraph, ...notes.flatMap(({ paragraphs }) => paragraphs)];
   }
 
   isHeading(p: Element, label: StructureLabel["role"] | undefined): boolean {

@@ -12,7 +12,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `contents-page-kept` asks about it until you choose, `contents-page-dropped` lists what went,
   and `contents-page-partial` warns when the lines after it still look like entries.
 - `options.captions` sets lines right after pictures as their captions, chosen from `possibleCaptions` in the result of `build`.
-- The command line takes `--strip-title-marks`, `--drop-contents-pages`, `--scene-breaks` and `--captions`, and its report lists what they choose from.
+- `options.typedNotes` makes notes typed by hand at the end of a chapter footnotes, where each pairs off with one number in the text;
+  `build` lists them in `typedNotes` with the words around each number, and `typed-notes-unmatched` says why the rest cannot be.
+- The command line takes `--strip-title-marks`, `--drop-contents-pages`, `--scene-breaks`, `--captions` and `--typed-notes`, and its report lists what they choose from.
 
 ### Changed
 
