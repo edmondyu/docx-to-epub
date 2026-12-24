@@ -4,7 +4,9 @@ import {
   STRUCTURE_PROMPT,
   STRUCTURE_RESPONSE_SCHEMA,
   chunkParagraphs,
+  chapterNumber,
   dropSentenceHeadings,
+  isEndMark,
   parseStructureResponse,
   toPromptLines,
   toStructureContents,
@@ -202,5 +204,22 @@ describe("shared rules", () => {
       ...(schema.items ? keywords(schema.items as Record<string, unknown>) : []),
     ];
     expect(keywords(STRUCTURE_RESPONSE_SCHEMA as Record<string, unknown>).filter((k) => !allowed.has(k))).toEqual([]);
+  });
+});
+
+describe("isEndMark", () => {
+  it.each(["***第二部完***", "第二部　完", "（完）", "——終——", "全書完", "【全文完】", "《夜航》第一部完", "《夜航》完", "上卷終", "待續", "（未完待續）", "第十章完", "第3季 完結", "The End", "- FIN -", "To be continued⋯⋯", "全剧终"])(
+    "tells %s", (text) => {
+      expect(isEndMark(text)).toBe(true);
+      expect(chapterNumber(text)).toBeNull();
+    },
+  );
+
+  it.each(["", "***", "完", "終", "終章", "完結篇", "第十章 終", "第二十回　完", "第二部", "第二部　完璧歸趙", "待續的故事", "完美的一天", "The Endless Sea", "Finland", "故事還未完", "他說：「完。」"])(
+    "leaves %s", (text) => expect(isEndMark(text)).toBe(false),
+  );
+
+  it("still numbers a last chapter by that title", () => {
+    expect(chapterNumber("第十章 終")).toEqual({ unit: "章", n: 10 });
   });
 });

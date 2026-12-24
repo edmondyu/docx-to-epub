@@ -9,6 +9,7 @@ import { STRUCTURE_ROLES, type ParaInfo, type StructureLabel } from "../types.js
 export type { ParaInfo, StructureLabel } from "../types.js";
 export {
   chapterNumber,
+  isEndMark,
   parseChineseNumber,
   reviewChapterNumbers,
   type ChapterGap,

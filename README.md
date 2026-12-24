@@ -157,6 +157,7 @@ The EPUB is written even when the report has a red item.
 | `chunkParagraphs(paragraphs, size = 400, overlap = 20)` | Overlapping batches |
 | `parseStructureResponse(raw, validIndexes)` | The usable labels of a reply; never throws |
 | `reviewChapterNumbers(paragraphs, headings)` | Checks 第 N 章 headings against their sequence: missed ones, odd levels, gaps, and sentences mistaken for headings |
+| `isEndMark(text)` | Tells a line that only says a part or the book ends, such as 第二部完 or 待續, which heads nothing |
 | `findUnnumberedHeadings(paragraphs, headings)` | Finds lines such as 番外 or 後記 that are not headings, for a person to confirm |
 | `dropSentenceHeadings(labels, paragraphs)` | The labels less headings given to plain sentences |
 

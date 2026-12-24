@@ -186,11 +186,12 @@ export function typedNotesItems(found: TypedNotes[], chosen: number[] | undefine
     });
   }
   if (made.length) {
+    const countsOf = (list: TypedNotes[]): string[] => list.map((one) => `${placeOf(one)}：${one.notes.length} 條`);
     items.push({
       level: "green",
       code: "typed-notes-converted",
-      message: `已按選擇把手打的註釋轉成註腳，共 ${made.reduce((sum, { notes }) => sum + notes.length, 0)} 條`,
-      detail: made.map((one) => `${placeOf(one)}：${one.notes.length} 條`).join("\n"),
+      message: `已按選擇把手打的註釋轉成註腳，共 ${made.reduce((sum, { notes }) => sum + notes.length, 0)} 條${open.length ? `；另有 ${open.length} 章沒有選擇，仍是手打` : ""}`,
+      detail: [...countsOf(made), ...(open.length ? ["仍是手打：", ...countsOf(open)] : [])].join("\n"),
     });
   }
   return items;

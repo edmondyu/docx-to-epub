@@ -48,6 +48,22 @@ const NUMBER_MAX = 9999;
 export const CONTENTS_ENTRY = /(?:\t|[.．·…⋯]{2,}|\s{2,})\s*[0-9０-９]+\s*$/u;
 const SENTENCE_END = /[。，；]["'」』”’）)]*$/u;
 
+const END_WORDS = "(?:未?完待[續续]|待[續续]|[劇剧][終终]|完[結结]?|[終终]|the\\s*end|to\\s*be\\s*continued|fin)";
+const WHOLE = "(?:全[書书文篇劇剧]|[本正][書书文篇]|[上中下][部卷冊册集篇])";
+const END_MARK = new RegExp(
+  `^(?:《[^《》]{1,30}》)?(?:${WHOLE}?${END_WORDS}|第\\s*${NUMERALS}\\s*(?:[部卷冊册篇集季輯辑]\\s*|[章回節节話话幕])${END_WORDS})$`,
+  "iu",
+);
+/** 完 and 終 on their own may be the title of the last chapter, but not in brackets or between marks. */
+const BARE = /^(?:完[結结]?|[終终])$/u;
+
+/** Whether a line only says that a part or the book ends, such as 第二部完, （全書完） or 待續, and so heads nothing. */
+export function isEndMark(text: string): boolean {
+  const line = text.trim();
+  const words = line.replace(/^[^\p{L}\p{N}《]+|[^\p{L}\p{N}》]+$/gu, "");
+  return END_MARK.test(words) && !BARE.test(line);
+}
+
 /** 七十八, 一百零三, 一〇三, 廿一 or 78 as a number, null when it is none. */
 export function parseChineseNumber(value: string): number | null {
   const ascii = value.replace(/[０-９]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0));
@@ -72,7 +88,7 @@ export function parseChineseNumber(value: string): number | null {
 export function chapterNumber(text: string): ChapterNumber | null {
   const line = text.trim();
   const match = HEADING.exec(line);
-  if (!match || Array.from(line).length > TITLE_MAX_CHARS || CONTENTS_ENTRY.test(line)) return null;
+  if (!match || isEndMark(line) || Array.from(line).length > TITLE_MAX_CHARS || CONTENTS_ENTRY.test(line)) return null;
   const rest = match[3]!;
   // 「第三章裡提過⋯⋯。」 runs straight on, while a title follows a space or mark, or stands alone.
   if (SENTENCE_END.test(rest)) return null;
@@ -94,7 +110,7 @@ const REPEATS_MIN = 3;
 function prefixedNumber(text: string): (ChapterNumber & { prefix: string }) | null {
   const line = text.trim();
   const match = PREFIXED.exec(line);
-  if (!match || Array.from(line).length > PREFIXED_MAX_CHARS) return null;
+  if (!match || isEndMark(line) || Array.from(line).length > PREFIXED_MAX_CHARS) return null;
   if (CONTENTS_ENTRY.test(line) || SENTENCE_END.test(match[3]!)) return null;
   const number = chapterNumber(match[2]!);
   return number && { ...number, prefix: match[1]!.replace(/\s+/g, "") };
