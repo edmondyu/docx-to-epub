@@ -1,4 +1,4 @@
-import type { ConservationFinding, ConservationOptions, ConservationResult, ContentsPage, TypedNotes } from "../types.js";
+import type { ConservationFinding, ConservationOptions, ConservationResult, LinesLeftOut, TypedNotes } from "../types.js";
 import { docxBlocks, epubBlocks, norm, normalOf, type Block } from "./blocks.js";
 import { charLedger, compare } from "./compare.js";
 import { parseChineseNumber } from "../rules/chapter-numbers.js";
@@ -33,9 +33,19 @@ export async function checkConservation(
   return { ok, ledger, findings };
 }
 
-/** The blocks without the pages left out, which go to `gone`, each only where its lines stand together, so that any others lost still show. */
-function withoutPages(blocks: Block[], pages: Pick<ContentsPage, "lines">[], gone: Block[]): Block[] {
-  return pages.reduce((left, { lines }) => {
+/**
+ * The blocks without the pages left out, which go to `gone`, so that any others lost still show.
+ * Each line goes only from the paragraph it was, as another may say the same,
+ * or where the paragraphs are not given, only where the lines stand together.
+ */
+function withoutPages(blocks: Block[], pages: LinesLeftOut[], gone: Block[]): Block[] {
+  return pages.reduce((left, { lines, paragraphs }) => {
+    if (paragraphs) {
+      const own = new Map(paragraphs.map((paragraph, i) => [paragraph, normalOf(lines[i] ?? "")]));
+      const isOut = ({ n, paragraph }: Block): boolean => paragraph !== undefined && own.get(paragraph) === n;
+      gone.push(...left.filter(isOut));
+      return left.filter((block) => !isOut(block));
+    }
     const page = lines.map(normalOf).filter(Boolean);
     const at = left.findIndex((_, i) => page.every((line, j) => left[i + j]?.n === line));
     if (at < 0 || !page.length) return left;
@@ -52,11 +62,11 @@ function withoutPages(blocks: Block[], pages: Pick<ContentsPage, "lines">[], gon
 function moveNotes(blocks: Block[], moves: TypedNotes[], gone: Block[]): { body: Block[]; notes: Block[] } {
   let body = blocks;
   const notes: Block[] = [];
-  for (const { title, notes: typed, marks, texts } of moves) {
+  for (const { paragraph, title, notes: typed, marks, texts } of moves) {
     const lines = [title, ...typed.flatMap((note) => note.lines)];
     const taken: Block[] = [];
-    const left = withoutPages(body, [{ lines }], taken);
-    if (left === body || marks.length !== typed.length) continue;
+    const left = withoutPages(body, [{ lines, paragraphs: [paragraph, ...typed.flatMap((note) => note.paragraphs)] }], taken);
+    if (!taken.length || marks.length !== typed.length) continue;
     gone.push(...taken);
     body = [...left];
     for (const { prefix, lines: own } of typed) {

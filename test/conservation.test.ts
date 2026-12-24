@@ -419,4 +419,17 @@ describe("lines left out as the author chose", () => {
     expect((await run(true)).map(({ code }) => code)).not.toContain("conservation-failed");
     expect((await run(false)).map(({ code }) => code)).not.toContain("content-dropped");
   });
+
+  it("are told from an earlier copy that stays, picture and all", async () => {
+    const list = (more: Partial<ParaSpec>): ParaSpec[] => ["目錄", "起點 11", "渡海 25", "夜航 39"].map((runs, i) => ({ runs, ...(i ? {} : more) }));
+    const run = async (first: Partial<ParaSpec>, second: Partial<ParaSpec>) => {
+      const docx = await makeDocx({ paragraphs: [...list(first), { runs: "以下再列一次。" }, ...list(second), ...BOOK] });
+      return build({ docx, meta: { title: "書", author: "某" }, options: { dropContentsPages: true } });
+    };
+    for (const [first, second] of [[{ image: { png: PNG } }, {}], [{}, { image: { png: PNG } }]] as const) {
+      const { contentsPages, conservation } = await run(first, second);
+      expect(contentsPages).toHaveLength(1);
+      expect(conservation).toMatchObject({ ok: true, findings: [] });
+    }
+  });
 });

@@ -198,7 +198,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   const dropped = new Set(opts.dropContentsPages ? contentsPages.flatMap(({ paragraphs }) => paragraphs) : []);
   const opening = elements.findIndex((p) => paragraphText(p).trim());
   // The names above files that mergeDocx joined were asked about there.
-  const hasTabName = opening >= 0 && !startsFile(elements[opening]!) && isTabName(elements[opening]!, styles);
+  const hasTabName = opening >= 0 && !elements.slice(0, opening + 1).some(startsFile) && isTabName(elements[opening]!, styles);
   const tabName = hasTabName ? paragraphText(elements[opening]!).trim() : null;
   if (hasTabName && opts.dropTabName) dropped.add(opening);
   if (tabName !== null && opts.dropTabName !== false) review.push(tabNameItem(tabName, opening, opts.dropTabName));

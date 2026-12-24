@@ -351,13 +351,20 @@ export interface ConservationResult {
   findings: ConservationFinding[];
 }
 
+/** Lines of the manuscript the EPUB lacks, as its author chose. */
+export interface LinesLeftOut {
+  lines: string[];
+  /** The `ParaInfo.index` of each, without which the first place they stand together is taken for theirs. */
+  paragraphs?: number[];
+}
+
 export interface ConservationOptions {
   /** The shortest run of characters reported as a finding, 8 when not given. */
   minRun?: number;
   /** The `BuildResult.markedTitles` of a book built with `stripTitleMarks`, whose headings may lack their marks. */
   strippedTitles?: string[];
   /** The lines left out of the EPUB, as the `BuildResult.contentsPages` of a book built with `dropContentsPages`. */
-  droppedPages?: Pick<ContentsPage, "lines">[];
+  droppedPages?: LinesLeftOut[];
   /** Those of the `BuildResult.typedNotes` that `options.typedNotes` made footnotes. */
   movedNotes?: TypedNotes[];
 }

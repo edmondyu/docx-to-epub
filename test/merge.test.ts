@@ -93,6 +93,15 @@ describe("planMerge", () => {
     expect(merged.tabName).toBeNull();
   });
 
+  it("does not ask again about a tab name kept below a picture", async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+    const pictured = await file("1.docx", { paragraphs: [{ runs: "", image: { png } }, { runs: "分頁 1", style: "Heading1" }, { runs: "正文。" }] });
+    const docx = await mergeDocx([{ ...pictured, keepTabNames: true }, await file("2.docx", ["山路", "正文。"])]);
+    const merged = await build({ docx, meta: { title: "書", author: "某" }, options: { dropTabName: true } });
+    expect(merged.tabName).toBeNull();
+    expect(merged.outline.map(({ title }) => title)).toEqual(["分頁 1", "山路"]);
+  });
+
   it("reads a title as the builder will, without web-hidden text or ruby annotations", async () => {
     const ruby = "<w:r><w:ruby><w:rubyPr/><w:rt><w:r><w:t>かんじ</w:t></w:r></w:rt><w:rubyBase><w:r><w:t>漢字</w:t></w:r></w:rubyBase></w:ruby></w:r>";
     const files = [
