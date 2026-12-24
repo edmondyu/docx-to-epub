@@ -65,6 +65,18 @@ describe("a table of contents Word made", () => {
     expect((await check(docx)).text).toContain("同段的話");
   });
 
+  it("goes with its title each time in a book of several, and leaves a break its style makes", async () => {
+    const twice = await check(await makeDocx({ paragraphs: [h1("目錄"), ...toc(), ...BOOK, h1("Contents"), ...toc(), h1("歸舟"), { runs: TEXT }] }));
+    expect(twice.outline.map(({ title }) => title)).toEqual(["渡口", "燈塔", "歸舟"]);
+    expect(twice.conservation).toMatchObject({ ok: true });
+    const [first, ...rest] = toc();
+    const styled = await analyze(await makeDocx({
+      styles: [{ id: "TocPage", name: "TocPage", pageBreakBefore: true }],
+      paragraphs: [{ runs: "獻詞" }, { ...first!, style: "TocPage" }, ...rest, ...BOOK],
+    }));
+    expect(styled.paragraphs.slice(0, 2).map(({ text, pageBreakBefore }) => [text, pageBreakBefore])).toEqual([["獻詞", false], ["", true]]);
+  });
+
   it("leaves a list of figures, an unfinished field, and other fields", async () => {
     const figures = await check(await makeDocx({ paragraphs: [...toc("TOC \\h \\c &quot;圖&quot;"), ...BOOK] }));
     expect(figures.item).toBeUndefined();
@@ -76,10 +88,11 @@ describe("a table of contents Word made", () => {
 });
 
 it("leaves out marks of direction, but in text that needs them", async () => {
-  const { text, conservation, outline } = await check(await makeDocx({ paragraphs: [h1("\u200e渡口"), { runs: "\u200eJames 到了" }, { runs: "\u200fשלום\u200e" }] }));
+  const { text, conservation, outline } = await check(await makeDocx({ paragraphs: [h1("\u200e渡口"), { runs: "\u200eJames 到了" }, { runs: "\u200fשלום\u200e" }, { runs: [{ text: "見 " }, { text: "\u200e12-3" }, { text: " שלום" }] }] }));
   expect(outline[0]!.title).toBe("渡口");
   expect(text).toContain("James 到了");
   expect(text).not.toContain("\u200eJames");
   expect(text).toContain("\u200fשלום\u200e");
+  expect(text).toContain("\u200e12-3");
   expect(conservation).toMatchObject({ ok: true });
 });

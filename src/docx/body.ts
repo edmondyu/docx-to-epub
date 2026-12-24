@@ -1,6 +1,7 @@
 import type { Element } from "@xmldom/xmldom";
 import type { DocxPackage } from "../types.js";
 import { stripContents } from "./contents.js";
+import { stripDirectionMarks } from "./direction.js";
 import { unwrapFrames } from "./frames.js";
 import { stripHidden } from "./hidden.js";
 import { unwrapSdt } from "./sdt.js";
@@ -20,7 +21,7 @@ export function docxBody(pkg: Pick<DocxPackage, "document">): Element {
 }
 
 /**
- * The body and footnotes root, through stripContents, unwrapSdt, unwrapFrames and stripHidden in place.
+ * The body and footnotes root, through stripContents, stripDirectionMarks, unwrapSdt, unwrapFrames and stripHidden in place.
  * All are idempotent, so a package analyze already prepared is unchanged.
  */
 export function prepareParts(pkg: DocxPackage, styles: StyleResolver): { body: Element; noteRoot: Element | null } {
@@ -29,6 +30,7 @@ export function prepareParts(pkg: DocxPackage, styles: StyleResolver): { body: E
   prepareBody(body, styles);
   if (noteRoot) {
     unwrapSdt(noteRoot);
+    stripDirectionMarks(noteRoot);
     stripHidden(noteRoot, styles);
   }
   return { body, noteRoot };
@@ -36,7 +38,8 @@ export function prepareParts(pkg: DocxPackage, styles: StyleResolver): { body: E
 
 /** The body alone, as prepareParts leaves it. */
 export function prepareBody(body: Element, styles: StyleResolver): void {
-  stripContents(body, startsFile);
+  stripContents(body, styles, startsFile);
+  stripDirectionMarks(body);
   unwrapSdt(body);
   unwrapFrames(body, styles);
   stripHidden(body, styles);

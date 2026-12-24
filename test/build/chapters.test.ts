@@ -17,6 +17,7 @@ interface Opts {
   structure?: StructureLabel[];
   altCaptions?: boolean;
   captions?: number[];
+  dropContentsPages?: boolean;
 }
 
 const chapters = (spec: DocSpec | ParaSpec[], opts: Opts = {}): Promise<ChaptersResult> => buildBook(spec, opts);
@@ -805,6 +806,15 @@ describe("buildChapters figures", () => {
     const paragraphs = [picture(PNG_A), { runs: "渡口" }];
     expect(codes(await chapters({ paragraphs: [...paragraphs, { runs: "第一章", style: "Heading1" }, { runs: "正文" }] }))).not.toContain("possible-caption");
     expect(codes(await chapters({ paragraphs }))).toContain("possible-caption");
+    const sections = [{ runs: "上篇", style: "Heading2" }, ...paragraphs];
+    expect(codes(await chapters({ paragraphs: sections }, { splitLevel: 2 }))).toContain("possible-caption");
+    const contents = [{ runs: "目錄", style: "Heading1" }, { runs: "渡口\t3" }, { runs: "燈塔\t9" }, { runs: "歸舟\t12" }, { runs: "正文到了這裏便開始，雨也停了。" }];
+    expect(codes(await chapters({ paragraphs: [...contents, ...paragraphs] }, { dropContentsPages: true }))).toContain("possible-caption");
+  });
+
+  it("offers no line of a poem", async () => {
+    const result = await body({ runs: "[poem]" }, picture(PNG_A), { runs: "渡口" }, { runs: "[/poem]" });
+    expect(result.possibleCaptions).toEqual([]);
   });
 
   it("leaves a picture followed by ordinary text alone", async () => {

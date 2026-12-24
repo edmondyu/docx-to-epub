@@ -163,7 +163,6 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   let chapter = 0;
   let blanks: number | null = null;
   const flows = elements.map((p, index) => (inTable[index] ? "other" : builder.flowOf(p, labels.get(index))));
-  builder.hasChapters = flows.includes("chapter");
   const contentsPages = findContentsPages(
     elements.map((p, i) => {
       const text = paragraphText(p).trim();
@@ -177,6 +176,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   const dropped = new Set(opts.dropContentsPages ? contentsPages.flatMap(({ paragraphs }) => paragraphs) : []);
   review.push(...contentsItems(contentsPages, opts.dropContentsPages));
   for (const index of dropped) flows[index] = "other";
+  builder.isBeforeChapters = flows.includes("chapter");
   const marked = markedTitles(elements.flatMap((p, i) => (flows[i] === "chapter" ? [titleText(paragraphText(p).trim())] : [])));
   builder.stripsMarks = opts.stripTitleMarks === true && marked.length > 0;
   // A frame that holds a chapter's title lays the page out, so it is no box.
@@ -391,8 +391,8 @@ class ChapterBuilder {
   private kickNext = false;
   /** Whether the first Heading 1 is still to come. */
   private frontMatter = true;
-  /** Whether a heading ends the front matter further on. */
-  hasChapters = false;
+  /** Whether the first chapter, at whatever level the book is split, is still to come. */
+  isBeforeChapters = false;
   private nextAnchor = 1;
   private readonly missed = new Map<string, { item: ReportItem; count: number }>();
   /** Plain short lines right after a picture, which only the author can tell from body text. */
@@ -498,6 +498,7 @@ class ChapterBuilder {
       this.pending = this.pending.filter((item) => !item.stays);
       this.release(staying);
       if (kind === 1) this.frontMatter = false;
+      this.isBeforeChapters = false;
       this.closeBlock();
       if (this.cur) this.cur.parts.push(...this.pendingKeep.splice(0));
       this.endChapter();
@@ -546,8 +547,9 @@ class ChapterBuilder {
     }
     const mark = this.footnotes.mark;
     let caption = !marker && hasCaptionStyle(p, this.ctx.styles);
-    // Lines of a title page are no captions of its pictures.
-    if (!marker && !caption && !(this.frontMatter && this.hasChapters) && isPicture(this.cur?.parts.at(-1)) && maybeCaption(text)) {
+    // Lines of a title page are no captions of its pictures, and those of a poem stay in it.
+    const canCaption = !marker && !caption && !this.isBeforeChapters && this.wrapper.current !== "poem";
+    if (canCaption && isPicture(this.cur?.parts.at(-1)) && maybeCaption(text)) {
       this.possibleCaptions.push({ paragraph: index, text });
       caption = this.opts.captions?.includes(index) ?? false;
     }

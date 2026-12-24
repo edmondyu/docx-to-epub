@@ -1,4 +1,5 @@
 import type { Element } from "@xmldom/xmldom";
+import type { StyleResolver } from "./styles.js";
 import { W, ancestor, contentElements, isPageBreak, isW, leafText, wAttr, wChild } from "./xml.js";
 
 /** The line above a list of contents, spaces and marks aside. */
@@ -52,28 +53,32 @@ const controlLeaves = (body: Element): Element[] =>
 const textOf = (p: Element): string => [...contentElements(p)].map((element) => (ancestor(element, "r") && leafText(element)) || "").join("");
 
 /** Whether a paragraph without text still does something: a picture, a note, a break, a section or a bookmark of merging. */
-const isNeeded = (p: Element, isFileStart: (p: Element) => boolean): boolean =>
+const isNeeded = (p: Element, styles: StyleResolver, isFileStart: (p: Element) => boolean): boolean =>
   isFileStart(p) ||
   !!wChild(wChild(p, "pPr"), "sectPr") ||
-  !!wChild(wChild(p, "pPr"), "pageBreakBefore") ||
+  styles.pageBreakBefore(p) ||
   [...contentElements(p)].some((element) => isPageBreak(element) || ["drawing", "pict", "object", "footnoteReference"].some((name) => isW(element, name)));
 
 /**
  * Takes out the tables of contents Word made, by the marks Word gives them, and returns their lines.
  * The EPUB has one of its own, without page numbers. Run it before unwrapSdt, which drops the content controls.
  */
-export function stripContents(body: Element, isFileStart: (p: Element) => boolean): string[] {
+export function stripContents(body: Element, styles: StyleResolver, isFileStart: (p: Element) => boolean): string[] {
   const leaves = new Set([...controlLeaves(body), ...fieldLeaves(body)]);
   if (!leaves.size) return [];
   const paragraphs = new Set([...leaves].flatMap((leaf) => ancestor(leaf, "p") ?? []));
   // In document order, whichever way each was found.
   const all = Array.from(body.getElementsByTagNameNS(W, "p"));
-  const first = all.findIndex((p) => paragraphs.has(p));
-  let above = first - 1;
-  while (above >= 0 && !textOf(all[above]!).trim()) above -= 1;
-  if (above >= 0 && isContentsTitle(textOf(all[above]!))) {
-    paragraphs.add(all[above]!);
-    for (const element of contentElements(all[above]!)) if (leafText(element) !== null && ancestor(element, "r")) leaves.add(element);
+  // A book joined from several files may have a table in each.
+  let above: Element | undefined;
+  for (const p of all) {
+    if (paragraphs.has(p)) {
+      if (above && !paragraphs.has(above) && isContentsTitle(textOf(above))) {
+        paragraphs.add(above);
+        for (const element of contentElements(above)) if (leafText(element) !== null && ancestor(element, "r")) leaves.add(element);
+      }
+      above = p;
+    } else if (textOf(p).trim()) above = p;
   }
 
   const lines = all
@@ -81,7 +86,7 @@ export function stripContents(body: Element, isFileStart: (p: Element) => boolea
     .map((p) => [...contentElements(p)].map((element) => (leaves.has(element) ? leafText(element) : "")).join("").trim());
   for (const leaf of leaves) leaf.parentNode!.removeChild(leaf);
   for (const p of paragraphs) {
-    if (!textOf(p).trim() && !isNeeded(p, isFileStart) && !ancestor(p, "tc")) p.parentNode!.removeChild(p);
+    if (!textOf(p).trim() && !isNeeded(p, styles, isFileStart) && !ancestor(p, "tc")) p.parentNode!.removeChild(p);
   }
   return lines.filter(Boolean);
 }

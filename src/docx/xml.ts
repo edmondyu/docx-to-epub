@@ -85,16 +85,13 @@ export function symChar(sym: Element): string | null {
   return String.fromCodePoint(code);
 }
 
-/** The marks that set direction, which do nothing in text without Arabic, Hebrew and the like, and may show as boxes. */
-export const withoutDirectionMarks = (text: string): string => (/[\u0590-\u08ff\ufb1d-\ufefc]/.test(text) ? text : text.replace(/[\u200e\u200f]/g, ""));
-
 /** The text of a run leaf such as w:t or w:tab, null for a break or any other node. */
 export function leafText(node: Node): string | null {
   if ((node as Element).namespaceURI !== W) return null;
   const element = node as Element;
   switch (element.localName) {
     case "t":
-      return withoutDirectionMarks(element.textContent ?? "");
+      return element.textContent ?? "";
     case "tab":
       return "\t";
     case "noBreakHyphen":

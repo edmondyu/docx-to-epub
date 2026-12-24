@@ -1,5 +1,5 @@
 import type { Element } from "@xmldom/xmldom";
-import { W, ancestor, isLineBreak, isOn, isOutsideContent, leafText, symChar, wAttr, wChild, withoutDirectionMarks } from "../docx/xml.js";
+import { W, ancestor, isLineBreak, isOn, isOutsideContent, leafText, symChar, wAttr, wChild } from "../docx/xml.js";
 import { escapeHtml } from "../text/html.js";
 import { panguBoundary, panguSpace } from "../text/pangu.js";
 import type { FontClass, Link, RunContext } from "../types.js";
@@ -175,7 +175,7 @@ function inlineHtml(root: Element, ctx: RunContext, state: { prev: string }): st
     const isLink = link !== undefined;
     if (link) labels[labels.length - 1] += leafText(node) ?? (node.localName === "ruby" ? paragraphText(wChild(node, "rubyBase") ?? node) : "");
     if (node.localName === "t") {
-      let text = withoutDirectionMarks(node.textContent ?? "");
+      let text = node.textContent ?? "";
       if (ctx.pangu) {
         text = panguSpace(text, ctx.pangu);
         if (text && panguBoundary(state.prev.slice(-1), text[0]!, ctx.pangu)) text = ` ${text}`;

@@ -5,6 +5,7 @@ import { unwrapFrames } from "./docx/frames.js";
 import { stripHidden } from "./docx/hidden.js";
 import { openDocx } from "./docx/package.js";
 import { stripContents } from "./docx/contents.js";
+import { stripDirectionMarks } from "./docx/direction.js";
 import { unwrapSdt } from "./docx/sdt.js";
 import { StyleResolver } from "./docx/styles.js";
 import { droppedNumbering, unsupportedContent } from "./docx/unsupported.js";
@@ -167,7 +168,8 @@ export function analyzePackage(pkg: DocxPackage): AnalyzeResult {
   const styles = new StyleResolver(pkg.styles);
   const body = docxBody(pkg);
 
-  const contents = stripContents(body, startsFile);
+  const contents = stripContents(body, styles, startsFile);
+  stripDirectionMarks(body);
   unwrapSdt(body);
   unwrapFrames(body, styles);
   const original = paragraphsOf(body);
@@ -200,6 +202,7 @@ export function analyzePackage(pkg: DocxPackage): AnalyzeResult {
   const footnotes = pkg.footnotes?.documentElement;
   if (footnotes) {
     unwrapSdt(footnotes);
+    stripDirectionMarks(footnotes);
     const notes = paragraphsOf(footnotes).map((p) => wAttr(ancestor(p, "footnote"), "id"));
     const references = new Map(
       Array.from(body.getElementsByTagNameNS(W, "footnoteReference"), (reference) => [
