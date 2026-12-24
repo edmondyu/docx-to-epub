@@ -20,13 +20,20 @@ export async function checkConservation(
   const [source, book] = await Promise.all([docxBlocks(docx), epubBlocks(epub)]);
   // Notes follow the body on both sides, so each stream lines up with its own kind.
   const gone: Block[] = [];
-  const moved = moveNotes(withoutPages(source.body, opts.droppedPages ?? [], gone), opts.movedNotes ?? [], gone);
+  const moved = moveNotes(withoutPages(source.body, opts.droppedPages ?? [], gone), opts.movedNotes ?? []);
   const src = [...moved.body, ...source.notes, ...moved.notes];
   const out = [...book.body, ...book.notes];
   restoreTitleMarks(out, opts.strippedTitles ?? []);
   const ledger = charLedger(src, out);
   // Words the author let go take nothing else with them, whatever the builder took the line for.
-  const lost = gone.filter((block) => block.holdsMore).map(({ text, n }): ConservationFinding => ({ kind: "object-deleted", text: n, where: Array.from(text).slice(0, WHERE_MAX_CHARS).join("") }));
+  const chosen = [
+    ...(opts.droppedPages ?? []).flatMap(({ paragraphs }) => paragraphs ?? []),
+    ...(opts.movedNotes ?? []).flatMap(({ paragraph, notes }) => [paragraph, ...notes.flatMap((note) => note.paragraphs)]),
+  ];
+  const lost = [
+    ...gone.filter(({ holdsMore }) => holdsMore).map(({ text }) => text),
+    ...[...new Set(chosen)].flatMap((paragraph) => source.objects.get(paragraph) ?? []),
+  ].map((text): ConservationFinding => ({ kind: "object-deleted", text: normalOf(text), where: Array.from(text).slice(0, WHERE_MAX_CHARS).join("") }));
   const findings = [...lost, ...compare(src, out, opts.minRun ?? DEFAULT_MIN_RUN)];
   // Unlike the Python, whose verdict is the ledger alone, a scrambled run fails too; a move does not.
   const ok = !ledger.deleted && !ledger.added && findings.every((f) => f.kind === "text-moved");
@@ -34,17 +41,15 @@ export async function checkConservation(
 }
 
 /**
- * The blocks without the pages left out, which go to `gone`, so that any others lost still show.
+ * The blocks without the pages left out, so that any others lost still show.
  * Each line goes only from the paragraph it was, as another may say the same,
- * or where the paragraphs are not given, only where the lines stand together.
+ * or where the paragraphs are not given, only where the lines stand together, which then go to `gone`.
  */
 function withoutPages(blocks: Block[], pages: LinesLeftOut[], gone: Block[]): Block[] {
   return pages.reduce((left, { lines, paragraphs }) => {
     if (paragraphs) {
       const own = new Map(paragraphs.map((paragraph, i) => [paragraph, normalOf(lines[i] ?? "")]));
-      const isOut = ({ n, paragraph }: Block): boolean => paragraph !== undefined && own.get(paragraph) === n;
-      gone.push(...left.filter(isOut));
-      return left.filter((block) => !isOut(block));
+      return left.filter(({ n, paragraph }) => paragraph === undefined || own.get(paragraph) !== n);
     }
     const page = lines.map(normalOf).filter(Boolean);
     const at = left.findIndex((_, i) => page.every((line, j) => left[i + j]?.n === line));
@@ -59,15 +64,13 @@ function withoutPages(blocks: Block[], pages: LinesLeftOut[], gone: Block[]): Bl
  * Only a mark that stands where it was found and gives its note's own number goes, one for each note,
  * so that any other number lost still shows.
  */
-function moveNotes(blocks: Block[], moves: TypedNotes[], gone: Block[]): { body: Block[]; notes: Block[] } {
+function moveNotes(blocks: Block[], moves: TypedNotes[]): { body: Block[]; notes: Block[] } {
   let body = blocks;
   const notes: Block[] = [];
   for (const { paragraph, title, notes: typed, marks, texts } of moves) {
     const lines = [title, ...typed.flatMap((note) => note.lines)];
-    const taken: Block[] = [];
-    const left = withoutPages(body, [{ lines, paragraphs: [paragraph, ...typed.flatMap((note) => note.paragraphs)] }], taken);
-    if (!taken.length || marks.length !== typed.length) continue;
-    gone.push(...taken);
+    const left = withoutPages(body, [{ lines, paragraphs: [paragraph, ...typed.flatMap((note) => note.paragraphs)] }], []);
+    if (left.length === body.length || marks.length !== typed.length) continue;
     body = [...left];
     for (const { prefix, lines: own } of typed) {
       for (const [i, line] of own.entries()) {

@@ -146,3 +146,11 @@ it("does not take the chapters of a book with only second-level headings for fro
   expect(codes).toContain("only-second-level-headings");
   expect(codes).not.toContain("front-pages-kept");
 });
+
+it("lists the front pages of a book with only second-level headings, but not its sections", async () => {
+  const h2 = (runs: string): ParaSpec => p(runs, { style: "Heading2" });
+  const detailOf = async (...front: ParaSpec[]) =>
+    (await buildBook([...front, h2("渡口"), p("甲"), BROKEN, h2("燈塔"), p("乙")])).review.find(({ code }) => code === "front-pages-kept")?.detail;
+  expect(await detailOf(p("書名", { raw: BREAK }), p("獻詞", { raw: BREAK }))).toBe("「獻詞」之前");
+  expect(await detailOf(p("書名", { raw: BREAK }), p("獻詞"))).toBe("「獻詞」之前");
+});

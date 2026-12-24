@@ -12,6 +12,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `build` gives it as `tabName`, and `tab-name-kept` is reported until you choose.
 - `planMerge` lists the tab names above each file's text in `tabNames`, and `keepTabNames` on a file keeps them.
 - `content-dropped` (red), and the finding `object-deleted`, where a line left out as chosen holds a picture, an object, an equation or a note.
+- `contents-page-strays` lists the lines within a typed list of contents that may be none of it, also given as `strays`.
 
 ### Changed
 
@@ -19,6 +20,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A typed list of contents ends before a sentence or another list, so that leaving it out takes no text along;
+  `contents-page-unclear` says where that leaves too little to know the list by.
 - `front-pages-kept` no longer lists the chapters of a book that has only second-level headings.
 
 ## [0.5.0] - 2026-12-24
