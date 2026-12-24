@@ -1,0 +1,80 @@
+import { describe, expect, it } from "vitest";
+import { findContentsPages, type ContentsLine } from "../../src/build/contents-page.js";
+import { build } from "../../src/node.js";
+import { makeDocx, type ParaSpec } from "../helpers/make-docx.js";
+
+const TEXT = "雨下了整夜，屋簷的水一直滴到天亮才停。";
+const line = (text: string, extra: Partial<ContentsLine> = {}): ContentsLine => ({ text, isHeading: false, isOther: false, ...extra });
+const heading = (text: string): ContentsLine => line(text, { isHeading: true });
+const found = (...lines: (string | ContentsLine)[]) =>
+  findContentsPages(lines.map((item) => (typeof item === "string" ? line(item) : item))).map((page) => page.lines);
+const BOOK = [heading("第一章　渡口"), TEXT, heading("第二章　燈塔"), TEXT, heading("後記"), TEXT];
+
+describe("findContentsPages", () => {
+  it("finds lines that repeat the headings, however they are spaced, and names between them", () => {
+    expect(found("序言的話", "目　錄", "第一章：渡口", "", "下篇", "第二章 燈塔", "後記", TEXT, ...BOOK)).toEqual([
+      ["目　錄", "第一章：渡口", "下篇", "第二章 燈塔", "後記"],
+    ]);
+  });
+
+  it("goes by page numbers too, after a tab or run on to the words", () => {
+    const tabs = ["目次", "渡口\t3", "小結\t9", "燈塔\t12", "小結\t20"];
+    expect(found(...tabs, TEXT)).toEqual([tabs]);
+    const glued = ["目次", "渡口003", "燈塔012", "歸舟120"];
+    expect(found(...glued, "寫於2019", TEXT)).toEqual([glued]);
+    const tabbed = ["目錄", "房間101\t3", "燈塔\t12", "後記\t20"];
+    expect(found(...tabbed, "房間101", TEXT)).toEqual([tabbed]);
+    expect(found(...tabbed, `${"他說那年冬天的事情".repeat(8)}每個月的工資只有120`, TEXT)).toEqual([tabbed]);
+    const leaders = ["目錄", `渡口${".".repeat(80)}3`, `燈塔${".".repeat(80)}12`, `歸舟${".".repeat(80)}20`];
+    expect(found(...leaders, TEXT)).toEqual([leaders]);
+    expect(found(...glued, "渡口", "一共150", TEXT)).toEqual([glued]);
+  });
+
+  it("stops at the chapter itself, marked as a heading or not", () => {
+    const list = ["目錄", "渡口\t3", "燈塔\t12", "歸舟\t20"];
+    expect(found(...list, "渡口", TEXT)).toEqual([list]);
+    expect(found(...list, heading("渡口"), TEXT)).toEqual([list]);
+  });
+
+  it("leaves a line 目錄 with no list, too short a list, and a list without that line", () => {
+    expect(found("目錄", TEXT, TEXT, ...BOOK)).toEqual([]);
+    expect(found("目錄", "第一章　渡口", "後記", TEXT, ...BOOK)).toEqual([]);
+    expect(found("第一章　渡口", "第二章　燈塔", "後記", TEXT, ...BOOK)).toEqual([]);
+    expect(found("目錄", line("第一章　渡口", { isOther: true }), "第二章　燈塔", "後記", TEXT, ...BOOK)).toEqual([]);
+  });
+});
+
+describe("build with a contents page", () => {
+  const h1 = (runs: string): ParaSpec => ({ runs, style: "Heading1" });
+  const book = (...before: ParaSpec[]): ParaSpec[] => [
+    ...before, { runs: "渡口\t3" }, { runs: "燈塔\t12" }, { runs: "後記\t20" },
+    h1("渡口"), { runs: TEXT }, { runs: "燈塔" }, h1("燈塔"), { runs: TEXT }, h1("後記"), { runs: TEXT },
+  ];
+  const run = async (paragraphs: ParaSpec[], dropContentsPages?: boolean) => {
+    const result = await build({ docx: await makeDocx({ paragraphs }), meta: { title: "書", author: "某" }, options: { dropContentsPages } });
+    return { ...result, codes: result.report.map(({ code }) => code) };
+  };
+
+  it("keeps it and asks, until told", async () => {
+    const asked = await run(book({ runs: "目錄" }));
+    expect(asked.contentsPages).toEqual([{ paragraphs: [0, 1, 2, 3], lines: ["目錄", "渡口\t3", "燈塔\t12", "後記\t20"] }]);
+    expect(asked.report.find(({ code }) => code === "contents-page-kept")).toMatchObject({ level: "yellow", detail: "目錄\n渡口 3\n燈塔 12\n後記 20" });
+    expect((await run(book({ runs: "目錄" }), false)).codes).not.toContain("contents-page-kept");
+  });
+
+  it("knows a separator within it", async () => {
+    const { conservation, contentsPages } = await run(book({ runs: "目錄" }, { runs: "渡輪\t1" }, { runs: "-----" }), true);
+    expect(contentsPages[0]!.lines).toContain("-----");
+    expect(conservation).toMatchObject({ ok: true });
+  });
+
+  it("leaves it out when chosen, its heading too, with nothing else lost", async () => {
+    for (const title of [{ runs: "目錄" }, h1("目錄")]) {
+      const { conservation, outline, codes, contentsPages } = await run(book({ runs: "獻給渡口" }, title), true);
+      expect(conservation).toMatchObject({ ok: true, ledger: { deleted: 0, added: 0 } });
+      expect(outline.map((entry) => entry.title)).toEqual(["渡口", "燈塔", "後記"]);
+      expect(codes).toContain("contents-page-dropped");
+      expect(contentsPages).toHaveLength(1);
+    }
+  });
+});

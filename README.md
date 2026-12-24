@@ -82,6 +82,7 @@ Its input:
 | `options.pangu` | Spacing between CJK and Latin text, on by default; `{ dash: "space", ellipsis: "space" }` also spaces —— and …… |
 | `options.altCaptions` | Pictures' alt texts shown as captions; `analyze` lists them in `captionAlts`, and `alt-text-not-shown` is reported until you choose |
 | `options.stripTitleMarks` | Takes the 《》 or 〈〉 off chapter titles when most of the book's stand in them; `build` lists them in `markedTitles`, and `titles-in-marks` is reported until you choose |
+| `options.dropContentsPages` | Leaves out the manuscript's own list of contents; `build` lists its lines in `contentsPages`, and `contents-page-kept` is reported until you choose |
 | `options.sceneBreaks` | Paragraphs whose blank lines before them become a scene break; `build` lists them in `blankLines`, and `blank-lines-dropped` is reported until you choose |
 | `options.autolink` | Bare URLs made into links, on by default |
 | `images` | Your own `ImageProcessor` |
@@ -204,6 +205,8 @@ const structure = [...labels.values()];
 | `only-second-level-headings` | yellow | Heading 2 but no Heading 1 at split level 1, so the book is a single chapter |
 | `possible-missed-heading` | yellow | A short bold and underlined body line may be a subheading |
 | `underlined-chapter-heading` | yellow | A level 1 or 2 heading is underlined |
+| `contents-page-kept` | yellow | The manuscript has a list of contents of its own, whose page numbers mean nothing in an EPUB; `detail` lists it |
+| `contents-page-dropped` | green | That list was left out, as chosen |
 | `blank-lines-dropped` | yellow | Blank lines that stand out from the usual spacing, perhaps scene breaks, are not output; `detail` lists them |
 | `alt-text-missing` | yellow | How many pictures have no alt text, one that Word or a camera wrote not counted as any |
 | `titles-in-marks` | yellow | Most chapter titles stand in 《》 or 〈〉; see `options.stripTitleMarks` |

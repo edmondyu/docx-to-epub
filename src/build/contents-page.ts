@@ -1,0 +1,81 @@
+import type { ContentsPage, ReportItem } from "../types.js";
+import { CONTENTS_ENTRY } from "../rules/chapter-numbers.js";
+
+export interface ContentsLine {
+  text: string;
+  /** Whether it heads a chapter or section. */
+  isHeading: boolean;
+  /** Whether it is anything but plain text, such as a picture, a table or a line with a note. */
+  isOther: boolean;
+}
+
+const TITLE = /^(?:目[錄录次]|contents|tableofcontents)$/i;
+const ENTRIES_MIN = 3;
+const PAGES_BETWEEN_MAX = 200;
+/** Lines such as a part's name may stand among the entries. */
+const STRAYS_MAX = 2;
+const LINE_MAX_CHARS = 60;
+/** A page number run on to the entry's words, as when its tab was lost. */
+const GLUED_PAGE = /[^\d\s]\s?(\d{2,4})$/;
+
+/** A title as a list of contents repeats it, whatever its spaces, marks and page number. */
+const keyOf = (text: string): string =>
+  text.replace(CONTENTS_ENTRY, "").normalize("NFKC").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+
+/**
+ * The lists of contents an author typed or Word made: a line 目錄 or 目次,
+ * then short lines that repeat the book's headings or end in page numbers.
+ */
+export function findContentsPages(lines: ContentsLine[]): ContentsPage[] {
+  const titles = lines.filter(({ isHeading }) => isHeading).map(({ text }) => keyOf(text));
+  const repeatsTitle = (key: string): boolean => key.length > 1 && titles.some((title) => title.includes(key));
+  const pages: ContentsPage[] = [];
+  let from = 0;
+  while (from < lines.length) {
+    const start = from;
+    from += 1;
+    if (lines[start]!.isOther || !TITLE.test(keyOf(lines[start]!.text))) continue;
+    const seen = new Set<string>();
+    let end = start;
+    let strays = 0;
+    let lastPage = 0;
+    for (let at = start + 1; at < lines.length; at += 1) {
+      const { text, isHeading, isOther } = lines[at]!;
+      if (!text && !isOther) continue;
+      if (isHeading || isOther) break;
+      const words = text.replace(CONTENTS_ENTRY, "");
+      // Dot leaders aside, no entry is as long as a paragraph.
+      if (Array.from(words).length > LINE_MAX_CHARS) break;
+      // The same title again without a page is the chapter itself, whatever number it ends in.
+      if (words === text && seen.has(keyOf(text))) break;
+      // Pages only go up, unlike a year or a count that a line happens to end in.
+      const glued = Number(GLUED_PAGE.exec(text)?.[1] ?? 0);
+      const hasPage = CONTENTS_ENTRY.test(text) || (glued > 0 && glued >= lastPage && glued < lastPage + PAGES_BETWEEN_MAX);
+      if (glued && hasPage) lastPage = glued;
+      const key = keyOf(glued && hasPage ? text.replace(/\d+$/, "") : text);
+      if (hasPage || repeatsTitle(key)) {
+        seen.add(key);
+        strays = 0;
+        end = at;
+      } else if ((strays += 1) > STRAYS_MAX) break;
+    }
+    if (seen.size < ENTRIES_MIN) continue;
+    const paragraphs = Array.from({ length: end - start + 1 }, (_, i) => start + i).filter((at) => lines[at]!.text);
+    pages.push({ paragraphs, lines: paragraphs.map((at) => lines[at]!.text) });
+    from = end + 1;
+  }
+  return pages;
+}
+
+const LINES_SHOWN = 20;
+
+/** Asks about the lists of contents found, or says they are gone. */
+export function contentsItems(pages: ContentsPage[], isDropped: boolean | undefined): ReportItem[] {
+  if (!pages.length || isDropped === false) return [];
+  const lines = pages.flatMap((page) => page.lines).map((line) => line.replace(/\s+/g, " "));
+  const more = lines.length - LINES_SHOWN;
+  const detail = [...lines.slice(0, LINES_SHOWN), ...(more > 0 ? [`另有 ${more} 行`] : [])].join("\n");
+  return isDropped
+    ? [{ level: "green", code: "contents-page-dropped", message: `已按選擇刪去原稿內的目錄（${lines.length} 行），由電子書目錄代替`, detail }]
+    : [{ level: "yellow", code: "contents-page-kept", message: "原稿內有目錄頁，頁碼在電子書不適用；電子書另有目錄，可選擇刪去", paragraph: pages[0]!.paragraphs[0]!, detail }];
+}

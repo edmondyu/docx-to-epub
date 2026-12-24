@@ -7,6 +7,7 @@ import { A, VML, W, ancestor, contentElements, isLineBreak, isNs, isPageBreak, i
 import { chapterFile } from "../epub/chapter.js";
 import { panguSpace } from "../text/pangu.js";
 import { SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
+import { contentsItems, findContentsPages } from "./contents-page.js";
 import { markedTitles, stripTitleMarks, withoutTitleMarks } from "../text/title-marks.js";
 import { escapeHtml } from "../text/html.js";
 import type {
@@ -47,6 +48,8 @@ export interface ChaptersOptions {
   sceneBreaks?: number[];
   /** Whether chapter titles lose the 《》 or 〈〉 around them; reported when not given. */
   stripTitleMarks?: boolean;
+  /** Whether the manuscript's own list of contents is left out. */
+  dropContentsPages?: boolean;
 }
 
 /** A scene break in place of blank lines, marked so the conservation check knows it is not from the text. */
@@ -156,6 +159,19 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   let chapter = 0;
   let blanks: number | null = null;
   const flows = elements.map((p, index) => (inTable[index] ? "other" : builder.flowOf(p, labels.get(index))));
+  const contentsPages = findContentsPages(
+    elements.map((p, i) => {
+      const text = paragraphText(p).trim();
+      return {
+        text,
+        isHeading: !inTable[i] && text !== "" && builder.isHeading(p, labels.get(i)),
+        isOther: inTable[i]! || paragraphImages(p, pkg).length > 0 || hasNoteReference(p) || parseMarker(text).marker !== null,
+      };
+    }),
+  );
+  const dropped = new Set(opts.dropContentsPages ? contentsPages.flatMap(({ paragraphs }) => paragraphs) : []);
+  review.push(...contentsItems(contentsPages, opts.dropContentsPages));
+  for (const index of dropped) flows[index] = "other";
   const marked = markedTitles(elements.flatMap((p, i) => (flows[i] === "chapter" ? [titleText(paragraphText(p).trim())] : [])));
   builder.stripsMarks = opts.stripTitleMarks === true && marked.length > 0;
   // A frame that holds a chapter's title lays the page out, so it is no box.
@@ -172,6 +188,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     if (flow === "chapter") chapter += 1;
     // Tables are not supported in this version: analyze reports them red.
     if (inTable[index]) builder.closeLists();
+    else if (dropped.has(index)) builder.leaveOut();
     else {
       builder.breakNext = flow === "body" && !!blanks && sceneBreaks.has(index);
       builder.paragraph(p, index, labels.get(index), frames[index]!, long);
@@ -277,6 +294,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     review,
     dominantFont: ctx.dominantFont,
     blankLines,
+    contentsPages,
     markedTitles: marked,
   };
 }
@@ -565,6 +583,16 @@ class ChapterBuilder {
     // A break the author typed needs no blank line.
     if (parseMarker(text).marker || !/[\p{L}\p{N}]/u.test(text)) return "other";
     return "body";
+  }
+
+  isHeading(p: Element, label: StructureLabel["role"] | undefined): boolean {
+    return this.headingKind(paraStyleId(p), label) !== null;
+  }
+
+  /** Passes over a paragraph; in the front matter what follows it still opens a page, as it did in Word. */
+  leaveOut(): void {
+    this.closeLists();
+    if (this.frontMatter) this.endPage();
   }
 
   /** Applies a line or block marker that outputs nothing itself, returning whether it was one. */

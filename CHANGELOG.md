@@ -6,6 +6,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `options.dropContentsPages` leaves out the manuscript's own list of contents, which `build` lists in `contentsPages`;
+  `contents-page-kept` asks about it until you choose, and `contents-page-dropped` lists what went.
+
 ### Fixed
 
 - `findUnnumberedHeadings` goes by the chapters around a line, whatever sections or volumes the book also has.

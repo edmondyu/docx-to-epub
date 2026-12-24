@@ -1,5 +1,5 @@
-import type { ConservationOptions, ConservationResult } from "../types.js";
-import { docxBlocks, epubBlocks, norm, type Block } from "./blocks.js";
+import type { ConservationOptions, ConservationResult, ContentsPage } from "../types.js";
+import { docxBlocks, epubBlocks, norm, normalOf, type Block } from "./blocks.js";
 import { charLedger, compare } from "./compare.js";
 import { withoutTitleMarks } from "../text/title-marks.js";
 
@@ -17,7 +17,7 @@ export async function checkConservation(
 ): Promise<ConservationResult> {
   const [source, book] = await Promise.all([docxBlocks(docx), epubBlocks(epub)]);
   // Notes follow the body on both sides, so each stream lines up with its own kind.
-  const src = [...source.body, ...source.notes];
+  const src = [...withoutPages(source.body, opts.droppedPages ?? []), ...source.notes];
   const out = [...book.body, ...book.notes];
   restoreTitleMarks(out, opts.strippedTitles ?? []);
   const ledger = charLedger(src, out);
@@ -25,6 +25,15 @@ export async function checkConservation(
   // Unlike the Python, whose verdict is the ledger alone, a scrambled run fails too; a move does not.
   const ok = !ledger.deleted && !ledger.added && findings.every((f) => f.kind === "text-moved");
   return { ok, ledger, findings };
+}
+
+/** The blocks without the pages left out, each only where its lines stand together, so that any others lost still show. */
+function withoutPages(blocks: Block[], pages: ContentsPage[]): Block[] {
+  return pages.reduce((left, { lines }) => {
+    const page = lines.map(normalOf).filter(Boolean);
+    const at = left.findIndex((_, i) => page.every((line, j) => left[i + j]?.n === line));
+    return at < 0 || !page.length ? left : [...left.slice(0, at), ...left.slice(at + page.length)];
+  }, blocks);
 }
 
 /** Gives the headings their marks back, in the titles' order, so that any others lost still show. */

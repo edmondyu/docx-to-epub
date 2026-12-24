@@ -162,6 +162,13 @@ export interface Chapter {
   pageClass: "main" | "photo";
 }
 
+/** A list of contents within the manuscript, which the EPUB's own table of contents makes needless. */
+export interface ContentsPage {
+  /** The `ParaInfo.index` of its lines, its title first. */
+  paragraphs: number[];
+  lines: string[];
+}
+
 /** Blank lines between two body paragraphs that may be a scene break. */
 export interface BlankLines {
   /** The `ParaInfo.index` of the paragraph after them. */
@@ -177,6 +184,7 @@ export interface ChaptersResult {
   images: ImageRef[];
   review: ReportItem[];
   blankLines: BlankLines[];
+  contentsPages: ContentsPage[];
   /** The chapter titles in 《》 or 〈〉, when most are. */
   markedTitles: string[];
   /** The body font, which houseAppendix sets when it is not 明體. */
@@ -270,6 +278,8 @@ export interface ConservationOptions {
   minRun?: number;
   /** The `BuildResult.markedTitles` of a book built with `stripTitleMarks`, whose headings may lack their marks. */
   strippedTitles?: string[];
+  /** The `BuildResult.contentsPages` of a book built with `dropContentsPages`, which the EPUB lacks. */
+  droppedPages?: ContentsPage[];
 }
 
 export interface BuildOptions {
@@ -288,6 +298,8 @@ export interface BuildOptions {
   sceneBreaks?: number[];
   /** Takes the 《》 or 〈〉 off chapter titles that stand in them; when not given they stay, and the report says so. */
   stripTitleMarks?: boolean;
+  /** Leaves out the manuscript's own list of contents; when not given it stays, and the report says so. */
+  dropContentsPages?: boolean;
   /** Bare URLs in the body made links, on when not given. */
   autolink?: boolean;
 }
@@ -317,6 +329,8 @@ export interface BuildResult {
   outline: OutlineEntry[];
   /** The blank lines `options.sceneBreaks` chooses from, listed whether chosen or not. */
   blankLines: BlankLines[];
+  /** The lists of contents `options.dropContentsPages` is about, listed whether left out or not. */
+  contentsPages: ContentsPage[];
   /** The chapter titles `options.stripTitleMarks` is about, empty unless most stand in 《》 or 〈〉. */
   markedTitles: string[];
 }
