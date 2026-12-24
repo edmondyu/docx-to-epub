@@ -197,6 +197,27 @@ describe("mergeDocx", () => {
     expect(chapters.map((chapter) => chapter.html.includes("<img"))).toEqual([false, true]);
   });
 
+  it("keeps each file's bookmarks apart, with the links and fields that lead to them", async () => {
+    const raw =
+      '<w:bookmarkStart w:id="0" w:name="target"/><w:r><w:t>文</w:t></w:r><w:bookmarkEnd w:id="0"/>' +
+      '<w:hyperlink w:anchor="target"><w:r><w:t>見</w:t></w:r></w:hyperlink>' +
+      '<w:fldSimple w:instr=" REF target \\h "/><w:r><w:instrText> HYPERLINK \\l "target" </w:instrText></w:r>' +
+      '<w:r><w:instrText>HYPERLINK "https://example.com/" \\l "target"</w:instrText></w:r>';
+    const one = (name: string, title: string) => file(name, { paragraphs: [{ runs: title }, { runs: "", raw }] });
+    const { document } = await openDocx(await mergeDocx([await one("1.docx", "甲篇"), await one("2.docx", "乙篇")]));
+    const values = (element: string, attribute: string) =>
+      Array.from(document.getElementsByTagName(`w:${element}`), (found) => found.getAttribute(`w:${attribute}`)!);
+    const ids = values("bookmarkStart", "id");
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(values("bookmarkEnd", "id").sort()).toEqual([...ids].sort());
+    const own = values("bookmarkStart", "name").filter((name) => !name.startsWith("_MergedFile"));
+    expect(new Set(own).size).toBe(2);
+    expect(values("hyperlink", "anchor")).toEqual(own);
+    expect(values("fldSimple", "instr")).toEqual(own.map((name) => ` REF ${name} \\h `));
+    const fields = Array.from(document.getElementsByTagName("w:instrText"), (found) => found.textContent);
+    expect(fields).toEqual(own.flatMap((name) => [` HYPERLINK \\l "${name}" `, 'HYPERLINK "https://example.com/" \\l "target"']));
+  });
+
   it("drops the section settings within a file, whose headers are not carried over", async () => {
     const section = '<w:p><w:pPr><w:sectPr><w:headerReference w:type="default" r:id="rId_styles"/></w:sectPr></w:pPr><w:r><w:t>甲文。</w:t></w:r></w:p>';
     const docx = await mergeDocx([await file("1.docx", { paragraphs: [{ runs: "甲篇" }, { raw: section }] })]);

@@ -223,15 +223,46 @@ function renameRels(root: Element, rels: Relationship[], rename: (id: string) =>
   }
 }
 
-/** Marks a paragraph as the first of its file, for the builder, with a bookmark Word shows nobody. */
-function markFileStart(p: Element, index: number): void {
-  const after = wChild(p, "pPr")?.nextSibling ?? (wChild(p, "pPr") ? null : p.firstChild);
-  for (const name of ["bookmarkStart", "bookmarkEnd"]) {
-    const element = p.ownerDocument!.createElementNS(W, `w:${name}`);
-    // High enough to be clear of the files' own bookmarks.
-    setVal(element, String(900_000 + index), "id");
-    if (name === "bookmarkStart") setVal(element, `${FILE_START}${index}`, "name");
-    p.insertBefore(element, after);
+/** The bookmarks of every file, named and numbered apart so that a link leads to its own file's. */
+class BookmarkMerger {
+  private count = 0;
+
+  /** Renames a file's bookmarks in `roots`, its parts, and what refers to them. */
+  merge(roots: Element[]): void {
+    const names = new Map<string, string>();
+    const ids = new Map<string, string>();
+    for (const start of roots.flatMap((root) => all(root, "bookmarkStart"))) {
+      const id = String(++this.count);
+      ids.set(wAttr(start, "id") ?? "", id);
+      names.set(wAttr(start, "name") ?? "", `_Merged${id}`);
+      setVal(start, id, "id");
+      setVal(start, `_Merged${id}`, "name");
+    }
+    for (const root of roots) {
+      for (const end of all(root, "bookmarkEnd")) setVal(end, ids.get(wAttr(end, "id") ?? "") ?? String(++this.count), "id");
+      for (const link of all(root, "hyperlink")) {
+        const name = names.get(wAttr(link, "anchor") ?? "");
+        // With a relationship, the anchor is a part of that other document.
+        if (name && !link.hasAttributeNS(R, "id")) setVal(link, name, "anchor");
+      }
+      const renamed = (instruction: string): string =>
+        instruction.includes("://") ? instruction : instruction.replace(/[^\s"]+/g, (word) => names.get(word) ?? word);
+      for (const field of all(root, "fldSimple")) setVal(field, renamed(wAttr(field, "instr") ?? ""), "instr");
+      for (const text of all(root, "instrText")) text.textContent = renamed(text.textContent ?? "");
+    }
+  }
+
+  /** Marks a paragraph as the first of its file, for the builder. */
+  markFileStart(p: Element): void {
+    const pPr = wChild(p, "pPr");
+    const after = pPr ? pPr.nextSibling : p.firstChild;
+    const id = String(++this.count);
+    for (const name of ["bookmarkStart", "bookmarkEnd"]) {
+      const element = p.ownerDocument!.createElementNS(W, `w:${name}`);
+      setVal(element, id, "id");
+      if (name === "bookmarkStart") setVal(element, `${FILE_START}${id}`, "name");
+      p.insertBefore(element, after);
+    }
   }
 }
 
@@ -289,6 +320,7 @@ export async function mergeDocx(files: MergeFile[]): Promise<Uint8Array> {
   const out = new JSZip();
   const styles = new StyleMerger();
   const numbering = new NumberingMerger();
+  const bookmarks = new BookmarkMerger();
   const footnotes = new NoteMerger("footnote");
   const endnotes = new NoteMerger("endnote");
   const relationships = new RelationshipMerger(out);
@@ -308,6 +340,7 @@ export async function mergeDocx(files: MergeFile[]): Promise<Uint8Array> {
     // At the start of the book the textless ones stay, where the builder reads the front matter's page breaks.
     for (const p of [...notes, ...(index ? textless : [])].reverse()) paragraph!.parentNode!.insertBefore(p, paragraph!.nextSibling);
     const roots = [body, own.footnotes?.documentElement, own.endnotes?.documentElement].filter((root) => !!root) as Element[];
+    bookmarks.merge(roots);
     numbering.merge(await part("numbering"), own.styles?.documentElement ? [...roots, own.styles.documentElement] : roots);
     const isStyled = paragraph !== null && styleHeadingKind(resolver, paraStyleId(paragraph)) === 1;
     if (paragraph && !isStyled) keepHidden(paragraph, resolver);
@@ -319,11 +352,11 @@ export async function mergeDocx(files: MergeFile[]): Promise<Uint8Array> {
       heading.appendChild(document.createElementNS(W, "w:r")).appendChild(text);
       body.insertBefore(heading, body.firstChild);
       setParaStyle(heading, TITLE_STYLE);
-      markFileStart(heading, index);
+      bookmarks.markFileStart(heading);
     } else if (!isStyled) {
       setParaStyle(paragraph, TITLE_STYLE);
     }
-    if (first) markFileStart(first, index);
+    if (first) bookmarks.markFileStart(first);
 
     await relationships.merge("document", body, rels, zip, `f${index + 1}`);
     for (const kind of ["footnotes", "endnotes"] as const) {
