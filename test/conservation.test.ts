@@ -7,7 +7,7 @@ import { checkConservation } from "../src/index.js";
 import { autolink } from "../src/text/autolink.js";
 import { normalizeDashes, panguSpace } from "../src/text/pangu.js";
 import { applyHouseTypo } from "../src/text/typo.js";
-import type { Chapter, ConservationResult } from "../src/types.js";
+import type { Chapter, ConservationOptions, ConservationResult } from "../src/types.js";
 import { epubOf } from "./helpers/book.js";
 import { makeDocx, type DocSpec, type ParaSpec } from "./helpers/make-docx.js";
 
@@ -18,7 +18,7 @@ type Mutate = (chapters: Chapter[]) => void;
 async function check(
   spec: DocSpec | ParaSpec[],
   mutate?: Mutate,
-  opts?: { minRun?: number },
+  opts?: ConservationOptions,
 ): Promise<ConservationResult> {
   const docx = await makeDocx(Array.isArray(spec) ? { paragraphs: spec } : spec);
   return checkConservation(docx, await epubOf(docx, { mutate }), opts);
@@ -367,5 +367,22 @@ describe("SequenceMatcher", () => {
       ["equal", 2, 4, 2, 4],
       ["insert", 4, 4, 4, 5],
     ]);
+  });
+});
+
+describe("checkConservation with changes the build makes", () => {
+  it("takes a separator after a marker as the one it is", async () => {
+    for (const line of ["[tight]*****", "[tight]-----"]) expect(await check([...BOOK, { runs: line }])).toMatchObject({ ok: true });
+  });
+
+  it("allows the marks of the titles given to go, and no others", async () => {
+    const book: ParaSpec[] = [{ runs: "《渡口》", style: "Heading1" }, { runs: "《渡口》" }, { runs: "正文" }];
+    const without = (tag: string): Mutate => (chapters) => {
+      for (const chapter of chapters) chapter.html = chapter.html.replace(`<${tag}>《渡口》</${tag}>`, `<${tag}>渡口</${tag}>`);
+    };
+    const opts = { strippedTitles: ["《渡口》"] };
+    expect(await check(book, without("h1"), opts)).toMatchObject({ ok: true });
+    expect(await check(book, without("h1"))).toMatchObject({ ok: false });
+    expect(await check(book, (chapters) => { without("h1")(chapters); without("p")(chapters); }, opts)).toMatchObject({ ok: false });
   });
 });

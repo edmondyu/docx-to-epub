@@ -268,8 +268,8 @@ export interface ConservationResult {
 export interface ConservationOptions {
   /** The shortest run of characters reported as a finding, 8 when not given. */
   minRun?: number;
-  /** Counts a title in 《》 or 〈〉 the same without them, for a book built with `stripTitleMarks`. */
-  foldTitleMarks?: boolean;
+  /** The `BuildResult.markedTitles` of a book built with `stripTitleMarks`, whose headings may lack their marks. */
+  strippedTitles?: string[];
 }
 
 export interface BuildOptions {

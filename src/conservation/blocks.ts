@@ -58,7 +58,8 @@ export function norm(s: string): string {
 
 const block = (where: string, tag: string, raw: string): Block | null => {
   // Scene breaks are all set as one.
-  const n = isSceneBreak(raw) ? "***" : norm(raw);
+  const normal = norm(raw);
+  const n = isSceneBreak(normal) ? "***" : normal;
   return n ? { where, tag, text: raw.replace(/\s+/g, " ").trim(), n } : null;
 };
 

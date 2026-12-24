@@ -7,7 +7,7 @@ import { A, VML, W, ancestor, contentElements, isLineBreak, isNs, isPageBreak, i
 import { chapterFile } from "../epub/chapter.js";
 import { panguSpace } from "../text/pangu.js";
 import { SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
-import { markedTitles, withoutTitleMarks } from "../text/title-marks.js";
+import { markedTitles, stripTitleMarks, withoutTitleMarks } from "../text/title-marks.js";
 import { escapeHtml } from "../text/html.js";
 import type {
   ChaptersResult,
@@ -472,12 +472,14 @@ class ChapterBuilder {
       this.closeBlock();
       if (this.cur) this.cur.parts.push(...this.pendingKeep.splice(0));
       this.endChapter();
-      const title = this.stripsMarks ? withoutTitleMarks(text) : text.trim();
+      const bare = withoutTitleMarks(titleText(text).trim());
+      const strips = this.stripsMarks && bare !== titleText(text).trim();
+      const title = strips ? bare : text.trim();
       this.cur = this.newPage(title, kind, true);
       this.release(this.pending.splice(0));
       // Rendered only now, so its note references land in the chapter it opens.
       this.cur.parts.push(
-        headingHtml(`h${kind}`, title === text ? this.headingInner(p, text) : this.headingInner(p, text).replace(/[《〈]\s*/, "").replace(/\s*[》〉](?!.*[》〉])/s, ""), align),
+        headingHtml(`h${kind}`, strips ? stripTitleMarks(this.headingInner(p, text)) : this.headingInner(p, text), align),
         ...this.headingPictures(headingImages, index),
       );
       return;
@@ -620,7 +622,9 @@ class ChapterBuilder {
   private listItem(p: Element, item: ListItemInfo): void {
     const inner = runsHtml(p, this.ctx);
     if (!inner) return;
+    if (this.breakNext) this.closeLists();
     this.enterBlock(p);
+    if (this.breakNext) this.push(ADDED_BREAK);
     const page = this.ensurePage();
     page.parts.push(this.lists.push(item, inner));
   }

@@ -116,7 +116,7 @@ export async function buildWith(input: BuildInput, processor: ImageProcessor): P
     cover: cover.cover,
     houseAppendix: houseAppendix({ dominantFont: built.dominantFont, colophonEm }),
   });
-  const conservation = await checkConservation(docx, epub, { foldTitleMarks: options.stripTitleMarks });
+  const conservation = await checkConservation(docx, epub, { strippedTitles: options.stripTitleMarks ? built.markedTitles : [] });
   const report = mergeReport(
     analysis.report,
     built.review,

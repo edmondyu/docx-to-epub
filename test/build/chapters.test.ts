@@ -855,10 +855,10 @@ describe("buildChapters alt texts as captions", () => {
   it("leaves out an alt text that Word or a camera wrote", async () => {
     const alts = async (alt: string) =>
       /alt="([^"]*)"/.exec((await chapters(book(picture(alt)))).chapters.map(({ html }) => html).join(""))![1];
-    for (const alt of ["一張含有 天空 的圖片\n\n自動產生的描述", "Sky\n\nAI-generated content may be incorrect.", "IMG_0012.JPG", "圖片 3"]) {
+    for (const alt of ["一張含有 天空 的圖片\n\n自動產生的描述", "Sky\n\nAI-generated content may be incorrect.", "AI 产生的内容可能不正确。", "A picture containing sky, water", "IMG_0012.JPG", "photo (2).png", "圖片 3"]) {
       expect(await alts(alt)).toBe("");
     }
-    for (const alt of ["渡口的早晨", "AI 生成的渡口"]) expect(await alts(alt)).toBe(alt);
+    for (const alt of ["渡口的早晨", "AI 生成的渡口", "自動產生的報表，顯示各月份的渡輪班次", "警告圖示，檔名 warning.png", "The dialog cannot open cover.jpg"]) expect(await alts(alt)).toBe(alt);
   });
 
   it("counts the pictures without an alt text, a caption of Word's style standing in for one", async () => {
@@ -891,7 +891,7 @@ describe("buildChapters alt texts as captions", () => {
     expect(html).toMatch(/<p>遊記正文。<\/p><div class="figure">.*渡口<\/p><\/div><div class="figure">.*燈塔<\/p><\/div>/);
   });
 
-  it.each(["一張含有 天空 的圖片\n自動產生的描述", "A picture containing sky", "Description automatically generated", "IMG_0012.JPG", "DSC 0042", "圖片 3", "https://a.hk/x.png?y", ""])(
+  it.each(["一張含有 天空 的圖片\n自動產生的描述", "A picture containing sky", "AI 产生的内容可能不正确。", "Description automatically generated", "IMG_0012.JPG", "DSC 0042", "圖片 3", "https://a.hk/x.png?y", ""])(
     "leaves out what no author wrote: %s",
     async (alt) => {
       const result = await chapters(book(picture(alt)), { altCaptions: true });
@@ -1237,6 +1237,14 @@ describe("buildChapters scene breaks", () => {
       expect(flat(result)).not.toContain("star");
     });
 
+    it("sets a break before a list item too, between its lists", async () => {
+      const item = (runs: string): ParaSpec => ({ runs, list: { numId: 1, ilvl: 0 } });
+      const spec = { paragraphs: [h1, ...many(6), item("甲"), T(""), item("乙"), ...many(6)], numbering: [{ numId: 1, fmt: "decimal" as const }] };
+      const [found] = (await chapters(spec)).blankLines;
+      const html = flat(await chapters(spec, { sceneBreaks: [found!.paragraph] }));
+      expect(html).toMatch(/<ol><li>甲<\/li><\/ol><p class="star"[^>]*>＊　＊　＊<\/p><ol start="2"><li>乙<\/li><\/ol>/);
+    });
+
     it("sets a break where chosen only, and asks no more", async () => {
       const result = await built(manuscript, { sceneBreaks: [17, 3, 999] });
       expect(flat(result).match(/class="star"/g)).toHaveLength(1);
@@ -1273,6 +1281,15 @@ describe("buildChapters titles in 《》", () => {
     const { chapters: list } = await chapters(book("〈 You can die 〉", "《乙　》", "《丙》"), { stripTitleMarks: true });
     expect(list.map(({ title }) => title)).toEqual(["You can die", "乙", "丙"]);
     expect(list[0]!.html).toMatch(/^<h1>You can die<\/h1>/);
+  });
+
+  it("takes them off a title broken over two lines, and leaves the marks of a reading", async () => {
+    const titles = book("第一章\n《甲》", "《乙》", "《丙》");
+    const ruby = "<w:r><w:ruby><w:rubyPr/><w:rt><w:r><w:t>〈yi〉</w:t></w:r></w:rt><w:rubyBase><w:r><w:t>《乙》</w:t></w:r></w:rubyBase></w:ruby></w:r>";
+    titles[3] = { runs: "", raw: ruby, style: "Heading1" };
+    const { chapters: list } = await chapters(titles, { stripTitleMarks: true });
+    expect(list[0]!.html).toMatch(/^<h1>第一章(?:<br\/>|\s)*甲<\/h1>/);
+    expect(list[1]!.html).toMatch(/^<h1><ruby>乙<rt>〈yi〉<\/rt><\/ruby><\/h1>/);
   });
 
   it("keeps the markup and notes of a title it takes them off", async () => {

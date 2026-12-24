@@ -12,3 +12,15 @@ export function markedTitles(titles: string[]): string[] {
   const marked = titles.filter((title) => MARKED.test(title.trim()));
   return marked.length >= MARKED_MIN && marked.length * 2 > titles.length ? marked : [];
 }
+
+/** The same for a title's markup, whose tags and readings stay as they are. */
+export function stripTitleMarks(html: string): string {
+  // Tags and readings fall at the odd places.
+  const parts = html.split(/(<rt>.*?<\/rt>|<[^>]*>)/s);
+  const isText = (part: string, i: number, mark: RegExp): boolean => i % 2 === 0 && mark.test(part);
+  const first = parts.findIndex((part, i) => isText(part, i, /[《〈]/));
+  if (first >= 0) parts[first] = parts[first]!.replace(/[《〈]\s*/, "");
+  const last = parts.map((part, i) => isText(part, i, /[》〉]/)).lastIndexOf(true);
+  if (last >= 0) parts[last] = parts[last]!.replace(/\s*[》〉](?!.*[》〉])/s, "");
+  return parts.join("");
+}

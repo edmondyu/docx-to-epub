@@ -1,5 +1,5 @@
 import type { ConservationOptions, ConservationResult } from "../types.js";
-import { docxBlocks, epubBlocks } from "./blocks.js";
+import { docxBlocks, epubBlocks, norm, type Block } from "./blocks.js";
 import { charLedger, compare } from "./compare.js";
 import { withoutTitleMarks } from "../text/title-marks.js";
 
@@ -19,10 +19,21 @@ export async function checkConservation(
   // Notes follow the body on both sides, so each stream lines up with its own kind.
   const src = [...source.body, ...source.notes];
   const out = [...book.body, ...book.notes];
-  if (opts.foldTitleMarks) for (const block of [...src, ...out]) block.n = withoutTitleMarks(block.n);
+  restoreTitleMarks(out, opts.strippedTitles ?? []);
   const ledger = charLedger(src, out);
   const findings = compare(src, out, opts.minRun ?? DEFAULT_MIN_RUN);
   // Unlike the Python, whose verdict is the ledger alone, a scrambled run fails too; a move does not.
   const ok = !ledger.deleted && !ledger.added && findings.every((f) => f.kind === "text-moved");
   return { ok, ledger, findings };
+}
+
+/** Gives the headings their marks back, in the titles' order, so that any others lost still show. */
+function restoreTitleMarks(blocks: Block[], titles: string[]): void {
+  let next = 0;
+  for (const block of blocks) {
+    if (next < titles.length && /^h[1-6]$/.test(block.tag) && block.n === norm(withoutTitleMarks(titles[next]!))) {
+      block.n = norm(titles[next]!);
+      next += 1;
+    }
+  }
 }
