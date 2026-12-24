@@ -1,5 +1,5 @@
 import type { Element } from "@xmldom/xmldom";
-import { bodyParagraphs, prepareParts, startsFile } from "../docx/body.js";
+import { bodyParagraphs, outerTables, prepareParts, startsFile } from "../docx/body.js";
 import { hasBreak, hasInnerBreak, picturesBeforeBreak, sectionEnds, type BreakPlace } from "../docx/breaks.js";
 import { isLeftTitle } from "../docx/contents.js";
 import { frameOf, type Frame } from "../docx/frames.js";
@@ -29,6 +29,7 @@ import type {
   PageBreakMode,
   StructureLabel,
   TypedNotes,
+  TableInfo,
   PossibleCaption,
 } from "../types.js";
 import { BlockWrapper, boxOf, paraAlign, paragraphHtml, shadingBox } from "./blocks.js";
@@ -36,15 +37,18 @@ import { captionAlts, hasCaptionStyle, writtenAlt } from "./alt-captions.js";
 import { droppedBlankLines, unusualBlankLines, type Spacing } from "./blank-lines.js";
 import { isAltCaption, altCaptionHtml, groupFigures, isPicture, isTitleAbove, maybeCaption } from "./figures.js";
 import { Footnotes, noteParagraphs, loadFootnotes, type NoteUse } from "./footnotes.js";
-import { ImageStore, imageHtml, paragraphImages, pictureRelId, type ParagraphImage } from "./images.js";
+import { ImageStore, imageHtml, paragraphImages, pictureRelId, tableHtml, type ParagraphImage } from "./images.js";
 import { collectLinks, pictureLinks } from "./links.js";
-import { ListBuilder, paraListInfo, type ListItemInfo } from "./lists.js";
+import { ListBuilder, itemLabels, paraListInfo, type ListItemInfo } from "./lists.js";
 import { BLOCK_CLASS, guideClasses, parseMarker } from "./markers.js";
 import { CAPTION, classifyPages, hideDividerHeadings, hideLastHeading, type Page } from "./pages.js";
 import { cutAtBreaks, pictureText, type PicturePlace } from "./picture-text.js";
 import { reviewItem, underlinedHeadings, wholeParagraphBoldUnderlined } from "./review.js";
 import { dominantFontClass, paragraphText, runsHtml } from "./runs.js";
 import { structureLabels } from "./structure.js";
+import type { CapturedTable, TableCapture } from "../tables/capture.js";
+import { tableItems, type TableUse } from "../tables/report.js";
+import { columnCount, isShaded, planRows, rowCount, rowsHtml, type RowsPlan } from "../tables/rows.js";
 
 export interface ChaptersOptions {
   bookTitle: string;
@@ -70,6 +74,8 @@ export interface ChaptersOptions {
   notCaptions?: number[];
   /** The typed notes made footnotes; reported when not given. */
   typedNotes?: number[];
+  tables?: TableCapture;
+  tablesAsRows?: number[];
 }
 
 /** A scene break in place of blank lines, marked so the conservation check knows it is not from the text. */
@@ -179,6 +185,8 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   let chapter = 0;
   let blanks: number | null = null;
   builder.endsSection = sectionEnds(body);
+  const tables = readTableUses(body, elements, inTable, styles, builder.labelsOf(elements), opts);
+  const tableAt = new Map(tables.map((table) => [table.info.paragraph, table]));
   const flows = elements.map((p, index) => (inTable[index] ? "other" : builder.flowOf(p, labels.get(index))));
   const missedContents: number[] = [];
   const typedContents = findContentsPages(
@@ -232,8 +240,10 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     if (frames[index]?.id !== frames[index - 1]?.id) blanks = null;
     if (flow === "blank") blanks = blanks === null ? null : blanks + 1;
     if (flow === "chapter") chapter += 1;
-    // Tables are not supported in this version: analyze reports them red.
-    if (inTable[index]) builder.closeLists();
+    if (inTable[index]) {
+      const table = tableAt.get(index);
+      if (table) builder.table(table, frames[index]!, long);
+    }
     else if (dropped.has(index)) builder.leaveOut(p, index);
     else {
       builder.breakNext = flow === "body" && !!blanks && sceneBreaks.has(index);
@@ -242,7 +252,9 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
         const { at = "" } = builder.placeOf(p, index, labels.get(index));
         spacings.push({ paragraph: index, blanks, at, chapter });
       }
-      for (const issue of [...ctx.linkIssues.splice(0), ...pictureLinks(p, ctx.links)]) {
+    }
+    if (!dropped.has(index)) {
+      for (const issue of [...ctx.linkIssues.splice(0), ...(inTable[index] ? [] : pictureLinks(p, ctx.links))]) {
         linkIssues.push({ ...issue, place: builder.placeOf(p, index, labels.get(index)).place });
       }
       for (const colour of ctx.colours) {
@@ -322,6 +334,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
       detail: marked.join("\n"),
     });
   }
+  review.push(...tableItems(tables, opts.tables));
   const blankLines = unusualBlankLines(chapter ? spacings.filter((spacing) => spacing.chapter) : spacings);
   if (!opts.sceneBreaks) review.push(...droppedBlankLines(blankLines));
   review.push(...linkItems(linkIssues));
@@ -354,8 +367,53 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     tabName,
     pageBreaks,
     typedNotes,
+    tables: tables.map(({ info }) => info),
+    shownTables: tables.flatMap(({ info, paragraphs, names }) => (info.shownAs ? [{ number: info.number, paragraphs, shownAs: info.shownAs, names }] : [])),
     markedTitles: marked,
   };
+}
+
+/** A table, with what it takes to set it. */
+interface Table extends TableUse {
+  /** Its paragraphs, and the `ParaInfo.index` of each. */
+  elements: Element[];
+  paragraphs: number[];
+  plan: RowsPlan | null;
+  names: number[];
+}
+
+const OPENING_CHARS = 20;
+
+function readTableUses(
+  body: Element,
+  elements: Element[],
+  inTable: boolean[],
+  styles: StyleResolver,
+  labels: () => Map<Element, string | null>,
+  opts: ChaptersOptions,
+): Table[] {
+  return outerTables(body).flatMap((table, i) => {
+    const own = new Set(Array.from(table.getElementsByTagNameNS(W, "p")));
+    const paragraphs = elements.flatMap((p, index) => (inTable[index] && own.has(p) ? [index] : []));
+    if (!paragraphs.length) return [];
+    const plan = planRows(table, styles, labels());
+    const rows = typeof plan === "string" ? null : plan;
+    const sameTable = ({ paragraphs: found }: CapturedTable): boolean => found.length === paragraphs.length && found[0] === paragraphs[0];
+    const captured = opts.tables?.tables.find(sameTable);
+    const info: TableInfo = {
+      number: i + 1,
+      paragraph: paragraphs[0]!,
+      opening: Array.from(paragraphs.map((index) => paragraphText(elements[index]!)).join(" ").replace(/\s+/g, " ").trim()).slice(0, OPENING_CHARS).join(""),
+      rows: rowCount(table),
+      columns: columnCount(table),
+      rowsProblem: typeof plan === "string" ? plan : null,
+      isShaded: isShaded(table),
+      shownAs: rows && opts.tablesAsRows?.includes(paragraphs[0]!) ? "rows" : captured?.pictures.length ? "pictures" : null,
+    };
+    const header = new Set(rows?.columns === 3 && info.shownAs === "rows" ? rows.header.flat().map(({ p }) => p) : []);
+    const all = paragraphs.map((index) => elements[index]!);
+    return [{ info, captured, hasNotes: all.some(hasNoteReference), elements: all, paragraphs, plan: rows, names: paragraphs.filter((index) => header.has(elements[index]!)) }];
+  });
 }
 
 const tabNameItem = (name: string, paragraph: number, isDropped: boolean | undefined): ReportItem =>
@@ -488,6 +546,28 @@ class ChapterBuilder {
     private readonly shownAlts: Set<string>,
   ) {
     this.formats = listFormats(pkg.numbering);
+  }
+
+  /** Reads the numbers of the paragraphs, once for all tables and only when there is one. */
+  labelsOf(elements: Element[]): () => Map<Element, string | null> {
+    let labels: Map<Element, string | null> | undefined;
+    return () => (labels ??= itemLabels(elements, this.formats, this.ctx.styles));
+  }
+
+  /** Sets a table in its place, as pictures or as lines of text; one that is neither is reported red. */
+  table({ info, captured, elements, plan }: Table, frame: Frame | null, longFrames: Set<string>): void {
+    this.closeLists();
+    if (!info.shownAs) return;
+    this.enterFrame(frame, frame, longFrames);
+    this.flushPending();
+    if (this.frame === null) this.push(this.wrapper.enter("", null));
+    if (info.shownAs === "rows") {
+      this.push(rowsHtml(plan!, info.number, (p) => runsHtml(p, this.ctx)));
+      return;
+    }
+    for (const { data, mediaType, alt } of captured!.pictures) this.push(tableHtml(this.images.addTable(data, mediaType, alt, info.paragraph), info.number));
+    // The numbers in the picture are no links, so the notes are listed after it.
+    this.push(elements.map((p) => this.noteRefs(p)).filter(Boolean).join("").replaceAll("</p><p>", ""));
   }
 
   /** Sets a paragraph, with the new pages Word starts around it. */

@@ -1,5 +1,5 @@
-import type { ConservationFinding, ConservationOptions, ConservationResult, LinesLeftOut, TypedNotes } from "../types.js";
-import { docxBlocks, epubBlocks, norm, normalOf, type Block } from "./blocks.js";
+import type { ConservationFinding, ConservationOptions, ConservationResult, LinesLeftOut, TableShown, TypedNotes } from "../types.js";
+import { docxBlocks, epubBlocks, norm, normalOf, type Block, type BookBlocks, type SourceBlocks } from "./blocks.js";
 import { charLedger, compare } from "./compare.js";
 import { parseChineseNumber } from "../rules/chapter-numbers.js";
 import { withoutTitleMarks } from "../text/title-marks.js";
@@ -21,7 +21,7 @@ export async function checkConservation(
   // Notes follow the body on both sides, so each stream lines up with its own kind.
   const gone: Block[] = [];
   const moved = moveNotes(withoutPages(source.body, opts.droppedPages ?? [], gone), opts.movedNotes ?? []);
-  const src = [...moved.body, ...source.notes, ...moved.notes];
+  const src = [...withoutTables(moved.body, source, book, opts.tables ?? []), ...source.notes, ...moved.notes];
   const out = [...book.body, ...book.notes];
   restoreTitleMarks(out, opts.strippedTitles ?? []);
   const ledger = charLedger(src, out);
@@ -89,6 +89,45 @@ function moveNotes(blocks: Block[], moves: TypedNotes[]): { body: Block[]; notes
     }
   }
   return { body: body.filter(({ n }) => n), notes };
+}
+
+/** The longest number Word puts before a paragraph, as it stands in an alt text. */
+const NUMBER_MAX = 12;
+
+/**
+ * The source less the words of tables that the EPUB has elsewhere: in the alt texts of a table's pictures,
+ * all of them, in order and with nothing between but the numbers Word gives, or among the names of columns said again.
+ * A table that fails this keeps its words, so that they show as lost.
+ */
+function withoutTables(blocks: Block[], { numbered }: SourceBlocks, book: BookBlocks, tables: TableShown[]): Block[] {
+  const gone = new Set<number>();
+  const byParagraph = new Map(blocks.map((block) => [block.paragraph, block]));
+  for (const { number, paragraphs, shownAs, names } of tables) {
+    if (shownAs === "rows") {
+      const said = book.names.get(String(number));
+      for (const paragraph of names) if (said?.has(norm(byParagraph.get(paragraph)?.text ?? ""))) gone.add(paragraph);
+      continue;
+    }
+    const alt = norm(book.alts.get(String(number)) ?? "");
+    let at = 0;
+    let mayNumber = false;
+    const isFilled = (to: number): boolean => {
+      const between = alt.slice(at, to).replaceAll("|", "");
+      return between === "" || (mayNumber && between.length <= NUMBER_MAX);
+    };
+    const isAllThere = paragraphs.every((paragraph) => {
+      mayNumber ||= numbered.has(paragraph);
+      const text = norm(byParagraph.get(paragraph)?.text ?? "");
+      if (!text) return true;
+      const found = alt.indexOf(text, at);
+      if (found < 0 || !isFilled(found)) return false;
+      at = found + text.length;
+      mayNumber = false;
+      return true;
+    });
+    if (isAllThere && isFilled(alt.length)) for (const paragraph of paragraphs) gone.add(paragraph);
+  }
+  return blocks.filter(({ paragraph }) => paragraph === undefined || !gone.has(paragraph));
 }
 
 /** Gives the headings their marks back, in the titles' order, so that any others lost still show. */

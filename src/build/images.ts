@@ -78,6 +78,13 @@ export class ImageStore {
     return image;
   }
 
+  /** Stores a table's picture, each its own. */
+  addTable(data: Uint8Array, mediaType: string, alt: string, paragraph: number): ImageRef {
+    const image = { ...this.store(data, "table.png", alt, { paragraph, relId: "" }), mediaType, isTable: true };
+    this.images[this.images.length - 1] = image;
+    return image;
+  }
+
   private store(data: Uint8Array, path: string, alt: string, origin: { paragraph: number; relId: string }): ImageRef {
     const ext = /\.[^./]+$/.exec(path)?.[0].toLowerCase() ?? ".png";
     const id = `image_${String(this.images.length + 1).padStart(3, "0")}`;
@@ -94,6 +101,12 @@ export class ImageStore {
 export const imageHtml = (image: ImageRef, classes: string[], alt: string): string =>
   `<p class="align-center"><img class="${["fit", ...classes].join(" ")}" ` +
   `src="../${image.href}" alt="${escapeHtml(alt)}"/></p>`;
+
+/** A table's picture; its class keeps it from being shrunk to share a page with a caption, or hiding a title. */
+export const tableHtml = (image: ImageRef, number: number): string =>
+  imageHtml(image, ["table-picture"], image.alt).replace("<img ", `<img data-table="${number}" `).replaceAll("\n", "&#10;");
+
+export const isTablePicture = (html: string): boolean => html.includes("<img data-table=");
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 

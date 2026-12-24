@@ -85,3 +85,44 @@ export function paraNumbering(p: Element, styles: StyleResolver): { numId: strin
  */
 export const labelDropped = ({ format, text }: ListLevel): boolean =>
   format === "none" ? text.trim() !== "" : format !== "bullet" && !(format === "decimal" && /^%\d\.$/.test(text));
+
+const DIGITS = "零一二三四五六七八九";
+const STEMS = "甲乙丙丁戊己庚辛壬癸";
+const ROMAN: [number, string][] = [
+  [1000, "m"], [900, "cm"], [500, "d"], [400, "cd"], [100, "c"], [90, "xc"], [50, "l"], [40, "xl"], [10, "x"], [9, "ix"], [5, "v"], [4, "iv"], [1, "i"],
+];
+
+function roman(n: number): string {
+  let rest = n;
+  return ROMAN.map(([value, letters]) => {
+    const times = Math.floor(rest / value);
+    rest -= times * value;
+    return letters.repeat(times);
+  }).join("");
+}
+
+/** 一 to 九十九. */
+function chinese(n: number): string | null {
+  if (n < 1 || n > 99) return null;
+  const tens = Math.floor(n / 10);
+  return `${tens > 1 ? DIGITS[tens] : ""}${tens ? "十" : ""}${n % 10 ? DIGITS[n % 10] : ""}`;
+}
+
+/** A number as a w:numFmt writes it, null for a format not known here. */
+export function numberText(n: number, format: string): string | null {
+  switch (format) {
+    case "decimal": return String(n);
+    case "decimalZero": return String(n).padStart(2, "0");
+    case "lowerLetter": case "upperLetter": {
+      // After z comes aa, then bb.
+      const letters = String.fromCharCode(97 + ((n - 1) % 26)).repeat(Math.ceil(n / 26));
+      return n < 1 ? null : format === "upperLetter" ? letters.toUpperCase() : letters;
+    }
+    case "lowerRoman": return roman(n);
+    case "upperRoman": return roman(n).toUpperCase();
+    case "chineseCounting": case "chineseCountingThousand": case "taiwaneseCounting": case "taiwaneseCountingThousand": case "japaneseCounting":
+      return chinese(n);
+    case "ideographTraditional": return STEMS[n - 1] ?? null;
+    default: return null;
+  }
+}

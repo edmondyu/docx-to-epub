@@ -1,6 +1,7 @@
 import JSZip from "jszip";
 import type { Element, Node } from "@xmldom/xmldom";
 import { bodyParagraphs, prepareParts } from "../docx/body.js";
+import { paraNumbering } from "../docx/numbering.js";
 import { openDocx, resolvePath } from "../docx/package.js";
 import { StyleResolver } from "../docx/styles.js";
 import { isSceneBreak } from "../text/separators.js";
@@ -28,9 +29,18 @@ export interface Blocks {
   notes: Block[];
 }
 
+export interface BookBlocks extends Blocks {
+  /** The alt texts of each table's pictures, by the table's number, a line for each picture. */
+  alts: Map<string, string>;
+  /** The names of columns said again in each table set as lines, by its number. */
+  names: Map<string, Set<string>>;
+}
+
 export interface SourceBlocks extends Blocks {
   /** The words of the paragraphs that hold more than text, by their `ParaInfo.index`, those without any words too. */
   objects: Map<number, string>;
+  /** The paragraphs Word numbers by itself, by their `ParaInfo.index`. */
+  numbered: Set<number>;
 }
 
 // ---------------------------------------------------------------- normalise
@@ -141,16 +151,19 @@ const outermostParagraphs = (root: Element): Element[] =>
  */
 export async function docxBlocks(docx: Uint8Array): Promise<SourceBlocks> {
   const pkg = await openDocx(docx, { media: false });
-  const { body, noteRoot } = prepareParts(pkg, new StyleResolver(pkg.styles));
+  const styles = new StyleResolver(pkg.styles);
+  const { body, noteRoot } = prepareParts(pkg, styles);
 
   const indexOf = new Map(bodyParagraphs(body).map((p, i) => [p, i]));
   const blocks: Block[] = [];
   const objects = new Map<number, string>();
+  const numbered = new Set<number>();
   const refs: string[] = [];
   const para = (p: Element, tag: string): void => {
     const text = paragraphText(p, refs);
     const paragraph = indexOf.get(p);
     const hasMore = holdsMore(p);
+    if (paragraph !== undefined && paraNumbering(p, styles)) numbered.add(paragraph);
     if (hasMore && paragraph !== undefined) objects.set(paragraph, text);
     const b = block("", tag, text);
     if (b) blocks.push({ ...b, paragraph, holdsMore: hasMore });
@@ -178,7 +191,7 @@ export async function docxBlocks(docx: Uint8Array): Promise<SourceBlocks> {
       if (b) notes.push(b);
     }
   }
-  return { body: blocks, notes, objects };
+  return { body: blocks, notes, objects, numbered };
 }
 
 // ---------------------------------------------------------------- EPUB side
@@ -236,8 +249,9 @@ class PageWalker {
    */
   private skipped(element: Element, inNote: boolean): boolean {
     if (SKIP_TAGS.has(element.localName!) || isNoteref(element)) return true;
-    // A picture's alt text shown as its caption, or a scene break for blank lines, neither text on the docx side.
-    if (["alt", "break"].includes(element.getAttribute("data-source") ?? "")) return true;
+    // A picture's alt text shown as its caption, a scene break for blank lines,
+    // and in a table set as lines, Word's own numbers and the names of columns said again: none is text on the docx side.
+    if (["alt", "break", "number", "name"].includes(element.getAttribute("data-source") ?? "")) return true;
     const href = element.getAttribute("href") ?? "";
     return inNote && element.localName === "a" && href.startsWith("#") && this.noterefIds.has(href.slice(1));
   }
@@ -304,12 +318,21 @@ async function spineDocuments(zip: JSZip): Promise<{ path: string; root: Element
 }
 
 /** Every block of the EPUB's spine in reading order, with the notes apart, as Python's `epub_blocks`. */
-export async function epubBlocks(epub: Uint8Array): Promise<Blocks> {
+export async function epubBlocks(epub: Uint8Array): Promise<BookBlocks> {
   const zip = await JSZip.loadAsync(epub);
-  const out: Blocks = { body: [], notes: [] };
+  const out: BookBlocks = { body: [], notes: [], alts: new Map(), names: new Map() };
   for (const { path, root } of await spineDocuments(zip)) {
     const body = Array.from(root.getElementsByTagName("body"))[0];
     if (!body || epubTypes(body).includes("cover")) continue;
+    for (const element of Array.from(body.getElementsByTagName("*"))) {
+      const table = element.getAttribute("data-table");
+      if (!table) continue;
+      if (element.localName === "img") out.alts.set(table, `${out.alts.get(table) ?? ""}${element.getAttribute("alt") ?? ""}\n`);
+      else {
+        const names = Array.from(element.getElementsByTagName("span")).filter((span) => span.getAttribute("data-source") === "name");
+        out.names.set(table, new Set(names.map((span) => norm(span.textContent ?? "").replace(/:$/, ""))));
+      }
+    }
     const walker = new PageWalker(path.split("/").pop()!, root);
     walker.collect(body);
     out.body.push(...walker.body);

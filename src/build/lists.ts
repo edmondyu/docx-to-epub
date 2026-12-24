@@ -1,5 +1,5 @@
 import type { Element } from "@xmldom/xmldom";
-import { levelKey, paraNumbering, type ListLevel } from "../docx/numbering.js";
+import { levelKey, numberText, paraNumbering, type ListLevel } from "../docx/numbering.js";
 import type { StyleResolver } from "../docx/styles.js";
 
 /** Numbered, bulleted, or a level whose format is none, which shows no marker. */
@@ -97,4 +97,32 @@ export class ListBuilder {
   private pop(): string {
     return `</li></${this.open.pop()!.kind === "ol" ? "ol" : "ul"}>`;
   }
+}
+
+/** The number or bullet Word shows before each numbered paragraph, null where its format is not one we know. */
+export function itemLabels(elements: Element[], formats: Map<string, ListLevel>, styles: StyleResolver): Map<Element, string | null> {
+  const lists = new ListBuilder();
+  /** The last number at each level of each list. */
+  const last = new Map<string, Map<number, number>>();
+  const labels = new Map<Element, string | null>();
+  for (const p of elements) {
+    const item = paraListInfo(p, formats, styles);
+    if (!item) continue;
+    if (item.kind !== "ol") {
+      labels.set(p, item.kind === "ul" ? "•" : "");
+      continue;
+    }
+    const own = item.def && !item.def.isOwn ? `abstract ${item.def.abstractId}` : item.numId;
+    const numbers = last.get(own) ?? new Map<number, number>();
+    last.set(own, numbers.set(item.level, lists.count(item).n));
+    let isKnown = true;
+    const text = formats.get(levelKey(item.numId, String(item.level)))!.text.replace(/%(\d)/g, (_, digit: string) => {
+      const above = formats.get(levelKey(item.numId, String(Number(digit) - 1)));
+      const shown = above ? numberText(numbers.get(Number(digit) - 1) ?? above.start, above.format) : null;
+      if (shown === null) isKnown = false;
+      return shown ?? "";
+    });
+    labels.set(p, isKnown ? text.trim() : null);
+  }
+  return labels;
 }

@@ -45,6 +45,10 @@ export function prepareBody(body: Element, styles: StyleResolver): void {
   stripHidden(body, styles);
 }
 
+/** The body's tables, but for those within others or in text boxes. */
+export const outerTables = (body: Element): Element[] =>
+  Array.from(body.getElementsByTagNameNS(W, "tbl")).filter((table) => !ancestor(table, "tbl") && !ancestor(table, "p"));
+
 /**
  * The body's paragraphs in document order, tables included,
  * text boxes, tracked removals and unread alternate content left out.

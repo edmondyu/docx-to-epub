@@ -11,7 +11,8 @@ const USAGE = `Usage: docx-to-epub <docx> <out.epub> --title <title> --author <a
   [--description <text>] [--tags <a,b,c>] [--cover <jpg|png>]
   [--split-level 1|2] [--nav-level 1-4] [--structure labels.json] [--alt-captions]
   [--strip-title-marks] [--drop-contents-pages] [--drop-tab-name] [--scene-breaks <index,index>]
-  [--captions <index,index>] [--not-captions <index,index>] [--page-breaks keep|star|drop] [--typed-notes <index,index>] [--report report.json]
+  [--captions <index,index>] [--not-captions <index,index>] [--page-breaks keep|star|drop] [--typed-notes <index,index>]
+  [--tables-as-rows <index,index>] [--report report.json]
 
 Writes the EPUB even when the report has a red item, then exits 2.`;
 
@@ -85,6 +86,7 @@ async function parse(argv: string[]): Promise<{ input: BuildInput; out: string; 
       "not-captions": { type: "string" },
       "page-breaks": { type: "string" },
       "typed-notes": { type: "string" },
+      "tables-as-rows": { type: "string" },
       report: { type: "string" },
     },
   });
@@ -115,6 +117,7 @@ async function parse(argv: string[]): Promise<{ input: BuildInput; out: string; 
     notCaptions: indexes(values["not-captions"], "--not-captions"),
     pageBreaks: pageBreakMode(values["page-breaks"]),
     typedNotes: indexes(values["typed-notes"], "--typed-notes"),
+    tablesAsRows: indexes(values["tables-as-rows"], "--tables-as-rows"),
   };
   const coverData = values.cover === undefined ? undefined : new Uint8Array(await readFile(values.cover));
   const structure = values.structure === undefined
@@ -162,6 +165,7 @@ async function main(): Promise<number> {
   unknown("--scene-breaks", input.options?.sceneBreaks, result.blankLines);
   unknown("--captions", input.options?.captions, result.possibleCaptions.filter(({ isTaken }) => !isTaken));
   unknown("--not-captions", input.options?.notCaptions, result.possibleCaptions.filter(({ isTaken }) => isTaken));
+  unknown("--tables-as-rows", input.options?.tablesAsRows, result.tables.filter(({ rowsProblem }) => !rowsProblem));
   unknown("--typed-notes", input.options?.typedNotes, result.typedNotes.filter(({ problems }) => !problems.length));
 
   const { deleted, added } = conservation.ledger;

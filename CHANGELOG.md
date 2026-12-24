@@ -13,6 +13,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `planMerge` lists the tab names above each file's text in `tabNames`, and `keepTabNames` on a file keeps them.
 - `content-dropped` (red), and the finding `object-deleted`, where a line left out as chosen holds a picture, an object, an equation or a note.
 - `contents-page-strays` lists the lines within a typed list of contents that may be none of it, also given as `strays`.
+- `captureTables` cuts the tables out of a PDF saved from the same manuscript, and `build` takes them as `tables` and sets each in its place as a picture,
+  its alt text saying all of the table; `table-not-captured`, `tables-pictured`, `table-text-small`, `table-cell-split`, `table-notes` and `pdf-text-differs` report on them.
+- `options.tablesAsRows` (`--tables-as-rows`) sets tables of two or three columns as lines of text, reported `tables-as-rows`; `build` lists the tables in `tables`.
 - `./rules`: `isEndMark`, which tells lines such as 第二部完, （全書完） and 待續; they no longer count as numbered chapters.
 
 ### Changed

@@ -1,4 +1,5 @@
 import { stripTags, unescapeHtml } from "../text/html.js";
+import { isTablePicture } from "./images.js";
 import { isPageBreakMark } from "./page-breaks.js";
 
 /** A chapter while it is built: its markup is a list of parts, each one or more lines. */
@@ -62,7 +63,7 @@ function altCarries(head: string, alt: string): boolean {
 export function hideDividerHeadings(pages: Page[]): void {
   for (const page of pages) {
     const all = lines(page);
-    if (!all.some((line) => line.includes("<img"))) continue;
+    if (!all.some((line) => line.includes("<img")) || all.some(isTablePicture)) continue;
     if (all.some((line) => !line.includes("<img") && !HEADING.test(line))) continue;
     const alt = all.flatMap((line) => Array.from(line.matchAll(ALT), (m) => m[1]!)).join(" ");
     const head = all.filter((line) => HEADING.test(line)).map(stripTags).join(" ").trim();
@@ -84,6 +85,7 @@ export function classifyPages(pages: Page[], bookTitle: string): void {
     const all = lines(page).filter((line) => !BARE_DIV.test(line));
     const isPhoto =
       all.some((line) => IMG_P.test(line)) &&
+      !all.some(isTablePicture) &&
       all.every((line) => IMG_P.test(line) || HIDDEN.test(line) || CAPTION.test(line));
     page.pageClass = isPhoto ? "photo" : "main";
 
@@ -91,7 +93,7 @@ export function classifyPages(pages: Page[], bookTitle: string): void {
       lastReal = page.title;
       continue;
     }
-    const html = all.join(" ");
+    const html = all.filter((line) => !isTablePicture(line)).join(" ");
     // Titles are text, which the page escapes, so what is read from markup is unescaped.
     const alts = [...new Set(Array.from(html.matchAll(ALT), (m) => unescapeHtml(m[1]!)).filter(Boolean))];
     const own = /<h1\b[^>]*class="[^"]*\btitle\b[^"]*"[^>]*>(.*?)<\/h1>/s.exec(html);
