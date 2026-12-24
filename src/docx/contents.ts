@@ -125,5 +125,8 @@ export function stripContents(body: Element, styles: StyleResolver, isFileStart:
 /** Text with its marks and digits in one form each; a fullwidth full stop after a letter ends a sentence as 。 does. */
 export const plainMarks = (text: string): string => text.replace(/(?<=\p{L})．/gu, "。").normalize("NFKC");
 
+/** Dots that led to a page number, longer than an ellipsis. */
+export const LEADERS = /(?:[…⋯]{3,}|[.．·]{7,})\s*$/u;
+
 /** A note's number, or several. */
 export const NOTE_NUMBERS = "[1-9]\\d{0,3}(?:[、,–~-][1-9]\\d{0,3})*";

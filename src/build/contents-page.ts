@@ -1,5 +1,5 @@
 import type { ContentsPage, ReportItem } from "../types.js";
-import { isContentsTitle, NOTE_NUMBERS, plainMarks } from "../docx/contents.js";
+import { isContentsTitle, LEADERS, NOTE_NUMBERS, plainMarks } from "../docx/contents.js";
 import { widthOf } from "./figures.js";
 import { CHAPTER_WORDING, CONTENTS_ENTRY } from "../rules/chapter-numbers.js";
 
@@ -19,8 +19,6 @@ const SENTENCE_END = /[。！？!?…⋯.][^\p{L}\p{N}]*(?:[([]\d+[)\]])?$/u;
 const NOTED_END = new RegExp(`(?:[。！？!?]|\\p{Script=Latin}\\.)["'」』”’）)】》\\]]*${NOTE_NUMBERS}$`, "u");
 /** With a space between, it may be either: lists of contents have been typed so. */
 const SPACED_END = /(?:[。！？!?]|\p{Script=Latin}\.)["'」』”’）)】》\]]*\s\d{1,4}$/u;
-/** Dots that led to a page number, longer than an ellipsis. */
-const LEADERS = /(?:[…⋯]{3,}|[.．·]{7,})\s*$/u;
 /** Lines such as a part's name may stand among the entries. */
 const STRAYS_MAX = 2;
 const LINE_MAX_WIDTH = 60;
@@ -40,7 +38,7 @@ const keyOf = (text: string): string =>
  */
 export function findContentsPages(lines: ContentsLine[], missed: number[] = []): ContentsPage[] {
   const titles = lines.filter(({ isHeading }) => isHeading).map(({ text }) => keyOf(text));
-  const repeatsTitle = (key: string): boolean => key.length > 1 && titles.some((title) => title.includes(key));
+  const repeatsTitle = (key: string): boolean => titles.some((title) => (key.length > 1 ? title.includes(key) : key !== "" && title === key));
   const pages: ContentsPage[] = [];
   let from = 0;
   while (from < lines.length) {
@@ -51,6 +49,8 @@ export function findContentsPages(lines: ContentsLine[], missed: number[] = []):
     let end = start;
     let strays: number[] = [];
     const within: number[] = [];
+    /** Lines taken for entries by nothing but the number they end in. */
+    const numbered: number[] = [];
     let isCut = false;
     let lastPage = 0;
     for (let at = start + 1; at < lines.length; at += 1) {
@@ -78,6 +78,7 @@ export function findContentsPages(lines: ContentsLine[], missed: number[] = []):
       if (hasPage || repeatsTitle(key)) {
         seen.add(key);
         within.push(...strays, ...(SPACED_END.test(plain) && !isOwnTitle ? [at] : []));
+        if (hasPage && !isOwnTitle) numbered.push(at);
         strays = [];
         end = at;
         continue;
@@ -98,10 +99,12 @@ export function findContentsPages(lines: ContentsLine[], missed: number[] = []):
       if (isCut && seen.size + ahead.length >= ENTRIES_MIN) missed.push(start);
       continue;
     }
+    // Where most entries are typed so, it says nothing about any one of them.
+    const unsure = new Set(numbered.length * 2 > paragraphs.length - 1 ? within : [...within, ...numbered]);
     pages.push({
       paragraphs,
       lines: paragraphs.map((at) => lines[at]!.text),
-      strays: within.filter((at) => /[\p{L}\p{N}]/u.test(lines[at]!.text)),
+      strays: paragraphs.filter((at) => unsure.has(at) && /[\p{L}\p{N}]/u.test(lines[at]!.text)),
       isPartial: ahead.length > 0,
       isTitleOnly: false,
     });
@@ -131,8 +134,10 @@ export function contentsItems(found: ContentsPage[], isDropped: boolean | undefi
   }));
   if (!pages.length) return [...left, ...unclear];
   const lines = pages.flatMap((page) => page.lines).map((line) => line.replace(/\s+/g, " "));
-  const more = lines.length - LINES_SHOWN;
-  const detail = [...lines.slice(0, LINES_SHOWN), ...(more > 0 ? [`另有 ${more} 行`] : [])].join("\n");
+  // Lines that are gone are all named, as nothing else shows what went.
+  const shown = isDropped ? lines.length : LINES_SHOWN;
+  const more = lines.length - shown;
+  const detail = [...lines.slice(0, shown), ...(more > 0 ? [`另有 ${more} 行`] : [])].join("\n");
   const partial: ReportItem[] = pages.filter(({ isPartial }) => isPartial).map(({ paragraphs, lines: own }) => ({
     level: "yellow",
     code: "contents-page-partial",
@@ -143,7 +148,7 @@ export function contentsItems(found: ContentsPage[], isDropped: boolean | undefi
   const strays: ReportItem[] = pages.filter((page) => page.strays.length).map((page) => ({
     level: "yellow",
     code: "contents-page-strays",
-    message: isDropped ? "目錄中間有些行沒有頁碼、不重複章名，或似是帶註號的句子，已隨目錄刪去，請核對是否屬於目錄" : "目錄中間有些行沒有頁碼、不重複章名，或似是帶註號的句子，選擇刪去時會一併刪去，請核對是否屬於目錄",
+    message: isDropped ? "目錄中間有些行沒有頁碼，或只有行末的數字像頁碼，又不重複章名，已隨目錄刪去，請核對是否屬於目錄" : "目錄中間有些行沒有頁碼，或只有行末的數字像頁碼，又不重複章名，選擇刪去時會一併刪去，請核對是否屬於目錄",
     paragraph: page.strays[0]!,
     detail: page.strays.map((at) => page.lines[page.paragraphs.indexOf(at)]!.replace(/\s+/g, " ")).join("\n"),
   }));

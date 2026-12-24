@@ -31,6 +31,7 @@ describe("pdfPictures", () => {
     const path = (painted: "fill" | "endPath", ...steps: number[]) => read(["constructPath", OPS[painted], [Float32Array.from(steps)], box]).drawings;
     expect(path("fill", 0, 0, 0, 1, 20, 0, 1, 20, 30, 1, 0, 30, 4)).toEqual([]);
     expect(path("fill", 0, 0, 0, 1, 20, 30)).toEqual([box]);
+    expect(path("fill", 0, 0, 0, 1, 20, 0, 1, 20, 30, 4)).toEqual([box]);
     expect(path("fill", 0, 0, 0, 2, 5, 5, 10, 10, 20, 30, 4)).toEqual([box]);
     expect(path("endPath", 0, 0, 0, 2, 5, 5, 10, 10, 20, 30, 4)).toEqual([]);
   });

@@ -274,13 +274,19 @@ const WIDTH = 1200;
 /** For small text, which a reader will want to enlarge. */
 const WIDTH_SMALL_TEXT = 1600;
 const SMALL_TEXT = 9;
+/** What a character with many strokes needs to be read when enlarged, in pixels. */
+const TEXT_PIXELS = 26;
+/** Stores refuse pictures of four million pixels; rounding keeps this one under 3.9 million. */
+const PICTURE_PIXELS_MAX = 3_890_000;
 const DARK = 200;
 const SOFT = 64;
 
 /** One picture of a group's parts, drawn anew from the PDF at the size wanted, with one line where two meet. */
 export async function drawGroup(group: TablePart[], render: (page: number, scale: number) => Promise<Raster>): Promise<Raster> {
   const widest = Math.max(...group.map(widthOf));
-  const wanted = (phoneSize(group) >= SMALL_TEXT ? WIDTH : WIDTH_SMALL_TEXT) / widest;
+  const usual = (phoneSize(group) >= SMALL_TEXT ? WIDTH : WIDTH_SMALL_TEXT) / widest;
+  const largest = Math.sqrt(PICTURE_PIXELS_MAX / (widest * group.reduce((sum, { crop }) => sum + crop[3] - crop[1], 0)));
+  const wanted = Math.min(largest, Math.max(usual, TEXT_PIXELS / Math.min(...group.map(({ size }) => size))));
   // The whole page is drawn for a table that may be a small part of it.
   const scale = Math.min(...group.map(({ pageArea }) => scaleWithin(wanted, pageArea)));
   const width = Math.round(widest * scale);

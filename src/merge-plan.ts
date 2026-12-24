@@ -6,7 +6,7 @@ import { frameOf } from "./docx/frames.js";
 import { isTabName } from "./docx/tab-names.js";
 import { openDocx } from "./docx/package.js";
 import { StyleResolver, styleHeadingKind } from "./docx/styles.js";
-import { NOTE_NUMBERS, plainMarks } from "./docx/contents.js";
+import { isContentsTitle, LEADERS, NOTE_NUMBERS, plainMarks } from "./docx/contents.js";
 import { W, ancestor, contentElements, isW, paraStyleId } from "./docx/xml.js";
 import type { MergeFile, MergePart, MergePlan } from "./types.js";
 
@@ -14,10 +14,10 @@ const TITLE_MAX_CHARS = 40;
 const FRONT = /^(?:(?:[代自總总譯译原]|推薦|推荐|作者|編者|编者|新版|再版|初版)?序|前言|導[言讀論]|导[言读论]|引[言子]|緒論|绪论|楔子)/;
 const BACK = /^(?:後記|后记|跋|結[語論]|结[语论]|尾聲|尾声|附錄|附录|參考|参考|鳴謝|鸣谢|致謝|致谢)/;
 const OUTLINE_NAME = /^(?:全書|全书)?(?:大綱|大纲|綱要|纲要)$/;
-/** A file so named may hold the book's text after its list of contents. */
-const CONTENTS_NAME = /^(?:目錄|目录|目次)$/;
 /** A sentence, or one with its note's number, which after ！ or ？ may be a title's page instead. */
 const SENTENCE = new RegExp(`(?:[。！？!?][^\\p{L}\\p{N}]*|(?:。|\\p{Script=Latin}\\.)["'」』”’）)】》\\]]*\\s?(?:[[(]?${NOTE_NUMBERS}[\\])]?)?)$`, "u");
+/** An ellipsis, which ends a sentence too unless it is long enough to lead to a page number. */
+const TRAILING_OFF = /(?:[…⋯]|\.{3})["'」』”’）)】》\]]*$/u;
 /** An outline has at least this many lines, more than half of them other files' titles. */
 const OUTLINE_MIN_LINES = 3;
 const OUTLINE_LINE_MAX = 60;
@@ -132,8 +132,9 @@ interface Entry extends Pick<PartTitle, "title" | "from" | "lines" | "tabTexts">
 
 const lettersOf = (text: string): string => text.replace(/[^\p{L}\p{N}]/gu, "");
 
-const isContents = ({ title, name }: Pick<Entry, "title" | "name">): boolean => [title, nameTitle(name)].some((one) => CONTENTS_NAME.test(one));
-const holdsText = ({ lines }: Pick<Entry, "lines">): boolean => lines.some((line) => SENTENCE.test(plainMarks(line)));
+/** A file so named may hold the book's text after its list of contents. */
+const isContents = ({ title, name }: Pick<Entry, "title" | "name">): boolean => [title, nameTitle(name)].some(isContentsTitle);
+const holdsText = ({ lines }: Pick<Entry, "lines">): boolean => lines.some((line) => !LEADERS.test(line) && (SENTENCE.test(plainMarks(line)) || TRAILING_OFF.test(line)));
 
 /** Whether most lines name another file's title, with its number or author, as in the outline of the book. */
 function isOutline(lines: string[], others: string[]): boolean {
@@ -161,7 +162,7 @@ export async function planMerge(files: MergeFile[]): Promise<MergePlan> {
     const digits = NUMBER.exec(baseName(name))?.[1];
     const number = digits === undefined ? null : digits.split(".").map(Number);
     const words = [nameTitle(name), title];
-    const place = number ? 1 : words.some((word) => FRONT.test(word) || CONTENTS_NAME.test(word)) ? 0 : words.some((word) => BACK.test(word)) ? 3 : 2;
+    const place = number ? 1 : words.some((word) => FRONT.test(word) || isContentsTitle(word)) ? 0 : words.some((word) => BACK.test(word)) ? 3 : 2;
     entries.push({ index, name, title, from, lines, tabTexts, number, place });
   }
   entries.sort(

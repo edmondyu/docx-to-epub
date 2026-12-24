@@ -25,14 +25,21 @@ const ALIGNED = 0.1;
 /** Whether a path has a curve or a slanted line, unlike the lines and fills of a table. */
 function isDrawing(path: ArrayLike<number>): boolean {
   let [x, y] = [0, 0];
+  let start = [0, 0];
+  const isSlanted = (toX: number, toY: number): boolean => Math.abs(toX - x) > ALIGNED && Math.abs(toY - y) > ALIGNED;
   for (let i = 0; i < path.length; ) {
     const step = path[i]!;
     const length = STEP_LENGTHS[step];
     if (length === undefined || step === 2 || step === 3) return true;
     if (length) {
       const [nx, ny] = [path[i + 1]!, path[i + 2]!];
-      if (step === 1 && Math.abs(nx - x) > ALIGNED && Math.abs(ny - y) > ALIGNED) return true;
+      if (step === 0) start = [nx, ny];
+      else if (isSlanted(nx, ny)) return true;
       [x, y] = [nx, ny];
+    } else {
+      const [sx, sy] = start as [number, number];
+      if (isSlanted(sx, sy)) return true;
+      [x, y] = [sx, sy];
     }
     i += length + 1;
   }

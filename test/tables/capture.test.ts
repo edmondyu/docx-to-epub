@@ -318,7 +318,16 @@ describe("captureTables", () => {
   it("says when the text would come out small, and gives no picture where it is too small", async () => {
     const at = (size: number) => capture(docOf(ROWS), [pageOf(ROWS, { size })]);
     expect((await at(7)).tables[0]).toMatchObject({ problem: null, pictures: [{ width: 1600 }] });
-    expect((await at(5)).tables[0]).toMatchObject({ problem: "too-small", pictures: [] });
+    expect((await at(5)).tables[0]).toMatchObject({ problem: null, isSmall: true, pictures: [{ width: 1676 }] });
+    expect((await at(3)).tables[0]).toMatchObject({ problem: "too-small", pictures: [] });
+  });
+
+  it("keeps a tall table within the pixels that stores take, though its text is small", async () => {
+    const tall = Array.from({ length: 40 }, (_, i) => [`${i + 1}號`, "黃瓜", "三斤"]);
+    const own = tableOn(tall, { at: [40, 20], widths: [70, 70, 70], rowHeight: 12, size: 5 });
+    const { width, height } = (await capture(docOf(tall), [own])).tables[0]!.pictures[0]!;
+    expect(width * height).toBeLessThanOrEqual(3_900_000);
+    expect(width * height).toBeGreaterThan(3_500_000);
   });
 });
 
@@ -420,6 +429,43 @@ describe("a table over two pages", () => {
     expect(await linesIn(pictures[0]!.data)).toBe(20);
   });
 
+  it("knows the manuscript's own notes at a page's foot, though as large as the table's text", async () => {
+    const note = `${"園丁說這是本地品種，".repeat(20)}見前文。`;
+    const spec: DocSpec = { paragraphs: [{ runs: "春天的園地。", footnotes: [{ afterRun: 0, text: note }] }, { table: [HEAD, ...rows(1, 7)] }, { runs: "以上是記錄。" }] };
+    const problemOf = async (...foot: string[]) => {
+      const [first, second] = [[HEAD, ...rows(1, 4)], rows(4, 7)].map((part, i) => tableOn(part, { ...AT, at: [40, i ? 100 : 280], isRuled: false }));
+      const notes = foot.map((text, i) => ({ x: 20, y: 400 + i * 14, text }));
+      return (await capture(spec, [together(line("春天的園地。", 40), first!, { texts: notes }), together(second!, line("以上是記錄。", 260))])).tables[0]!.problem;
+    };
+    const lines = (`1${note}`.match(/.{1,30}/gu) ?? []) as string[];
+    expect(await problemOf(...lines)).toBeNull();
+    // A note's mark as typically set: small, and well above the line.
+    for (const by of [0, 4, 6]) {
+      const [first, second] = [[HEAD, ...rows(1, 4)], rows(4, 7)].map((part, i) => tableOn(part, { ...AT, at: [40, i ? 100 : 280], isRuled: false }));
+      const foot = note.match(/.{1,30}/gu)!.map((text, i) => ({ x: 27, y: 400 + i * 14, text }));
+      const pages = (texts: PageSpec["texts"]): PageSpec[] => [together(line("春天的園地。", 40), first!, { texts: [{ x: 20, y: 400 - by, text: "1", size: 7 }, ...texts] }), together(second!, line("以上是記錄。", 260))];
+      expect((await capture(spec, pages(foot))).tables[0]!.problem).toBeNull();
+      expect((await capture(spec, pages(foot.slice(0, -1)))).tables[0]!.problem).toBe("differs");
+      expect((await capture(spec, pages(foot.with(1, { ...foot[1]!, text: "改了的一行字。" })))).tables[0]!.problem).toBe("differs");
+    }
+    expect(await problemOf(...lines.slice(0, 2), "別的一行字。")).toBe("differs");
+    expect(await problemOf("1另一本書的註釋。")).toBe("differs");
+  });
+
+  it("tells notes that begin alike, and takes one of several paragraphs whole", async () => {
+    const run = (text: string): string => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
+    const footnotes = ["參見前文甲。", "參見前文乙。", { raw: run("這條註有兩段，") + run("這是第二段。") }].map((text) => ({ afterRun: 0, text }));
+    const spec: DocSpec = { paragraphs: [{ runs: "春天的園地。", footnotes }, { table: [HEAD, ...rows(1, 7)] }, { runs: "以上是記錄。" }] };
+    const problemOf = async (...foot: string[]) => {
+      const [first, second] = [[HEAD, ...rows(1, 4)], rows(4, 7)].map((part, i) => tableOn(part, { ...AT, at: [40, i ? 100 : 280], isRuled: false }));
+      return (await capture(spec, [together(line("春天的園地。", 40), first!, { texts: foot.map((text, i) => ({ x: 20, y: 400 + i * 14, text })) }), together(second!, line("以上是記錄。", 260))])).tables[0]!.problem;
+    };
+    expect(await problemOf("1參見前文", "甲。", "2參見前文", "乙。")).toBeNull();
+    expect(await problemOf("3這條註有兩段，", "這是第二段。")).toBeNull();
+    expect(await problemOf("2參見前文", "丙。")).toBe("differs");
+    expect(await problemOf("3這條註有兩段，")).toBe("differs");
+  });
+
   it("gives no picture where a table without lines has a row more than the manuscript at either end", async () => {
     const own = [HEAD, ...rows(1, 4)];
     const problemOf = async (inPdf: string[][], ...after: string[]) => {
@@ -431,6 +477,11 @@ describe("a table over two pages", () => {
     expect(await problemOf([...own, ["丁", "通菜", "一斤"]], "以上是記錄。")).toMatchObject({ problem: "differs", pictures: [], differences: [{ row: 5, word: "", pdf: "丁通菜一斤" }] });
     expect(await problemOf([...own, ["", "61", "4,300"]], "以上是記錄。")).toMatchObject({ problem: "differs", pictures: [] });
     expect(await problemOf([["甲", "乙", "丙"], ...own], "以上是記錄。")).toMatchObject({ problem: "differs", pictures: [] });
+    // One that begins as a number would, that is a row again, or whose characters stand somewhere in the text.
+    for (const more of [["12", "34", "56"], ["丁", "", "8"], ["丁", "7", ""], ["", "7", "8"], own.at(-1)!, own[0]!]) {
+      expect(await problemOf([...own, more], "以上是一九年的7塊地，共8種，見1234567頁。")).toMatchObject({ problem: "differs", pictures: [] });
+      expect(await problemOf([more, ...own], "以上是記錄。")).toMatchObject({ problem: "differs", pictures: [] });
+    }
     // The manuscript's own line, though set in the table's columns.
     const signed = tableOn([["記錄", "春日", "園丁"]], { ...AT, at: [40, 100 + own.length * 24], isRuled: false });
     const page = together(line("春天的園地。", 60), tableOn(own, { ...AT, at: [40, 100], isRuled: false }), signed);

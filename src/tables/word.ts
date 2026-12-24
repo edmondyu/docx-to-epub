@@ -77,6 +77,8 @@ export interface WordTables {
   tables: WordTable[];
   /** The paragraphs outside tables, for telling whether the PDF is of the same text. */
   body: string[];
+  /** The footnotes, which the PDF has at the foot of its pages. */
+  notes: string[];
 }
 
 /** A shift of this many half-points shows, and counts as Word's superscript or subscript does. */
@@ -166,7 +168,7 @@ const holds = (table: Element, p: Element): boolean => {
 export async function readTables(docx: Uint8Array | ArrayBuffer): Promise<WordTables> {
   const pkg = await openDocx(docx, { media: false });
   const styles = new StyleResolver(pkg.styles);
-  const { body } = prepareParts(pkg, styles);
+  const { body, noteRoot } = prepareParts(pkg, styles);
   const paragraphs = bodyParagraphs(body);
   const tables = outerTables(body);
   const owner = paragraphs.map((p) => tables.find((table) => holds(table, p)));
@@ -182,5 +184,6 @@ export async function readTables(docx: Uint8Array | ArrayBuffer): Promise<WordTa
       };
     }),
     body: paragraphs.filter((_, i) => !owner[i]).map((p) => paragraphRaw(p, styles)),
+    notes: noteRoot ? childElements(noteRoot).map((note) => Array.from(note.getElementsByTagNameNS(W, "p")).map((p) => paragraphRaw(p, styles)).join("")) : [],
   };
 }

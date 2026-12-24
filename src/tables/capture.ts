@@ -63,7 +63,7 @@ export interface TableCapture {
 }
 
 const SMALL = 8;
-const TOO_SMALL = 6;
+const TOO_SMALL = 4;
 const OPENING_CHARS = 20;
 /** For finding a table's edges; its pictures are drawn at their own size. */
 const INK_SCALE = 2.7;
@@ -155,7 +155,7 @@ export async function captureTables(docx: Uint8Array | ArrayBuffer, source: PdfS
     return { images: boxesOf(images), drawings: boxesOf(drawings) };
   };
   const tables: CapturedTable[] = [];
-  for (const location of locateTables(pdf, word.tables, word.body)) {
+  for (const location of locateTables(pdf, word)) {
     const { table } = location;
     const found: CapturedTable = {
       number: table.number,

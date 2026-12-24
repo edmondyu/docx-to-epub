@@ -1,4 +1,4 @@
-import { clean, clusters, isLabel, isRaisable, LABEL, LABEL_MAX, NOTE, NUMBER, raise, raisedBy, type Raise, type WordCell, type WordTable } from "./word.js";
+import { clean, clusters, isLabel, isRaisable, LABEL, LABEL_MAX, NOTE, NUMBER, raise, raisedBy, type Raise, type WordCell, type WordTable, type WordTables } from "./word.js";
 import { DESCENT, type PdfChar, type PdfRead } from "./pdf.js";
 
 /** A cell that has text, and where each unit of it stands in the PDF. */
@@ -161,11 +161,39 @@ function rowReach(lines: { chars: PdfChar[] }[]): number {
   return ROW_GAP * Math.max(gaps.length ? size : size * ROW_GAP_ALONE, ...gaps);
 }
 
+/** The lines that are the manuscript's own footnotes, by where they start: each from its mark to its end, over as many lines as it takes. */
+function noteLines(pdf: PdfRead, lines: { chars: PdfChar[]; from: number }[], notes: string[]): Set<number> {
+  const found = new Set<number>();
+  /** The lines of the note being read, and what is still to come of it, for each note that it may be. */
+  let read: number[] = [];
+  let rests: string[] = [];
+  lines.forEach(({ chars, from }, i) => {
+    // A small raised mark may stand as a line of its own, right before the one it belongs to.
+    const mark = lines[i - 1]?.chars ?? [];
+    const [last, first] = [mark.at(-1), chars[0]!];
+    const isMarked = !!last && mark.length <= NOTE_MARK_MAX && mark.every(({ c }) => NOTE_MARK.test(c)) && last.page === first.page && last.y0 < first.y1 && last.y1 > first.y0 && Math.abs(first.x0 - last.x1) < first.size;
+    const own = chars.map(({ c }) => pdf.unit(c)).join("");
+    const lengths = Array.from({ length: Math.min(NOTE_MARK_MAX, chars.length - 1) }, (_, n) => n + 1).filter((length) => chars.slice(0, length).every(({ c }) => NOTE_MARK.test(c)));
+    const texts = [...(isMarked ? [own] : []), ...lengths.map((length) => own.slice(length))];
+    const next = rests.filter((rest) => rest.startsWith(own)).map((rest) => rest.slice(own.length));
+    if (next.length) {
+      read.push(from);
+      rests = next;
+    } else {
+      rests = texts.flatMap((text) => notes.filter((one) => one.startsWith(text)).map((one) => one.slice(text.length)));
+      read = rests.length ? [...(isMarked ? [lines[i - 1]!.from] : []), from] : [];
+    }
+    if (rests.includes("")) read.forEach((one) => found.add(one));
+    rests = rests.filter(Boolean);
+  });
+  return found;
+}
+
 /**
  * The first line between a table's two parts, at a page's end, that may be a row the manuscript has not.
- * Only what is surely none is left out: a page's number, a header or footer that other pages have too, and notes in small text.
+ * Only what is surely none is left out: a page's number, a header or footer that other pages have too, and notes, in small text or as the manuscript has them.
  */
-function rowBetween(pdf: PdfRead, start: number, before: number, after: number): string | null {
+function rowBetween(pdf: PdfRead, notes: string[], start: number, before: number, after: number): string | null {
   const { chars, pages } = pdf;
   const [above, below] = [chars[before - 1]!, chars[after]!];
   const foot = linesIn(pdf, before, pages[above.page - 1]!.end);
@@ -182,40 +210,59 @@ function rowBetween(pdf: PdfRead, start: number, before: number, after: number):
     if (parts.filter((part) => !/\p{L}/u.test(part)).length > 1) return true;
     return !onOtherPages(pdf, line).some((other) => wordsOf(other) === wordsOf(line));
   };
-  const found = foot.find(({ chars: line }) => isRow(line, above)) ?? head.find(({ chars: line }) => isRow(line, below));
+  const noted = noteLines(pdf, foot, notes);
+  const found = foot.find(({ chars: line, from }) => !noted.has(from) && isRow(line, above)) ?? head.find(({ chars: line }) => isRow(line, below));
   return found ? textOf(found.chars) : null;
 }
 
+/** A shorter piece of a paragraph may be there by chance. */
+const PIECE_MIN = 8;
+
+/** What the manuscript has outside the table: whole paragraphs and rows, and where other tables stand in the PDF. */
+interface Around {
+  texts: { text: string; isNumbered: boolean }[];
+  places: [from: number, to: number][];
+}
+
+/** Whether a line is a paragraph or a row of the manuscript, or a long one's first or last line, with any number Word gives it. */
+function isKnown(line: string, { texts }: Around): boolean {
+  const isOf = (own: string, text: string): boolean => own === text || (own.length >= PIECE_MIN && (text.startsWith(own) || text.endsWith(own)));
+  const numbers = Array.from({ length: Math.min(LABEL_MAX, line.length - 1) }, (_, i) => i + 1).filter((length) => isLabel(line.slice(0, length)));
+  return texts.some(({ text, isNumbered }) => isOf(line, text) || (isNumbered && numbers.some((length) => isOf(line.slice(length), text))));
+}
+
 /** A line right before or after the table that is set in its columns and stands nowhere in the manuscript: a row more than it has. */
-function rowBeside(pdf: PdfRead, { spans, end }: TableHit, headers: Header[], known: string): string | null {
+function rowBeside(pdf: PdfRead, { spans, end }: TableHit, headers: Header[], around: Around): string | null {
   const { chars, pages } = pdf;
   const start = spans.flatMap(({ at }) => at).find((i) => i >= 0)!;
   const last = chars[end - 1]!;
   const columns = [...columnsOf(pdf, spans).values()];
   const reachOf = (page: number): number => rowReach(linesIn(pdf, Math.max(start, pages[page - 1]!.start), Math.min(end, pages[page - 1]!.end)));
-  const isRow = (line: PdfChar[]): boolean => {
+  const isRow = ({ chars: line, from, to }: { chars: PdfChar[]; from: number; to: number }): boolean => {
+    if (around.places.some((place) => place[0] < to && place[1] > from)) return false;
     const text = line.map(({ c }) => pdf.unit(c)).join("");
     const held = columns.filter(([left, right]) => line.some(({ x0, x1 }) => x1 > left && x0 < right));
-    return partsOf(line).length > 1 && held.length > 1 && !known.includes(text) && !known.includes(text.replace(LABEL, "")) && !headers.some((header) => header.text === text);
+    return partsOf(line).length > 1 && held.length > 1 && !isKnown(text, around);
   };
-  const isMargin = (line: PdfChar[]): boolean => PAGE_NUMBER.test(textOf(line)) || onOtherPages(pdf, line).some((other) => wordsOf(other) === wordsOf(line) && /\p{L}/u.test(textOf(other)));
-  const above = linesIn(pdf, pages[chars[start]!.page - 1]!.start, start).at(-1)?.chars;
-  if (above && chars[start]!.y0 - above[0]!.y1 < reachOf(chars[start]!.page) && chars[start]!.y0 > above[0]!.y0 && isRow(above)) return textOf(above);
-  const below = linesIn(pdf, end, pages[last.page - 1]!.end).find(({ chars: line }) => !isMargin(line))?.chars;
+  const isMargin = (line: PdfChar[]): boolean => (partsOf(line).length === 1 && PAGE_NUMBER.test(textOf(line))) || onOtherPages(pdf, line).some((other) => wordsOf(other) === wordsOf(line) && /\p{L}/u.test(textOf(other)));
+  const above = linesIn(pdf, pages[chars[start]!.page - 1]!.start, start).at(-1);
+  if (above && chars[start]!.y0 - above.chars[0]!.y1 < reachOf(chars[start]!.page) && chars[start]!.y0 > above.chars[0]!.y0 && isRow(above)) return textOf(above.chars);
+  const below = linesIn(pdf, end, pages[last.page - 1]!.end).find(({ chars: line }) => !isMargin(line));
   if (below) {
-    return below[0]!.y0 > last.y0 && below[0]!.y0 - last.y1 < reachOf(last.page) && isRow(below) ? textOf(below) : null;
+    const { y0 } = below.chars[0]!;
+    return y0 > last.y0 && y0 - last.y1 < reachOf(last.page) && isRow(below) ? textOf(below.chars) : null;
   }
   // The table ends its page, so that a row more would be at the head of the next.
   const after = pages[last.page];
   const next = after && linesIn(pdf, after.start, after.end).find(({ chars: line }) => !isMargin(line) && !headers.some(({ text }) => text === line.map(({ c }) => pdf.unit(c)).join("")));
-  return next && isRow(next.chars) ? textOf(next.chars) : null;
+  return next && isRow(next) ? textOf(next.chars) : null;
 }
 
 /**
  * Reads the cells in order from `start`, null where the PDF has other text.
  * All it may have besides is numbers, notes' marks, and at a page's end what stands around the text there.
  */
-function follow(pdf: PdfRead, cells: Cell[], start: number, headers: Header[]): TableHit | null {
+function follow(pdf: PdfRead, notes: string[], cells: Cell[], start: number, headers: Header[]): TableHit | null {
   const { text, chars, pages } = pdf;
   const pageStarts = new Set(pages.map((page) => page.start));
   const extras: Extra[] = [];
@@ -225,7 +272,13 @@ function follow(pdf: PdfRead, cells: Cell[], start: number, headers: Header[]): 
     const probe = opening(rest, 14);
     if (!probe || from >= text.length) return -1;
     const page = from > 0 ? chars[from - 1]!.page : 1;
-    if (pages[page - 1]!.end - from > PAGE_GAP || page >= pages.length) return -1;
+    if (page >= pages.length) return -1;
+    const { end } = pages[page - 1]!;
+    if (end - from > PAGE_GAP) {
+      const foot = linesIn(pdf, from, end);
+      const noted = noteLines(pdf, foot, notes);
+      if (foot.reduce((sum, line) => sum + (noted.has(line.from) ? 0 : line.chars.length), 0) > PAGE_GAP) return -1;
+    }
     const top = pages[page]!.start;
     const room = PAGE_GAP + (headers[0]?.text.length ?? 0) + probe.length;
     const header = headers.find((one) => text.slice(top, top + room).includes(one.text));
@@ -240,7 +293,7 @@ function follow(pdf: PdfRead, cells: Cell[], start: number, headers: Header[]): 
       return p;
     };
     const next = rowStart(after + hit);
-    if (rowBetween(pdf, start, from, header ? repeated : next) || (header && next > after)) return -1;
+    if (rowBetween(pdf, notes, start, from, header ? repeated : next) || (header && next > after)) return -1;
     if (header) extras.push({ kind: "header", from: repeated, to: after, rows: header.rows });
     return after + hit;
   };
@@ -450,12 +503,12 @@ const headersOf = (cells: Cell[], rows: number): Header[] =>
   Array.from({ length: rows }, (_, i) => ({ rows: rows - i, text: headerText(cells, rows - i) })).filter(({ text }) => text);
 
 /** The places that have the table, and what is in another cell at one that would. */
-function hitsOf(pdf: PdfRead, cells: Cell[], headerRows: number): { hits: TableHit[]; misplaced: { page: number; differences: Difference[] } | null } {
+function hitsOf(pdf: PdfRead, notes: string[], cells: Cell[], headerRows: number): { hits: TableHit[]; misplaced: { page: number; differences: Difference[] } | null } {
   const headers = headersOf(cells, headerRows);
   const hits = new Map<number, TableHit>();
   let misplaced: { page: number; differences: Difference[] } | null = null;
   for (const start of starts(pdf, cells)) {
-    const hit = follow(pdf, cells, start, headers);
+    const hit = follow(pdf, notes, cells, start, headers);
     // Two starts that end alike are one table, the later with its first number read too.
     if (!hit || !isLaidOut(pdf, hit.spans)) continue;
     const wrong = misplacedRow(pdf, hit.spans) ?? unevenCell(pdf, hit.spans);
@@ -473,7 +526,7 @@ const SHOWN_MAX = 80;
 const ALIKE_MIN = 0.6;
 
 /** The cells that differ, at the place between `from` and `to` most like the table; null where none is. */
-function differencesOf(pdf: PdfRead, cells: Cell[], headerRows: number, from: number, to: number): { page: number; differences: Difference[] } | null {
+function differencesOf(pdf: PdfRead, notes: string[], cells: Cell[], headerRows: number, from: number, to: number): { page: number; differences: Difference[] } | null {
   const texts = cells.map(({ text }) => withoutMarks(text));
   const seeds = new Set<number>();
   for (const text of texts.filter(Boolean)) {
@@ -517,7 +570,7 @@ function differencesOf(pdf: PdfRead, cells: Cell[], headerRows: number, from: nu
     const isNumber = own.startsWith(NUMBER) && isLabel(gap);
     const isSamePage = pdf.chars[p - 1]?.page === pdf.chars[q]?.page;
     const header = headers.find((one) => gap.includes(one.text));
-    const between = gap && !isSamePage ? rowBetween(pdf, best.start, p, header ? pdf.text.indexOf(header.text, p) : q) : null;
+    const between = gap && !isSamePage ? rowBetween(pdf, notes, best.start, p, header ? pdf.text.indexOf(header.text, p) : q) : null;
     if (waiting.length || (gap && !header && isSamePage && !isNumber)) flush(gap, cell.row);
     else if (between) flush(between, cell.row);
     p = q + text.length;
@@ -529,20 +582,31 @@ function differencesOf(pdf: PdfRead, cells: Cell[], headerRows: number, from: nu
 }
 
 /** Finds each table in the PDF by its cells' text, in order, and by how they stand on the page. */
-export function locateTables(pdf: PdfRead, tables: WordTable[], body: string[]): Location[] {
-  // By rows as well as by cells, as a line of the PDF holds a row of the next table.
-  const known = [...body, ...tables.map(({ cells }) => cells.map(({ raw }) => raw).join(""))].map((raw) => withoutMarks(unitsIn(pdf, raw))).join("\n");
+export function locateTables(pdf: PdfRead, { tables, body, notes: rawNotes }: WordTables): Location[] {
+  const notes = rawNotes.map((raw) => withoutMarks(unitsIn(pdf, raw))).filter(Boolean);
   const read = tables.map((table) => {
     const cells = table.cells.map((cell) => ({ cell, text: unitsIn(pdf, cell.raw) })).filter(({ text }) => text);
-    return { table, cells, key: cells.map(({ cell: { row, col, rows, cols }, text }) => [row, col, rows, cols, text].join("\t")).join("\n"), ...(cells.length ? hitsOf(pdf, cells, table.headerRows) : { hits: [], misplaced: null }) };
+    return { table, cells, key: cells.map(({ cell: { row, col, rows, cols }, text }) => [row, col, rows, cols, text].join("\t")).join("\n"), ...(cells.length ? hitsOf(pdf, notes, cells, table.headerRows) : { hits: [], misplaced: null }) };
   });
+  const textOfRaw = (raw: string): Around["texts"][number] => ({ text: withoutMarks(unitsIn(pdf, raw)), isNumbered: raw.trimStart().startsWith(NUMBER) });
+  const paragraphs = body.map(textOfRaw);
+  const placeOf = ({ spans, end }: TableHit): [number, number] => [spans.flatMap(({ at }) => at).find((i) => i >= 0)!, end];
+  // A table that was not found is known by its rows only.
+  const rowsOf = ({ cells }: WordTable): Around["texts"] => [...new Set(cells.map(({ row }) => row))].map((row) => textOfRaw(cells.filter((cell) => cell.row === row).map(({ raw }) => raw).join("")));
+  const aroundOf = (table: WordTable, own: TableHit): Around => {
+    const others = read.filter((one) => one.table !== table);
+    return {
+      texts: [...paragraphs, ...others.filter(({ hits }) => !hits.length).flatMap((one) => rowsOf(one.table))].filter(({ text }) => text),
+      places: others.flatMap(({ hits }) => hits).filter((hit) => hit.end !== own.end).map(placeOf),
+    };
+  };
   const found = read.map(({ table, cells, key, hits }): Location | null => {
     if (!cells.length) return { table, problem: "no-text" };
     if (!hits.length) return null;
     // Tables of the same text can be told apart only by their order.
     const alike = read.filter((one) => one.key === key);
     const hit = hits.length === alike.length ? hits[alike.findIndex((one) => one.table === table)] : undefined;
-    const more = hit && rowBeside(pdf, hit, headersOf(cells, table.headerRows), known);
+    const more = hit && rowBeside(pdf, hit, headersOf(cells, table.headerRows), aroundOf(table, hit));
     if (more) return { table, problem: "differs", page: pdf.chars[hit.end - 1]!.page, differences: [{ row: Math.max(...table.cells.map(({ row, rows }) => row + rows)) + 1, word: "", pdf: more.slice(0, SHOWN_MAX) }] };
     return hit ? { table, hit } : { table, problem: "several", pages: [...new Set(hits.map(({ spans }) => pdf.chars[spans.flatMap(({ at }) => at).find((i) => i >= 0)!]!.page))] };
   });
@@ -553,7 +617,7 @@ export function locateTables(pdf: PdfRead, tables: WordTable[], body: string[]):
     if (misplaced) return { table, problem: "differs", ...misplaced };
     const before = hitOf(found.slice(0, i).reverse().find(hitOf))?.end ?? 0;
     const after = hitOf(found.slice(i + 1).find(hitOf))?.spans.flatMap(({ at }) => at).find((at) => at >= 0) ?? pdf.text.length;
-    const differing = differencesOf(pdf, cells, table.headerRows, before, after);
+    const differing = differencesOf(pdf, notes, cells, table.headerRows, before, after);
     return differing ? { table, problem: "differs", ...differing } : { table, problem: "not-found" };
   });
 }

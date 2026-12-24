@@ -53,7 +53,7 @@ export function tableItems(uses: TableUse[], capture: TableCapture | undefined):
   };
   const pictured = uses.filter(({ info }) => info.shownAs === "pictures");
   group("green", "tables-pictured", `有 ${pictured.length} 個表格，已從 PDF 擷取成圖片，替代文字寫有表格的全部文字`, pictured);
-  group("yellow", "table-text-small", "表格的字在手機上偏小，讀者要點圖放大；如想字大一些，請在 Word 減少欄數", pictured.filter(({ captured }) => captured?.isSmall));
+  group("yellow", "table-text-small", "表格的字在手機上會較小，讀者要放大圖片才看得清楚；如想字大一些，請在 Word 減少欄數，二至三欄的表格也可選擇改成分層列點", pictured.filter(({ captured }) => captured?.isSmall));
   group("yellow", "table-cell-split", "表格的合併格跨了兩頁，圖中會多一條橫線；請在 Word 把表格移到同一頁，再另存 PDF", pictured.filter(({ captured }) => captured?.isCellSplit));
   const fewer = pictured.filter(({ captured }) => captured && (captured.picturesFound ?? 0) < captured.picturesInWord);
   if (fewer.length) {

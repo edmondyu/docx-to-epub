@@ -6,6 +6,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- `contents-page-strays` also lists lines that repeat no heading and have only a number at the end, unless most of the list is typed so, and `contents-page-dropped` lists every line that went.
+- A wide table whose text comes out small on a phone is cut all the same, down to 4 CSS pixels (`table-text-small`); it was refused below 6.
+  Its picture is as wide as its text needs to be read when enlarged.
+- The manuscript's own footnotes may stand between the parts of a table that goes over pages, whatever their size and length.
+
+### Fixed
+
+- A row more than the manuscript has, right before or after a table without lines, is no longer missed where its text stands somewhere in the manuscript or begins as a number does.
+- `pdfPictures` sees a shape whose only slanted edge is the one that closes it.
+
 ## [0.6.0] - 2026-12-24
 
 ### Added
