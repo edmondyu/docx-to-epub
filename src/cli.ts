@@ -9,7 +9,9 @@ import type { BookMeta, BuildInput, BuildOptions, ReportItem, StructureLabel } f
 const USAGE = `Usage: docx-to-epub <docx> <out.epub> --title <title> --author <author>
   [--publisher <name>] [--isbn <isbn>] [--date <yyyy-mm-dd>] [--lang <lang>]
   [--description <text>] [--tags <a,b,c>] [--cover <jpg|png>]
-  [--split-level 1|2] [--nav-level 1-4] [--structure labels.json] [--alt-captions] [--report report.json]
+  [--split-level 1|2] [--nav-level 1-4] [--structure labels.json] [--alt-captions]
+  [--strip-title-marks] [--drop-contents-pages] [--scene-breaks <index,index>]
+  [--captions <index,index>] [--report report.json]
 
 Writes the EPUB even when the report has a red item, then exits 2.`;
 
@@ -23,6 +25,14 @@ function level<T extends number>(value: string | undefined, allowed: readonly T[
   const n = Number(value);
   if (!allowed.includes(n as T)) throw new UsageError(`${flag} must be one of ${allowed.join(", ")}`);
   return n as T;
+}
+
+/** Paragraph indexes, as the report's `blankLines` and `possibleCaptions` give them. */
+function indexes(value: string | undefined, flag: string): number[] | undefined {
+  if (value === undefined) return undefined;
+  const parts = value.split(",").map((part) => part.trim());
+  if (!parts.every((part) => /^\d+$/.test(part))) throw new UsageError(`${flag} must be paragraph indexes, such as 12,40`);
+  return parts.map(Number);
 }
 
 /** The shape only: a label the build cannot apply is its report's business. */
@@ -62,6 +72,10 @@ async function parse(argv: string[]): Promise<{ input: BuildInput; out: string; 
       "nav-level": { type: "string" },
       structure: { type: "string" },
       "alt-captions": { type: "boolean" },
+      "strip-title-marks": { type: "boolean" },
+      "drop-contents-pages": { type: "boolean" },
+      "scene-breaks": { type: "string" },
+      captions: { type: "string" },
       report: { type: "string" },
     },
   });
@@ -84,6 +98,10 @@ async function parse(argv: string[]): Promise<{ input: BuildInput; out: string; 
     splitLevel: level(values["split-level"], SPLIT_LEVELS, "--split-level"),
     navLevel: level(values["nav-level"], NAV_LEVELS, "--nav-level"),
     altCaptions: values["alt-captions"],
+    stripTitleMarks: values["strip-title-marks"],
+    dropContentsPages: values["drop-contents-pages"],
+    sceneBreaks: indexes(values["scene-breaks"], "--scene-breaks"),
+    captions: indexes(values.captions, "--captions"),
   };
   const coverData = values.cover === undefined ? undefined : new Uint8Array(await readFile(values.cover));
   const structure = values.structure === undefined
@@ -118,9 +136,18 @@ async function main(): Promise<number> {
     return 1;
   }
   const { input, out, report: reportPath } = parsed;
-  const { epub, report, conservation, outline } = await build(input);
+  const { epub, ...result } = await build(input);
+  const { report, conservation, outline } = result;
   await writeFile(out, epub);
-  if (reportPath) await writeFile(reportPath, `${JSON.stringify({ report, conservation, outline }, null, 2)}\n`);
+  if (reportPath) await writeFile(reportPath, `${JSON.stringify(result, null, 2)}\n`);
+
+  // Indexes from another version of the manuscript, or of this tool, may be off.
+  const unknown = (flag: string, chosen: number[] = [], listed: { paragraph: number }[]): void => {
+    const missing = chosen.filter((index) => !listed.some(({ paragraph }) => paragraph === index));
+    if (missing.length) process.stderr.write(`${flag}: nothing to choose at ${missing.join(", ")}, passed over\n`);
+  };
+  unknown("--scene-breaks", input.options?.sceneBreaks, result.blankLines);
+  unknown("--captions", input.options?.captions, result.possibleCaptions);
 
   const { deleted, added } = conservation.ledger;
   const lines = [

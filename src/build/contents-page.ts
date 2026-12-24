@@ -1,4 +1,5 @@
 import type { ContentsPage, ReportItem } from "../types.js";
+import { isContentsTitle } from "../docx/contents.js";
 import { CONTENTS_ENTRY } from "../rules/chapter-numbers.js";
 
 export interface ContentsLine {
@@ -9,7 +10,6 @@ export interface ContentsLine {
   isOther: boolean;
 }
 
-const TITLE = /^(?:目[錄录次]|contents|tableofcontents)$/i;
 const ENTRIES_MIN = 3;
 const PAGES_BETWEEN_MAX = 200;
 /** Lines such as a part's name may stand among the entries. */
@@ -34,7 +34,7 @@ export function findContentsPages(lines: ContentsLine[]): ContentsPage[] {
   while (from < lines.length) {
     const start = from;
     from += 1;
-    if (lines[start]!.isOther || !TITLE.test(keyOf(lines[start]!.text))) continue;
+    if (lines[start]!.isOther || !isContentsTitle(lines[start]!.text)) continue;
     const seen = new Set<string>();
     let end = start;
     let strays = 0;

@@ -16,6 +16,8 @@ interface Opts {
   navLevel?: 1 | 2 | 3 | 4;
   structure?: StructureLabel[];
   altCaptions?: boolean;
+  captions?: number[];
+  dropContentsPages?: boolean;
 }
 
 const chapters = (spec: DocSpec | ParaSpec[], opts: Opts = {}): Promise<ChaptersResult> => buildBook(spec, opts);
@@ -780,6 +782,39 @@ describe("buildChapters figures", () => {
       expect(flat(result)).toContain(`<p><a href="https://example.com/">甲<br/>乙</a></p>${IMG(1, "")}`);
       expect(listed(result)).toEqual(["picture-among-text"]);
     });
+  });
+
+  it("sets the chosen lines after pictures as captions, and no others", async () => {
+    const paragraphs = [picture(PNG_A), { runs: "圖三：渡口" }, picture(PNG_B), { runs: "燈塔" }, { runs: "正文" }];
+    const all = [{ runs: "第一章", style: "Heading1" }, ...paragraphs];
+    const none = await chapters({ paragraphs: all }, { captions: [] });
+    expect(codes(none)).not.toContain("possible-caption");
+    expect(none.possibleCaptions).toEqual([{ paragraph: 2, text: "圖三：渡口" }, { paragraph: 4, text: "燈塔" }]);
+    const chosen = await chapters({ paragraphs: all }, { captions: [2, 5] });
+    expect(flat(chosen)).toContain('<p class="caption">圖三：渡口</p></div>');
+    expect(flat(chosen)).toContain("<p>燈塔</p><p>正文</p>");
+    expect(chosen.possibleCaptions).toHaveLength(2);
+  });
+
+  it("lists a longer credit in Latin letters, which take half the room", async () => {
+    const credit = "Public domain, by A. Ferryman (1820\u20131914)";
+    expect(codes(await body(picture(PNG_A), { runs: credit }))).toContain("possible-caption");
+    expect(codes(await body(picture(PNG_A), { runs: "字".repeat(41) }))).not.toContain("possible-caption");
+  });
+
+  it("passes over a title page, but not a book without chapters", async () => {
+    const paragraphs = [picture(PNG_A), { runs: "渡口" }];
+    expect(codes(await chapters({ paragraphs: [...paragraphs, { runs: "第一章", style: "Heading1" }, { runs: "正文" }] }))).not.toContain("possible-caption");
+    expect(codes(await chapters({ paragraphs }))).toContain("possible-caption");
+    const sections = [{ runs: "上篇", style: "Heading2" }, ...paragraphs];
+    expect(codes(await chapters({ paragraphs: sections }, { splitLevel: 2 }))).toContain("possible-caption");
+    const contents = [{ runs: "目錄", style: "Heading1" }, { runs: "渡口\t3" }, { runs: "燈塔\t9" }, { runs: "歸舟\t12" }, { runs: "正文到了這裏便開始，雨也停了。" }];
+    expect(codes(await chapters({ paragraphs: [...contents, ...paragraphs] }, { dropContentsPages: true }))).toContain("possible-caption");
+  });
+
+  it("offers no line of a poem", async () => {
+    const result = await body({ runs: "[poem]" }, picture(PNG_A), { runs: "渡口" }, { runs: "[/poem]" });
+    expect(result.possibleCaptions).toEqual([]);
   });
 
   it("leaves a picture followed by ordinary text alone", async () => {

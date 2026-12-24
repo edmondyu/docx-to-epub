@@ -178,12 +178,20 @@ export interface BlankLines {
   at: string;
 }
 
+/** A short line right after a picture, which may be its caption. */
+export interface PossibleCaption {
+  /** Its `ParaInfo.index`. */
+  paragraph: number;
+  text: string;
+}
+
 export interface ChaptersResult {
   chapters: Chapter[];
   footnoteCount: number;
   images: ImageRef[];
   review: ReportItem[];
   blankLines: BlankLines[];
+  possibleCaptions: PossibleCaption[];
   contentsPages: ContentsPage[];
   /** The chapter titles in 《》 or 〈〉, when most are. */
   markedTitles: string[];
@@ -296,6 +304,8 @@ export interface BuildOptions {
    * When not given none do, and the report says so.
    */
   sceneBreaks?: number[];
+  /** The lines, by `PossibleCaption.paragraph`, set as captions of the pictures before them; when not given none are, and the report says so. */
+  captions?: number[];
   /** Takes the 《》 or 〈〉 off chapter titles that stand in them; when not given they stay, and the report says so. */
   stripTitleMarks?: boolean;
   /** Leaves out the manuscript's own list of contents; when not given it stays, and the report says so. */
@@ -329,6 +339,8 @@ export interface BuildResult {
   outline: OutlineEntry[];
   /** The blank lines `options.sceneBreaks` chooses from, listed whether chosen or not. */
   blankLines: BlankLines[];
+  /** The lines `options.captions` chooses from, listed whether chosen or not. */
+  possibleCaptions: PossibleCaption[];
   /** The lists of contents `options.dropContentsPages` is about, listed whether left out or not. */
   contentsPages: ContentsPage[];
   /** The chapter titles `options.stripTitleMarks` is about, empty unless most stand in 《》 or 〈〉. */

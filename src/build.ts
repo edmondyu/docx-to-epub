@@ -99,6 +99,7 @@ export async function buildWith(input: BuildInput, processor: ImageProcessor): P
     structure: input.structure,
     altCaptions: options.altCaptions,
     sceneBreaks: options.sceneBreaks,
+    captions: options.captions,
     stripTitleMarks: options.stripTitleMarks,
     dropContentsPages: options.dropContentsPages,
     pangu: options.pangu === false ? undefined : { ...PANGU, ...(options.pangu === true ? {} : options.pangu) },
@@ -130,6 +131,6 @@ export async function buildWith(input: BuildInput, processor: ImageProcessor): P
     await validateEpub(epub),
     conservationItems(conservation),
   );
-  const { blankLines, contentsPages, markedTitles } = built;
-  return { epub, report, conservation, outline: outlineOf(chapters), blankLines, contentsPages, markedTitles };
+  const { blankLines, possibleCaptions, contentsPages, markedTitles } = built;
+  return { epub, report, conservation, outline: outlineOf(chapters), blankLines, possibleCaptions, contentsPages, markedTitles };
 }

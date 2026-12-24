@@ -47,9 +47,41 @@ describe("cli", () => {
     expect(result.code).toBe(0);
     expect(existsSync(out)).toBe(true);
     const json = JSON.parse(await readFile(report, "utf8"));
-    expect(Object.keys(json)).toEqual(["report", "conservation", "outline"]);
+    expect(Object.keys(json)).toEqual(["report", "conservation", "outline", "blankLines", "possibleCaptions", "contentsPages", "markedTitles"]);
     expect(json.conservation.ok).toBe(true);
     expect(json.outline).toEqual([{ file: "chapter_001.xhtml", level: 1, title: "第一章" }]);
+  }, 60_000);
+
+  it("lists what can be chosen, and takes the choices", async () => {
+    const text = "雨下了整夜，屋簷的水一直滴到天亮才停。";
+    const heads = ["《渡口》", "《燈塔》", "《歸舟》"].flatMap((runs) => [{ runs, style: "Heading1" }, { runs: text }]);
+    const docx = await docxFile("choices.docx", { paragraphs: [...heads, { runs: text }, { runs: "" }, { runs: text }, { runs: text }] });
+    const report = join(dir, "choices.json");
+    const run = async (...more: string[]) => {
+      const result = await cli([docx, join(dir, "choices.epub"), "--title", "書", "--author", "某", "--cover", cover, "--report", report, ...more]);
+      expect(result.stderr).toBe("");
+      return JSON.parse(await readFile(report, "utf8"));
+    };
+    const before = await run();
+    expect(before.markedTitles).toHaveLength(3);
+    expect(before.blankLines).toHaveLength(1);
+    const after = await run("--strip-title-marks", "--scene-breaks", String(before.blankLines[0].paragraph));
+    expect(after.outline.map(({ title }: { title: string }) => title)).toEqual(["渡口", "燈塔", "歸舟"]);
+    expect(after.report.map(({ code }: { code: string }) => code)).not.toContain("blank-lines-dropped");
+    expect(after.conservation.ok).toBe(true);
+  }, 60_000);
+
+  it("says which indexes have nothing to choose", async () => {
+    const docx = await docxFile("unknown.docx", { paragraphs: [{ runs: "第一章", style: "Heading1" }, { runs: "正文。" }] });
+    const result = await cli([docx, join(dir, "unknown.epub"), "--title", "書", "--author", "某", "--cover", cover, "--captions", "7", "--scene-breaks", "1,9"]);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe("--scene-breaks: nothing to choose at 1, 9, passed over\n--captions: nothing to choose at 7, passed over\n");
+  }, 60_000);
+
+  it("exits 1 when --scene-breaks is not a list of indexes", async () => {
+    const result = await cli(["a.docx", "b.epub", "--title", "書", "--author", "某", "--scene-breaks", "1,x"]);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("--scene-breaks");
   }, 60_000);
 
   it("still writes the book but exits 2 when something is red", async () => {

@@ -83,6 +83,7 @@ Its input:
 | `options.altCaptions` | Pictures' alt texts shown as captions; `analyze` lists them in `captionAlts`, and `alt-text-not-shown` is reported until you choose |
 | `options.stripTitleMarks` | Takes the 《》 or 〈〉 off chapter titles when most of the book's stand in them; `build` lists them in `markedTitles`, and `titles-in-marks` is reported until you choose |
 | `options.dropContentsPages` | Leaves out the manuscript's own list of contents; `build` lists its lines in `contentsPages`, and `contents-page-kept` is reported until you choose |
+| `options.captions` | Lines right after a picture set as its caption; `build` lists them in `possibleCaptions`, and `possible-caption` is reported until you choose |
 | `options.sceneBreaks` | Paragraphs whose blank lines before them become a scene break; `build` lists them in `blankLines`, and `blank-lines-dropped` is reported until you choose |
 | `options.autolink` | Bare URLs made into links, on by default |
 | `images` | Your own `ImageProcessor` |
@@ -120,9 +121,12 @@ docx-to-epub <docx> <out.epub> --title <title> --author <author> [options]
 | `--cover <file>` | JPEG or PNG, recognised by its content; any other file is reported `cover-unsupported` |
 | `--split-level 1\|2` | Heading level that starts a page |
 | `--alt-captions` | Show pictures' alt texts as captions |
+| `--strip-title-marks`, `--drop-contents-pages` | As `options.stripTitleMarks` and `options.dropContentsPages` |
+| `--captions <index,index>` | As `options.captions`, from the `paragraph` of each of the report's `possibleCaptions` |
+| `--scene-breaks <index,index>` | As `options.sceneBreaks`, from the `paragraph` of each of the report's `blankLines` |
 | `--nav-level 1\|2\|3\|4` | Deepest heading in the table of contents |
 | `--structure <labels.json>` | A JSON array of `{ index, role }`, `index` an integer; any other shape is a usage error |
-| `--report <report.json>` | Writes `{ report, conservation, outline }` |
+| `--report <report.json>` | Writes all that `build` returns but the EPUB: `{ report, conservation, outline, blankLines, possibleCaptions, contentsPages, markedTitles }` |
 
 The EPUB is written even when the report has a red item.
 
@@ -198,6 +202,7 @@ const structure = [...labels.values()];
 | `cover-low-resolution` | yellow | The cover's short side is under 1600 px |
 | `cover-reencoded` | yellow | The cover was converted to an sRGB JPEG; check its colours |
 | `hidden-text-removed` | yellow | Word hidden text was removed |
+| `word-contents-removed` | green | The table of contents Word made was left out, as the EPUB has its own; `detail` lists its lines |
 | `hidden-toc-page-numbers-removed` | yellow | Web-hidden text, such as contents page numbers, was removed |
 | `hidden-paragraph-mark-kept` | yellow | A paragraph with a hidden mark has visible content and was kept |
 | `headings-inconsistent` | yellow | No Heading 1 nor several Heading 2, some lines look like titles without a heading style, or a long text has fewer than three headings |
@@ -207,12 +212,13 @@ const structure = [...labels.values()];
 | `underlined-chapter-heading` | yellow | A level 1 or 2 heading is underlined |
 | `contents-page-kept` | yellow | The manuscript has a list of contents of its own, whose page numbers mean nothing in an EPUB; `detail` lists it |
 | `contents-page-dropped` | green | That list was left out, as chosen |
+| `numbered-lines-split` | yellow | A paragraph's numbered lines, such as 1、 2、 3、, were set as paragraphs, their numbers kept; apply Word's numbering for a list |
 | `blank-lines-dropped` | yellow | Blank lines that stand out from the usual spacing, perhaps scene breaks, are not output; `detail` lists them |
 | `alt-text-missing` | yellow | How many pictures have no alt text, one that Word or a camera wrote not counted as any |
 | `titles-in-marks` | yellow | Most chapter titles stand in 《》 or 〈〉; see `options.stripTitleMarks` |
 | `possible-scene-break` | yellow | A line of only a number or a 破折號 may number a section or break a scene; it is output as it is |
 | `alt-text-not-shown` | yellow | Pictures have alt texts that may be captions; see `options.altCaptions` |
-| `possible-caption` | yellow | Short lines right after a picture may be captions lacking Word's Caption style |
+| `possible-caption` | yellow | Short lines right after a picture may be captions lacking Word's Caption style; see `options.captions` |
 | `caption-in-picture-paragraph` | yellow | Text after a picture in the same paragraph, of up to 100 characters less web addresses, was set as its caption |
 | `picture-among-text` | yellow | A picture shares its paragraph with other text, and Word may show it elsewhere than it is output |
 | `small-picture-moved` | yellow | A picture under 2 cm wide within a sentence was moved after the paragraph, so the sentence may lack a word |
