@@ -134,7 +134,7 @@ const lettersOf = (text: string): string => text.replace(/[^\p{L}\p{N}]/gu, "");
 
 /** A file so named may hold the book's text after its list of contents. */
 const isContents = ({ title, name }: Pick<Entry, "title" | "name">): boolean => [title, nameTitle(name)].some(isContentsTitle);
-const holdsText = ({ lines }: Pick<Entry, "lines">): boolean => lines.some((line) => SENTENCE.test(plainMarks(line)) || (TRAILING_OFF.test(line) && !LEADERS.test(line)));
+const holdsText = ({ lines }: Pick<Entry, "lines">): boolean => lines.some((line) => !LEADERS.test(line) && (SENTENCE.test(plainMarks(line)) || TRAILING_OFF.test(line)));
 
 /** Whether most lines name another file's title, with its number or author, as in the outline of the book. */
 function isOutline(lines: string[], others: string[]): boolean {

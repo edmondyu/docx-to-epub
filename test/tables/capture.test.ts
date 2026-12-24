@@ -321,6 +321,14 @@ describe("captureTables", () => {
     expect((await at(5)).tables[0]).toMatchObject({ problem: null, isSmall: true, pictures: [{ width: 1676 }] });
     expect((await at(3)).tables[0]).toMatchObject({ problem: "too-small", pictures: [] });
   });
+
+  it("keeps a tall table within the pixels that stores take, though its text is small", async () => {
+    const tall = Array.from({ length: 40 }, (_, i) => [`${i + 1}號`, "黃瓜", "三斤"]);
+    const own = tableOn(tall, { at: [40, 20], widths: [70, 70, 70], rowHeight: 12, size: 5 });
+    const { width, height } = (await capture(docOf(tall), [own])).tables[0]!.pictures[0]!;
+    expect(width * height).toBeLessThanOrEqual(3_900_000);
+    expect(width * height).toBeGreaterThan(3_500_000);
+  });
 });
 
 describe("a table over two pages", () => {

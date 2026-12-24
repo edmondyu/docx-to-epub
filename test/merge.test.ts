@@ -151,6 +151,8 @@ describe("planMerge", () => {
     }
     const led = await planMerge([await file("甲.docx", ["渡口故事"]), await file("丁.docx", ["目錄", "渡口故事………", "渡口故事........"])]);
     expect(led.parts[0]).toMatchObject({ name: "丁.docx", isOutline: true });
+    const dotted = await planMerge([await file("甲.docx", ["渡口故事"]), await file("丁.docx", ["目錄", "渡口故事．．．．．．．．", "渡口故事有人聽嗎？........"])]);
+    expect(dotted.parts[0]).toMatchObject({ name: "丁.docx", isOutline: true });
     const only = await planMerge([await file("甲.docx", ["渡口故事"]), await file("丁.docx", ["目錄", "渡口故事 1", "走吧！16"])]);
     expect(only.parts[0]).toMatchObject({ name: "丁.docx", isOutline: true });
   });
