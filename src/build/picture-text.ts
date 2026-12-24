@@ -5,6 +5,8 @@ import { WP, pictureRelId } from "./images.js";
 
 const CAPTION_MAX_CHARS = 100;
 const EMU_PER_CM = 360_000;
+/** The units of a VML shape's size, in centimetres; a bare number is in pixels. */
+const CM_PER_UNIT: Record<string, number> = { pt: 2.54 / 72, in: 2.54, cm: 1, mm: 0.1, pc: 2.54 / 6, px: 2.54 / 96, "": 2.54 / 96 };
 /** A picture narrower than this may be a sign within a sentence, which has no caption. */
 const MIN_CAPTIONED_CM = 2;
 const ADDRESS = /(?:https?:\/\/|www\.)[!-~]+/gi;
@@ -33,11 +35,17 @@ function holderOf(picture: Element): Element | null {
 const isFloating = (holder: Element | null): boolean =>
   holder !== null && (isNs(holder, WP, "anchor") || /position:\s*absolute/i.test(holder.getAttribute("style") ?? ""));
 
-function isSmall(holder: Element | null): boolean {
+/** The width Word shows a picture at, NaN when it is not given. */
+function widthInCm(holder: Element | null): number {
+  if (holder?.namespaceURI === VML) {
+    const [, width, unit] = /(?:^|;)\s*width:\s*([\d.]+)\s*([a-z]*)/i.exec(holder.getAttribute("style") ?? "") ?? [];
+    return Number(width) * (CM_PER_UNIT[unit?.toLowerCase() ?? ""] ?? NaN);
+  }
   const extent = holder && Array.from(holder.childNodes).find((child) => isNs(child, WP, "extent"));
-  const width = Number((extent as Element | undefined)?.getAttribute("cx") ?? NaN);
-  return width / EMU_PER_CM < MIN_CAPTIONED_CM;
+  return Number((extent as Element | undefined)?.getAttribute("cx") ?? NaN) / EMU_PER_CM;
 }
+
+const isSmall = (holder: Element | null): boolean => widthInCm(holder) < MIN_CAPTIONED_CM;
 
 /** Places the pictures of a paragraph that also has `text`, without parting a sentence. */
 export function pictureText(p: Element, text: string): PictureText {
@@ -77,17 +85,33 @@ export function pictureText(p: Element, text: string): PictureText {
 }
 
 const LINE_BREAK = "<br/>";
-const count = (html: string, pattern: RegExp): number => html.match(pattern)?.length ?? 0;
 
-/** Cuts a rendered paragraph at some of its line breaks, given by number, or null where that would cut a link. */
-export function cutAtBreaks(html: string, breaks: number[]): string[] | null {
+/** Whether every element that opens in a piece of markup closes in it. */
+function isWhole(html: string): boolean {
+  const open: string[] = [];
+  for (const [, slash, name, empty] of html.matchAll(/<(\/?)([a-z][\w:-]*)[^>]*?(\/?)>/gi)) {
+    if (slash ? open.pop() !== name : !empty && !open.push(name!)) return false;
+  }
+  return !open.length;
+}
+
+/**
+ * Cuts a rendered paragraph at some of its line breaks, given by number, or null where that would cut a link or ruby.
+ * `beside` says which ends of the paragraph have a picture, whose own line break goes.
+ */
+export function cutAtBreaks(html: string, breaks: number[], beside: { start: boolean; end: boolean }): string[] | null {
   const [, open, inner] = /^(<p\b[^>]*>)(.*)<\/p>$/s.exec(html) ?? [];
   if (open === undefined) return null;
   const lines = inner!.split(LINE_BREAK);
   const cuts = [...breaks.map((n) => n + 1), lines.length];
   if (cuts.some((cut) => cut > lines.length)) return null;
   const pieces = cuts.map((cut, i) => lines.slice(i ? cuts[i - 1] : 0, cut).join(LINE_BREAK));
-  if (pieces.some((piece) => count(piece, /<a\b/g) !== count(piece, /<\/a>/g))) return null;
+  if (!pieces.every(isWhole)) return null;
   // The breaks beside a picture only kept it on a line of its own.
-  return pieces.map((piece) => `${open}${piece.replace(/^(?:\s*<br\/>)+|(?:<br\/>\s*)+$/g, "")}</p>`);
+  return pieces.map((piece, i) => {
+    let text = piece;
+    if (i || beside.start) text = text.replace(/^(?:\s*<br\/>)+/, "");
+    if (i < breaks.length || beside.end) text = text.replace(/(?:<br\/>\s*)+$/, "");
+    return `${open}${text}</p>`;
+  });
 }

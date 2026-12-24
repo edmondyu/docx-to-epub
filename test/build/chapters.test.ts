@@ -747,6 +747,24 @@ describe("buildChapters figures", () => {
       expect(flat(await withRaw(again() + BR + T("渡口")))).toContain('<p class="caption">渡口</p>');
     });
 
+    it("keeps the line breaks at an end without a picture", async () => {
+      expect(flat(await withRaw(BR + T("甲。") + BR + again()))).toContain(`<p><br/>甲。</p>${IMG(1, "")}`);
+    });
+
+    it("reads the size of a VML picture", async () => {
+      const vml = (width: string) =>
+        `<w:r><w:pict><v:shape style="width:${width};height:12pt"><v:imagedata r:id="rIdImage1"/></v:shape></w:pict></w:r>${T("渡口")}`;
+      for (const small of ["12pt", "0.5in", "40px", "10mm"]) expect(listed(await withRaw(vml(small)))).toEqual(["picture-among-text"]);
+      for (const large of ["200pt", "3in", "5cm"]) expect(listed(await withRaw(vml(large)))).toEqual(["caption-in-picture-paragraph"]);
+    });
+
+    it("does not part ruby", async () => {
+      const ruby = `<w:r><w:ruby><w:rt>${T("注")}</w:rt><w:rubyBase>${T("甲") + BR + again() + T("乙")}</w:rubyBase></w:ruby></w:r>`;
+      const result = await withRaw(ruby);
+      expect(flat(result)).toContain(`<p><ruby>甲<br/>乙<rt>注</rt></ruby></p>${IMG(1, "")}`);
+      expect(listed(result)).toEqual(["picture-among-text"]);
+    });
+
     it("does not part a link", async () => {
       const link = `<w:fldSimple w:instr='HYPERLINK "https://example.com/"'>${T("甲") + BR + again() + T("乙")}</w:fldSimple>`;
       const result = await withRaw(link);
