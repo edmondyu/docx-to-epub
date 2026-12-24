@@ -836,6 +836,7 @@ describe("buildChapters frames", () => {
     expect(await opened({ runs: "雨".repeat(180) })).toBe("box");
     expect(await opened({ runs: "雨".repeat(220) })).toBe("box long-box");
     expect(await opened(...Array.from({ length: 12 }, () => ({ runs: "一行" })))).toBe("box long-box");
+    expect(await opened({ runs: Array(12).fill("一行").join("\n") })).toBe("box long-box");
   });
 
   it("keeps a section heading in its frame", async () => {
@@ -852,6 +853,14 @@ describe("buildChapters frames", () => {
       paragraphs: [h1, ...body, { frame: [{ runs: "[kicker]" }, { runs: "甲" }] }, { runs: "第二章", style: "Heading1" }],
     });
     expect(list[0]!.html).toMatch(/<div class="box">\s*<p[^>]*>甲<\/p>\s*<\/div>/);
+  });
+
+  it("lets a marker's block that opens in a frame run on to its closing marker", async () => {
+    const result = await chapters({
+      paragraphs: [h1, ...body, { frame: [{ runs: "[quote]" }, { runs: "甲" }] }, { runs: "乙" }, { runs: "[/quote]" }, { runs: "丙" }],
+    });
+    expect(flat(result)).toMatch(/<div class="quote"><p[^>]*>甲<\/p><p[^>]*>乙<\/p><\/div><p>丙<\/p>$/);
+    expect(result.review.map((item) => item.code)).not.toContain("marker-unbalanced");
   });
 
   it("keeps a shaded paragraph before a frame in a box of its own", async () => {
