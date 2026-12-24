@@ -16,7 +16,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 - A picture and the text of its paragraph keep Word's order, instead of the picture always coming first.
 - Alt texts that Word or a camera wrote are not output, and `alt-text-missing` counts the pictures without one.
-- `symbol-font-char` says when a symbol is not output.
+- A symbol that is not output is reported as `symbol-dropped`, no longer as `symbol-font-char`.
 
 ### Fixed
 

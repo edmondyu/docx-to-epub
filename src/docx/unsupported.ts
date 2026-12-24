@@ -106,13 +106,13 @@ export function unsupportedContent(
   }
 
   for (const at of math) red("equation-present", "Word 內有方程式，第一版不支援，請改成圖片", at);
-  const symbolItems = (found: Map<number | undefined, Set<string>>, message: string): void => {
+  const symbolItems = (code: string, found: Map<number | undefined, Set<string>>, message: string): void => {
     for (const [paragraph, names] of found) {
-      report.push({ level: "yellow", code: "symbol-font-char", message, paragraph, detail: [...names].join(", ") });
+      report.push({ level: "yellow", code, message, paragraph, detail: [...names].join(", ") });
     }
   };
-  symbolItems(symbols.dropped, "Word 內有符號字型字元，不會輸出到 EPUB，請在 Word 改用一般字元");
-  symbolItems(symbols.output, "Word 內有插入的符號，請確認 EPUB 顯示正確");
+  symbolItems("symbol-dropped", symbols.dropped, "Word 內有符號字型字元，不會輸出到 EPUB，請在 Word 改用一般字元");
+  symbolItems("symbol-font-char", symbols.output, "Word 內有插入的符號，請確認 EPUB 顯示正確");
   return report;
 }
 
