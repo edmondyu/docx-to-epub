@@ -851,6 +851,15 @@ describe("buildChapters alt texts as captions", () => {
     expect(reported(await chapters(book(picture("燈塔")), { altCaptions: false }))).toBeUndefined();
   });
 
+  it("leaves out an alt text that Word or a camera wrote", async () => {
+    const alts = async (alt: string) =>
+      /alt="([^"]*)"/.exec((await chapters(book(picture(alt)))).chapters.map(({ html }) => html).join(""))![1];
+    for (const alt of ["一張含有 天空 的圖片\n\n自動產生的描述", "Sky\n\nAI-generated content may be incorrect.", "IMG_0012.JPG", "圖片 3"]) {
+      expect(await alts(alt)).toBe("");
+    }
+    for (const alt of ["渡口的早晨", "AI 生成的渡口"]) expect(await alts(alt)).toBe(alt);
+  });
+
   it("binds each alt text to its picture when chosen", async () => {
     const result = await chapters(book(picture("渡口2號"), picture("燈塔", PNG_B)), { altCaptions: true });
     expect(reported(result)).toBeUndefined();

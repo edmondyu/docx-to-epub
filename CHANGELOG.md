@@ -15,6 +15,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - A picture and the text of its paragraph keep Word's order, instead of the picture always coming first.
+- Alt texts that Word or a camera wrote are not output.
 - `symbol-font-char` says when a symbol is not output.
 
 ### Fixed

@@ -18,7 +18,7 @@ import type {
   StructureLabel,
 } from "../types.js";
 import { BlockWrapper, boxOf, paraAlign, paragraphHtml, shadingBox } from "./blocks.js";
-import { captionAlts, hasCaptionStyle } from "./alt-captions.js";
+import { captionAlts, hasCaptionStyle, writtenAlt } from "./alt-captions.js";
 import { droppedBlankLines, type Spacing } from "./blank-lines.js";
 import { altCaptionHtml, groupFigures, isPicture, isTitleAbove, maybeCaption } from "./figures.js";
 import { Footnotes, loadFootnotes, type NoteUse } from "./footnotes.js";
@@ -643,7 +643,7 @@ class ChapterBuilder {
         });
         continue;
       }
-      const text = description || caption;
+      const text = writtenAlt(description) || caption;
       parts.push(imageHtml(this.images.add(data, path, text, { paragraph: index, relId }), classes, text));
       if (this.shownAlts.has(description)) parts.push(altCaptionHtml(this.spaced(description)));
     }
