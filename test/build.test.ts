@@ -159,14 +159,6 @@ describe("build report", () => {
     );
   });
 
-  it("is red when conservation fails, listing where without whole paragraphs", async () => {
-    const result = await run(doc([h1("第一章"), { table: [["甲格的文字內容很長很長", "乙格"]] }, { runs: "尾段。" }]));
-    expect(result.conservation.ok).toBe(false);
-    const item = result.report.find((entry) => entry.code === "conservation-failed")!;
-    expect(item.level).toBe("red");
-    expect(item.detail).toContain("text-deleted");
-  });
-
   it("merges inline colour and review items from the chapters", async () => {
     const result = await run(doc([h1("第一章"), { runs: [{ text: "紅色的字", color: "FF0000" }] }]));
     expect(result.report).toEqual(

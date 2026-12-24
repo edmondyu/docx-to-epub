@@ -176,6 +176,8 @@ export interface TableShown {
   names: number[][];
   /** For each picture, how many of its alt text's first lines repeat the header that the first picture has. */
   repeatedLines: number[];
+  /** How many of its cells hold pictures alone, for which the alt texts say （圖）. */
+  pictureCells: number;
 }
 
 export interface ImageRef {
@@ -310,6 +312,8 @@ export interface ChaptersResult {
   typedNotes: TypedNotes[];
   tables: TableInfo[];
   shownTables: TableShown[];
+  /** The `ParaInfo.index` of all the paragraphs of each table that is neither. */
+  missingTables: number[][];
   /** The chapter titles in 《》 or 〈〉, when most are. */
   markedTitles: string[];
   /** The body font, which houseAppendix sets when it is not 明體. */
@@ -399,6 +403,8 @@ export interface ConservationResult {
   ledger: { deleted: number; added: number };
   /** Where to look; `text-moved` is informational and does not fail the check. */
   findings: ConservationFinding[];
+  /** The same without the words of `options.missingTables`, given where they are not all in the EPUB. */
+  besidesTables?: Omit<ConservationResult, "besidesTables">;
 }
 
 /** Lines of the manuscript the EPUB lacks, as its author chose. */
@@ -419,6 +425,8 @@ export interface ConservationOptions {
   movedNotes?: TypedNotes[];
   /** The tables set as pictures, whose words are then looked for in the alt texts, or as lines of text. */
   tables?: TableShown[];
+  /** The `ParaInfo.index` of all the paragraphs of each table the EPUB lacks, which `besidesTables` leaves aside. */
+  missingTables?: number[][];
 }
 
 export interface BuildOptions {

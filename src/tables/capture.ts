@@ -2,7 +2,7 @@ import { cropTable, drawGroup, groupParts, phoneSize, scaleWithin, type PagePict
 import { locateTables, missingParagraphs, type Box, type Difference, type TableHit } from "./locate.js";
 import { readPdf, type PdfRead, type PdfSource, type Raster } from "./pdf.js";
 import { encodePng } from "./png.js";
-import { clean, clusters, NOTE, NUMBER, readTables } from "./word.js";
+import { clean, clusters, NOTE, NUMBER, PICTURE_CELL, readTables, type WordCell } from "./word.js";
 
 export interface TablePicture {
   data: Uint8Array;
@@ -71,9 +71,19 @@ const INK_SCALE = 2.7;
 const plain = (raw: string): string => raw.replaceAll(NUMBER, "").replaceAll(NOTE, "").replace(/\s+/g, " ").trim();
 
 /** The text the pages of a picture show, so that each of two pictures has its own, and the first `headerRows` rows, which it repeats. */
-function altOf(pdf: PdfRead, hit: TableHit, pages: Set<number>, headerRows: number): Pick<TablePicture, "alt" | "repeatedLines"> {
+function altOf(pdf: PdfRead, hit: TableHit, cells: WordCell[], pages: Set<number>, headerRows: number): Pick<TablePicture, "alt" | "repeatedLines"> {
   const rows = new Map<number, string[]>();
-  for (const { cell, at, labels } of hit.spans) {
+  const spanOf = new Map(hit.spans.map((span) => [span.cell, span]));
+  // A cell of pictures alone has nothing to be found by, so it goes with the text of its row, or else of the row before.
+  const starts = hit.spans.flatMap(({ cell, at }) => at.filter((i) => i >= 0).slice(0, 1).map((i) => ({ row: cell.row, page: pdf.chars[i]!.page })));
+  const pageOf = (row: number): number | undefined => (starts.find((one) => one.row === row) ?? starts.filter((one) => one.row < row).at(-1) ?? starts[0])?.page;
+  for (const cell of cells) {
+    const span = spanOf.get(cell);
+    if (!span) {
+      if (cell.isPicture && (cell.row < headerRows || pages.has(pageOf(cell.row)!))) rows.set(cell.row, [...(rows.get(cell.row) ?? []), PICTURE_CELL]);
+      continue;
+    }
+    const { at, labels } = span;
     const isRepeated = cell.row < headerRows;
     let unit = 0;
     let text = "";
@@ -211,7 +221,7 @@ export async function captureTables(docx: Uint8Array | ArrayBuffer, source: PdfS
         const to = group.at(-1)!.page;
         const pages = new Set(parts.map(({ page }) => page).filter((page) => page > from && page <= to));
         from = to;
-        found.pictures.push(await picture(group, source, altOf(pdf, hit, pages, repeatedRows(group[0]!, pages))));
+        found.pictures.push(await picture(group, source, altOf(pdf, hit, table.cells, pages, repeatedRows(group[0]!, pages))));
       }
     }
   }

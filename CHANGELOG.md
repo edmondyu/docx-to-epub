@@ -11,6 +11,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `contents-page-strays` also lists lines that repeat no heading and have only a number at the end, unless most of the list is typed so, and `contents-page-dropped` lists every line that went.
 - A wide table whose text comes out small on a phone is cut all the same, down to 4 CSS pixels (`table-text-small`); it was refused below 6.
   Its picture is as wide as its text needs to be read when enlarged.
+- `conservation-failed` leaves aside the words of tables that are not in the EPUB, each of which has a red item of its own.
+  `conservation` still fails for them, and gives the verdict without them as `besidesTables`.
+- The alt text of a table's picture says （圖） for a cell that holds pictures alone.
 - The manuscript's own footnotes may stand between the parts of a table that goes over pages, whatever their size and length.
 
 ### Fixed

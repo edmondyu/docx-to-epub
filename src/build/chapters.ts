@@ -48,6 +48,7 @@ import { dominantFontClass, paragraphText, runsHtml } from "./runs.js";
 import { structureLabels } from "./structure.js";
 import type { CapturedTable, TableCapture } from "../tables/capture.js";
 import { tableItems, type TableUse } from "../tables/report.js";
+import { countPictureCells } from "../tables/word.js";
 import { columnCount, isShaded, planRows, rowCount, rowsHtml, type RowsPlan } from "../tables/rows.js";
 
 export interface ChaptersOptions {
@@ -368,7 +369,8 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     pageBreaks,
     typedNotes,
     tables: tables.map(({ info }) => info),
-    shownTables: tables.flatMap(({ info, paragraphs, names, captured }) => (info.shownAs ? [{ number: info.number, paragraphs, shownAs: info.shownAs, names, repeatedLines: captured?.pictures.map((picture) => picture.repeatedLines) ?? [] }] : [])),
+    shownTables: tables.flatMap(({ info, paragraphs, names, captured, pictureCells }) => (info.shownAs ? [{ number: info.number, paragraphs, shownAs: info.shownAs, names, repeatedLines: captured?.pictures.map((picture) => picture.repeatedLines) ?? [], pictureCells }] : [])),
+    missingTables: tables.flatMap(({ info, paragraphs }) => (info.shownAs ? [] : [paragraphs])),
     markedTitles: marked,
   };
 }
@@ -380,6 +382,7 @@ interface Table extends TableUse {
   paragraphs: number[];
   plan: RowsPlan | null;
   names: number[][];
+  pictureCells: number;
 }
 
 const OPENING_CHARS = 20;
@@ -412,7 +415,7 @@ function readTableUses(
     };
     const header = rows?.columns === 3 && info.shownAs === "rows" ? rows.header : [];
     const all = paragraphs.map((index) => elements[index]!);
-    return [{ info, captured, hasNotes: all.some(hasNoteReference), elements: all, paragraphs, plan: rows, names: header.map((cell) => cell.map(({ p }) => elements.indexOf(p))) }];
+    return [{ info, captured, hasNotes: all.some(hasNoteReference), elements: all, paragraphs, plan: rows, names: header.map((cell) => cell.map(({ p }) => elements.indexOf(p))), pictureCells: countPictureCells(table, styles) }];
   });
 }
 

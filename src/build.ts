@@ -61,7 +61,9 @@ function textPasses(chapters: Chapter[], links: boolean): ReportItem[] {
 }
 
 /** Where the text differs, never the paragraphs themselves. */
-function conservationItems({ ok, ledger, findings }: ConservationResult): ReportItem[] {
+function conservationItems(result: ConservationResult): ReportItem[] {
+  // Each table left out has an item of its own.
+  const { ok, ledger, findings } = result.besidesTables ?? result;
   if (ok) return [];
   const lost = findings.filter(({ kind }) => kind === "object-deleted");
   const items: ReportItem[] = lost.length
@@ -145,6 +147,7 @@ export async function buildWith(input: BuildInput, processor: ImageProcessor): P
     ],
     movedNotes: built.typedNotes.filter(({ paragraph, problems }) => !problems.length && options.typedNotes?.includes(paragraph)),
     tables: built.shownTables,
+    missingTables: built.missingTables,
   });
   const report = mergeReport(
     // The builder says of each table what became of it.
