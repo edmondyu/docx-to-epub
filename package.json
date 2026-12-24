@@ -1,6 +1,6 @@
 {
   "name": "@likecoin/docx-to-epub",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Build EPUB from Word (docx) manuscripts in the browser or Node",
   "keywords": [
     "epub",
