@@ -222,6 +222,17 @@ describe("mergeDocx", () => {
     expect(texts).toBe(` REF PA|GE \\h |HYPERLINK \\l "PAGE"${rest}| REF ${own[1]} \\h ||HYPERLINK \\l "${own[1]}"${rest}`);
   });
 
+  it("gives a renamed bookmark a name no file has", async () => {
+    const one = (name: string, ...names: string[]) =>
+      file(name, {
+        paragraphs: [{ runs: "篇名" }, { runs: "文", raw: names.map((own, i) => `<w:bookmarkStart w:id="${i}" w:name="${own}"/><w:bookmarkEnd w:id="${i}"/>`).join("") }],
+      });
+    const taken = Array.from({ length: 9 }, (_, i) => `_Merged${i}`);
+    const { document } = await openDocx(await mergeDocx([await one("1.docx", "target"), await one("2.docx", "target", ...taken)]));
+    const names = Array.from(document.getElementsByTagName("w:bookmarkStart"), (start) => start.getAttribute("w:name"));
+    expect(new Set(names).size).toBe(names.length);
+  });
+
   it("drops the section settings within a file, whose headers are not carried over", async () => {
     const section = '<w:p><w:pPr><w:sectPr><w:headerReference w:type="default" r:id="rId_styles"/></w:sectPr></w:pPr><w:r><w:t>甲文。</w:t></w:r></w:p>';
     const docx = await mergeDocx([await file("1.docx", { paragraphs: [{ runs: "甲篇" }, { raw: section }] })]);

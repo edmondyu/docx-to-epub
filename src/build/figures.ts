@@ -3,6 +3,8 @@ import { CAPTION, IMG_P, type Page } from "./pages.js";
 
 // 「表 1」 above a picture of the table names what follows it, unlike a 圖說, which stands below.
 const TITLE_ABOVE = /^(?:表格?|Table|TABLE|Tab\.)\s*[0-9一二三四五六七八九十百]/;
+/** Whether a line names the table pictured after it. */
+export const isTitle = (text: string): boolean => TITLE_ABOVE.test(text);
 /** 「上｜」 or 「左下｜」, which says which of several pictures a caption belongs to. */
 const POSITION_LABEL = /^[㐀-鿿豈-﫿]{1,3}｜/;
 const CAPTION_MAX_CHARS = 40;
@@ -18,7 +20,7 @@ export const isPicture = (part: string | undefined): boolean => part !== undefin
 
 const isCaption = (part: string | undefined): boolean => part !== undefined && CAPTION.test(part.trim());
 /** Whether a part is a caption that names the table pictured after it. */
-export const isTitleAbove = (part: string | undefined): boolean => isCaption(part) && TITLE_ABOVE.test(bare(part!));
+export const isTitleAbove = (part: string | undefined): boolean => isCaption(part) && isTitle(bare(part!));
 const bare = (part: string): string => stripTags(part).trim();
 
 /** plate-cap keeps the picture short enough to share a page with its caption. */

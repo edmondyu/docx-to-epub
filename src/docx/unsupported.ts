@@ -2,7 +2,7 @@ import type { Document, Element } from "@xmldom/xmldom";
 import type { ParaInfo, ReportItem } from "../types.js";
 import { labelDropped, levelKey, listFormats, paraNumbering, type ListLevel } from "./numbering.js";
 import { styleHeadingKind, type StyleResolver } from "./styles.js";
-import { A, M, R, VML, W, contentElements, isNs, isW, wAttr } from "./xml.js";
+import { A, M, R, VML, W, contentElements, isNs, isW, symChar, wAttr } from "./xml.js";
 
 const DRAWINGML = "http://schemas.openxmlformats.org/drawingml/2006/";
 const PICTURE_URI = `${DRAWINGML}picture`;
@@ -55,12 +55,12 @@ export function unsupportedContent(
   const red = (code: string, message: string, paragraph: number | undefined, detail?: string): void => {
     report.push({ level: "red", code, message, paragraph, detail });
   };
-  const symbols = new Map<number | undefined, Set<string>>();
+  const symbols = { output: new Map<number | undefined, Set<string>>(), dropped: new Map<number | undefined, Set<string>>() };
   const math = new Set<number | undefined>();
   const scan = (element: Element, at: number | undefined): void => {
     if (isW(element, "sym")) {
-      const set = symbols.get(at) ?? new Set();
-      symbols.set(at, set.add(symbolName(element)));
+      const found = symChar(element) === null ? symbols.dropped : symbols.output;
+      found.set(at, (found.get(at) ?? new Set()).add(symbolName(element)));
     }
     if (isNs(element, M, "oMath")) math.add(at);
   };
@@ -106,15 +106,13 @@ export function unsupportedContent(
   }
 
   for (const at of math) red("equation-present", "Word 內有方程式，第一版不支援，請改成圖片", at);
-  for (const [at, names] of symbols) {
-    report.push({
-      level: "yellow",
-      code: "symbol-font-char",
-      message: "Word 內有符號字型字元，請確認 EPUB 顯示正確",
-      paragraph: at,
-      detail: [...names].join(", "),
-    });
-  }
+  const symbolItems = (found: Map<number | undefined, Set<string>>, message: string): void => {
+    for (const [paragraph, names] of found) {
+      report.push({ level: "yellow", code: "symbol-font-char", message, paragraph, detail: [...names].join(", ") });
+    }
+  };
+  symbolItems(symbols.dropped, "Word 內有符號字型字元，不會輸出到 EPUB，請在 Word 改用一般字元");
+  symbolItems(symbols.output, "Word 內有插入的符號，請確認 EPUB 顯示正確");
   return report;
 }
 

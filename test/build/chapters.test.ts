@@ -237,7 +237,7 @@ describe("buildChapters images", () => {
     ]);
   });
 
-  it("keeps the text of an image paragraph as a paragraph after the picture", async () => {
+  it("keeps the text of an image paragraph as a paragraph before the picture, as in Word", async () => {
     const result = await chapters([
       { runs: "第一章", style: "Heading1" },
       { runs: [{ text: "圖說", bold: true }], image: { png: PNG_A, alt: "描述" } },
@@ -245,8 +245,8 @@ describe("buildChapters images", () => {
     ]);
     expect(result.chapters[0]!.html).toBe(
       "<h1>第一章</h1>\n" +
-        '<p class="align-center"><img class="fit" src="../Images/image_001.png" alt="描述"/></p>\n' +
         '<p><span class="bold">圖說</span></p>\n' +
+        '<p class="align-center"><img class="fit" src="../Images/image_001.png" alt="描述"/></p>\n' +
         "<p>正文</p>",
     );
     expect(result.images[0]!.alt).toBe("描述");
@@ -259,7 +259,7 @@ describe("buildChapters images", () => {
       { runs: "段末附圖。", image: { png: PNG_A }, footnotes: [{ afterRun: 0, text: "圖註" }] },
       { runs: "第二章", style: "Heading1" },
     ]);
-    expect(list[0]!.html).toContain('image_001.png" alt=""/></p>\n<p>段末附圖。<sup>');
+    expect(list[0]!.html).toMatch(/<p>段末附圖。<sup>.*<\/sup><\/p>\n<p class="align-center"><img [^>]*image_001/);
     expect(list[0]!.html).toContain('id="note_1"');
     expect(list[1]!.html).toBe("<h1>第二章</h1>");
   });
@@ -683,6 +683,96 @@ describe("buildChapters figures", () => {
     );
   });
 
+  describe("sharing a paragraph with text", () => {
+    const LEAD = { png: PNG_A, first: true };
+    const T = (text: string) => `<w:r><w:t>${text}</w:t></w:r>`;
+    const BR = "<w:r><w:br/></w:r>";
+    /** Another picture of the book's first file, `cm` wide, for `raw`. */
+    const again = (cm = 5, holder = "inline") =>
+      `<w:r><w:drawing><wp:${holder}><wp:extent cx="${cm * 360000}" cy="9"/><wp:docPr id="9" name="x"/><a:graphic><a:graphicData uri="u"><a:blip r:embed="rIdImage1"/></a:graphicData></a:graphic></wp:${holder}></w:drawing></w:r>`;
+    const withRaw = (raw: string) => body(picture(PNG_A), { runs: "前段。" }, { runs: "", raw });
+    const LIST = ["caption-in-picture-paragraph", "picture-among-text"];
+    const listed = (result: Awaited<ReturnType<typeof body>>) => codes(result).filter((code) => LIST.includes(code));
+
+    it.each(["渡口的早晨", "渡口的早晨。", `渡口${"晨".repeat(90)}。`, `渡口 https://example.com/${"a".repeat(90)}`])(
+      "sets text after the picture as its caption, and says so",
+      async (text) => {
+        const result = await body({ runs: text, image: LEAD });
+        expect(flat(result)).toMatch(/<div class="figure"><p class="align-center"><img [^>]*><\/p><p class="caption">渡口.*<\/p><\/div><p>正文/);
+        expect(result.review).toContainEqual(
+          expect.objectContaining({ level: "yellow", code: "caption-in-picture-paragraph", paragraph: 1, detail: text }),
+        );
+      },
+    );
+
+    it("keeps long text after the picture as body text, and asks", async () => {
+      const result = await body({ runs: "長".repeat(101), image: LEAD });
+      expect(flat(result)).toContain(`${IMG(1, "")}<p>${"長".repeat(101)}</p>`);
+      expect(result.review).toContainEqual(expect.objectContaining({ code: "picture-among-text", detail: `${"長".repeat(40)}⋯⋯` }));
+    });
+
+    it("takes no caption for a small or floating picture, or from a table's title", async () => {
+      for (const raw of [again(1) + T("小貼士"), again(5, "anchor") + T("渡口"), again() + T("表 2　船期")]) {
+        const result = await withRaw(raw);
+        expect(flat(result)).not.toContain("caption");
+        expect(listed(result)).toEqual(["picture-among-text"]);
+      }
+    });
+
+    it("keeps text before its picture, without asking", async () => {
+      const result = await body({ runs: "段末附圖。", image: { png: PNG_A } });
+      expect(flat(result)).toContain(`<p>段末附圖。</p>${IMG(1, "")}<p>正文</p>`);
+      expect(listed(result)).toEqual([]);
+    });
+
+    it("puts a picture within a sentence after it, and asks", async () => {
+      const result = await withRaw(T("船到") + again() + T("渡口。"));
+      expect(flat(result)).toContain(`<p>船到渡口。</p>${IMG(1, "")}`);
+      expect(listed(result)).toEqual(["picture-among-text"]);
+    });
+
+    it("parts the text at a line break beside the picture, and only there", async () => {
+      const parted = `<p>甲<br/>乙</p>${IMG(1, "")}<p>丙<br/>丁</p>`;
+      for (const beside of [BR + again() + BR, BR + again(), again() + BR]) {
+        const raw = T("甲") + BR + T("乙") + beside + T("丙") + BR + T("丁");
+        const result = await withRaw(raw);
+        expect(flat(result)).toContain(parted);
+        expect(listed(result)).toEqual([]);
+      }
+      expect(flat(await withRaw(T("甲") + BR + again() + again() + BR + T("乙")))).toContain(`<p>甲</p>${IMG(1, "")}${IMG(1, "")}<p>乙</p>`);
+    });
+
+    it("keeps no line break between a picture and its text", async () => {
+      expect(flat(await withRaw(T("甲。") + BR + again()))).toContain(`<p>甲。</p>${IMG(1, "")}`);
+      expect(flat(await withRaw(again() + BR + T("渡口")))).toContain('<p class="caption">渡口</p>');
+    });
+
+    it("keeps the line breaks at an end without a picture", async () => {
+      expect(flat(await withRaw(BR + T("甲。") + BR + again()))).toContain(`<p><br/>甲。</p>${IMG(1, "")}`);
+    });
+
+    it("reads the size of a VML picture", async () => {
+      const vml = (width: string) =>
+        `<w:r><w:pict><v:shape style="width:${width};height:12pt"><v:imagedata r:id="rIdImage1"/></v:shape></w:pict></w:r>${T("渡口")}`;
+      for (const small of ["12pt", "0.5in", "40px", "10mm"]) expect(listed(await withRaw(vml(small)))).toEqual(["picture-among-text"]);
+      for (const large of ["200pt", "3in", "5cm"]) expect(listed(await withRaw(vml(large)))).toEqual(["caption-in-picture-paragraph"]);
+    });
+
+    it("does not part ruby", async () => {
+      const ruby = `<w:r><w:ruby><w:rt>${T("注")}</w:rt><w:rubyBase>${T("甲") + BR + again() + T("乙")}</w:rubyBase></w:ruby></w:r>`;
+      const result = await withRaw(ruby);
+      expect(flat(result)).toContain(`<p><ruby>甲<br/>乙<rt>注</rt></ruby></p>${IMG(1, "")}`);
+      expect(listed(result)).toEqual(["picture-among-text"]);
+    });
+
+    it("does not part a link", async () => {
+      const link = `<w:fldSimple w:instr='HYPERLINK "https://example.com/"'>${T("甲") + BR + again() + T("乙")}</w:fldSimple>`;
+      const result = await withRaw(link);
+      expect(flat(result)).toContain(`<p><a href="https://example.com/">甲<br/>乙</a></p>${IMG(1, "")}`);
+      expect(listed(result)).toEqual(["picture-among-text"]);
+    });
+  });
+
   it("leaves a picture followed by ordinary text alone", async () => {
     const result = await body(picture(PNG_A), { runs: "圖書館在河邊。" });
     expect(codes(result)).not.toContain("possible-caption");
@@ -770,7 +860,7 @@ describe("buildChapters alt texts as captions", () => {
     const html = flat(await chapters(spec, { altCaptions: true }));
     expect(html.match(/<img [^>]*alt="[^"]*"/g)!.map((img) => /alt="([^"]*)"/.exec(img)![1])).toEqual(["渡口", "燈塔"]);
     expect(html.match(/<div class="figure">/g)).toHaveLength(2);
-    expect(html).toMatch(/渡口<\/p><\/div><div class="figure">.*燈塔<\/p><\/div><p>遊記正文。<\/p>/);
+    expect(html).toMatch(/<p>遊記正文。<\/p><div class="figure">.*渡口<\/p><\/div><div class="figure">.*燈塔<\/p><\/div>/);
   });
 
   it.each(["一張含有 天空 的圖片\n自動產生的描述", "A picture containing sky", "Description automatically generated", "IMG_0012.JPG", "DSC 0042", "圖片 3", "https://a.hk/x.png?y", ""])(

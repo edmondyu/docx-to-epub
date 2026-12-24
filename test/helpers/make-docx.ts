@@ -36,7 +36,8 @@ export interface ParaSpec {
   list?: { numId: number; ilvl: number };
   /** `raw` is the note's whole content, for tables and pictures in a note. */
   footnotes?: { afterRun: number; text: string | RunSpec[] | { raw: string } }[];
-  image?: { png: Uint8Array; alt?: string };
+  /** After the runs, unless `first`. */
+  image?: { png: Uint8Array; alt?: string; first?: boolean };
   sdt?: boolean;
   /** Raw XML appended after the runs, for content the specs cannot express. */
   raw?: string;
@@ -197,7 +198,9 @@ function paragraphXml(para: ParaSpec, parts: Parts): string {
   // A manual break, as Word and Google Docs insert it, rather than w:pageBreakBefore.
   if (para.pageBreakBefore) runs.unshift('<w:r><w:br w:type="page"/></w:r>');
   if (para.image) {
-    runs.push(drawingXml(parts.images.push(para.image.png), para.image.alt ?? ""));
+    const drawing = drawingXml(parts.images.push(para.image.png), para.image.alt ?? "");
+    if (para.image.first) runs.unshift(drawing);
+    else runs.push(drawing);
   }
   if (para.raw) runs.push(para.raw);
 
