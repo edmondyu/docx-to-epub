@@ -100,7 +100,7 @@ describe("captureTables", () => {
     const cell = (text: string, isNoted = false): string => `<w:tc><w:p><w:r><w:t>${text}</w:t></w:r>${isNoted ? '<w:r><w:footnoteReference w:id="2"/></w:r>' : ""}</w:p></w:tc>`;
     const word = (first: string, second: string): DocSpec => ({ paragraphs: [{ raw: `<w:tbl><w:tr>${cell("地塊")}${cell("收成")}${cell("備註")}</w:tr><w:tr>${cell("甲")}${cell(first, true)}${cell(second)}</w:tr></w:tbl>` }] });
     const page = (first: string, mark: string, second: string, size = 7): PageSpec => {
-      const own = tableOn([["地塊", "收成", "備註"], ["甲", first, second]], { at: [40, 100], widths: [170, 170, 170] });
+      const own = tableOn([["地塊", "收成", "備註"], ["甲", first, second]], { at: [40, 100], widths: [110, 110, 110] });
       const { x, y } = own.texts[4]!;
       return { ...own, texts: own.texts.toSpliced(5, 0, ...(mark ? [{ x: x + first.length * 12, y: y - (size < 12 ? 5 : 0), text: mark, size }] : [])) };
     };
@@ -169,6 +169,16 @@ describe("captureTables", () => {
       expect(await tableOf(page([FIRST!, BESIDE!], options), one)).toMatchObject({ problem: "not-clean", pictures: [], picturesFound: 2 });
       expect(await tableOf({ ...page([FIRST!, BESIDE!], options), images: [FIRST!], drawings: [BESIDE!] }, one)).toMatchObject({ problem: "not-clean", pictures: [] });
     });
+  });
+
+  it("gives no picture where the table goes off the page", async () => {
+    for (const isRuled of [true, false]) {
+      const problemAt = async (left: number) => (await capture(docOf(ROWS), [tableOn(ROWS, { ...AT, at: [left, 100], isRuled })])).tables[0]!.problem;
+      const width = AT.widths.reduce((sum, one) => sum + one, 0);
+      expect(await problemAt(PAGE.width - width - 4)).toBeNull();
+      expect(await problemAt(PAGE.width - width + AT.widths.at(-1)! - 14)).toBe("not-clean");
+      expect(await problemAt(-14)).toBe("not-clean");
+    }
   });
 
   it("draws no page larger than a browser can, however narrow the table", async () => {

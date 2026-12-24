@@ -80,6 +80,9 @@ function patchesOf(isInk: (x: number, y: number) => boolean, width: number, top:
   return patches;
 }
 
+/** Text goes off its page past this, in points. */
+const OFF_PAGE = 1;
+
 /** Images this close, in points, are parts of one. */
 const PICTURE_GAP = 0.5;
 
@@ -207,6 +210,8 @@ export async function cropTable(
     const isCutAcross = (y: number): boolean => y > 0 && y < H && range(cx0, cx1).some((x) => isInk(x, y - 1) && isInk(x, y));
     const isCutDown = (x: number): boolean => x > 0 && x < W && range(cy0, cy1).some((y) => isInk(x - 1, y) && isInk(x, y));
     if (isCutAcross(cy0) || isCutAcross(cy1) || isCutDown(cx0) || isCutDown(cx1)) faults.push("cut-ink");
+    // The PDF has the text, but no picture of its page shows what is off it.
+    else if (text[0] < -OFF_PAGE || text[1] < -OFF_PAGE || text[2] > width + OFF_PAGE || text[3] > height + OFF_PAGE) faults.push("cut-ink");
 
     const seen = pictures.isAny ? await picturesOn(page) : null;
 

@@ -15,7 +15,7 @@ const PROBLEMS: Record<NonNullable<CapturedTable["problem"]>, string> = {
   "not-found": `PDF 內找不到這個表格；請用同一份稿重新另存 PDF。${SCREENSHOT}`,
   several: "PDF 內有幾個文字完全相同的表格，數目與 Word 不同，分不出是哪一個；請用同一份稿重新另存 PDF",
   differs: `這個表格的文字，與從 PDF 讀到的字不同；請用同一份稿重新另存 PDF。${SCREENSHOT}`,
-  "not-clean": `PDF 內這個表格有 Word 沒有的內容，或與旁邊的文字、圖片太近，未能完整擷取；請核對兩份檔案是否同一份稿，並把表格與旁邊的內容分開，再另存 PDF。${SCREENSHOT}`,
+  "not-clean": `PDF 內這個表格有 Word 沒有的內容，與旁邊的文字、圖片太近，或表格超出頁面，未能完整擷取；請核對兩份檔案是否同一份稿，把表格與旁邊的內容分開，並確保整個表格在頁面之內，再另存 PDF。${SCREENSHOT}`,
   "no-picture": `Word 的這個表格內有圖片，PDF 的表格內卻沒有；請核對圖片在 Word 能否正常顯示，再重新另存 PDF。${SCREENSHOT}`,
   "too-small": "表格欄數太多，在手機上字會太小，看不清楚；請在 Word 減少欄數，或把表格拆開，再另存 PDF",
 };
