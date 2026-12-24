@@ -79,7 +79,7 @@ describe("findContentsPages", () => {
     const glued = ["目錄", "渡口3", "誰在敲門？ 012", "走吧！16", "燈塔20", "歸舟25"];
     expect(found(...glued, heading("走吧！"), TEXT)).toEqual([glued]);
     const spaced = findContentsPages([...list, "他走了． 16", "He left. 17", "版本1.18", "誰在敲門？\t19", TEXT].map((text) => line(text)));
-    expect(spaced).toMatchObject([{ strays: [4, 5], isPartial: false }]);
+    expect(spaced).toMatchObject([{ strays: [4, 5, 6], isPartial: false }]);
     expect(spaced[0]!.lines).toHaveLength(8);
   });
 
@@ -115,6 +115,19 @@ describe("findContentsPages", () => {
       expect(contentsItems(pages, isDropped).find(({ code }) => code === "contents-page-strays")).toMatchObject({ level: "yellow", paragraph: 2, detail: "獻給母親" });
     }
     expect(contentsItems(pages, false)).toEqual([]);
+  });
+
+  it("asks about lines that only end in a number, unless most of the list is typed so", () => {
+    const straysOf = (lines: string[], ...more: ContentsLine[]) => findContentsPages([...lines.map((text) => line(text)), ...more])[0]!.strays;
+    expect(straysOf(["目錄", "渡口\t3", "燈塔\t12", "那年他剛好18", "歸舟 20", "後記\t31", TEXT])).toEqual([3, 4]);
+    expect(straysOf(["目錄", "渡口\t3", "燈塔\t12", "歸舟 20", "後記\t31", TEXT], line("歸舟", { isHeading: true }))).toEqual([]);
+    expect(straysOf(["目錄", "渡口 13", "燈塔 15", "獻給母親", "歸舟 20", "他走了。 21", "後記\t31", TEXT])).toEqual([3, 5]);
+  });
+
+  it("names every line that is gone, and the first of those it asks about", () => {
+    const pages = findContentsPages(["目錄", ...Array.from({ length: 30 }, (_, i) => `渡口之${i + 1}\t${i + 3}`)].map((text) => line(text)));
+    expect(contentsItems(pages, true)[0]).toMatchObject({ code: "contents-page-dropped", detail: pages[0]!.lines.join("\n").replace(/\t/g, " ") });
+    expect(contentsItems(pages, undefined)[0]!.detail!.split("\n").at(-1)).toBe("另有 11 行");
   });
 
   it("leaves a line 目錄 with no list, too short a list, and a list without that line", () => {

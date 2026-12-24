@@ -140,11 +140,17 @@ describe("planMerge", () => {
       await file("2.docx", ["後記", "寫於雨後。"]),
     ]);
     expect(parts.map((part) => [part.name, part.isOutline])).toEqual([["1.docx", false], ["2.docx", false]]);
-    for (const said of ["It rained all night.", "雨下了整夜。16", "雨下了整夜。¹", "雨下了整夜。16、17", "雨下了整夜．16", "雨下了整夜。"]) {
+    for (const said of ["It rained all night.", "雨下了整夜。16", "雨下了整夜。¹", "雨下了整夜。16、17", "雨下了整夜．16", "雨下了整夜。", "雨還在下……", "「雨還在下⋯⋯」", "It rained all night..."]) {
       const lines = ["目錄", "渡口故事 1", "燈塔故事 9", "後記故事 10", "渡口故事", said];
       const names = await planMerge([await file("甲.docx", ["渡口故事"]), await file("乙.docx", ["燈塔故事"]), await file("丙.docx", ["後記故事"]), await file("丁.docx", lines)]);
       expect(names.parts[0]).toMatchObject({ name: "丁.docx", isOutline: false });
     }
+    for (const title of ["目　錄", "【目錄】", "Contents"]) {
+      const spaced = await planMerge([await file("甲.docx", ["渡口故事"]), await file("乙.docx", ["燈塔故事"]), await file("丁.docx", [title, "渡口故事 1", "燈塔故事 9", "渡口故事", "雨下了整夜。"])]);
+      expect(spaced.parts[0]).toMatchObject({ name: "丁.docx", isOutline: false });
+    }
+    const led = await planMerge([await file("甲.docx", ["渡口故事"]), await file("丁.docx", ["目錄", "渡口故事………", "渡口故事........"])]);
+    expect(led.parts[0]).toMatchObject({ name: "丁.docx", isOutline: true });
     const only = await planMerge([await file("甲.docx", ["渡口故事"]), await file("丁.docx", ["目錄", "渡口故事 1", "走吧！16"])]);
     expect(only.parts[0]).toMatchObject({ name: "丁.docx", isOutline: true });
   });

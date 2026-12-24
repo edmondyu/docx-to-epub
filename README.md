@@ -281,11 +281,11 @@ const structure = [...labels.values()];
 | `possible-missed-heading` | yellow | A short bold and underlined body line may be a subheading |
 | `underlined-chapter-heading` | yellow | A level 1 or 2 heading is underlined |
 | `contents-page-kept` | yellow | The manuscript has a list of contents of its own, whose page numbers mean nothing in an EPUB; `detail` lists it |
-| `contents-page-dropped` | green | That list was left out, as chosen |
+| `contents-page-dropped` | green | That list was left out, as chosen; `detail` has every line of it |
 | `contents-title-left` | yellow | The line above a table of contents Word made, which is gone, stayed behind on its own; `options.dropContentsPages` leaves it out too |
 | `tab-name-kept` | yellow | The first line is the name of a Google Docs tab, exported as a heading; see `options.dropTabName` |
 | `tab-name-dropped` | green | That name was left out, as chosen |
-| `contents-page-strays` | yellow | Lines within that list have no page number and repeat no heading, or may be sentences with their notes' numbers, so they may be none of it, but go with it when it is left out |
+| `contents-page-strays` | yellow | Lines within that list repeat no heading and have no page number, or only a number at the end that may be something else, so they may be none of it, but go with it when it is left out; numbers are not named where most of the list is typed so |
 | `contents-page-unclear` | yellow | A sentence stands so early in what looks like a list of contents that its extent is unsure, so all of it is kept |
 | `contents-page-partial` | yellow | Lines right after that list still look like entries, so it may not have been found, or left out, whole |
 | `front-pages-kept` | green | Page breaks before the first chapter each start a page, whatever `options.pageBreaks` is; `detail` lists what follows each |
