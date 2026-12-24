@@ -664,8 +664,7 @@ class ChapterBuilder {
       this.noteRefs(p);
     if (!html) return;
     const breaks = [...new Set(layout?.places.filter((at) => typeof at === "number"))].sort((a, b) => a - b);
-    const beside = { start: !!layout?.places.includes("before"), end: !!layout?.places.includes("after") };
-    const pieces = layout ? cutAtBreaks(html, breaks, beside) : null;
+    const pieces = layout ? cutAtBreaks(html, breaks, layout.beside) : null;
     (pieces ?? [html]).forEach((piece, i) => {
       if (isKept) this.pendingKeep.push(piece);
       else this.addPending(piece, mark, stays);

@@ -757,6 +757,7 @@ describe("buildChapters figures", () => {
 
     it("keeps the line breaks at an end without a picture", async () => {
       expect(flat(await withRaw(BR + T("甲。") + BR + again()))).toContain(`<p><br/>甲。</p>${IMG(1, "")}`);
+      expect(flat(await withRaw(T("船到") + again() + T("渡口。") + BR))).toContain(`<p>船到渡口。<br/></p>${IMG(1, "")}`);
     });
 
     it("reads the size of a VML picture", async () => {

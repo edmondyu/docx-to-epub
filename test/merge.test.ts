@@ -192,7 +192,7 @@ describe("mergeDocx", () => {
       await file("1.docx", ["甲篇", "甲文。"]),
       await file("2.docx", { paragraphs: [{ runs: "", image: { png: PNG_B } }, { runs: "", raw: symbol }, { runs: "乙篇" }, { runs: "乙文。" }] }),
     ]);
-    expect((await analyze(docx)).report.map((item) => item.code)).toContain("symbol-font-char");
+    expect((await analyze(docx)).report.map((item) => item.code)).toContain("symbol-dropped");
     const { chapters } = buildChapters(await openDocx(docx), { bookTitle: "試", splitLevel: 1, navLevel: 1 });
     expect(chapters.map((chapter) => chapter.html.includes("<img"))).toEqual([false, true]);
   });
