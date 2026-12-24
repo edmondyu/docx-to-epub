@@ -273,3 +273,33 @@ export interface BuildResult {
   /** The pages in the table of contents, in spine order. */
   outline: OutlineEntry[];
 }
+
+/** One of the Word files of a book that came as several. */
+export interface MergeFile {
+  /** The file name, which gives the order, and the title when the text has none. */
+  name: string;
+  data: Uint8Array | ArrayBuffer;
+}
+
+export interface MergePart {
+  /** Position in the files given. */
+  index: number;
+  name: string;
+  /** What the chapter is called. */
+  title: string;
+  /** Where the title is from: the file's first heading, its first line, or the file name. */
+  titleFrom: "heading" | "text" | "name";
+  /** Whether the file only lists the other files' titles, and so is best left out. */
+  isOutline: boolean;
+  /** Whether neither a number nor a word such as 序 says where the file goes. */
+  isUnplaced: boolean;
+}
+
+export interface MergePlan {
+  /** The files in the order proposed. */
+  parts: MergePart[];
+  /** Numbers the file names skip. */
+  missing: string[];
+  /** Numbers more than one file name has. */
+  duplicates: string[];
+}
