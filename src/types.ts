@@ -177,6 +177,8 @@ export interface ChaptersResult {
   images: ImageRef[];
   review: ReportItem[];
   blankLines: BlankLines[];
+  /** The chapter titles in 《》 or 〈〉, when most are. */
+  markedTitles: string[];
   /** The body font, which houseAppendix sets when it is not 明體. */
   dominantFont: FontClass;
 }
@@ -266,6 +268,8 @@ export interface ConservationResult {
 export interface ConservationOptions {
   /** The shortest run of characters reported as a finding, 8 when not given. */
   minRun?: number;
+  /** Counts a title in 《》 or 〈〉 the same without them, for a book built with `stripTitleMarks`. */
+  foldTitleMarks?: boolean;
 }
 
 export interface BuildOptions {
@@ -282,6 +286,8 @@ export interface BuildOptions {
    * When not given none do, and the report says so.
    */
   sceneBreaks?: number[];
+  /** Takes the 《》 or 〈〉 off chapter titles that stand in them; when not given they stay, and the report says so. */
+  stripTitleMarks?: boolean;
   /** Bare URLs in the body made links, on when not given. */
   autolink?: boolean;
 }
@@ -311,6 +317,8 @@ export interface BuildResult {
   outline: OutlineEntry[];
   /** The blank lines `options.sceneBreaks` chooses from, listed whether chosen or not. */
   blankLines: BlankLines[];
+  /** The chapter titles `options.stripTitleMarks` is about, empty unless most stand in 《》 or 〈〉. */
+  markedTitles: string[];
 }
 
 /** One of the Word files of a book that came as several. */

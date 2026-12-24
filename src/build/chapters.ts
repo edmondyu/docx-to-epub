@@ -7,6 +7,7 @@ import { A, VML, W, ancestor, contentElements, isLineBreak, isNs, isPageBreak, i
 import { chapterFile } from "../epub/chapter.js";
 import { panguSpace } from "../text/pangu.js";
 import { SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
+import { markedTitles, withoutTitleMarks } from "../text/title-marks.js";
 import { escapeHtml } from "../text/html.js";
 import type {
   ChaptersResult,
@@ -44,6 +45,8 @@ export interface ChaptersOptions {
   altCaptions?: boolean;
   /** The paragraphs whose blank lines before them become a scene break; reported when not given. */
   sceneBreaks?: number[];
+  /** Whether chapter titles lose the 《》 or 〈〉 around them; reported when not given. */
+  stripTitleMarks?: boolean;
 }
 
 /** A scene break in place of blank lines, marked so the conservation check knows it is not from the text. */
@@ -153,6 +156,8 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   let chapter = 0;
   let blanks: number | null = null;
   const flows = elements.map((p, index) => (inTable[index] ? "other" : builder.flowOf(p, labels.get(index))));
+  const marked = markedTitles(elements.flatMap((p, i) => (flows[i] === "chapter" ? [titleText(paragraphText(p).trim())] : [])));
+  builder.stripsMarks = opts.stripTitleMarks === true && marked.length > 0;
   // A frame that holds a chapter's title lays the page out, so it is no box.
   const layouts = new Set(elements.flatMap((p, i) => (flows[i] === "chapter" ? [frameOf(p)?.id] : [])));
   const frames = elements.map(frameOf).map((frame) => (frame && !layouts.has(frame.id) ? frame : null));
@@ -237,6 +242,14 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     if (!found.length) continue;
     review.push({ level: "yellow", code, message, paragraph: found[0]!.paragraph, detail: found.map(({ text }) => text).join("\n") });
   }
+  if (marked.length && opts.stripTitleMarks === undefined) {
+    review.push({
+      level: "yellow",
+      code: "titles-in-marks",
+      message: `有 ${marked.length} 個章名整個放在書名號內；如不是作品名稱，可選擇除去書名號`,
+      detail: marked.join("\n"),
+    });
+  }
   const blankLines = unusualBlankLines(chapter ? spacings.filter((spacing) => spacing.chapter) : spacings);
   if (!opts.sceneBreaks) review.push(...droppedBlankLines(blankLines));
   review.push(...linkItems(linkIssues));
@@ -264,6 +277,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     review,
     dominantFont: ctx.dominantFont,
     blankLines,
+    markedTitles: marked,
   };
 }
 
@@ -368,6 +382,8 @@ class ChapterBuilder {
   readonly possibleBreaks: { paragraph: number; text: string }[] = [];
   /** Whether blank lines before the next paragraph become a scene break. */
   breakNext = false;
+  /** Whether chapter titles lose the 《》 or 〈〉 around them. */
+  stripsMarks = false;
   private readonly formats: Map<string, ListLevel>;
 
   constructor(
@@ -456,11 +472,12 @@ class ChapterBuilder {
       this.closeBlock();
       if (this.cur) this.cur.parts.push(...this.pendingKeep.splice(0));
       this.endChapter();
-      this.cur = this.newPage(text, kind, true);
+      const title = this.stripsMarks ? withoutTitleMarks(text) : text.trim();
+      this.cur = this.newPage(title, kind, true);
       this.release(this.pending.splice(0));
       // Rendered only now, so its note references land in the chapter it opens.
       this.cur.parts.push(
-        headingHtml(`h${kind}`, this.headingInner(p, text), align),
+        headingHtml(`h${kind}`, title === text ? this.headingInner(p, text) : this.headingInner(p, text).replace(/[《〈]/, "").replace(/[》〉](?!.*[》〉])/s, ""), align),
         ...this.headingPictures(headingImages, index),
       );
       return;

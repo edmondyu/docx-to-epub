@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chapterNumber, parseChineseNumber, reviewChapterNumbers, type HeadingLevel } from "../src/rules/index.js";
+import { chapterNumber, findUnnumberedHeadings, parseChineseNumber, reviewChapterNumbers, type HeadingLevel } from "../src/rules/index.js";
 import type { ParaInfo } from "../src/types.js";
 
 const manuscript = (texts: string[]): ParaInfo[] =>
@@ -172,5 +172,25 @@ describe("reviewChapterNumbers at its edges", () => {
     const texts = ["第一章 甲", "第二章 乙", "第三章 丙", "第一章 丁", "第二章 戊", "第三章 己"].flatMap((title) => [title, TEXT]);
     expect(reviewChapterNumbers(manuscript(texts), h(0, 2, 4, 8, 10)).added).toEqual([{ index: 6, level: 1 }]);
     expect(reviewChapterNumbers(manuscript(texts), h(0, 2, 4, 10)).added).toEqual([{ index: 6, level: 1 }, { index: 8, level: 1 }]);
+  });
+});
+
+describe("findUnnumberedHeadings", () => {
+  const found = (texts: string[], ...headings: number[]) => findUnnumberedHeadings(manuscript(texts), h(...headings)).map(({ index }) => index);
+
+  it("finds 番外, 後記 and the like between chapters", () => {
+    const texts = ["代序", TEXT, "第一章", TEXT, "第二章", TEXT, "番外（一）", TEXT, "番外篇：渡口", TEXT, "附錄二", TEXT, "後記", TEXT, "跋", TEXT];
+    expect(found(texts, 2, 4)).toEqual([0, 6, 8, 10, 12, 14]);
+    expect(found(texts, 0, 2, 4, 12)).toEqual([6, 8, 10, 14]);
+  });
+
+  it("leaves names, sentences and longer words", () => {
+    const texts = ["第一章", TEXT, "跋涉", TEXT, "序曲", TEXT, "後記得帶傘", TEXT, "前言：他說不下去了。", TEXT, "某某｜後記", TEXT, "第二章", TEXT];
+    expect(found(texts, 0, 12)).toEqual([]);
+  });
+
+  it("leaves a typed list of contents, and a book without chapters", () => {
+    expect(found(["前言", "第一章", "後記", TEXT, "第一章", TEXT, "第二章", TEXT], 4, 6)).toEqual([]);
+    expect(found(["後記", TEXT], 1)).toEqual([]);
   });
 });

@@ -13,6 +13,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   and `small-picture-moved`, for a small one taken out of a sentence.
 
 - `options.sceneBreaks` turns blank lines into scene breaks, chosen from `blankLines` in the result of `build`.
+- `options.stripTitleMarks`, `markedTitles` and `titles-in-marks`, for books whose chapter titles all stand in 《》 or 〈〉.
+- `./rules`: `findUnnumberedHeadings`, which finds 番外, 後記 and the like that are not headings.
 - `possible-scene-break`, for a line of only a number or a 破折號.
 
 ### Changed

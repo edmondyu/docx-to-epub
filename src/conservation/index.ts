@@ -1,6 +1,7 @@
 import type { ConservationOptions, ConservationResult } from "../types.js";
 import { docxBlocks, epubBlocks } from "./blocks.js";
 import { charLedger, compare } from "./compare.js";
+import { withoutTitleMarks } from "../text/title-marks.js";
 
 const DEFAULT_MIN_RUN = 8;
 
@@ -18,6 +19,7 @@ export async function checkConservation(
   // Notes follow the body on both sides, so each stream lines up with its own kind.
   const src = [...source.body, ...source.notes];
   const out = [...book.body, ...book.notes];
+  if (opts.foldTitleMarks) for (const block of [...src, ...out]) block.n = withoutTitleMarks(block.n);
   const ledger = charLedger(src, out);
   const findings = compare(src, out, opts.minRun ?? DEFAULT_MIN_RUN);
   // Unlike the Python, whose verdict is the ledger alone, a scrambled run fails too; a move does not.

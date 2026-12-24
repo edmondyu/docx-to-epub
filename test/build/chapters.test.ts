@@ -1246,3 +1246,43 @@ describe("buildChapters scene breaks", () => {
     });
   });
 });
+
+describe("buildChapters titles in 《》", () => {
+  const book = (...titles: string[]): ParaSpec[] =>
+    titles.flatMap((title) => [{ runs: title, style: "Heading1" }, { runs: "《渡口》" }, { runs: "正文" }]);
+  const MARKED = ["《渡口》", "第二章　《燈塔》", "〈第三〉", "後記"];
+  const asks = (result: ChaptersResult) => result.review.find((item) => item.code === "titles-in-marks");
+
+  it("keeps the marks and asks, naming the titles", async () => {
+    const result = await chapters(book(...MARKED));
+    expect(result.chapters.map(({ title }) => title)).toEqual(MARKED);
+    expect(result.markedTitles).toEqual(MARKED.slice(0, 3));
+    expect(asks(result)).toMatchObject({ level: "yellow", detail: MARKED.slice(0, 3).join("\n") });
+  });
+
+  it("takes them off the titles only, when told", async () => {
+    const result = await chapters(book(...MARKED), { stripTitleMarks: true });
+    expect(result.chapters.map(({ title }) => title)).toEqual(["渡口", "第二章　燈塔", "第三", "後記"]);
+    expect(result.chapters[1]!.html).toMatch(/^<h1>第二章　燈塔<\/h1>\s*<p>《渡口》<\/p>/);
+    expect(asks(result)).toBeUndefined();
+    expect(asks(await chapters(book(...MARKED), { stripTitleMarks: false }))).toBeUndefined();
+  });
+
+  it("keeps the markup and notes of a title it takes them off", async () => {
+    const titles = book("《一》", "《二》", "《三》");
+    titles[0] = { runs: [{ text: "《", bold: true }, { text: "一" }, { text: "》" }], style: "Heading1", footnotes: [{ afterRun: 2, text: "《註》" }] };
+    const { chapters: list } = await chapters(titles, { stripTitleMarks: true });
+    expect(list[0]!.title).toBe("一");
+    expect(list[0]!.html).toMatch(/^<h1>.*一<sup>/);
+    expect(list[0]!.html).toContain("《註》");
+    expect(list[0]!.html).not.toMatch(/<h1>[^]*[《》][^]*<\/h1>/);
+  });
+
+  it("leaves titles that name a work within them, and a few marked ones", async () => {
+    for (const titles of [["讀《甲》", "《乙》與《丙》", "談《丁》"], ["《甲》", "《乙》", "後記"], ["《甲》", "《乙》", "《丙》", "一", "二", "三"]]) {
+      const result = await chapters(book(...titles), { stripTitleMarks: true });
+      expect(result.chapters.map(({ title }) => title)).toEqual(titles);
+      expect(result.markedTitles).toEqual([]);
+    }
+  });
+});
