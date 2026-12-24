@@ -691,7 +691,7 @@ describe("buildChapters figures", () => {
     const again = (cm = 5, holder = "inline") =>
       `<w:r><w:drawing><wp:${holder}><wp:extent cx="${cm * 360000}" cy="9"/><wp:docPr id="9" name="x"/><a:graphic><a:graphicData uri="u"><a:blip r:embed="rIdImage1"/></a:graphicData></a:graphic></wp:${holder}></w:drawing></w:r>`;
     const withRaw = (raw: string) => body(picture(PNG_A), { runs: "前段。" }, { runs: "", raw });
-    const LIST = ["caption-in-picture-paragraph", "picture-among-text"];
+    const LIST = ["caption-in-picture-paragraph", "picture-among-text", "small-picture-moved"];
     const listed = (result: Awaited<ReturnType<typeof body>>) => codes(result).filter((code) => LIST.includes(code));
 
     it.each(["渡口的早晨", "渡口的早晨。", `渡口${"晨".repeat(90)}。`, `渡口 https://example.com/${"a".repeat(90)}`])(
@@ -729,6 +729,14 @@ describe("buildChapters figures", () => {
       const result = await withRaw(T("船到") + again() + T("渡口。"));
       expect(flat(result)).toContain(`<p>船到渡口。</p>${IMG(1, "")}`);
       expect(listed(result)).toEqual(["picture-among-text"]);
+    });
+
+    it("says when a sentence loses the small picture within it", async () => {
+      const result = await withRaw(T("按下") + again(0.5) + T("鍵即可。"));
+      expect(flat(result)).toContain(`<p>按下鍵即可。</p>${IMG(1, "")}`);
+      expect(listed(result)).toEqual(["small-picture-moved"]);
+      expect(listed(await withRaw(T("按下") + again(0.5) + T("鍵，見") + again() + T("圖。")))).toEqual(["picture-among-text", "small-picture-moved"]);
+      expect(listed(await withRaw(T("按下此鍵。") + again(0.5)))).toEqual([]);
     });
 
     it("parts the text at a line break beside the picture, and only there", async () => {

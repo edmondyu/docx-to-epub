@@ -206,6 +206,7 @@ const structure = [...labels.values()];
 | `possible-caption` | yellow | Short lines right after a picture may be captions lacking Word's Caption style |
 | `caption-in-picture-paragraph` | yellow | Text after a picture in the same paragraph, of up to 100 characters less web addresses, was set as its caption |
 | `picture-among-text` | yellow | A picture shares its paragraph with other text, and Word may show it elsewhere than it is output |
+| `small-picture-moved` | yellow | A picture under 2 cm wide within a sentence was moved after the paragraph, so the sentence may lack a word |
 | `marker-unbalanced` | yellow | A block marker has no matching opening or closing marker, or closes another block |
 | `link-dropped` | yellow | Links to anything but a web or mail address, and those of headings and pictures, keep only their words |
 | `link-target-differs` | yellow | The words of a link are another address than the one it leads to, which is output |

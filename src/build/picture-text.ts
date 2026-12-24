@@ -21,6 +21,8 @@ export interface PictureText {
   isCaption: boolean;
   /** Whether Word may show the pictures elsewhere than they are output, for the author to check. */
   isUnsure: boolean;
+  /** Whether a small picture was moved out of a sentence, which may lack a word without it. */
+  movesSign: boolean;
 }
 
 /** The wp:inline or wp:anchor of a picture, or its VML shape. */
@@ -61,8 +63,11 @@ export function pictureText(p: Element, text: string): PictureText {
   const first = tokens.indexOf("text");
   const last = tokens.lastIndexOf("text");
   let isBetween = false;
+  let movesSign = false;
+  let picture = -1;
   const places = tokens.flatMap((token, at): PicturePlace[] => {
     if (token !== "picture") return [];
+    picture += 1;
     if (at < first) return ["before"];
     if (at > last) return ["after"];
     // Pictures side by side share the break before or after them.
@@ -72,7 +77,8 @@ export function pictureText(p: Element, text: string): PictureText {
     while (tokens[end] === "picture") end += 1;
     const split = tokens[start] === "break" ? start : tokens[end] === "break" ? end : -1;
     if (split >= 0) return [tokens.slice(0, split).filter((one) => one === "break").length];
-    isBetween = true;
+    if (isSmall(holders[picture]!) && !isFloating(holders[picture]!)) movesSign = true;
+    else isBetween = true;
     return ["after"];
   });
   const floats = holders.some(isFloating);
@@ -81,7 +87,7 @@ export function pictureText(p: Element, text: string): PictureText {
   const isCaption =
     leads && !floats && !holders.every(isSmall) && !isTitle(text) &&
     /[\p{L}\p{N}]/u.test(own) && Array.from(own).length <= CAPTION_MAX_CHARS;
-  return { places, isCaption, isUnsure: floats || isBetween || (places.includes("before") && !isCaption) };
+  return { places, isCaption, isUnsure: floats || isBetween || (places.includes("before") && !isCaption), movesSign };
 }
 
 const LINE_BREAK = "<br/>";

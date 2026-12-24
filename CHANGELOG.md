@@ -9,7 +9,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ### Added
 
 - Text after a picture in the same paragraph is set as its caption, up to 100 characters (`caption-in-picture-paragraph`).
-- `picture-among-text`, for pictures that share a paragraph with other text and may stand elsewhere in Word.
+- `picture-among-text`, for pictures that share a paragraph with other text and may stand elsewhere in Word,
+  and `small-picture-moved`, for a small one taken out of a sentence.
 
 ### Changed
 

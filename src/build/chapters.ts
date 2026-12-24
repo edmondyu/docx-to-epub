@@ -215,6 +215,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     ["possible-caption", "緊接圖片的短段可能是圖說；如是，請在 Word 套用「圖說」樣式", builder.possibleCaptions],
     ["caption-in-picture-paragraph", "與圖片同段的文字已當作圖說；如是正文，請在 Word 另起一段", builder.takenCaptions],
     ["picture-among-text", "圖片與文字同段，請核對圖片的位置；圖片最好在 Word 獨立成段", builder.unsurePictures],
+    ["small-picture-moved", "句中的小圖已移到段落之後，句子可能缺字，請在 Word 改用文字或符號", builder.movedSigns],
   ];
   for (const [code, message, found] of listed) {
     if (!found.length) continue;
@@ -341,6 +342,8 @@ class ChapterBuilder {
   readonly takenCaptions: { paragraph: number; text: string }[] = [];
   /** Other text sharing a picture's paragraph, where Word may show the picture elsewhere. */
   readonly unsurePictures: { paragraph: number; text: string }[] = [];
+  /** Sentences that a small picture was moved out of. */
+  readonly movedSigns: { paragraph: number; text: string }[] = [];
   private readonly formats: Map<string, ListLevel>;
 
   constructor(
@@ -621,6 +624,7 @@ class ChapterBuilder {
     });
     if (!pieces) breaks.forEach(addPictures);
     addPictures("after");
+    if (layout?.movesSign) this.movedSigns.push({ paragraph: index, text: excerpt(text) });
     if (takesCaption && CAPTION.test(html)) this.takenCaptions.push({ paragraph: index, text });
     else if (layout?.isUnsure || (breaks.length && !pieces)) this.unsurePictures.push({ paragraph: index, text: excerpt(text) });
   }
