@@ -140,7 +140,7 @@ describe("planMerge", () => {
       await file("2.docx", ["後記", "寫於雨後。"]),
     ]);
     expect(parts.map((part) => [part.name, part.isOutline])).toEqual([["1.docx", false], ["2.docx", false]]);
-    for (const said of ["It rained all night.", "雨下了整夜。16", "雨下了整夜。¹", "雨下了整夜。"]) {
+    for (const said of ["It rained all night.", "雨下了整夜。16", "雨下了整夜。¹", "雨下了整夜。16、17", "雨下了整夜．16", "雨下了整夜。"]) {
       const lines = ["目錄", "渡口故事 1", "燈塔故事 9", "後記故事 10", "渡口故事", said];
       const names = await planMerge([await file("甲.docx", ["渡口故事"]), await file("乙.docx", ["燈塔故事"]), await file("丙.docx", ["後記故事"]), await file("丁.docx", lines)]);
       expect(names.parts[0]).toMatchObject({ name: "丁.docx", isOutline: false });

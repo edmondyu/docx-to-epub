@@ -6,6 +6,7 @@ import { frameOf } from "./docx/frames.js";
 import { isTabName } from "./docx/tab-names.js";
 import { openDocx } from "./docx/package.js";
 import { StyleResolver, styleHeadingKind } from "./docx/styles.js";
+import { NOTE_NUMBERS, plainMarks } from "./docx/contents.js";
 import { W, ancestor, contentElements, isW, paraStyleId } from "./docx/xml.js";
 import type { MergeFile, MergePart, MergePlan } from "./types.js";
 
@@ -16,7 +17,7 @@ const OUTLINE_NAME = /^(?:全書|全书)?(?:大綱|大纲|綱要|纲要)$/;
 /** A file so named may hold the book's text after its list of contents. */
 const CONTENTS_NAME = /^(?:目錄|目录|目次)$/;
 /** A sentence, or one with its note's number, which after ！ or ？ may be a title's page instead. */
-const SENTENCE = /(?:[。！？!?][^\p{L}\p{N}]*|(?:。|\p{Script=Latin}\.)["'」』”’）)】》\]]*\s?(?:\[?\d{1,4}\]?)?)$/u;
+const SENTENCE = new RegExp(`(?:[。！？!?][^\\p{L}\\p{N}]*|(?:。|\\p{Script=Latin}\\.)["'」』”’）)】》\\]]*\\s?(?:[[(]?${NOTE_NUMBERS}[\\])]?)?)$`, "u");
 /** An outline has at least this many lines, more than half of them other files' titles. */
 const OUTLINE_MIN_LINES = 3;
 const OUTLINE_LINE_MAX = 60;
@@ -132,7 +133,7 @@ interface Entry extends Pick<PartTitle, "title" | "from" | "lines" | "tabTexts">
 const lettersOf = (text: string): string => text.replace(/[^\p{L}\p{N}]/gu, "");
 
 const isContents = ({ title, name }: Pick<Entry, "title" | "name">): boolean => [title, nameTitle(name)].some((one) => CONTENTS_NAME.test(one));
-const holdsText = ({ lines }: Pick<Entry, "lines">): boolean => lines.some((line) => SENTENCE.test(line.normalize("NFKC")));
+const holdsText = ({ lines }: Pick<Entry, "lines">): boolean => lines.some((line) => SENTENCE.test(plainMarks(line)));
 
 /** Whether most lines name another file's title, with its number or author, as in the outline of the book. */
 function isOutline(lines: string[], others: string[]): boolean {

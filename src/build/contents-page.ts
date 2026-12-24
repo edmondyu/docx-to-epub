@@ -1,5 +1,5 @@
 import type { ContentsPage, ReportItem } from "../types.js";
-import { isContentsTitle } from "../docx/contents.js";
+import { isContentsTitle, NOTE_NUMBERS, plainMarks } from "../docx/contents.js";
 import { widthOf } from "./figures.js";
 import { CHAPTER_WORDING, CONTENTS_ENTRY } from "../rules/chapter-numbers.js";
 
@@ -16,7 +16,7 @@ const PAGES_BETWEEN_MAX = 200;
 /** A sentence's end, whatever marks or note number stand after it. */
 const SENTENCE_END = /[。！？!?…⋯.][^\p{L}\p{N}]*(?:[([]\d+[)\]])?$/u;
 /** A sentence's end with a number right after it, which is its note's sooner than a page. */
-const NOTED_END = /(?:[。！？!?]|\p{Script=Latin}\.)["'」』”’）)】》\]]*[1-9]\d{0,3}(?:[、,–~-][1-9]\d{0,3})*$/u;
+const NOTED_END = new RegExp(`(?:[。！？!?]|\\p{Script=Latin}\\.)["'」』”’）)】》\\]]*${NOTE_NUMBERS}$`, "u");
 /** With a space between, it may be either: lists of contents have been typed so. */
 const SPACED_END = /(?:[。！？!?]|\p{Script=Latin}\.)["'」』”’）)】》\]]*\s\d{1,4}$/u;
 /** Dots that led to a page number, longer than an ellipsis. */
@@ -66,7 +66,7 @@ export function findContentsPages(lines: ContentsLine[], missed: number[] = []):
       // Pages only go up, unlike a year or a count that a line happens to end in.
       const glued = Number(GLUED_PAGE.exec(text)?.[1] ?? 0);
       const hasPage = isEntry || (glued > 0 && glued >= lastPage && glued < lastPage + PAGES_BETWEEN_MAX);
-      const plain = text.normalize("NFKC");
+      const plain = plainMarks(text);
       const isOwnTitle = isEntry || repeatsTitle(keyOf(plain.replace(/[\d、,–~-]+$/, "")));
       if (NOTED_END.test(plain) && !isOwnTitle) {
         isCut = true;
@@ -82,7 +82,7 @@ export function findContentsPages(lines: ContentsLine[], missed: number[] = []):
         end = at;
         continue;
       }
-      isCut = SENTENCE_END.test(text.normalize("NFKC")) && !LEADERS.test(text) && /[\p{L}\p{N}]/u.test(text);
+      isCut = SENTENCE_END.test(plain) && !LEADERS.test(text) && /[\p{L}\p{N}]/u.test(text);
       if (isCut || strays.push(at) > STRAYS_MAX) break;
     }
     const paragraphs = Array.from({ length: end - start + 1 }, (_, i) => start + i).filter((at) => lines[at]!.text);
@@ -90,7 +90,7 @@ export function findContentsPages(lines: ContentsLine[], missed: number[] = []):
     const next = after.findIndex(({ text }) => isContentsTitle(text));
     const isMore = (text: string): boolean => {
       const page = Number(GLUED_PAGE.exec(text)?.[1] ?? 0);
-      return repeatsTitle(keyOf(text)) || (page > 0 && page >= lastPage && page < lastPage + PAGES_BETWEEN_MAX && !NOTED_END.test(text.normalize("NFKC")));
+      return repeatsTitle(keyOf(text)) || (page > 0 && page >= lastPage && page < lastPage + PAGES_BETWEEN_MAX && !NOTED_END.test(plainMarks(text)));
     };
     const ahead = (next < 0 ? after : after.slice(0, next))
       .filter(({ text, isHeading }) => CONTENTS_ENTRY.test(text) || (isCut && !isHeading && isMore(text)));
