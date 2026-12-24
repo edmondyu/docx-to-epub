@@ -212,6 +212,8 @@ const structure = [...labels.values()];
 | `underlined-chapter-heading` | yellow | A level 1 or 2 heading is underlined |
 | `contents-page-kept` | yellow | The manuscript has a list of contents of its own, whose page numbers mean nothing in an EPUB; `detail` lists it |
 | `contents-page-dropped` | green | That list was left out, as chosen |
+| `contents-page-partial` | yellow | Lines right after that list still look like entries, so it may not have been found, or left out, whole |
+| `picture-before-title` | yellow | Pictures right above a chapter title, with no page break between, were set in that chapter; add a page break after those of the chapter before |
 | `numbered-lines-split` | yellow | A paragraph's numbered lines, such as 1、 2、 3、, were set as paragraphs, their numbers kept; apply Word's numbering for a list |
 | `blank-lines-dropped` | yellow | Blank lines that stand out from the usual spacing, perhaps scene breaks, are not output; `detail` lists them |
 | `alt-text-missing` | yellow | How many pictures have no alt text, one that Word or a camera wrote not counted as any |

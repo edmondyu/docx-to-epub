@@ -68,7 +68,7 @@ export function stripContents(body: Element, styles: StyleResolver, isFileStart:
   if (!leaves.size) return [];
   const paragraphs = new Set([...leaves].flatMap((leaf) => ancestor(leaf, "p") ?? []));
   // In document order, whichever way each was found.
-  const all = Array.from(body.getElementsByTagNameNS(W, "p"));
+  const all = [...contentElements(body)].filter((element) => isW(element, "p"));
   // A book joined from several files may have a table in each.
   let above: Element | undefined;
   for (const p of all) {

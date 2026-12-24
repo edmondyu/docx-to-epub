@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findContentsPages, type ContentsLine } from "../../src/build/contents-page.js";
+import { contentsItems, findContentsPages, type ContentsLine } from "../../src/build/contents-page.js";
 import { build } from "../../src/node.js";
 import { makeDocx, type ParaSpec } from "../helpers/make-docx.js";
 
@@ -24,10 +24,27 @@ describe("findContentsPages", () => {
     expect(found(...glued, "寫於2019", TEXT)).toEqual([glued]);
     const tabbed = ["目錄", "房間101\t3", "燈塔\t12", "後記\t20"];
     expect(found(...tabbed, "房間101", TEXT)).toEqual([tabbed]);
+    expect(found(...tabbed, "第一章 燈塔", "一共100", TEXT)).toEqual([tabbed]);
     expect(found(...tabbed, `${"他說那年冬天的事情".repeat(8)}每個月的工資只有120`, TEXT)).toEqual([tabbed]);
+    const long = ["目錄", "渡口\t3", `${"The Lighthouse Keeper ".repeat(4)}\t9`, `${"很長的篇名".repeat(16)}\t11`, "燈塔\t12", "後記\t20"];
+    expect(found(...long, TEXT)).toEqual([long]);
+    const wide = ["目次", "渡口003", `${"The Lighthouse Keeper ".repeat(4)}and I009`, "燈塔012", "歸舟120"];
+    expect(found(...wide, TEXT)).toEqual([wide]);
     const leaders = ["目錄", `渡口${".".repeat(80)}3`, `燈塔${".".repeat(80)}12`, `歸舟${".".repeat(80)}20`];
     expect(found(...leaders, TEXT)).toEqual([leaders]);
     expect(found(...glued, "渡口", "一共150", TEXT)).toEqual([glued]);
+  });
+
+  it("says when lines after the list still look like it", () => {
+    const list = ["目錄", "渡口\t3", "燈塔\t12", "歸舟\t20"].map((text) => line(text));
+    const partial = (...after: ContentsLine[]) => findContentsPages([...list, ...after]).map(({ isPartial }) => isPartial);
+    expect(partial(line("", { isOther: true }), line("後記\t31"), line(TEXT))).toEqual([true]);
+    expect(partial(line(TEXT.repeat(4)), line("後記\t31"))).toEqual([true]);
+    expect(partial(line(TEXT), line(TEXT))).toEqual([false]);
+    const pages = findContentsPages([...list, line("", { isOther: true }), line("後記\t31")]);
+    for (const isDropped of [true, undefined]) {
+      expect(contentsItems(pages, isDropped).find(({ code }) => code === "contents-page-partial")).toMatchObject({ level: "yellow", paragraph: 3 });
+    }
   });
 
   it("stops at the chapter itself, marked as a heading or not", () => {
@@ -57,7 +74,7 @@ describe("build with a contents page", () => {
 
   it("keeps it and asks, until told", async () => {
     const asked = await run(book({ runs: "目錄" }));
-    expect(asked.contentsPages).toEqual([{ paragraphs: [0, 1, 2, 3], lines: ["目錄", "渡口\t3", "燈塔\t12", "後記\t20"] }]);
+    expect(asked.contentsPages).toEqual([{ paragraphs: [0, 1, 2, 3], lines: ["目錄", "渡口\t3", "燈塔\t12", "後記\t20"], isPartial: false }]);
     expect(asked.report.find(({ code }) => code === "contents-page-kept")).toMatchObject({ level: "yellow", detail: "目錄\n渡口 3\n燈塔 12\n後記 20" });
     expect((await run(book({ runs: "目錄" }), false)).codes).not.toContain("contents-page-kept");
   });

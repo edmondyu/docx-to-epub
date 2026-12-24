@@ -812,6 +812,13 @@ describe("buildChapters figures", () => {
     expect(codes(await chapters({ paragraphs: [...contents, ...paragraphs] }, { dropContentsPages: true }))).toContain("possible-caption");
   });
 
+  it("offers the line after a picture whose alt text is shown", async () => {
+    const paragraphs = [{ runs: "第一章", style: "Heading1" }, { runs: "正文" }, { runs: "", image: { png: PNG_A, alt: "渡口的早晨" } }, { runs: "攝於冬天" }];
+    const result = await chapters({ paragraphs }, { altCaptions: true });
+    expect(flat(result)).toContain("渡口的早晨");
+    expect(result.possibleCaptions).toEqual([{ paragraph: 3, text: "攝於冬天" }]);
+  });
+
   it("offers no line of a poem", async () => {
     const result = await body({ runs: "[poem]" }, picture(PNG_A), { runs: "渡口" }, { runs: "[/poem]" });
     expect(result.possibleCaptions).toEqual([]);

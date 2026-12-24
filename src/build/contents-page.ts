@@ -1,6 +1,7 @@
 import type { ContentsPage, ReportItem } from "../types.js";
 import { isContentsTitle } from "../docx/contents.js";
-import { CONTENTS_ENTRY } from "../rules/chapter-numbers.js";
+import { widthOf } from "./figures.js";
+import { CHAPTER_WORDING, CONTENTS_ENTRY } from "../rules/chapter-numbers.js";
 
 export interface ContentsLine {
   text: string;
@@ -14,7 +15,9 @@ const ENTRIES_MIN = 3;
 const PAGES_BETWEEN_MAX = 200;
 /** Lines such as a part's name may stand among the entries. */
 const STRAYS_MAX = 2;
-const LINE_MAX_CHARS = 60;
+const LINE_MAX_WIDTH = 60;
+/** How many lines past the end of a list to look for more of it. */
+const LINES_AHEAD = 5;
 /** A page number run on to the entry's words, as when its tab was lost. */
 const GLUED_PAGE = /[^\d\s]\s?(\d{2,4})$/;
 
@@ -43,14 +46,14 @@ export function findContentsPages(lines: ContentsLine[]): ContentsPage[] {
       const { text, isHeading, isOther } = lines[at]!;
       if (!text && !isOther) continue;
       if (isHeading || isOther) break;
-      const words = text.replace(CONTENTS_ENTRY, "");
-      // Dot leaders aside, no entry is as long as a paragraph.
-      if (Array.from(words).length > LINE_MAX_CHARS) break;
+      const isEntry = CONTENTS_ENTRY.test(text);
+      // Prose may end in a number too, but not after a tab or dots.
+      if (!isEntry && widthOf(text) > LINE_MAX_WIDTH) break;
       // The same title again without a page is the chapter itself, whatever number it ends in.
-      if (words === text && seen.has(keyOf(text))) break;
+      if (!isEntry && [text, text.replace(CHAPTER_WORDING, "")].some((one) => seen.has(keyOf(one)))) break;
       // Pages only go up, unlike a year or a count that a line happens to end in.
       const glued = Number(GLUED_PAGE.exec(text)?.[1] ?? 0);
-      const hasPage = CONTENTS_ENTRY.test(text) || (glued > 0 && glued >= lastPage && glued < lastPage + PAGES_BETWEEN_MAX);
+      const hasPage = isEntry || (glued > 0 && glued >= lastPage && glued < lastPage + PAGES_BETWEEN_MAX);
       if (glued && hasPage) lastPage = glued;
       const key = keyOf(glued && hasPage ? text.replace(/\d+$/, "") : text);
       if (hasPage || repeatsTitle(key)) {
@@ -61,7 +64,8 @@ export function findContentsPages(lines: ContentsLine[]): ContentsPage[] {
     }
     if (seen.size < ENTRIES_MIN) continue;
     const paragraphs = Array.from({ length: end - start + 1 }, (_, i) => start + i).filter((at) => lines[at]!.text);
-    pages.push({ paragraphs, lines: paragraphs.map((at) => lines[at]!.text) });
+    const ahead = lines.slice(end + 1).filter(({ text }) => text).slice(0, LINES_AHEAD);
+    pages.push({ paragraphs, lines: paragraphs.map((at) => lines[at]!.text), isPartial: ahead.some(({ text }) => CONTENTS_ENTRY.test(text)) });
     from = end + 1;
   }
   return pages;
@@ -75,7 +79,14 @@ export function contentsItems(pages: ContentsPage[], isDropped: boolean | undefi
   const lines = pages.flatMap((page) => page.lines).map((line) => line.replace(/\s+/g, " "));
   const more = lines.length - LINES_SHOWN;
   const detail = [...lines.slice(0, LINES_SHOWN), ...(more > 0 ? [`另有 ${more} 行`] : [])].join("\n");
+  const partial: ReportItem[] = pages.filter(({ isPartial }) => isPartial).map(({ paragraphs, lines: own }) => ({
+    level: "yellow",
+    code: "contents-page-partial",
+    message: isDropped ? "原稿的目錄可能未刪齊，其後的行仍像目錄，請在 Word 核對" : "原稿的目錄可能未認齊，其後的行仍像目錄，選擇刪去時會留下，請在 Word 核對",
+    paragraph: paragraphs.at(-1)!,
+    detail: `最後認到的一行：${own.at(-1)!.replace(/\s+/g, " ")}`,
+  }));
   return isDropped
-    ? [{ level: "green", code: "contents-page-dropped", message: `已按選擇刪去原稿內的目錄（${lines.length} 行），由電子書目錄代替`, detail }]
-    : [{ level: "yellow", code: "contents-page-kept", message: "原稿內有目錄頁，頁碼在電子書不適用；電子書另有目錄，可選擇刪去", paragraph: pages[0]!.paragraphs[0]!, detail }];
+    ? [{ level: "green", code: "contents-page-dropped", message: `已按選擇刪去原稿內的目錄（${lines.length} 行），由電子書目錄代替`, detail }, ...partial]
+    : [{ level: "yellow", code: "contents-page-kept", message: "原稿內有目錄頁，頁碼在電子書不適用；電子書另有目錄，可選擇刪去", paragraph: pages[0]!.paragraphs[0]!, detail }, ...partial];
 }

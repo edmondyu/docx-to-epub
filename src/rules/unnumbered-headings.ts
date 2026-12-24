@@ -63,7 +63,13 @@ export function findUnnumberedHeadings(paragraphs: ParaInfo[], headings: Heading
     const next = numbered.find((heading) => heading.index > index);
     // Under a volume, numbered or not, it is one of the volume's chapters.
     const nearest = ordered.filter((heading) => heading.index < index).at(-1);
-    if (!next) return nearest ? below(nearest.level) : level;
+    if (!next) {
+      // A section numbered 第一節 is no more than the end of the chapter around it.
+      const holder = /^[節节]$/.test(nearest?.number?.unit ?? "")
+        ? ordered.filter((heading) => heading.index < nearest!.index && heading.level < nearest!.level).at(-1) ?? nearest
+        : nearest;
+      return holder ? below(holder.level) : level;
+    }
     return nearest && next.level > nearest.level ? next.level : level;
   };
 
