@@ -136,7 +136,7 @@ export async function captureTables(docx: Uint8Array | ArrayBuffer, source: PdfS
     const found: CapturedTable = {
       number: table.number,
       paragraphs: table.paragraphs,
-      opening: Array.from(plain(table.cells.map(({ raw }) => raw).join(" "))).slice(0, OPENING_CHARS).join(""),
+      opening: Array.from(plain(table.cells.map(({ raw }) => raw).join(" "))).slice(0, OPENING_CHARS).join("").trim(),
       pictures: [],
       problem: null,
       pages: [],

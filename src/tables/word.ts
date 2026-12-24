@@ -10,10 +10,16 @@ export const NOTE = "\u0001";
 /** Stands before a paragraph Word numbers by itself, whose number the PDF has as text. */
 export const NUMBER = "\u0002";
 
-/** A text as both sides are compared: no spaces or invisible characters, width variants and hyphens folded. */
+// Radicals that look the same as a character, which PDFs made by macOS hold in its place. NFKC folds the
+// other block of them; these are from Unicode's EquivalentUnifiedIdeograph.
+const RADICALS = "⺝⺟⺠⺩⺫⻁⻄⻅⻆⻉⻋⻑⻓⻔⻘⻙⻚⻛⻜⻝⻢⻣⻤⻥⻦⻧⻨⻩⻬⻮⻰⻲⻳";
+const CHARACTERS = "月母民王目虎西见角贝车長长门青韦页风飞食马骨鬼鱼鸟卤麦黄齐齿龙亀龟";
+
+/** A text as both sides are compared: no spaces or invisible characters, width variants, radicals and hyphens folded. */
 export const clean = (text: string): string =>
   text
     .normalize("NFKC")
+    .replace(/[\u2e80-\u2eff]/gu, (radical) => CHARACTERS[RADICALS.indexOf(radical)] ?? radical)
     .replace(/[\s\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2064\ufeff]/gu, "")
     .replace(/[\u2010\u2011]/gu, "-");
 

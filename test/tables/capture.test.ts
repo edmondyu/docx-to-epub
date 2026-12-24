@@ -54,6 +54,14 @@ describe("captureTables", () => {
     expect((await capture(docOf(longer), [pageOf(ROWS)])).tables[0]).toMatchObject({ problem: "differs", pictures: [], differences: [{ row: 3, word: "丁｜通菜｜一斤" }] });
   });
 
+  it("reads the radicals that a PDF made by macOS holds in place of characters", async () => {
+    const rows = [["日期", "地點"], ["一月", "西門"], ["十二月", "長青里"]];
+    const mac = [["\u2f47期", "地點"], ["\u2f00\u2f49", "\u2ec4\u2fa8"], ["\u2f17\u2f06\u2f49", "\u2ed1\u2ed8\u2fa5"]];
+    const { tables } = await capture(docOf(rows), [pageOf(mac)]);
+    expect(tables[0]).toMatchObject({ problem: null, pictures: [{ alt: "日期｜地點\n一月｜西門\n十二月｜長青里" }] });
+    expect((await capture(docOf(rows), [pageOf([...mac.slice(0, 2), ["\u2f17\u2f06\u2f49", "\u2ed3\u2ed8\u2fa5"]])])).tables[0]!.problem).toBe("differs");
+  });
+
   it("tells a scan, and text of another version", async () => {
     expect(await capture(docOf(ROWS), [{ texts: [] }])).toMatchObject({ hasText: false, tables: [{ problem: "not-found" }] });
     const { tables, missingParagraphs } = await capture(docOf(ROWS, "秋天的大園地。"), [pageOf(ROWS)]);
