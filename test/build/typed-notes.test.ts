@@ -73,6 +73,18 @@ describe("typed notes that pair off", () => {
     expect(after.pages[0]).not.toContain("<ol");
   });
 
+  it("leave a list after them the number Word shows", async () => {
+    const item = (runs: string): ParaSpec => ({ runs, list: { numId: 1, ilvl: 0 } });
+    const spec: DocSpec = {
+      numbering: [{ numId: 1, fmt: "decimal", lvlText: "%1." }],
+      paragraphs: [...chapter("水塔[1]，碼頭[2]。", "註釋", item("高塔。"), item("泊船。")), h1("燈塔"), item("石階")],
+    };
+    const { before, after } = await convert(spec);
+    expect(before.pages[1]).toContain('<ol start="3">');
+    expect(after.codes).toContain("typed-notes-converted");
+    expect(after.pages[1]).toContain('<ol start="3">');
+  });
+
   it("start again in each chapter, or go on through the book, but not both", async () => {
     const part = (title: string, n: number): ParaSpec[] => [h1(title), p(`水塔[${n}]，碼頭[${n + 1}]。`), p("註釋"), p(`[${n}] 高塔。`), p(`[${n + 1}] 泊船。`)];
     const again = await convert([...part("渡口", 1), ...part("燈塔", 1)]);
@@ -114,6 +126,17 @@ describe("typed notes that do not", () => {
     expect(before.report.find(({ code }) => code === "typed-notes-unmatched")).toMatchObject({ level: "yellow", detail: expect.stringContaining(`渡口：`) });
     expect(after.text).toBe(before.text);
     expect(after.codes).not.toContain("typed-notes-converted");
+    expect(after.conservation).toMatchObject({ ok: true });
+  });
+
+  it.each<[string, ParaSpec[], string]>([
+    ["a Word footnote on their title", [h1("渡口"), p("甲[1]。"), { runs: "註釋", footnotes: [{ afterRun: 0, text: "原生" }] }, p("[1] 高塔。")], "該章已有 Word 註腳"],
+    ["a Word footnote on the chapter's title", [{ ...h1("渡口"), footnotes: [{ afterRun: 0, text: "原生" }] }, p("甲[1]。"), p("註釋"), p("[1] 高塔。")], "該章已有 Word 註腳"],
+    ["a number that is a symbol", [h1("渡口"), p("甲①。"), p("註釋"), { runs: "", raw: '<w:r><w:sym w:font="Arial Unicode MS" w:char="2460"/></w:r><w:r><w:t>高塔。</w:t></w:r>' }], "註號內有符號，不能轉換"],
+  ])("are only reported, for %s", async (_, spec, problem) => {
+    const { before, after } = await convert(spec);
+    expect(before.typedNotes[0]!.problems).toContain(problem);
+    expect(after.text).toBe(before.text);
     expect(after.conservation).toMatchObject({ ok: true });
   });
 

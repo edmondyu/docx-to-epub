@@ -86,6 +86,12 @@ describe("a page break within a chapter", () => {
     expect(inner.codes).toContain("page-break-not-kept");
   });
 
+  it("lists a break within a paragraph that has one before it too", async () => {
+    const { html, pageBreaks } = await chapter([p("序"), p("甲", { breakBeforeProp: true, raw: `${BREAK}<w:r><w:t>乙</w:t></w:r>` })]);
+    expect(html).toContain('<p class="nextpage">甲乙</p>');
+    expect(pageBreaks.map(({ isPlaced }) => isPlaced).sort()).toEqual([false, true]);
+  });
+
   it("becomes a line of asterisks or nothing, as chosen, without a word lost", async () => {
     const paragraphs = [h1("渡口"), p("甲"), BROKEN, p("乙"), BROKEN, p("＊＊＊"), p("丙"), h1("燈塔"), p("終")];
     const body = paragraphs.slice(1, 7);

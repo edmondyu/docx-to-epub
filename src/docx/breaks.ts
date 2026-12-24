@@ -16,11 +16,19 @@ export function sectionEnds(body: Element): Set<Element> {
 
 export type BreakPlace = "before" | "after";
 
+/** A paragraph's page breaks and what it shows, in order. */
+const marksOf = (p: Element, isShown: (element: Element) => boolean): ("break" | "shown")[] =>
+  [...contentElements(p)].flatMap((element) => (isPageBreak(element) ? ["break"] : isShown(element) || leafText(element)?.trim() ? ["shown"] : []));
+
+/** Whether a paragraph has a page break between things it shows. */
+export function hasInnerBreak(p: Element, isShown: (element: Element) => boolean): boolean {
+  const marks = marksOf(p, isShown);
+  return marks.slice(marks.indexOf("shown"), marks.lastIndexOf("shown") + 1).includes("break");
+}
+
 /** Whether a paragraph has a manual page break before or after everything it shows; `isShown` knows its pictures. */
 export function hasBreak(p: Element, place: BreakPlace, isShown: (element: Element) => boolean): boolean {
-  const marks = [...contentElements(p)].flatMap((element) =>
-    isPageBreak(element) ? ["break"] : isShown(element) || leafText(element)?.trim() ? ["shown"] : [],
-  );
+  const marks = marksOf(p, isShown);
   return (place === "before" ? marks[0] : marks.at(-1)) === "break";
 }
 

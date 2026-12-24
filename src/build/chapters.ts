@@ -1,6 +1,6 @@
 import type { Element } from "@xmldom/xmldom";
 import { bodyParagraphs, prepareParts, startsFile } from "../docx/body.js";
-import { hasBreak, picturesBeforeBreak, sectionEnds, type BreakPlace } from "../docx/breaks.js";
+import { hasBreak, hasInnerBreak, picturesBeforeBreak, sectionEnds, type BreakPlace } from "../docx/breaks.js";
 import { isLeftTitle } from "../docx/contents.js";
 import { frameOf, type Frame } from "../docx/frames.js";
 import { levelKey, listFormats, type ListLevel } from "../docx/numbering.js";
@@ -481,7 +481,7 @@ class ChapterBuilder {
       // A picture alone on its page goes on to the first chapter.
       if (after && (this.cur || !this.pending.length)) this.endPage();
     } else if (after) this.markBreak(index);
-    if (!before && !after && paragraphText(p).trim() && hasPageBreak(p)) {
+    if (paragraphText(p).trim() && hasInnerBreak(p, (element) => pictureRelId(element) !== null)) {
       this.innerBreaks.push({ paragraph: index, chapter: this.chapterName() ?? "", text: excerpt(paragraphText(p).trim().replace(/\s+/g, " ")), isPlaced: false });
     }
   }
@@ -727,9 +727,10 @@ class ChapterBuilder {
         };
       }),
     );
-    return found.map((one) =>
-      one.marks.every((mark) => isPlain(letters(elements[mark.paragraph]!).letters, mark)) ? one : { ...one, problems: [...one.problems, "註號內有符號，不能轉換"] },
-    );
+    const isWhole = ({ marks, notes }: TypedNotes): boolean =>
+      marks.every((mark) => isPlain(letters(elements[mark.paragraph]!).letters, mark)) &&
+      notes.every(({ prefix, paragraphs: [first] }) => isPlain(letters(elements[first!]!).letters, { at: 0, mark: prefix.trimEnd() }));
+    return found.map((one) => (isWhole(one) ? one : { ...one, problems: [...one.problems, "註號內有符號，不能轉換"] }));
   }
 
   /** Turns typed notes into footnotes, and returns the paragraphs that no longer stand in the text. */
@@ -757,6 +758,9 @@ class ChapterBuilder {
   /** Passes over a paragraph; in the front matter what follows it still opens a page, as it did in Word. */
   leaveOut(p: Element, index: number): void {
     this.closeLists();
+    // A list may go on after it, from the number Word shows.
+    const item = paragraphText(p).trim() ? paraListInfo(p, this.formats, this.ctx.styles) : null;
+    if (item) this.lists.count(item);
     if (this.frontMatter) this.endPage();
     else if (hasPageBreak(p) || this.ctx.styles.pageBreakBefore(p) || this.endsSection.has(p)) this.markBreak(index);
   }

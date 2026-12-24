@@ -60,5 +60,5 @@ export function placeReferences(p: Element, marks: TypedMark[], idOf: (n: number
 }
 
 /** Whether every character of a mark is plain text, so that it can be taken out. */
-export const isPlain = (from: Letter[], { at, mark }: TypedMark): boolean =>
+export const isPlain = (from: Letter[], { at, mark }: Pick<TypedMark, "at" | "mark">): boolean =>
   from.slice(at, at + mark.length).every(({ node }) => node !== null);

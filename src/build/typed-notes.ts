@@ -100,7 +100,7 @@ export function findTypedNotes(lines: NoteLine[]): TypedNotes[] {
     const hasMoreNotes = tail < lines.length && isAnyTitle(lines[tail]!) && !lines[tail]!.isChapter;
     const range = (start: number, stop: number): number[] => Array.from({ length: Math.max(stop - start, 0) }, (_, i) => start + i);
     const text = isBookwide ? range(0, at) : [...range(from, at), ...(hasMoreNotes ? [] : range(end, tail))];
-    if (text.some((i) => lines[i]!.hasFootnote)) problems.add("該章已有 Word 註腳");
+    if ([...text, at, ...(isBookwide || chapterAt < 0 ? [] : [chapterAt])].some((i) => lines[i]!.hasFootnote)) problems.add("該章已有 Word 註腳");
     const marks = text
       .filter((i) => !lines[i]!.isHeading && !lines[i]!.isOther)
       .flatMap((i) => noteMarks(lines[i]!.text, lines[i]!.isRaised).map((mark) => ({ ...mark, paragraph: i })));
