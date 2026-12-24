@@ -161,13 +161,16 @@ function rowReach(lines: { chars: PdfChar[] }[]): number {
   return ROW_GAP * Math.max(gaps.length ? size : size * ROW_GAP_ALONE, ...gaps);
 }
 
+/** Every length at which a text may begin with a number or bullet, as 1.1990 does with 1. and more. */
+const labelLengths = (text: string): number[] =>
+  Array.from({ length: Math.min(LABEL_MAX, text.length - 1) }, (_, i) => i + 1).filter((length) => isLabel(text.slice(0, length)));
+
 /** What is left of a note after a line of it, for each way to read the numbers Word gives its items; none where it has other text. */
 function restsOf(note: string, line: string): string[] {
   for (let i = 0; i < line.length; i += 1) {
     if (note[i] === NUMBER) {
-      const label = LABEL.exec(line.slice(i))?.[0];
       const rest = note.slice(i + 1);
-      return [...(label ? restsOf(rest, line.slice(i + label.length)) : []), ...restsOf(rest, line.slice(i))];
+      return [...labelLengths(line.slice(i)), 0].flatMap((length) => restsOf(rest, line.slice(i + length)));
     }
     if (note[i] !== line[i]) return [];
   }
@@ -240,7 +243,7 @@ interface Around {
 /** Whether a line is a paragraph or a row of the manuscript, or a long one's first or last line, with any number Word gives it. */
 function isKnown(line: string, { texts }: Around): boolean {
   const isOf = (own: string, text: string): boolean => own === text || (own.length >= PIECE_MIN && (text.startsWith(own) || text.endsWith(own)));
-  const numbers = Array.from({ length: Math.min(LABEL_MAX, line.length - 1) }, (_, i) => i + 1).filter((length) => isLabel(line.slice(0, length)));
+  const numbers = labelLengths(line);
   return texts.some(({ text, isNumbered }) => isOf(line, text) || (isNumbered && numbers.some((length) => isOf(line.slice(length), text))));
 }
 

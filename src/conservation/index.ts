@@ -44,7 +44,10 @@ export async function checkConservation(
   const whole = judge(src);
   const missing = new Set((opts.missingTables ?? []).flat());
   if (whole.ok || !missing.size) return whole;
-  return { ...whole, besidesTables: judge(src.filter(({ paragraph }) => paragraph === undefined || !missing.has(paragraph))) };
+  // A note that other text refers to as well is in the EPUB all the same.
+  const isMissing = ({ paragraph, referredBy }: Block): boolean =>
+    referredBy ? referredBy.every((one) => missing.has(one)) : paragraph !== undefined && missing.has(paragraph);
+  return { ...whole, besidesTables: judge(src.filter((block) => !isMissing(block))) };
 }
 
 /**

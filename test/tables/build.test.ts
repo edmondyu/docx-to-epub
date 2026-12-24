@@ -40,7 +40,8 @@ describe("a table in a book", () => {
 
   it("is all that is red without a PDF, its notes too, unless other text is lost", async () => {
     const noted = `<w:tc><w:p><w:r><w:t>黃瓜</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p></w:tc>`;
-    const spec = around(table(row(cell("甲"), noted), row(cell("乙"), cell("番茄"))));
+    // Two of its cells refer to the note.
+    const spec = around(table(row(cell("甲"), noted), row(cell("乙"), noted)));
     spec.paragraphs.push({ runs: "另有一註。", footnotes: [{ afterRun: 0, text: "本地品種。" }] });
     // The note belongs to the text too.
     expect((await make(spec)).codes).toEqual(["table-present"]);
