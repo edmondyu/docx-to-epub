@@ -150,9 +150,9 @@ A table is cut only where the PDF has the same text, laid out as a table; its pi
 One that goes over pages is joined again, or set as several pictures where it is too tall.
 `pictures` may be left out, but then every table with pictures in it is reported `table-pictures-fewer`, for its author to check that none is missing.
 In a table without lines, another picture right beside it may be counted in place of one that is missing.
-In a table that goes over pages, only a page number, a header or footer that other pages have too, and notes in smaller text may stand between its parts.
-So it is refused where a header has both a year and a page number apart, where only that page has the header, or where the notes are as large as the table's text.
-A row more than the manuscript has at either end of a table without lines may go unnoticed; the picture then leaves it out.
+In a table that goes over pages, only a page number, a header or footer that other pages have too, and notes, in smaller text or the same as the manuscript's, may stand between its parts.
+So it is refused where a header has both a year and a page number apart, or where only that page has the header.
+A row more than the manuscript has at the table's end is not noticed where only one of its cells has text.
 A table not cut is reported `table-not-captured`, with why and what to do.
 Without a PDF, or in its place, `options.tablesAsRows` sets a table of two or three columns as lines of text:
 

@@ -420,6 +420,20 @@ describe("a table over two pages", () => {
     expect(await linesIn(pictures[0]!.data)).toBe(20);
   });
 
+  it("knows the manuscript's own notes at a page's foot, though as large as the table's text", async () => {
+    const note = `${"園丁說這是本地品種，".repeat(20)}見前文。`;
+    const spec: DocSpec = { paragraphs: [{ runs: "春天的園地。", footnotes: [{ afterRun: 0, text: note }] }, { table: [HEAD, ...rows(1, 7)] }, { runs: "以上是記錄。" }] };
+    const problemOf = async (...foot: string[]) => {
+      const [first, second] = [[HEAD, ...rows(1, 4)], rows(4, 7)].map((part, i) => tableOn(part, { ...AT, at: [40, i ? 100 : 280], isRuled: false }));
+      const notes = foot.map((text, i) => ({ x: 20, y: 400 + i * 14, text }));
+      return (await capture(spec, [together(line("春天的園地。", 40), first!, { texts: notes }), together(second!, line("以上是記錄。", 260))])).tables[0]!.problem;
+    };
+    const lines = (`1${note}`.match(/.{1,30}/gu) ?? []) as string[];
+    expect(await problemOf(...lines)).toBeNull();
+    expect(await problemOf(...lines.slice(0, 2), "別的一行字。")).toBe("differs");
+    expect(await problemOf("1另一本書的註釋。")).toBe("differs");
+  });
+
   it("gives no picture where a table without lines has a row more than the manuscript at either end", async () => {
     const own = [HEAD, ...rows(1, 4)];
     const problemOf = async (inPdf: string[][], ...after: string[]) => {

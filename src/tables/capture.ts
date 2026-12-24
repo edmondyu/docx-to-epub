@@ -155,7 +155,7 @@ export async function captureTables(docx: Uint8Array | ArrayBuffer, source: PdfS
     return { images: boxesOf(images), drawings: boxesOf(drawings) };
   };
   const tables: CapturedTable[] = [];
-  for (const location of locateTables(pdf, word.tables, word.body)) {
+  for (const location of locateTables(pdf, word)) {
     const { table } = location;
     const found: CapturedTable = {
       number: table.number,
