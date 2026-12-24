@@ -4,6 +4,9 @@ import type { BuildInput, BuildResult } from "./types.js";
 
 export { VERSION } from "./version.js";
 export { analyze } from "./analyze.js";
+export { mergeDocx } from "./merge.js";
+export { planMerge } from "./merge-plan.js";
+export type { MergeFile, MergePart, MergePlan } from "./types.js";
 export type { AnalyzeResult, ParaInfo, ReportItem } from "./types.js";
 export { applyHouseTypo, auditHouseTypo, fixEllipsis } from "./text/typo.js";
 export { normalizeDashes, panguBoundary, panguSpace } from "./text/pangu.js";

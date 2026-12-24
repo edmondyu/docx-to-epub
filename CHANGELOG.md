@@ -8,6 +8,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `planMerge` and `mergeDocx` join a book that came as one Word file a chapter: files are ordered by the numbers of
+  their names, and each is titled from its first paragraph.
 - A table of a single cell is set as a box, with its notes and pictures, instead of being refused as a table;
   `frame-holds-chapter` asks about one that holds most of a chapter. One of more than about 200 characters may run over a page.
 

@@ -6,7 +6,7 @@ import { unwrapSdt } from "./sdt.js";
 import type { StyleResolver } from "./styles.js";
 import { W, ancestor, inOutsideContent, wChild } from "./xml.js";
 
-export function docxBody(pkg: DocxPackage): Element {
+export function docxBody(pkg: Pick<DocxPackage, "document">): Element {
   const body = wChild(pkg.document.documentElement, "body");
   if (!body) throw new Error("Not a Word document: the body is missing");
   return body;

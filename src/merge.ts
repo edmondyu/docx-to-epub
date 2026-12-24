@@ -1,0 +1,302 @@
+import JSZip from "jszip";
+import { XMLSerializer, type Document, type Element } from "@xmldom/xmldom";
+import { docxBody } from "./docx/body.js";
+import { readMain, readXml, targetOfType, type Relationship } from "./docx/package.js";
+import { StyleResolver } from "./docx/styles.js";
+import { R, W, childElements, isW, paraStyleId, parseXml, wAttr, wChild } from "./docx/xml.js";
+import { partTitle } from "./merge-plan.js";
+import { escapeHtml } from "./text/html.js";
+import type { MergeFile } from "./types.js";
+
+const TITLE_STYLE = "MergedChapterTitle";
+const CONTENT_TYPES = "http://schemas.openxmlformats.org/package/2006/content-types";
+const PACKAGE_RELS = "http://schemas.openxmlformats.org/package/2006/relationships";
+const WML = "application/vnd.openxmlformats-officedocument.wordprocessingml";
+
+const serialize = (node: Document | Element): string => new XMLSerializer().serializeToString(node);
+const all = (root: Element, name: string): Element[] => Array.from(root.getElementsByTagNameNS(W, name));
+const setVal = (element: Element, value: string, name = "val"): void => element.setAttributeNS(W, `w:${name}`, value);
+const emptyPart = (name: string): Document => parseXml(`<w:${name} xmlns:w="${W}"/>`);
+
+/** The child `name` of an element, made as its first child when it has none. */
+function firstChildNamed(parent: Element, name: string): Element {
+  const found = wChild(parent, name);
+  if (found) return found;
+  const made = parent.ownerDocument!.createElementNS(W, `w:${name}`);
+  parent.insertBefore(made, parent.firstChild);
+  return made;
+}
+
+const setParaStyle = (p: Element, styleId: string): void =>
+  setVal(firstChildNamed(firstChildNamed(p, "pPr"), "pStyle"), styleId);
+
+/** The styles of every file. One that differs from another of its id gets an id of its own. */
+class StyleMerger {
+  readonly part = emptyPart("styles");
+  private readonly root = this.part.documentElement!;
+  /** What each id stands for. */
+  private readonly taken = new Map<string, string>();
+  private defaultId: string | null = null;
+
+  constructor() {
+    this.add(
+      parseXml(
+        `<w:styles xmlns:w="${W}"><w:style w:type="paragraph" w:styleId="${TITLE_STYLE}">` +
+          "<w:name w:val=\"heading 1\"/><w:pPr><w:outlineLvl w:val=\"0\"/></w:pPr></w:style></w:styles>",
+      ).documentElement!,
+    );
+  }
+
+  /** Adds a file's styles and points `roots`, the parts that use them, at the ids they now have. */
+  merge(styles: Document | null, roots: Element[]): void {
+    const root = styles?.documentElement ?? emptyPart("styles").documentElement!;
+    const isDefault = (style: Element): boolean =>
+      wAttr(style, "type") === "paragraph" && ["1", "true"].includes(wAttr(style, "default") ?? "");
+    let fallback = all(root, "style").filter(isDefault).pop();
+    if (!fallback) {
+      fallback = root.ownerDocument!.createElementNS(W, "w:style");
+      setVal(fallback, "paragraph", "type");
+      setVal(fallback, "MergedNormal", "styleId");
+      root.appendChild(fallback);
+    }
+    // One part has one set of document defaults, so each file's go into the styles that inherit them.
+    const defaults = wChild(wChild(wChild(root, "docDefaults"), "rPrDefault"), "rPr");
+    for (const style of defaults ? all(root, "style") : []) {
+      if (wAttr(style, "type") !== "paragraph" || wChild(style, "basedOn")) continue;
+      const rPr = wChild(style, "rPr") ?? style.ownerDocument!.createElementNS(W, "w:rPr");
+      style.appendChild(rPr);
+      for (const property of childElements(defaults!)) {
+        if (!wChild(rPr, property.localName!)) rPr.appendChild(property.cloneNode(true));
+      }
+    }
+
+    const ids = this.add(root);
+    const defaultId = ids.get(wAttr(fallback, "styleId") ?? "")!;
+    if (this.defaultId === null) {
+      this.defaultId = defaultId;
+      const merged = all(this.root, "style").find((style) => wAttr(style, "styleId") === defaultId)!;
+      setVal(merged, "1", "default");
+    }
+    for (const part of roots) {
+      for (const p of all(part, "p")) {
+        const styleId = ids.get(paraStyleId(p)) ?? defaultId;
+        if (styleId !== paraStyleId(p) && (paraStyleId(p) || styleId !== this.defaultId)) setParaStyle(p, styleId);
+      }
+      for (const name of ["rStyle", "tblStyle"]) {
+        for (const element of all(part, name)) {
+          const styleId = ids.get(wAttr(element, "val") ?? "");
+          if (styleId !== undefined) setVal(element, styleId);
+        }
+      }
+    }
+  }
+
+  /** Adds the styles of a w:styles element, and returns the id each now has. */
+  private add(root: Element): Map<string, string> {
+    const styles = new Map(all(root, "style").map((style) => [wAttr(style, "styleId") ?? "", style]));
+    const ids = new Map<string, string>();
+    const adding = new Set<string>();
+    const place = (id: string): string => {
+      const known = ids.get(id);
+      if (known !== undefined) return known;
+      const style = styles.get(id);
+      // A chain that runs in a circle stops here, as a missing style would.
+      if (!style || adding.has(id)) return id;
+      adding.add(id);
+      const copy = style.cloneNode(true) as Element;
+      const basedOn = wChild(copy, "basedOn");
+      if (basedOn) setVal(basedOn, place(wAttr(basedOn, "val") ?? ""));
+      for (const unread of ["link", "next", "rsid"]) {
+        const element = wChild(copy, unread);
+        if (element) copy.removeChild(element);
+      }
+      copy.removeAttributeNS(W, "default");
+      const meaning = serialize(copy);
+      let name = id;
+      for (let n = 2; this.taken.has(name) && this.taken.get(name) !== meaning; n++) name = `${id}-${n}`;
+      if (!this.taken.has(name)) {
+        this.taken.set(name, meaning);
+        setVal(copy, name, "styleId");
+        this.root.appendChild(this.part.importNode(copy, true));
+      }
+      ids.set(id, name);
+      return name;
+    };
+    for (const id of styles.keys()) place(id);
+    return ids;
+  }
+}
+
+/** The lists of every file, numbered apart so that none counts on from another file's. */
+class NumberingMerger {
+  readonly part = emptyPart("numbering");
+  private readonly root = this.part.documentElement!;
+  private count = 0;
+
+  /** Adds a file's lists and points `roots`, the parts that use them, at the ids they now have. */
+  merge(numbering: Document | null, roots: Element[]): void {
+    const abstracts = new Map<string, string>();
+    const nums = new Map<string, string>();
+    const renumber = (ids: Map<string, string>, id: string): string => {
+      const known = ids.get(id) ?? String(++this.count);
+      ids.set(id, known);
+      return known;
+    };
+    const root = numbering?.documentElement ?? null;
+    // Word reads the definitions only when they come before the lists.
+    const firstNum = wChild(this.root, "num");
+    for (const abstract of root ? all(root, "abstractNum") : []) {
+      const copy = this.part.importNode(abstract, true);
+      setVal(copy, renumber(abstracts, wAttr(abstract, "abstractNumId") ?? ""), "abstractNumId");
+      this.root.insertBefore(copy, firstNum);
+    }
+    for (const num of root ? all(root, "num") : []) {
+      const copy = this.part.importNode(num, true);
+      setVal(copy, renumber(nums, wAttr(num, "numId") ?? ""), "numId");
+      const abstract = wChild(copy, "abstractNumId");
+      if (abstract) setVal(abstract, renumber(abstracts, wAttr(abstract, "val") ?? ""));
+      this.root.appendChild(copy);
+    }
+    for (const reference of roots.flatMap((part) => all(part, "numId"))) {
+      const id = wAttr(reference, "val") ?? "0";
+      if (id !== "0") setVal(reference, renumber(nums, id));
+    }
+  }
+}
+
+/** The footnotes or endnotes of every file, numbered on from one file to the next. */
+class NoteMerger {
+  readonly part: Document;
+  private readonly root: Element;
+  private count = 0;
+
+  constructor(private readonly kind: "footnote" | "endnote") {
+    this.part = emptyPart(`${kind}s`);
+    this.root = this.part.documentElement!;
+  }
+
+  get isEmpty(): boolean {
+    return this.count === 0;
+  }
+
+  merge(notes: Document | null, body: Element): void {
+    const ids = new Map<string, string>();
+    const root = notes?.documentElement;
+    for (const note of root ? all(root, this.kind) : []) {
+      const type = wAttr(note, "type");
+      if (type !== null && type !== "normal") continue;
+      const id = String(++this.count);
+      ids.set(wAttr(note, "id") ?? "", id);
+      const copy = this.part.importNode(note, true);
+      setVal(copy, id, "id");
+      this.root.appendChild(copy);
+    }
+    for (const reference of all(body, `${this.kind}Reference`)) {
+      // One without its note takes an id no note has, not one that is another file's.
+      setVal(reference, ids.get(wAttr(reference, "id") ?? "") ?? String(++this.count), "id");
+    }
+  }
+}
+
+/** Gives the relationships the ids `rename` makes, and the attributes that name them too. */
+function renameRels(body: Element, rels: Relationship[], rename: (id: string) => string): void {
+  const known = new Set(rels.map((rel) => rel.id));
+  for (const element of Array.from(body.getElementsByTagName("*"))) {
+    for (const attribute of Array.from(element.attributes)) {
+      if (attribute.namespaceURI === R && known.has(attribute.value)) {
+        element.setAttributeNS(R, attribute.name, rename(attribute.value));
+      }
+    }
+  }
+}
+
+/**
+ * Joins the files, in the order given, into one Word document with each file a chapter of its own.
+ * The title `planMerge` shows for a file becomes its Heading 1.
+ */
+export async function mergeDocx(files: MergeFile[]): Promise<Uint8Array> {
+  if (!files.length) throw new Error("No files to merge");
+  const out = new JSZip();
+  const styles = new StyleMerger();
+  const numbering = new NumberingMerger();
+  const footnotes = new NoteMerger("footnote");
+  const endnotes = new NoteMerger("endnote");
+  const relationships: string[] = [];
+  const extensions = new Set<string>();
+  const relate = (id: string, type: string, target: string, external = false): void => {
+    const mode = external ? " TargetMode=\"External\"" : "";
+    relationships.push(`<Relationship Id="${escapeHtml(id)}" Type="${escapeHtml(type)}" Target="${escapeHtml(target)}"${mode}/>`);
+  };
+  let merged: { document: Document; body: Element } | null = null;
+
+  for (const [index, { name, data }] of files.entries()) {
+    const zip = await JSZip.loadAsync(data);
+    const { document, rels } = await readMain(zip);
+    const body = docxBody({ document });
+    const part = (type: string): Promise<Document | null> => readXml(zip, targetOfType(rels, type));
+    const own = { styles: await part("styles"), footnotes: await part("footnotes"), endnotes: await part("endnotes") };
+
+    const { title, from, paragraph, tabNames } = partTitle(body, new StyleResolver(own.styles), name);
+    for (const tabName of tabNames) tabName.parentNode!.removeChild(tabName);
+    const roots = [body, own.footnotes?.documentElement, own.endnotes?.documentElement].filter((root) => !!root) as Element[];
+    numbering.merge(await part("numbering"), own.styles?.documentElement ? [...roots, own.styles.documentElement] : roots);
+    const isStyled = from === "heading" && new StyleResolver(own.styles).headingLevel(paraStyleId(paragraph!)) === 1;
+    styles.merge(own.styles, roots);
+    if (!paragraph) {
+      const heading = document.createElementNS(W, "w:p");
+      const text = document.createElementNS(W, "w:t");
+      text.appendChild(document.createTextNode(title));
+      heading.appendChild(document.createElementNS(W, "w:r")).appendChild(text);
+      body.insertBefore(heading, body.firstChild);
+      setParaStyle(heading, TITLE_STYLE);
+    } else if (!isStyled) {
+      setParaStyle(paragraph, TITLE_STYLE);
+    }
+    footnotes.merge(own.footnotes, body);
+    endnotes.merge(own.endnotes, body);
+
+    const rename = (id: string): string => `f${index + 1}-${id}`;
+    renameRels(body, rels, rename);
+    for (const { id, type, target, external } of rels) {
+      if (external) relate(rename(id), type, target, true);
+      const file = !external && type.endsWith("/image") ? zip.file(target) : null;
+      if (!file) continue;
+      const path = `media/${index + 1}-${id.replace(/\W/g, "")}${/\.\w+$/.exec(target)?.[0] ?? ""}`;
+      extensions.add(path.split(".")[1] ?? "");
+      out.file(`word/${path}`, await file.async("uint8array"));
+      relate(rename(id), type, path);
+    }
+
+    // The section settings at the end of a file would stand amid the book.
+    const section = childElements(body).filter((element) => isW(element, "sectPr"));
+    for (const element of section) body.removeChild(element);
+    if (!merged) merged = { document, body };
+    else for (const element of childElements(body)) merged.body.appendChild(merged.document.importNode(element, true));
+  }
+
+  const overrides: string[] = [];
+  const addPart = (name: string, contentType: string, part: Document): void => {
+    out.file(`word/${name}.xml`, serialize(part));
+    overrides.push(`<Override PartName="/word/${name}.xml" ContentType="${WML}.${contentType}+xml"/>`);
+    if (name !== "document") relate(`rId-${name}`, `${R}/${name}`, `${name}.xml`);
+  };
+  addPart("document", "document.main", merged!.document);
+  addPart("styles", "styles", styles.part);
+  addPart("numbering", "numbering", numbering.part);
+  if (!footnotes.isEmpty) addPart("footnotes", "footnotes", footnotes.part);
+  if (!endnotes.isEmpty) addPart("endnotes", "endnotes", endnotes.part);
+
+  const relsXml = (content: string): string => `<Relationships xmlns="${PACKAGE_RELS}">${content}</Relationships>`;
+  const defaults = [...extensions]
+    .filter(Boolean)
+    .map((extension) => `<Default Extension="${extension}" ContentType="image/${extension.toLowerCase().replace("jpg", "jpeg")}"/>`);
+  out.file(
+    "[Content_Types].xml",
+    `<Types xmlns="${CONTENT_TYPES}">` +
+      "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>" +
+      `<Default Extension="xml" ContentType="application/xml"/>${defaults.join("")}${overrides.join("")}</Types>`,
+  );
+  out.file("_rels/.rels", relsXml(`<Relationship Id="rId1" Type="${R}/officeDocument" Target="word/document.xml"/>`));
+  out.file("word/_rels/document.xml.rels", relsXml(relationships.join("")));
+  return out.generateAsync({ type: "uint8array" });
+}

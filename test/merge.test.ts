@@ -1,0 +1,136 @@
+import sharp from "sharp";
+import { beforeAll, describe, expect, it } from "vitest";
+import { analyze } from "../src/analyze.js";
+import { mergeDocx } from "../src/merge.js";
+import { planMerge } from "../src/merge-plan.js";
+import { build } from "../src/node.js";
+import { openDocx } from "../src/docx/package.js";
+import { makeDocx, type DocSpec } from "./helpers/make-docx.js";
+import type { MergeFile } from "../src/types.js";
+
+let PNG_A: Uint8Array;
+let PNG_B: Uint8Array;
+let COVER: Uint8Array;
+beforeAll(async () => {
+  const create = async (width: number, height: number, background: string) =>
+    new Uint8Array(await sharp({ create: { width, height, channels: 3, background } }).png().toBuffer());
+  [PNG_A, PNG_B, COVER] = [await create(40, 30, "#3366cc"), await create(30, 40, "#66cc33"), await create(1600, 2400, "#cc6633")];
+});
+
+const file = async (name: string, spec: DocSpec | string[]): Promise<MergeFile> => ({
+  name,
+  data: await makeDocx(Array.isArray(spec) ? { paragraphs: spec.map((runs) => ({ runs })) } : spec),
+});
+const planned = async (...names: string[]) =>
+  planMerge(await Promise.all(names.map((name, i) => file(name, [`篇名${"甲乙丙丁戊己庚辛"[i]}`, "正文。"]))));
+const merged = async (...files: MergeFile[]) => analyze(await mergeDocx(files));
+
+describe("planMerge", () => {
+  it("orders files by the numbers of their names, front matter first and back matter last", async () => {
+    const { parts } = await planned("10.docx", "後記.docx", "1.10 a.docx", "2.docx", "1.9 b.docx", "代序.docx", "雜記.docx");
+    expect(parts.map((part) => part.name)).toEqual([
+      "代序.docx", "1.9 b.docx", "1.10 a.docx", "2.docx", "10.docx", "雜記.docx", "後記.docx",
+    ]);
+    expect(parts.filter((part) => part.isUnplaced).map((part) => part.name)).toEqual(["雜記.docx"]);
+  });
+
+  it("tells which numbers are skipped or used twice", async () => {
+    const { missing, duplicates } = await planned("7_X.docx", "9_X.docx", "9_Y.docx", "11_X.docx");
+    expect(missing).toEqual(["8", "10"]);
+    expect(duplicates).toEqual(["9"]);
+    expect((await planned("0.3 a.docx", "1.1 b.docx", "1.2 c.docx", "1.4 d.docx", "2.1 e.docx")).missing).toEqual(["1.3"]);
+  });
+
+  it("leaves out Word's temporary files, even unreadable ones", async () => {
+    const { parts } = await planMerge([
+      { name: "~$1.docx", data: new Uint8Array([1, 2]) },
+      { name: ".DS_Store", data: new Uint8Array([1]) },
+      await file("1.docx", ["渡口", "正文。"]),
+    ]);
+    expect(parts).toEqual([
+      { index: 2, name: "1.docx", title: "渡口", titleFrom: "text", isOutline: false, isUnplaced: false },
+    ]);
+  });
+
+  it("takes the title from the first paragraph, or else the file name", async () => {
+    const { parts } = await planMerge([
+      await file("1.docx", { paragraphs: [{ runs: "分頁 1", style: "Heading1" }, { runs: "舊城", style: "Title" }, { runs: "正文" }] }),
+      await file("2.docx", { paragraphs: [{ runs: "" }, { runs: [{ text: "刪", vanish: true }, { text: "１．晨霧" }] }] }),
+      await file("3 夜航.docx", ["船在午夜離開碼頭。", "正文"]),
+      await file("4.docx", { paragraphs: [{ table: [["格一", "格二"]] }, { runs: "正文" }] }),
+    ]);
+    expect(parts.map(({ title, titleFrom }) => [title, titleFrom])).toEqual([
+      ["舊城", "heading"], ["１．晨霧", "text"], ["夜航", "name"], ["4", "name"],
+    ]);
+  });
+
+  it("knows an outline, whose lines name the other files", async () => {
+    const { parts } = await planMerge([
+      await file("0 大綱.docx", ["大綱", "1.1 渡口的燈：某甲", "1.2 山中來信：某乙"]),
+      await file("1.1.docx", ["渡口的燈", "正文。"]),
+      await file("1.2.docx", ["山中來信", "想起渡口的燈，也想起一條路。", "又一段。", "再一段。"]),
+    ]);
+    expect(parts.map((part) => part.isOutline)).toEqual([true, false, false]);
+  });
+});
+
+describe("mergeDocx", () => {
+  it("makes each file a chapter, in the order given", async () => {
+    const { paragraphs } = await merged(
+      await file("b.docx", ["乙篇", "乙文。"]),
+      await file("a.docx", { paragraphs: [{ runs: "分頁 1", style: "Heading1" }, { runs: "甲篇", style: "Heading1" }, { runs: "甲文。" }] }),
+      await file("丙篇.docx", ["一開始就是很長的正文。"]),
+    );
+    expect(paragraphs.map((p) => [p.text, p.headingLevel])).toEqual([
+      ["乙篇", 1], ["乙文。", 0], ["甲篇", 1], ["甲文。", 0], ["丙篇", 1], ["一開始就是很長的正文。", 0],
+    ]);
+  });
+
+  it("keeps each file's own styles where they share an id", async () => {
+    const spec = (sizePt: number, defaultPt: number): DocSpec => ({
+      docDefaultsSizePt: defaultPt,
+      styles: [{ id: "Note", name: "Note", basedOn: "Normal", sizePt }],
+      paragraphs: [{ runs: "篇名" }, { runs: "正文。" }, { runs: "按語。", style: "Note" }],
+    });
+    const { paragraphs } = await merged(await file("1.docx", spec(9, 12)), await file("2.docx", spec(10, 14)), await file("3.docx", spec(9, 12)));
+    const at = (index: number) => [paragraphs[index]!.fontSizePt, paragraphs[index]!.styleId];
+    expect([at(1), at(4), at(7)].map(([size]) => size)).toEqual([12, 14, 12]);
+    expect([at(2)[0], at(5)[0], at(8)[0]]).toEqual([9, 10, 9]);
+    expect(at(8)[1]).toBe(at(2)[1]);
+  });
+
+  it("keeps notes, pictures and lists with their own file", async () => {
+    const spec = (word: string, png: Uint8Array): DocSpec => ({
+      numbering: [{ numId: 1, fmt: "decimal" }],
+      paragraphs: [
+        { runs: `${word}篇` },
+        { runs: `${word}文。`, footnotes: [{ afterRun: 0, text: `${word}註。` }] },
+        { runs: "", image: { png } },
+        { runs: `${word}項一`, list: { numId: 1, ilvl: 0 } },
+        { runs: `${word}項二`, list: { numId: 1, ilvl: 0 } },
+      ],
+    });
+    const docx = await mergeDocx([await file("1.docx", spec("甲", PNG_A)), await file("2.docx", spec("乙", PNG_B))]);
+    expect([...(await openDocx(docx)).media.values()]).toEqual([PNG_A, PNG_B]);
+    const { conservation, report, outline } = await build({ docx, cover: { data: COVER, mediaType: "image/png" }, meta: { title: "試", author: "員" } });
+    expect(conservation.ok).toBe(true);
+    expect(report.filter((item) => item.level === "red")).toEqual([]);
+    expect(outline.map((entry) => entry.title)).toEqual(["甲篇", "乙篇"]);
+    const { footnotes, document } = await openDocx(docx);
+    expect(footnotes!.documentElement!.textContent).toBe("甲註。乙註。");
+    const lists = Array.from(document.getElementsByTagName("w:numId"), (element) => element.getAttribute("w:val"));
+    expect(lists[0]).toBe(lists[1]);
+    expect(lists[2]).not.toBe(lists[0]);
+  });
+
+  it("still reports what a file holds that the EPUB cannot", async () => {
+    const { report } = await merged(
+      await file("1.docx", ["甲篇", "甲文。"]),
+      await file("2.docx", {
+        endnotes: ["尾註。"],
+        paragraphs: [{ runs: "乙篇" }, { table: [["一", "二"]] }, { runs: "文", raw: '<w:r><w:endnoteReference w:id="1"/></w:r>' }],
+      }),
+    );
+    expect(report.filter((item) => item.level === "red").map((item) => item.code).sort()).toEqual(["endnotes-present", "table-present"]);
+  });
+});
