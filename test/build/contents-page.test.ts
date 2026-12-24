@@ -57,7 +57,7 @@ describe("findContentsPages", () => {
 
   it("ends before a sentence, and at another list", () => {
     const list = ["目錄", "渡口\t3", "燈塔\t12", "歸舟\t20"];
-    for (const said of ["那年的雨特別大。", "他說：「走吧！」", "誰在敲門？", "雨還在下⋯⋯", "It rained all night.", "雨下了整夜｡", "It rained all night．", "「走吧！｣"]) {
+    for (const said of ["那年的雨特別大。", "他說：「走吧！」", "誰在敲門？", "雨還在下⋯⋯", "It rained all night.", "雨下了整夜｡", "It rained all night．", "「走吧！｣", "【那年的雨特別大。】", "［雨停了。］", "雨停了。*", "雨停了。[1]", "《雨停了。》", "雨停了。（12）"]) {
       const pages = findContentsPages([...list, said, "夜航\t31", TEXT].map((text) => line(text)));
       expect(pages.map(({ lines, isPartial }) => ({ lines, isPartial }))).toEqual([{ lines: list, isPartial: true }]);
       const untabbed = ["目錄", "第一章 渡口", "第二章 燈塔", "後記"];
@@ -85,6 +85,8 @@ describe("findContentsPages", () => {
     };
     const split = missedIn("序", "目錄", "渡口\t3", "燈塔\t12", TEXT, "歸舟\t20", "後記\t31");
     expect(split).toEqual([1]);
+    expect(missedIn("目錄", "誰在敲門？", "渡口\t3", "燈塔\t12", "歸舟\t20")).toEqual([0]);
+    expect(missedIn("目錄", "渡口\t3", "燈塔\t12", TEXT.repeat(4), "歸舟\t20")).toEqual([0]);
     expect(missedIn("目錄", "渡口\t3", TEXT, TEXT)).toEqual([]);
     expect(missedIn("目錄", TEXT, TEXT)).toEqual([]);
     for (const isDropped of [true, undefined]) {

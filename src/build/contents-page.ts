@@ -13,7 +13,8 @@ export interface ContentsLine {
 
 const ENTRIES_MIN = 3;
 const PAGES_BETWEEN_MAX = 200;
-const SENTENCE_END = /[。！？!?…⋯.]["'」』”’）)]*$/u;
+/** A sentence's end, whatever marks or note number stand after it. */
+const SENTENCE_END = /[。！？!?…⋯.][^\p{L}\p{N}]*(?:[([]\d+[)\]])?$/u;
 /** Dots that led to a page number, longer than an ellipsis. */
 const LEADERS = /(?:[…⋯]{3,}|[.．·]{7,})\s*$/u;
 /** Lines such as a part's name may stand among the entries. */
@@ -54,7 +55,8 @@ export function findContentsPages(lines: ContentsLine[], missed: number[] = []):
       if (isHeading || isOther || (seen.size && isContentsTitle(text))) break;
       const isEntry = CONTENTS_ENTRY.test(text);
       // Prose may end in a number too, but not after a tab or dots.
-      if (!isEntry && widthOf(text) > LINE_MAX_WIDTH) break;
+      isCut = !isEntry && widthOf(text) > LINE_MAX_WIDTH;
+      if (isCut) break;
       // The same title again without a page is the chapter itself, whatever number it ends in.
       if (!isEntry && [text, text.replace(CHAPTER_WORDING, "")].some((one) => seen.has(keyOf(one)))) break;
       // Pages only go up, unlike a year or a count that a line happens to end in.
@@ -79,7 +81,7 @@ export function findContentsPages(lines: ContentsLine[], missed: number[] = []):
     const ahead = (next < 0 ? after : after.slice(0, next))
       .filter(({ text, isHeading }) => CONTENTS_ENTRY.test(text) || (isCut && !isHeading && repeatsTitle(keyOf(text))));
     if (seen.size < ENTRIES_MIN) {
-      if (isCut && seen.size && seen.size + ahead.length >= ENTRIES_MIN) missed.push(start);
+      if (isCut && seen.size + ahead.length >= ENTRIES_MIN) missed.push(start);
       continue;
     }
     pages.push({
