@@ -1,0 +1,253 @@
+import type { PdfSource } from "../tables/pdf.js";
+import type { ReportItem } from "../types.js";
+import type { IdmlBook } from "./read.js";
+import { textOf } from "./stories.js";
+import type { LayoutPage, TextFrame } from "./types.js";
+
+/** Letters and digits alone, as the two files space and punctuate alike but store it differently. */
+export const lettersOf = (text: string): string => text.normalize("NFKC").replace(/[^\p{L}\p{N}]/gu, "");
+
+/** One page of the book as the PDF prints it, one half where the PDF has spreads. */
+export interface PrintedPage {
+  /** The letters printed on it, in the order the PDF has them. */
+  letters: string;
+  /** For each unit of `letters`, where its run of text starts, from the top left of the trimmed page. */
+  x: number[];
+  y: number[];
+  /** The page of the PDF, counted from 1. */
+  number: number;
+  /** The trimmed page's top left within the PDF's page, in points. */
+  left: number;
+  top: number;
+}
+
+/** A PDF page this many times as wide as the book's is a spread; one with bleed and marks is far narrower. */
+const SPREAD_WIDTHS = 1.9;
+/** Text further out than this is a printer's mark. */
+const MARGIN = 3;
+
+/** The size most pages have. */
+export function usualSize(pages: LayoutPage[]): { width: number; height: number } {
+  const counts = new Map<string, { count: number; page: LayoutPage }>();
+  for (const page of pages) {
+    const key = `${Math.round(page.width)}×${Math.round(page.height)}`;
+    counts.set(key, { count: (counts.get(key)?.count ?? 0) + 1, page });
+  }
+  return [...counts.values()].sort((a, b) => b.count - a.count)[0]!.page;
+}
+
+/** The pages of the PDF, its spreads halved in the order they are read. */
+export async function readPrint(source: PdfSource, size: { width: number; height: number }, isRightToLeft: boolean, onPage?: (done: number) => void): Promise<PrintedPage[]> {
+  const printed: PrintedPage[] = [];
+  for (let number = 1; number <= source.numPages; number += 1) {
+    const { view, items } = await source.page(number);
+    const [x0, y0, x1, y1] = view as [number, number, number, number];
+    const isSpread = x1 - x0 >= size.width * SPREAD_WIDTHS;
+    // Marks and bleed are alike on all sides.
+    const left = (x1 - x0 - size.width * (isSpread ? 2 : 1)) / 2;
+    const top = (y1 - y0 - size.height) / 2;
+    const halves = isSpread ? [left, left + size.width] : [left];
+    if (isRightToLeft) halves.reverse();
+    const pages = halves.map((at): PrintedPage => ({ letters: "", x: [], y: [], number, left: at, top }));
+    const texts: string[][] = pages.map(() => []);
+    for (const { str, transform } of items) {
+      const letters = lettersOf(str);
+      if (!letters) continue;
+      const x = transform[4]! - x0;
+      const y = y1 - transform[5]! - top;
+      const at = halves.findIndex((half) => x >= half - MARGIN && x <= half + size.width + MARGIN);
+      if (at < 0 || y < -MARGIN || y > size.height + MARGIN) continue;
+      texts[at]!.push(letters);
+      for (let i = 0; i < letters.length; i += 1) {
+        pages[at]!.x.push(x - halves[at]!);
+        pages[at]!.y.push(y);
+      }
+    }
+    pages.forEach((page, i) => { page.letters = texts[i]!.join(""); });
+    printed.push(...pages);
+    onPage?.(number);
+  }
+  return printed;
+}
+
+/** Where a paragraph begins in print: the printed page, counted from 0, and the unit of its letters. */
+export interface Place {
+  page: number;
+  at: number;
+}
+
+const NEAR = 8;
+const FAR = 32;
+const PROBE_MIN = 4;
+const SURE = 12;
+/** A piece this long, tried from each of this many letters on, finds a paragraph on this page or the two after. */
+const WINDOW = 7;
+const SHIFTS = 60;
+
+/**
+ * Where a paragraph is printed, looked for from `from` on.
+ * `isOwn` tells the pages its story has frames on. Near there a short piece of it is enough; far off only a long one that is printed once, as a wrong leap would drag all after it along.
+ */
+export function findPlace(print: PrintedPage[], text: string, from: Place, near = NEAR, isOwn: (page: number) => boolean = () => true): Place | null {
+  const letters = lettersOf(text);
+  if (letters.length < PROBE_MIN) return null;
+  const search = (probe: string, page: number): number => print[page]!.letters.indexOf(probe, page === from.page ? from.at : 0);
+  const probes: [string, number][] = [[letters.slice(0, SURE), 0], [letters.slice(0, 8), 0], [letters.slice(2, 10), 2], [letters.slice(-10), letters.length - 10]];
+  const start = Math.max(0, from.page);
+  for (const [probe, shift] of probes) {
+    if (probe.length < PROBE_MIN) continue;
+    for (let page = start; page < Math.min(print.length, start + near); page += 1) {
+      if (!isOwn(page)) continue;
+      const at = search(probe, page);
+      if (at >= 0) return { page, at: Math.max(0, at - Math.max(0, shift)) };
+    }
+  }
+  // Numbers of notes may break up every stretch of it in print.
+  for (let shift = 1; shift + WINDOW <= Math.min(letters.length, SHIFTS); shift += 1) {
+    for (let page = start; page < Math.min(print.length, start + 3); page += 1) {
+      const at = isOwn(page) ? search(letters.slice(shift, shift + WINDOW), page) : -1;
+      if (at >= 0) return { page, at: Math.max(0, at - shift) };
+    }
+  }
+  for (const probe of [letters.slice(0, 16), letters.slice(-16)]) {
+    if (probe.length < SURE) continue;
+    const hits: Place[] = [];
+    for (let page = start + near; page < Math.min(print.length, start + near + FAR); page += 1) {
+      const at = isOwn(page) ? print[page]!.letters.indexOf(probe) : -1;
+      if (at >= 0) hits.push({ page, at });
+    }
+    if (hits.length === 1) return hits[0]!;
+  }
+  return null;
+}
+
+export interface PageMatch {
+  /** What to add to a page of the InDesign file, counted from 0, for its page in print. */
+  offset: number;
+  /** How many stories speak for it, and how many for any. */
+  votes: number;
+  cast: number;
+  /** How many speak for the next likeliest. */
+  against: number;
+}
+
+const VOTE_CHARS = 16;
+
+/** How many pages the two files are apart, by the stories whose first words are printed only once. */
+export function matchPages(print: PrintedPage[], stories: { text: string; frame: TextFrame }[]): PageMatch {
+  const votes = new Map<number, number>();
+  let cast = 0;
+  for (const { text, frame } of stories) {
+    const probe = lettersOf(text).slice(0, VOTE_CHARS);
+    if (probe.length < SURE) continue;
+    const hits = print.flatMap(({ letters }, page) => (letters.includes(probe) ? [page] : []));
+    if (hits.length !== 1) continue;
+    const offset = hits[0]! - frame.page;
+    votes.set(offset, (votes.get(offset) ?? 0) + 1);
+    cast += 1;
+  }
+  const [first, second] = [...votes].sort((a, b) => b[1] - a[1] || Math.abs(a[0]) - Math.abs(b[0]));
+  return { offset: first?.[0] ?? 0, votes: first?.[1] ?? 0, cast, against: second?.[1] ?? 0 };
+}
+
+const GRAM = 8;
+const EXCERPT = 30;
+const LISTED = 60;
+/** A piece of text this long that one side lacks is told of. */
+const GAP = 10;
+
+const gramsOf = (text: string): Set<string> => {
+  const grams = new Set<string>();
+  for (let i = 0; i + GRAM <= text.length; i += 1) grams.add(text.slice(i, i + GRAM));
+  return grams;
+};
+
+/** The stretches of `letters` that no piece of the other side covers. */
+function uncovered(letters: string, grams: Set<string>): string[] {
+  const covered = new Uint8Array(letters.length);
+  for (let i = 0; i + GRAM <= letters.length; i += 1) if (grams.has(letters.slice(i, i + GRAM))) covered.fill(1, i, i + GRAM);
+  const gaps: string[] = [];
+  let start = -1;
+  for (let i = 0; i <= letters.length; i += 1) {
+    if (i < letters.length && !covered[i]) {
+      if (start < 0) start = i;
+    } else if (start >= 0) {
+      if (i - start >= GAP) gaps.push(letters.slice(start, i));
+      start = -1;
+    }
+  }
+  return gaps;
+}
+
+const listed = (lines: string[]): string => [...lines.slice(0, LISTED), ...(lines.length > LISTED ? [`⋯⋯另有 ${lines.length - LISTED} 處`] : [])].join("\n");
+const excerpt = (text: string): string => `「${text.slice(0, EXCERPT)}${text.length > EXCERPT ? "⋯⋯" : ""}」`;
+
+/** What the two files disagree on, which only a person can settle: the text is always taken from InDesign. */
+export function compareWithPrint({ paragraphs, notes, leftOut, layout, print, match }: Pick<IdmlBook, "paragraphs" | "notes" | "leftOut" | "layout" | "print" | "match">): ReportItem[] {
+  const items: ReportItem[] = [];
+  const printedOf = (page: number): number => print[page + match.offset]?.number ?? 0;
+  const pageOf = (page: number): string => (printedOf(page) ? `PDF 第 ${printedOf(page)} 頁` : `INDD 第 ${layout.pages[page]?.name ?? "?"} 頁`);
+  // Text may run on over a page, with a folio in between.
+  const all = gramsOf(print.map(({ letters }) => letters).join(""));
+  const own = paragraphs.map((para) => ({ para, letters: lettersOf(textOf(para)) }));
+  const bodies = [...notes.values()].flat().map((para) => lettersOf(textOf(para)));
+
+  const unproved: string[] = [];
+  const unprovedPages = new Set<number>();
+  let missing = 0;
+  let total = 0;
+  for (const { para, letters } of own) {
+    total += letters.length;
+    const isShort = letters.length < GRAM + 4;
+    const near = [para.page - 1, para.page, para.page + 1].map((page) => print[page + match.offset]?.letters ?? "").join("");
+    const gaps = isShort ? (near.includes(letters) ? [] : [letters]) : uncovered(letters, all);
+    for (const gap of gaps.filter(Boolean)) {
+      missing += gap.length;
+      unprovedPages.add(printedOf(para.page));
+      unproved.push(`${pageOf(para.page)}${excerpt(gap)}`);
+    }
+  }
+  for (const letters of bodies) for (const gap of uncovered(letters, all)) unproved.push(`註釋${excerpt(gap)}`);
+  if (total && missing * 2 > total) {
+    items.push({ level: "red", code: "pdf-differs", message: "INDD 和 PDF 的文字大部分不同，請確認兩個檔案是同一本書、同一版本" });
+  }
+  if (unproved.length) {
+    items.push({
+      level: "yellow", code: "pdf-unproved",
+      message: `有 ${unproved.length} 處文字在 PDF 找不到，無法核對；多數是印刷時轉了外框，EPUB 已按 INDD 輸出`,
+      detail: listed(unproved),
+      pages: [...unprovedPages].filter(Boolean).sort((a, b) => a - b),
+    });
+  }
+
+  const texts = [...own.map(({ letters }) => letters), ...bodies, ...leftOut.map(({ text }) => lettersOf(text))];
+  const words = texts.join("");
+  const written = gramsOf(words);
+  const short = [...new Set(texts)].filter(({ length }) => length > 1 && length < 60).sort((a, b) => b.length - a.length);
+  // Short lines follow each other in another order in print, with the numbers of notes and pages between.
+  const isWritten = (gap: string): boolean => {
+    let rest = gap;
+    for (const text of short) rest = rest.replaceAll(text, "\n");
+    return rest.split(/[\p{N}\n]+/u).every((piece) => words.includes(piece));
+  };
+  const extra = print.flatMap(({ letters, number }) => uncovered(letters, written).filter((gap) => !isWritten(gap)).map((gap) => ({ gap, number })));
+  const repeats = new Map<string, number>();
+  // Numbers aside, running heads are alike on every page.
+  const keyOf = (gap: string): string => gap.replace(/\p{N}/gu, "");
+  for (const { gap } of extra) repeats.set(keyOf(gap), (repeats.get(keyOf(gap)) ?? 0) + 1);
+  const only = extra.filter(({ gap }) => repeats.get(keyOf(gap))! < 3 && keyOf(gap));
+  if (only.length) {
+    items.push({
+      level: "yellow", code: "pdf-only-text",
+      message: `PDF 有 ${only.length} 處文字在 INDD 找不到，EPUB 沒有這些字，請核對`,
+      detail: listed(only.map(({ gap, number }) => `PDF 第 ${number} 頁${excerpt(gap)}`)),
+      pages: [...new Set(only.map(({ number }) => number))],
+    });
+  }
+
+  // One story's word will do where both files have as many pages.
+  if (match.votes < match.against * 2 || match.votes < (print.length === layout.pages.length ? 1 : 2)) {
+    items.push({ level: "yellow", code: "pages-unsure", message: "INDD 和 PDF 的頁碼對應未能完全確定，請核對章題和獨立文字的位置", detail: `相差 ${match.offset} 頁；${match.votes}／${match.cast}` });
+  }
+  return items;
+}

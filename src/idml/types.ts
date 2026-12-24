@@ -1,0 +1,86 @@
+import type { FontClass } from "../types.js";
+
+/** A box from the top left of its page, in points. */
+export interface Box {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/** How a run of text is set, apart from its paragraph. */
+export interface Marks {
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  strike: boolean;
+  dots: boolean;
+  position: "super" | "sub" | null;
+  font: FontClass;
+  /** The reading set beside it. */
+  ruby: string | null;
+  /** The address it links to. */
+  link: string | null;
+}
+
+export type Inline =
+  | { kind: "text"; text: string; marks: Marks }
+  | { kind: "break" }
+  /** Where the text refers to a note, by the note's id. */
+  | { kind: "note"; id: string }
+  /** A picture anchored in the text, by its `Graphic.id`. */
+  | { kind: "graphic"; id: string }
+  /** The end of a table's cell or of a paragraph within one, which keeps its words apart from the next. */
+  | { kind: "gap" };
+
+export interface StoryPara {
+  story: string;
+  inlines: Inline[];
+  styleName: string;
+  /** The size and weight most of its characters are set in, null when it has none. */
+  size: number | null;
+  bold: boolean;
+  align: "align-center" | "align-right" | null;
+  /** Whether InDesign starts a new page or frame at it. */
+  startsPage: boolean;
+  /** The empty paragraphs right before it. */
+  blanks: number;
+  /** The table it is a row of, counted from 1 in the book, null outside tables. */
+  table: number | null;
+}
+
+/** Text of the file that is not in the EPUB, and why. */
+export interface LeftOut {
+  reason: "master" | "hidden" | "pasteboard" | "no-frame" | "not-in-pdf" | "running-head" | "endnote-story" | "contents" | "note-number";
+  /** One paragraph. */
+  text: string;
+  /** The page it is on as InDesign names it, null when on none. */
+  page: string | null;
+}
+
+export interface TextFrame {
+  story: string;
+  page: number;
+  box: Box;
+}
+
+/** A placed picture, with the shape that shows it. */
+export interface Graphic {
+  id: string;
+  page: number;
+  /** All the pages it covers, `page` among them. */
+  pages: number[];
+  /** Its visible box, from the top left of `page`. */
+  box: Box;
+  /** The outermost group it is in, null when in none. */
+  group: string | null;
+  /** The name of the file it was placed from. */
+  file: string;
+  isAnchored: boolean;
+}
+
+export interface LayoutPage {
+  name: string;
+  width: number;
+  height: number;
+}

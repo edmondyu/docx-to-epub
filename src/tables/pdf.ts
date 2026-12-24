@@ -25,6 +25,8 @@ export interface PdfPage {
 /** Where a page's pictures stand, each as [left, bottom, right, top] in the coordinates of its text. */
 export interface PdfPictures {
   images: number[][];
+  /** The width and height of each of `images` in pixels, null where not known. */
+  sizes?: (number[] | null)[];
   /** Shapes with curves or slanted lines, which may be pictures too. */
   drawings: number[][];
 }

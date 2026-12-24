@@ -53,11 +53,15 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
   const names = new Map(Object.entries(OPS).map(([name, op]) => [op, name]));
   const images: number[][] = [];
   const drawings: number[][] = [];
+  const sizes: (number[] | null)[] = [];
   const saved: Matrix[] = [];
   let matrix: Matrix = [1, 0, 0, 1, 0, 0];
   fnArray.forEach((op, i) => {
     const args = (argsArray[i] ?? []) as unknown[];
-    const image = (own?: Matrix): void => void images.push(boxOf(own ? times(matrix, own) : matrix, UNIT));
+    const image = (own?: Matrix, size: number[] | null = null): void => {
+      images.push(boxOf(own ? times(matrix, own) : matrix, UNIT));
+      sizes.push(size);
+    };
     const each = (positions: ArrayLike<number>, [a, b, c, d]: number[]): void => {
       for (let at = 0; at + 1 < positions.length; at += 2) image([a!, b!, c!, d!, positions[at]!, positions[at + 1]!]);
     };
@@ -75,7 +79,8 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
         if (own) matrix = times(matrix, Array.from(own) as Matrix);
         break;
       }
-      case "paintImageXObject": case "paintInlineImageXObject": case "paintImageMaskXObject": image(); break;
+      case "paintImageXObject": image(undefined, args.slice(1, 3) as number[]); break;
+      case "paintInlineImageXObject": case "paintImageMaskXObject": image(); break;
       case "paintImageXObjectRepeat": each(args[3] as ArrayLike<number>, [args[1] as number, 0, 0, args[2] as number]); break;
       case "paintImageMaskXObjectRepeat": each(args[5] as ArrayLike<number>, args.slice(1, 5).map((value) => (value as number) || 0)); break;
       case "paintInlineImageXObjectGroup": for (const one of args[1] as { transform: Matrix }[]) image(one.transform); break;
@@ -89,5 +94,5 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
       }
     }
   });
-  return { images, drawings };
+  return { images, sizes, drawings };
 }

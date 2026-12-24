@@ -1,0 +1,189 @@
+import { opensPart } from "../rules/unnumbered-headings.js";
+import { parseChineseNumber } from "../rules/chapter-numbers.js";
+import type { ParaInfo } from "../types.js";
+import { lettersOf } from "./print.js";
+
+type Level = 1 | 2 | 3;
+
+export interface Titles {
+  /** The paragraphs of the printed list of contents. */
+  contents: Set<number>;
+  /** Titles set in two paragraphs, such as a chapter's number and its name: the first to the second. */
+  joined: Map<number, number>;
+}
+
+/** A line this long is no title. */
+const TITLE_CHARS = 45;
+const LARGER = 1.15;
+const SENTENCE = /(?:[。，、；：！？,;:…⋯]|\.{2,})$/;
+const CONTENTS = /^(?:目\s*[錄録录次]|contents)$/i;
+/** The pages a printed list of contents may run over. */
+const CONTENTS_PAGES = 8;
+/** What a style's name says of its level, as in H1 or Heading 2. */
+const NAMED = /(?:^|[^a-z])h(?:eading)?\s*-?\s*([1-3])(?!\d)|標題\s*([1-3])/i;
+/** A section numbered under its chapter, as 1.2 or 1.2.3. */
+const SECTION = /^\s*\d{1,3}\s*[.．]\s*\d{1,3}(\s*[.．]\s*\d{1,3})?(?!\d)/;
+/** How far below a chapter's number its name may stand, with a picture or an epigraph between. */
+const NUMBER_REACH = 4;
+/** Lines that look alike must be this many to be taken for titles by their looks. */
+const ALIKE = 3;
+const BRACKETS = /^[\s〈《【「『（(\\/|｜]+|[\s〉》】」』）)\\/|｜]+$/g;
+
+export const isNumber = (text: string): boolean => numberOf(text) !== null;
+
+/** The number of a line that is a number alone, as 第三章, 十四 or \一\. */
+function numberOf(text: string): number | null {
+  const bare = text.replace(/\s/g, "").replace(BRACKETS, "");
+  const found = /^第?([\d〇零一二三四五六七八九十百]{1,5})[章課回部篇卷節話幕]?$/.exec(bare)?.[1];
+  if (!found) return null;
+  return /^\d+$/.test(found) ? Number(found) : parseChineseNumber(found);
+}
+
+/** The letters of a title in a fixed order, as the contents may say 丹麥 Denmark where the page has Denmark 丹麥. */
+const keyOf = (text: string): string => [...lettersOf(text.replace(/^\s*\d{1,3}\s+/, ""))].sort().join("");
+const usual = (levels: Level[]): Level => ([1, 2, 3] as const).reduce((best, one) => (levels.filter((level) => level === one).length > levels.filter((level) => level === best).length ? one : best), 1 as Level);
+/** An entry in a list of contents without its page number at the end. */
+const withoutFolio = (line: string): string => line.replace(/[\s.．·…⋯｜|]*\d{1,3}\s*$/, "");
+/** An entry may name the author after the title. */
+const withoutAuthor = (line: string): string => line.replace(/\s*[／/][^／/]*$/, "");
+
+const isTitleLike = ({ text }: ParaInfo): boolean => text.length <= TITLE_CHARS && !SENTENCE.test(text);
+const isMatter = ({ text }: ParaInfo): boolean => opensPart(text.replace(BRACKETS, "").replace(/\s+/g, " "));
+const BULLET = /^[•·‧●○◆◇■□▪▶►※*＊-]/;
+
+/** Finds the printed list of contents: its paragraphs, and the letters of its entries with the level of each. */
+export function printedContents(infos: ParaInfo[], pages: string[]): { paragraphs: Set<number>; entries: Map<string, Entry> } {
+  const paragraphs = new Set<number>();
+  const start = infos.findIndex(({ text }) => CONTENTS.test(text));
+  if (start < 0) return { paragraphs, entries: new Map() };
+  const lines: { text: string; size: number }[] = [];
+  let run: number[] = [];
+  const seen = new Set<string>();
+  for (let i = start; i <= infos.length; i += 1) {
+    if (run.length && (i === infos.length || pages[i] !== pages[run[0]!])) {
+      const own = run.flatMap((at) => infos[at]!.text.split("\n")).filter((line) => line.trim());
+      const numbered = own.filter((line) => /(?:^\s*\d{1,3}\s+\S)|(?:\S.*\d{1,3}\s*$)|^\s*\d{1,3}\s*$/.test(line)).length;
+      if (numbered * 3 < own.length || seen.size >= CONTENTS_PAGES) break;
+      seen.add(pages[run[0]!]!);
+      // The text that follows on the same page is not of the list.
+      const listed = run.slice(0, run.map((at) => /\d\s*$/.test(infos[at]!.text)).lastIndexOf(true) + 1);
+      for (const at of listed) {
+        paragraphs.add(at);
+        for (const text of infos[at]!.text.split("\n")) lines.push({ text, size: infos[at]!.fontSizePt ?? 0 });
+      }
+      run = [];
+    }
+    if (i < infos.length) run.push(i);
+  }
+  return { paragraphs, entries: entriesOf(lines.filter(({ text }) => !CONTENTS.test(text.trim()))) };
+}
+
+interface Entry {
+  level: Level;
+  /** Whether it is set smaller than others, and so one level down where one of those stands before it. */
+  isSmall: boolean;
+  letters: string;
+}
+
+/** Each entry by its letters, with its level by its number and its size beside the others'. */
+function entriesOf(lines: { text: string; size: number }[]): Map<string, Entry> {
+  const own = lines.map(({ text, size }) => ({ text: withoutFolio(text).trim(), size })).filter(({ text }) => lettersOf(text).length > 1);
+  const largest = Math.max(0, ...own.map(({ size }) => size));
+  const entries = new Map<string, Entry>();
+  let above = "";
+  for (const { text, size } of own) {
+    const section = SECTION.exec(text);
+    const letters = lettersOf(text);
+    const isPart = above.length > 2 && letters !== above && letters.startsWith(above);
+    const level: Level = section ? (section[1] ? 3 : 2) : isPart ? 2 : 1;
+    const entry = { level, letters, isSmall: level === 1 && size < largest * 0.99 && !opensPart(text) };
+    if (level === 1) above = letters;
+    for (const key of [keyOf(text), keyOf(withoutAuthor(text))]) if (key.length > 1 && !entries.has(key)) entries.set(key, entry);
+  }
+  return entries;
+}
+
+/**
+ * Suggests which paragraphs are titles: those the printed contents lists, those that look like them,
+ * those whose styles say so, chapters that are only numbers, and prefaces and the like.
+ * Only a suggestion, set on `infos`, for someone to confirm.
+ */
+export function suggestTitles(infos: ParaInfo[], pages: string[]): Titles {
+  const { paragraphs: contents, entries } = printedContents(infos, pages);
+  const joined = new Map<number, number>();
+  const chars = new Map<string, number>();
+  for (const { fontSizePt, bold, text } of infos) if (fontSizePt !== null) chars.set(`${fontSizePt}|${bold}`, (chars.get(`${fontSizePt}|${bold}`) ?? 0) + text.length);
+  const [bodySize = "0", bodyBold = "false"] = [...chars].sort((a, b) => b[1] - a[1])[0]?.[0].split("|") ?? [];
+  const body = Number(bodySize);
+  const isOpen = (at: number): boolean => !contents.has(at) && !infos[at]!.inTable && infos[at]!.text !== "";
+  const sizeAt = (at: number): number => infos[at]!.fontSizePt ?? 0;
+
+  // What the contents lists, once each, where it is set largest.
+  const found = new Map<string, number[]>();
+  const texts = infos.map(({ text }) => (text.length <= TITLE_CHARS * 2 ? text : ""));
+  infos.forEach((_, at) => {
+    if (!isOpen(at) || !lettersOf(texts[at]!)) return;
+    const key = keyOf(texts[at]!);
+    if (entries.has(key)) found.set(key, [...(found.get(key) ?? []), at]);
+    for (let next = at + 1; next <= at + NUMBER_REACH && next < infos.length; next += 1) {
+      const both = keyOf(`${texts[at]} ${texts[next]}`);
+      if (!isOpen(next) || !lettersOf(texts[next]!) || !entries.has(both) || joined.has(at)) continue;
+      joined.set(at, next);
+      found.set(both, [...(found.get(both) ?? []), at]);
+    }
+  });
+  const isListed = new Set<number>();
+  const set = (at: number, level: Level): void => {
+    infos[at]!.headingLevel = level;
+  };
+  const places = [...found].map(([key, own]) => {
+    const isExact = (at: number): number => Number(lettersOf(texts[at]!) === entries.get(key)!.letters);
+    const at = own.sort((a, b) => isExact(b) - isExact(a) || sizeAt(b) - sizeAt(a) || a - b)[0]!;
+    return { at, own: [at, ...(keyOf(texts[at]!) === key ? [] : [joined.get(at)!])], ...entries.get(key)! };
+  });
+  let isUnder = false;
+  for (const { own, level, isSmall } of places.sort((a, b) => a.at - b.at)) {
+    if (level === 1 && !isSmall && !isMatter(infos[own[0]!]!)) isUnder = true;
+    for (const at of own) {
+      set(at, isSmall && isUnder ? 2 : level);
+      isListed.add(at);
+    }
+  }
+  for (const [first, second] of joined) if (!isListed.has(first) || !isListed.has(second)) joined.delete(first);
+
+  const looks = new Map<string, number[]>();
+  infos.forEach(({ styleName, fontSizePt, bold }, at) => {
+    if (!isOpen(at)) return;
+    const look = [styleName, fontSizePt, bold].join("|");
+    looks.set(look, [...(looks.get(look) ?? []), at]);
+  });
+  const deepest = (): Level => Math.max(1, ...infos.map(({ headingLevel }) => headingLevel)) as Level;
+  const below = Math.min(3, deepest() + 1) as Level;
+  const hasTitles = isListed.size > 0;
+
+  for (const own of looks.values()) {
+    const open = own.filter((at) => !infos[at]!.headingLevel);
+    const lines = own.map((at) => infos[at]!);
+    if (!open.length || lines.filter(isTitleLike).length < lines.length * 0.8) continue;
+    const listed = own.filter((at) => isListed.has(at));
+    const named = NAMED.exec(lines[0]!.styleName);
+    const first = lines[0]!;
+    const numbers = lines.map(({ text }) => numberOf(text));
+    if (named) for (const at of open) set(at, Number(named[1] ?? named[2]) as Level);
+    else if (listed.length >= own.length * 0.8) for (const at of open.filter((one) => isTitleLike(infos[one]!))) set(at, usual(listed.map((one) => infos[one]!.headingLevel as Level)));
+    else if (listed.length * 2 >= own.length) for (const at of open.filter((one) => isTitleLike(infos[one]!))) set(at, below);
+    else if (own.length < ALIKE || numbers.every((n) => n !== null)) continue;
+    else if (hasTitles && first.bold && bodyBold !== "true" && (first.fontSizePt ?? 0) >= body && open.length === own.length) for (const at of open.filter((one) => !BULLET.test(infos[one]!.text))) set(at, below);
+    else if (!hasTitles && (first.fontSizePt ?? 0) >= body * LARGER) for (const at of open) set(at, 1);
+  }
+
+  // Chapters headed by numbers alone, among lines that look alike.
+  for (const own of looks.values()) {
+    const numbered = own.filter((at) => !infos[at]!.headingLevel && infos[at]!.pageBreakBefore && isNumber(infos[at]!.text));
+    if (numbered.length >= ALIKE && numbered.every((at, i) => numberOf(infos[at]!.text) === i + 1)) for (const at of numbered) set(at, 1);
+  }
+  infos.forEach((info, at) => {
+    if (!info.headingLevel && isOpen(at) && isMatter(info) && isTitleLike(info) && (sizeAt(at) >= body * LARGER || (info.pageBreakBefore && sizeAt(at) >= body))) set(at, 1);
+  });
+  return { contents, joined };
+}

@@ -59,7 +59,11 @@ function fontClass(rPr: Element | null): FontClass {
   const name = ["eastAsia", "ascii", "hAnsi", "cs"]
     .map((attr) => wAttr(fonts, attr))
     .find(Boolean);
-  if (!name) return "m";
+  return familyClass(name ?? "");
+}
+
+/** The class of a font by its family's name. */
+export function familyClass(name: string): FontClass {
   const family = name.split(",")[0]!.trim().replace(/^["']+|["']+$/g, "").toLowerCase();
   const matches = (keys: string[]): boolean => keys.some((key) => family.includes(key));
   if (matches(KAI)) return "k";

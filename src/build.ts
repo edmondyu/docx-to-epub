@@ -1,64 +1,21 @@
 import { analyzePackage } from "./analyze.js";
-import { processCover, processImages } from "./build/assets.js";
 import { buildChapters } from "./build/chapters.js";
 import { checkConservation } from "./conservation/index.js";
 import { openDocx } from "./docx/package.js";
 import { chapterFile } from "./epub/chapter.js";
-import { houseAppendix, measureColophonColumn } from "./epub/css.js";
-import { writeEpub } from "./epub/zip.js";
+import { PANGU, fixMeta, packageBook } from "./finish.js";
 import { mergeReport } from "./report.js";
-import { autolink } from "./text/autolink.js";
-import { applyHouseTypo, fixEllipsis } from "./text/typo.js";
 import type {
-  BookMeta,
   BuildInput,
   BuildResult,
   Chapter,
   ConservationResult,
   ImageProcessor,
   OutlineEntry,
-  PanguOptions,
   ReportItem,
 } from "./types.js";
-import { validateEpub } from "./validate.js";
 
-const PANGU: PanguOptions = { dash: "tight", ellipsis: "tight" };
 const CONSERVATION_DETAIL_MAX = 10;
-
-/** The ellipsis rule on every metadata string, as the Python runs it over the OPF. */
-const fixMeta = (meta: BookMeta): BookMeta => ({
-  ...meta,
-  title: fixEllipsis(meta.title),
-  author: fixEllipsis(meta.author),
-  publisher: meta.publisher && fixEllipsis(meta.publisher),
-  description: meta.description && fixEllipsis(meta.description),
-  tags: meta.tags?.map(fixEllipsis),
-});
-
-/**
- * The Python's chapter_xhtml passes, in its order:
- * autolink and house typography on the body, and the ellipsis rule on the titles the head and nav show.
- * 盤古之白 was applied per w:t when the runs were converted.
- */
-function textPasses(chapters: Chapter[], links: boolean): ReportItem[] {
-  const review: ReportItem[] = [];
-  for (const chapter of chapters) {
-    const typo = applyHouseTypo(links ? autolink(chapter.html).html : chapter.html);
-    chapter.html = typo.xhtml;
-    chapter.title = fixEllipsis(chapter.title);
-    for (const entry of chapter.subnav) entry.title = fixEllipsis(entry.title);
-    for (const snippet of typo.review) {
-      review.push({
-        level: "yellow",
-        code: "check-opening-quote",
-        message: "待確認（字首的 ‘ 是撇號還是開引號）",
-        chapter: chapter.title,
-        detail: snippet,
-      });
-    }
-  }
-  return review;
-}
 
 /** Where the text differs, never the paragraphs themselves. */
 function conservationItems(result: ConservationResult): ReportItem[] {
@@ -92,7 +49,7 @@ function conservationItems(result: ConservationResult): ReportItem[] {
   ];
 }
 
-const outlineOf = (chapters: Chapter[]): OutlineEntry[] =>
+export const outlineOf = (chapters: Chapter[]): OutlineEntry[] =>
   chapters.flatMap((chapter, i) =>
     chapter.nav ? [{ file: chapterFile(i), level: chapter.level, title: chapter.title }] : [],
   );
@@ -126,18 +83,8 @@ export async function buildWith(input: BuildInput, processor: ImageProcessor): P
     pangu: options.pangu === false ? undefined : { ...PANGU, ...(options.pangu === true ? {} : options.pangu) },
   });
   const { chapters } = built;
-  const images = await processImages(chapters, built.images, processor);
-  const cover = await processCover(input.cover, processor);
-  // Measured before the text passes, as in the Python, since they could change a label's width.
-  const colophonEm = measureColophonColumn(chapters);
-  const typo = textPasses(chapters, options.autolink !== false);
-
-  const epub = await writeEpub({
-    meta,
-    chapters,
-    images: images.images,
-    cover: cover.cover,
-    houseAppendix: houseAppendix({ dominantFont: built.dominantFont, colophonEm }),
+  const { epub, report: finished } = await packageBook({
+    meta, chapters, images: built.images, cover: input.cover, dominantFont: built.dominantFont, autolink: options.autolink !== false, processor,
   });
   const conservation = await checkConservation(docx, epub, {
     strippedTitles: options.stripTitleMarks ? built.markedTitles : [],
@@ -153,10 +100,7 @@ export async function buildWith(input: BuildInput, processor: ImageProcessor): P
     // The builder says of each table what became of it.
     analysis.report.filter(({ code }) => code !== "table-present"),
     built.review,
-    images.report,
-    cover.report,
-    typo,
-    await validateEpub(epub),
+    finished,
     conservationItems(conservation),
   );
   const { blankLines, possibleCaptions, contentsPages, tabName, pageBreaks, typedNotes, tables, markedTitles } = built;

@@ -1,0 +1,171 @@
+import type { Element } from "@xmldom/xmldom";
+import { childElements, parseXml } from "../docx/xml.js";
+import { child, childrenOf, type IdmlPackage } from "./package.js";
+import type { Box, Graphic, LayoutPage, TextFrame } from "./types.js";
+
+type Matrix = [a: number, b: number, c: number, d: number, e: number, f: number];
+
+const SAME: Matrix = [1, 0, 0, 1, 0, 0];
+
+/** `inner` first, then `outer`. */
+const times = ([a, b, c, d, e, f]: Matrix, [g, h, i, j, k, l]: Matrix): Matrix => [
+  a * g + b * i, a * h + b * j, c * g + d * i, c * h + d * j, e * g + f * i + k, e * h + f * j + l,
+];
+
+const matrixOf = (element: Element): Matrix => {
+  const values = (element.getAttribute("ItemTransform") ?? "").split(" ").map(Number);
+  return values.length === 6 && values.every(Number.isFinite) ? (values as Matrix) : SAME;
+};
+
+function boxAround(points: [number, number][], [a, b, c, d, e, f]: Matrix): Box {
+  const xs = points.map(([x, y]) => a * x + c * y + e);
+  const ys = points.map(([x, y]) => b * x + d * y + f);
+  return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+}
+
+/** The corners of a shape's own outline, not of what is inside it. */
+function outline(shape: Element): [number, number][] {
+  const geometry = child(shape, "Properties") && child(child(shape, "Properties")!, "PathGeometry");
+  return Array.from(geometry?.getElementsByTagName("PathPointType") ?? [], (point) => {
+    const [x = 0, y = 0] = (point.getAttribute("Anchor") ?? "").split(" ").map(Number);
+    return [x, y];
+  });
+}
+
+export const FRAMES: ReadonlySet<string> = new Set(["TextFrame", "EndnoteTextFrame"]);
+const SHAPES = new Set(["Rectangle", "Oval", "Polygon", "GraphicLine", "Button", "MultiStateObject"]);
+const PLACED = new Set(["Image", "PDF", "EPS", "ImportedPage", "WMF", "PICT", "SVG"]);
+
+export const isItem = (element: Element): boolean => FRAMES.has(element.localName!) || SHAPES.has(element.localName!) || element.localName === "Group";
+
+/** The name of the file a shape shows, null when none was placed in it. */
+export function placedFile(shape: Element): string | null {
+  const placed = childElements(shape).find(({ localName }) => PLACED.has(localName!));
+  if (!placed) return null;
+  const uri = child(placed, "Link")?.getAttribute("LinkResourceURI") ?? "";
+  const name = uri.split("/").at(-1) ?? "";
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
+}
+
+export interface Layout {
+  pages: LayoutPage[];
+  /** In the order of the pages, each story's in the order its text runs through them. */
+  frames: TextFrame[];
+  graphics: Graphic[];
+  /** The stories of frames that no page prints, and why. */
+  unprinted: Map<string, "hidden" | "pasteboard" | "master">;
+  hiddenLayers: Set<string>;
+  isRightToLeft: boolean;
+}
+
+const areaOf = ({ x0, y0, x1, y1 }: Box): number => Math.max(0, x1 - x0) * Math.max(0, y1 - y0);
+export const overlap = (a: Box, b: Box): number =>
+  areaOf({ x0: Math.max(a.x0, b.x0), y0: Math.max(a.y0, b.y0), x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1) });
+
+/** A picture that only bleeds over the fold, by about 3 mm, is not on the page there. */
+const FOLD_BLEED = 14;
+
+const isHidden = (item: Element, layers: Set<string>): boolean =>
+  item.getAttribute("Visible") === "false" || item.getAttribute("Nonprinting") === "true" || layers.has(item.getAttribute("ItemLayer") ?? "");
+
+/** Where the text frames and pictures of a book stand. */
+export function readLayout(pkg: IdmlPackage): Layout {
+  const map = parseXml(pkg.designmap).documentElement!;
+  const hiddenLayers = new Set(
+    childrenOf(map, "Layer")
+      .filter((layer) => layer.getAttribute("Visible") === "false" || layer.getAttribute("Printable") === "false")
+      .map((layer) => layer.getAttribute("Self") ?? ""),
+  );
+  const layout: Layout = {
+    pages: [], frames: [], graphics: [], unprinted: new Map(), hiddenLayers,
+    isRightToLeft: /PageBinding="RightToLeft"/.test(pkg.preferences),
+  };
+  for (const [, story] of pkg.masters.join("").matchAll(/\bParentStory="([^"]+)"/g)) layout.unprinted.set(story!, "master");
+  const threads = new Map<string, { frame: TextFrame; next: string; isFirst: boolean }>();
+  for (const xml of pkg.spreads) readSpread(child(parseXml(xml).documentElement!, "Spread")!, layout, threads);
+  layout.frames = inThreads(threads);
+  for (const { story } of layout.frames) layout.unprinted.delete(story);
+  return layout;
+}
+
+function readSpread(spread: Element, layout: Layout, threads: Map<string, { frame: TextFrame; next: string; isFirst: boolean }>): void {
+  const own = matrixOf(spread);
+  const first = layout.pages.length;
+  const boxes = childrenOf(spread, "Page").map((page): Box => {
+    const [top = 0, left = 0, bottom = 0, right = 0] = (page.getAttribute("GeometricBounds") ?? "").split(" ").map(Number);
+    const box = boxAround([[left, top], [right, bottom]], times(matrixOf(page), own));
+    layout.pages.push({ name: page.getAttribute("Name") ?? "", width: box.x1 - box.x0, height: box.y1 - box.y0 });
+    return box;
+  });
+  const isShown = spread.getAttribute("SpreadHidden") !== "true";
+
+  /** The page that shows most of a box, and the box from its corner. */
+  const place = (box: Box): { page: number; pages: number[]; box: Box } | null => {
+    const shares = boxes.map((page) => overlap(box, page));
+    const most = Math.max(...shares);
+    // A frame without an area is a line.
+    const at = most > 0 ? shares.indexOf(most) : -1;
+    if (at < 0) return null;
+    const { x0, y0 } = boxes[at]!;
+    const covers = (page: Box): boolean => Math.min(box.x1, page.x1) - Math.max(box.x0, page.x0) > FOLD_BLEED && overlap(box, page) > 0;
+    const pages = boxes.flatMap((page, i) => (i === at || covers(page) ? [first + i] : []));
+    return { page: first + at, pages, box: { x0: box.x0 - x0, y0: box.y0 - y0, x1: box.x1 - x0, y1: box.y1 - y0 } };
+  };
+  const leave = (item: Element, why: "hidden" | "pasteboard"): void => {
+    for (const frame of [item, ...Array.from(item.getElementsByTagName("*"))]) {
+      if (FRAMES.has(frame.localName!)) layout.unprinted.set(frame.getAttribute("ParentStory") ?? "", why);
+    }
+  };
+
+  const walk = (parent: Element, matrix: Matrix, group: string | null): void => {
+    for (const item of childElements(parent)) {
+      if (!isItem(item)) continue;
+      if (!isShown || isHidden(item, layout.hiddenLayers)) {
+        leave(item, "hidden");
+        continue;
+      }
+      const inner = times(matrixOf(item), matrix);
+      const id = item.getAttribute("Self") ?? "";
+      if (item.localName === "Group") {
+        walk(item, inner, group ?? id);
+        continue;
+      }
+      const points = outline(item);
+      const placed = points.length ? place(boxAround(points, inner)) : null;
+      if (!placed) {
+        leave(item, "pasteboard");
+        continue;
+      }
+      if (FRAMES.has(item.localName!)) {
+        const frame = { story: item.getAttribute("ParentStory") ?? "", page: placed.page, box: placed.box };
+        threads.set(id, { frame, next: item.getAttribute("NextTextFrame") ?? "n", isFirst: (item.getAttribute("PreviousTextFrame") ?? "n") === "n" });
+        continue;
+      }
+      const file = placedFile(item);
+      if (file !== null) layout.graphics.push({ id, ...placed, group, file, isAnchored: false });
+      // What is pasted into a shape is shown through it.
+      walk(item, inner, group ?? id);
+    }
+  };
+  walk(spread, own, null);
+}
+
+/** The frames with each thread in its own order, at the place of its first frame. */
+function inThreads(threads: Map<string, { frame: TextFrame; next: string; isFirst: boolean }>): TextFrame[] {
+  const seen = new Set<string>();
+  const frames: TextFrame[] = [];
+  const follow = (from: string): void => {
+    for (let id = from; threads.has(id) && !seen.has(id); id = threads.get(id)!.next) {
+      seen.add(id);
+      frames.push(threads.get(id)!.frame);
+    }
+  };
+  for (const [id, { isFirst }] of threads) if (isFirst) follow(id);
+  // A thread whose start is on no page.
+  for (const id of threads.keys()) follow(id);
+  return frames;
+}

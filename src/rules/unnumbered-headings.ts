@@ -18,7 +18,8 @@ const ALONE = /^[序跋]$/u;
 const TITLE_MAX_CHARS = 30;
 const SENTENCE = /[。，；！？!?…⋯]["'」』”’）)]*$/u;
 
-const opensPart = (text: string): boolean =>
+/** Whether a line reads as the title of a preface, an afterword or the like. */
+export const opensPart = (text: string): boolean =>
   ALONE.test(text) || (OPENING.test(text) && Array.from(text).length <= TITLE_MAX_CHARS && !SENTENCE.test(text) && !CONTENTS_ENTRY.test(text));
 
 /**

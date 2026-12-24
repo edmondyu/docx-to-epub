@@ -1,0 +1,146 @@
+import JSZip from "jszip";
+import { charLedger } from "../conservation/compare.js";
+import { epubBlocks, norm, type Block } from "../conservation/blocks.js";
+import { stripTags, unescapeHtml } from "../text/html.js";
+import type { ReportItem } from "../types.js";
+import type { LeftOut } from "./types.js";
+
+// Reads the IDML by its tags alone, never through the reader the build uses,
+// so that a mistake there cannot hide itself. Layers and frames are not known here:
+// all text of the file is counted, and what the build left out must be named by it, word for word.
+
+interface NoteUse {
+  /** The letters right before the reference in its paragraph. */
+  before: string;
+  text: string;
+}
+
+interface Source {
+  blocks: string[];
+  notes: NoteUse[];
+}
+
+const TOKEN = /<\?[^>]*\?>|<!\[CDATA\[(.*?)\]\]>|<(\/?)([\w:]+)((?:\s+[\w:]+="[^"]*")*)\s*(\/?)>|([^<]+)/gs;
+const BEFORE = 8;
+
+const attribute = (attributes: string, name: string): string => unescapeXml(new RegExp(`\\b${name}="([^"]*)"`).exec(attributes)?.[1] ?? "");
+const unescapeXml = (text: string): string =>
+  unescapeHtml(text.replace(/&#(x[\da-f]+|\d+);/gi, (_, code: string) => String.fromCodePoint(/^x/i.test(code) ? parseInt(code.slice(1), 16) : Number(code))));
+const isIgnored = (name: string, attributes: string): boolean => name === "Note" || (name === "Change" && attribute(attributes, "ChangeType") === "DeletedText");
+
+async function readSource(idml: Uint8Array): Promise<Source> {
+  const zip = await JSZip.loadAsync(idml);
+  const blocks: string[] = [];
+  const bodies = new Map<string, string>();
+  const refs: { id: string; before: string }[] = [];
+  for (const [path, file] of Object.entries(zip.files)) {
+    if (!path.startsWith("Stories/") || file.dir) continue;
+    let text = "";
+    let isContent = false;
+    let ignored = 0;
+    const noteId = (attributes: string): string => attribute(attributes, "Self") || `${path}-${refs.length}`;
+    /** The notes and cells open, each with the paragraph it stands in. */
+    const open: { name: string; id: string; text: string; from: number }[] = [];
+    const end = (): void => {
+      if (norm(text)) blocks.push(text);
+      text = "";
+    };
+    let endnote: { id: string; from: number } | null = null;
+    for (const [, cdata, close, name = "", attributes = "", isEmpty, words] of (await file.async("string")).matchAll(TOKEN)) {
+      if (ignored) {
+        if (name && !isEmpty) ignored += close ? -1 : 1;
+        continue;
+      }
+      if (words !== undefined || cdata !== undefined) {
+        if (isContent) text += cdata ?? unescapeXml(words!);
+        continue;
+      }
+      if (!close && isIgnored(name, attributes)) {
+        if (!isEmpty) ignored = 1;
+        continue;
+      }
+      if (name === "Content") isContent = !close && !isEmpty;
+      else if (name === "Br") end();
+      else if (name === "TextVariableInstance" && !close) text += attribute(attributes, "ResultText");
+      else if (name === "Endnote" && !close) refs.push({ id: attribute(attributes, "Self"), before: text });
+      else if (name === "ParagraphStyleRange" && close) end();
+      else if (name === "EndnoteRange") {
+        end();
+        if (!close) endnote = { id: attribute(attributes, "SourceEndnote"), from: blocks.length };
+        else if (endnote) bodies.set(endnote.id, (bodies.get(endnote.id) ?? "") + blocks.slice(endnote.from).join(""));
+      } else if ((name === "Footnote" || name === "Table") && !isEmpty) {
+        if (!close) {
+          const id = noteId(attributes);
+          if (name === "Footnote") refs.push({ id, before: text });
+          open.push({ name, id, text, from: blocks.length });
+          text = "";
+        } else {
+          end();
+          const around = open.pop()!;
+          if (name === "Footnote") bodies.set(around.id, blocks.slice(around.from).join(""));
+          text = around.text;
+        }
+      }
+    }
+    end();
+  }
+  return { blocks, notes: refs.map(({ id, before }) => ({ before: norm(before).slice(-BEFORE), text: norm(bodies.get(id) ?? "") })) };
+}
+
+/** Each reference to a note in the EPUB with the words before it, and the note it leads to. */
+async function readNotes(epub: Uint8Array): Promise<NoteUse[]> {
+  const zip = await JSZip.loadAsync(epub);
+  const plain = (html: string): string => norm(unescapeHtml(stripTags(html.replace(/<sup><small><a epub:type="noteref".*?<\/a><\/small><\/sup>/gs, "").replace(/<rt>.*?<\/rt>/gs, ""))));
+  const bodies = new Map<string, string>();
+  const refs: { n: string; before: string }[] = [];
+  for (const [path, file] of Object.entries(zip.files)) {
+    if (!/\/chapter_\d+\.xhtml$/.test(path)) continue;
+    const html = await file.async("string");
+    for (const [, n, body] of html.matchAll(/<div class="footnote"[^>]* id="note_(\d+)">(.*?)<\/div>/gs)) bodies.set(n!, plain(body!.replace(/<a href="#back_note_[^>]*>\d+<\/a>/, "")));
+    for (const found of html.matchAll(/<sup><small><a epub:type="noteref"[^>]*href="[^"]*#note_(\d+)"/g)) {
+      const start = Math.max(...["<p", "<h1", "<h2", "<h3"].map((tag) => html.lastIndexOf(tag, found.index)));
+      refs.push({ n: found[1]!, before: plain(html.slice(start, found.index)) });
+    }
+  }
+  return refs.map(({ n, before }) => ({ before, text: bodies.get(n) ?? "" }));
+}
+
+const asBlock = (text: string): Block => ({ where: "", tag: "", text, n: norm(text) });
+const EXCERPT = 40;
+const LISTED = 20;
+
+/** Proves that the EPUB has all the text of the IDML but what is named in `leftOut`, nothing more, and each note where it belongs. */
+export async function checkIdml(idml: Uint8Array, epub: Uint8Array, leftOut: LeftOut[]): Promise<{ ledger: { deleted: number; added: number }; notes: number; report: ReportItem[] }> {
+  const [source, book, uses] = await Promise.all([readSource(idml), epubBlocks(epub), readNotes(epub)]);
+  const written = [...book.body, ...book.notes];
+  const out = leftOut.map(({ text }) => asBlock(text));
+  const ledger = charLedger(source.blocks.map(asBlock), [...written, ...out]);
+  const report: ReportItem[] = [];
+
+  const all = [...written, ...out].map(({ n }) => n).join("");
+  // A number typed at the head of a note is named on its own in `leftOut`.
+  const lost = source.blocks.filter((text) => !all.includes(norm(text)) && !all.includes(norm(text).replace(/^\p{N}+[\p{P}\p{S}]*/u, "")));
+  if (ledger.deleted || ledger.added || lost.length) {
+    report.push({
+      level: "red", code: "conservation-failed", message: "EPUB 與 INDD 的文字不一致，請檢查",
+      detail: [`刪 ${ledger.deleted} 字，增 ${ledger.added} 字`, ...lost.slice(0, LISTED).map((text) => `「${text.trim().slice(0, EXCERPT)}」`)].join("\n"),
+    });
+  }
+  const left = [...uses];
+  const wrong = source.notes.filter(({ before, text }) => {
+    // A number typed at the head of a note is left out.
+    const at = left.findIndex((use) => use.before.endsWith(before) && text.endsWith(use.text) && /^\p{N}*\p{P}*\p{S}*$/u.test(text.slice(0, text.length - use.text.length)));
+    if (at >= 0) left.splice(at, 1);
+    return at < 0;
+  });
+  // A story that is left out takes its notes along.
+  const outside = leftOut.map(({ text }) => norm(text));
+  const real = wrong.filter(({ before, text }) => !outside.some((one) => one.includes(before)) || !outside.some((one) => one.includes(text)));
+  if (real.length || left.length) {
+    report.push({
+      level: "red", code: "note-mismatch", message: `有 ${real.length + left.length} 個註號與註釋內容對不上，請檢查`,
+      detail: [...real, ...left].slice(0, LISTED).map(({ before, text }) => `「${before}」→「${text.slice(0, EXCERPT)}」`).join("\n"),
+    });
+  }
+  return { ledger, notes: uses.length, report };
+}

@@ -58,6 +58,8 @@ export interface ReportItem {
   paragraph?: number;
   chapter?: string;
   detail?: string;
+  /** The pages of the PDF it is about, counted from 1, for a book made from InDesign. */
+  pages?: number[];
 }
 
 export interface AnalyzeResult {

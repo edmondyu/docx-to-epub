@@ -1,0 +1,96 @@
+import { outlineOf } from "../build.js";
+import { PANGU, fixMeta, packageBook } from "../finish.js";
+import { mergeReport } from "../report.js";
+import type { PdfSource } from "../tables/pdf.js";
+import type { BlankLines, BookMeta, BuildInput, ImageProcessor, OutlineEntry, ReportItem, StructureLabel } from "../types.js";
+import { capturePictures } from "./capture.js";
+import { buildIdmlChapters, type IdmlOptions } from "./chapters.js";
+import { checkIdml } from "./check.js";
+import { skippedItems } from "./pictures.js";
+import type { IdmlBook } from "./read.js";
+import type { LeftOut } from "./types.js";
+
+export interface IdmlBuildInput {
+  /** What `readIdml` made of the files. */
+  book: IdmlBook;
+  pdf: PdfSource;
+  cover?: BuildInput["cover"];
+  meta: BookMeta;
+  /** AI or editor calls on paragraphs, by `IdmlBook.infos`, overriding the levels suggested. */
+  structure?: StructureLabel[];
+  options?: Omit<IdmlOptions, "pangu"> & { autolink?: boolean };
+  onPicture?: (done: number) => void;
+}
+
+export interface IdmlBuildResult {
+  epub: Uint8Array;
+  report: ReportItem[];
+  outline: OutlineEntry[];
+  blankLines: BlankLines[];
+  /** The text of the file the EPUB lacks, and why. */
+  leftOut: LeftOut[];
+  counts: { pictures: number; skipped: number; notes: number };
+}
+
+const REASONS: Record<LeftOut["reason"], string> = {
+  master: "主版頁（書眉、頁碼）",
+  hidden: "隱藏或不列印",
+  pasteboard: "版面以外",
+  "no-frame": "沒有放在任何一頁",
+  "not-in-pdf": "PDF 沒有的頁（例如書衣）",
+  "running-head": "書眉和頁碼",
+  "endnote-story": "尾註框內、註釋以外的文字",
+  contents: "印刷目次",
+  "note-number": "註釋開頭手打的號碼",
+};
+/** Those someone may want in the book after all. */
+const ASKED = new Set<LeftOut["reason"]>(["hidden", "pasteboard", "no-frame", "not-in-pdf", "endnote-story"]);
+const LINE = 60;
+
+function leftOutItems(leftOut: LeftOut[]): ReportItem[] {
+  return (Object.keys(REASONS) as LeftOut["reason"][]).flatMap((reason): ReportItem[] => {
+    const own = leftOut.filter((one) => one.reason === reason);
+    if (!own.length) return [];
+    const chars = own.reduce((sum, { text }) => sum + text.length, 0);
+    const lines = [...new Set(own.map(({ page, text }) => `${page === null ? "" : `INDD 第 ${page} 頁：`}${text.replace(/\s+/g, " ").slice(0, LINE)}`))];
+    return [{
+      level: ASKED.has(reason) ? "yellow" : "green",
+      code: `left-out-${reason}`,
+      message: `沒有放入 EPUB：${REASONS[reason]}，共 ${own.length} 段 ${chars} 字${ASKED.has(reason) ? "，請確認" : ""}`,
+      detail: lines.join("\n"),
+    }];
+  });
+}
+
+/** Builds the EPUB of a book read by `readIdml`, with its report. */
+export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProcessor): Promise<IdmlBuildResult> {
+  const { book, pdf, options = {} } = input;
+  const meta = fixMeta(input.meta);
+  const pictures = await capturePictures(book, pdf, processor, input.onPicture);
+  const built = buildIdmlChapters(book, meta.title, input.structure ?? [], pictures.images, { ...options, pangu: PANGU });
+  const { epub, report: finished } = await packageBook({
+    meta, chapters: built.chapters, images: built.images, cover: input.cover, dominantFont: built.dominantFont, autolink: options.autolink !== false, processor,
+  });
+  const check = await checkIdml(book.data, epub, built.leftOut);
+  const tables: ReportItem[] = tableItems(book);
+  const report = mergeReport(check.report, book.report, tables, built.report, pictures.report, skippedItems(book.skipped), leftOutItems(built.leftOut), finished);
+  return {
+    epub, report, outline: outlineOf(built.chapters), blankLines: built.blankLines, leftOut: built.leftOut,
+    counts: { pictures: pictures.images.size, skipped: book.skipped.length, notes: check.notes },
+  };
+}
+
+function tableItems({ paragraphs, layout, print, match }: IdmlBook): ReportItem[] {
+  const tables = new Map<number, { page: number; text: string }>();
+  for (const { table, page, inlines } of paragraphs) {
+    if (table === null || tables.has(table)) continue;
+    tables.set(table, { page, text: inlines.map((one) => (one.kind === "text" ? one.text : " ")).join("").trim() });
+  }
+  if (!tables.size) return [];
+  const own = [...tables.values()].map(({ page, text }) => ({ number: print[page + match.offset]?.number, name: layout.pages[page]!.name, text }));
+  return [{
+    level: "yellow", code: "tables-as-text", message: `有 ${own.length} 個表格，格內文字已逐行輸出，沒有表格線，請核對次序`,
+    detail: own.map(({ number, name, text }) => `${number ? `PDF 第 ${number} 頁` : `INDD 第 ${name} 頁`}：${text.slice(0, 30)}`).join("\n"),
+    pages: own.flatMap(({ number }) => number ?? []),
+  }];
+}

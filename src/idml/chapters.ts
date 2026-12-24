@@ -1,0 +1,292 @@
+import { droppedBlankLines, unusualBlankLines, type Spacing } from "../build/blank-lines.js";
+import { groupFigures } from "../build/figures.js";
+import { Footnotes } from "../build/footnotes.js";
+import { imageHtml } from "../build/images.js";
+import { classifyPages, type Page } from "../build/pages.js";
+import { chapterFile } from "../epub/chapter.js";
+import { panguSpace } from "../text/pangu.js";
+import { SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
+import type { BlankLines, Chapter, FontClass, ImageRef, PanguOptions, ReportItem, StructureLabel } from "../types.js";
+import { isNumber } from "./headings.js";
+import { inlinesHtml, type InlineContext } from "./inline.js";
+import type { BookPara, IdmlBook } from "./read.js";
+import { textOf } from "./stories.js";
+import type { Inline, LeftOut, StoryPara } from "./types.js";
+
+export interface IdmlOptions {
+  splitLevel?: 1 | 2;
+  navLevel?: 1 | 2 | 3;
+  /** The printed list of contents stays, though its page numbers mean nothing in an EPUB. */
+  keepContents?: boolean;
+  /** The paragraphs, by `BlankLines.paragraph`, whose blank lines before them become a scene break. */
+  sceneBreaks?: number[];
+  pangu?: PanguOptions;
+}
+
+type Level = 1 | 2 | 3;
+
+export interface IdmlChapters {
+  chapters: Chapter[];
+  images: ImageRef[];
+  leftOut: LeftOut[];
+  blankLines: BlankLines[];
+  dominantFont: FontClass;
+  report: ReportItem[];
+}
+
+const EXCERPT = 24;
+const EYEBROW = 2;
+const EYEBROW_CHARS = 60;
+const excerpt = (text: string): string => `「${text.replace(/\s+/g, " ").slice(0, EXCERPT)}${text.length > EXCERPT ? "⋯⋯" : ""}」`;
+const titleOf = (para: StoryPara): string => textOf(para).trim().replace(/\s*\n\s*/g, "");
+
+/** How far below a chapter's number its title may stand, with a picture or an epigraph between. */
+const NUMBER_REACH = 4;
+
+/** The number a note's text was typed with, which the EPUB sets itself. */
+const TYPED_NUMBER = /^\s*[\d０-９]{1,3}\s*[｜|.．、)）:：]\s*/;
+
+/** A drawing this common, alone on its line, parts scenes. */
+const ORNAMENT_USES = 3;
+
+export function buildIdmlChapters(book: IdmlBook, bookTitle: string, labels: StructureLabel[], images: Map<string, ImageRef>, opts: IdmlOptions): IdmlChapters {
+  return new Builder(book, bookTitle, labels, images, opts).build();
+}
+
+class Builder {
+  private readonly pages: Page[] = [];
+  private cur: Page | null = null;
+  private readonly leftOut: LeftOut[];
+  private readonly report: ReportItem[] = [];
+  private readonly levels: (Level | 0)[];
+  private readonly footnotes: Footnotes;
+  private readonly dominantFont: FontClass;
+  private readonly splitLevel: 1 | 2;
+  private readonly navLevel: Level;
+  private anchors = 0;
+  /** Where in the current chapter the last printed page to open began. */
+  private opened: { page: number; at: number } | null = null;
+  /** Lines of text with a small picture among them, which may stand for a letter. */
+  private readonly signs: { page: number; text: string; isTitle: boolean }[] = [];
+
+  constructor(
+    private readonly book: IdmlBook,
+    private readonly bookTitle: string,
+    labels: StructureLabel[],
+    private readonly images: Map<string, ImageRef>,
+    private readonly opts: IdmlOptions,
+  ) {
+    this.splitLevel = opts.splitLevel ?? 1;
+    this.navLevel = Math.max(opts.navLevel ?? 2, this.splitLevel) as Level;
+    this.leftOut = [...book.leftOut];
+    this.levels = book.infos.map(({ headingLevel }) => headingLevel);
+    for (const { index, role } of labels) if (index in this.levels) this.levels[index] = role === "body" ? 0 : (Number(role[1]) as Level);
+    this.dominantFont = dominantFont(book.paragraphs);
+    this.footnotes = new Footnotes(new Map([...book.notes].map(([id, paragraphs]) => [id, this.note(paragraphs)])));
+  }
+
+  build(): IdmlChapters {
+    const { paragraphs, contents } = this.book;
+    const ornaments = this.ornaments();
+    const isLeft = (index: number): boolean => contents.has(index) && !this.opts.keepContents;
+    const order = this.joinNumbers(paragraphs.map((_, index) => [index]).filter(([index]) => !isLeft(index!)));
+    for (const index of contents) {
+      if (isLeft(index)) this.leave("contents", paragraphs[index]!);
+    }
+    if (contents.size && !this.opts.keepContents) {
+      this.report.push({ level: "green", code: "contents-dropped", message: "已刪去印刷目次，EPUB 有自己的目錄", pages: this.printedPages([...contents].map((index) => paragraphs[index]!)) });
+    }
+
+    const spacings: Spacing[] = [];
+    let isFront = true;
+    let lastPage = -1;
+    let before: BookPara | null = null;
+    order.forEach(([index, ...joined]) => {
+      const para = paragraphs[index!]!;
+      const level = this.levels[index!]!;
+      if (para.opensPage) this.opened = { page: para.page, at: this.cur?.parts.length ?? 0 };
+      if (level && titleOf(para)) {
+        if (level <= this.splitLevel) isFront = false;
+        this.heading([para, ...joined.map((one) => paragraphs[one]!)], level);
+        before = null;
+      } else {
+        // Before the first chapter each printed page is one of its own, as a title page or a dedication.
+        if (isFront && para.page !== lastPage && (para.opensPage || para.isPlaced)) this.endPage();
+        if (before && !para.isPlaced && before.story === para.story) {
+          const { blanks } = para;
+          spacings.push({ paragraph: index!, blanks, at: excerpt(textOf(para).trim()), chapter: this.pages.length });
+          if (blanks && this.opts.sceneBreaks?.includes(index!)) this.push(`<p class="star" data-source="break">${SCENE_BREAK}</p>`);
+        }
+        this.paragraph(para, ornaments);
+        before = para;
+      }
+      lastPage = para.page;
+    });
+    this.endPage();
+
+    const blankLines = unusualBlankLines(spacings);
+    if (!this.opts.sceneBreaks) {
+      this.report.push(...droppedBlankLines(blankLines).map((item) => ({ ...item, message: `有 ${blankLines.length} 處空行可能用來分隔場景，EPUB 不會保留；如要分隔，請選擇保留` })));
+    }
+    if (this.signs.length) {
+      this.report.push({
+        level: "yellow", code: "picture-in-text", message: `有 ${this.signs.length} 行文字中間有小圖，可能代替一個字或符號，EPUB 沒有這些小圖，請核對`,
+        detail: this.signs.map(({ page, text, isTitle }) => `PDF 第 ${page} 頁${isTitle ? "標題" : ""}${excerpt(text)}`).join("\n"),
+        pages: [...new Set(this.signs.map(({ page }) => page))],
+      });
+    }
+    classifyPages(this.pages, this.bookTitle);
+    groupFigures(this.pages);
+    const chapters = this.pages.map(({ untitled: _untitled, parts, ...page }) => ({ ...page, html: parts.join("\n") }));
+    return { chapters, images: [...this.images.values()], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, report: this.report };
+  }
+
+  private printedPages(paragraphs: BookPara[]): number[] {
+    const { print, match } = this.book;
+    return [...new Set(paragraphs.map(({ page }) => print[page + match.offset]?.number ?? 0))].filter(Boolean).sort((a, b) => a - b);
+  }
+
+  private leave(reason: LeftOut["reason"], para: BookPara): void {
+    const text = textOf(para).trim();
+    if (text) this.leftOut.push({ reason, text, page: this.book.layout.pages[para.page]!.name });
+  }
+
+  /** Joins the two paragraphs of one title, as a chapter's number and its name. */
+  private joinNumbers(order: number[][]): number[][] {
+    const { paragraphs } = this.book;
+    const out: number[][] = [];
+    const taken = new Set<number>();
+    order.forEach(([index], at) => {
+      if (taken.has(index!)) return;
+      const level = this.levels[index!]!;
+      const own = [index!];
+      const next = this.book.joined.get(index!) ?? (isNumber(titleOf(paragraphs[index!]!)) ? order.slice(at + 1, at + 1 + NUMBER_REACH).find(([one]) => this.levels[one!])?.[0] : undefined);
+      if (level && next !== undefined && this.levels[next] === level && paragraphs[next]!.page - paragraphs[index!]!.page <= 1 && !isNumber(titleOf(paragraphs[next]!))) {
+        own.push(next);
+        taken.add(next);
+      }
+      out.push(own);
+    });
+    return out;
+  }
+
+  /** The drawings that part scenes: the same shape over and over, alone on its line. */
+  private ornaments(): Set<BookPara> {
+    const alone = this.book.paragraphs.filter((para) => !para.isPlaced && !textOf(para).trim() && para.inlines.some(({ kind }) => kind === "graphic") && !para.inlines.some(({ kind }) => kind === "note"));
+    return new Set(alone.length >= ORNAMENT_USES ? alone : []);
+  }
+
+  private context(isHeading = false): InlineContext {
+    return { dominantFont: this.dominantFont, pangu: this.opts.pangu, note: (id) => this.footnotes.ref(id), isHeading };
+  }
+
+  private note(paragraphs: StoryPara[]): string[] {
+    const ctx: InlineContext = { dominantFont: this.dominantFont, pangu: this.opts.pangu, note: () => "" };
+    return paragraphs.map(({ inlines }, i) => inlinesHtml(i ? inlines : this.withoutNumber(inlines), ctx).replaceAll("<br/>", " ")).filter(Boolean);
+  }
+
+  private withoutNumber(inlines: Inline[]): Inline[] {
+    const text = textOf({ inlines });
+    const typed = TYPED_NUMBER.exec(text)?.[0];
+    // All of a text such as "3." would be gone.
+    if (!typed || typed.length === text.length) return inlines;
+    this.leftOut.push({ reason: "note-number", text: typed.trim(), page: null });
+    let rest = typed.length;
+    return inlines.map((one) => {
+      if (one.kind !== "text" || !rest) return one;
+      const cut = Math.min(rest, one.text.length);
+      rest -= cut;
+      return { ...one, text: one.text.slice(cut) };
+    });
+  }
+
+  private spaced(text: string): string {
+    return this.opts.pangu ? panguSpace(text, this.opts.pangu) : text;
+  }
+
+  private heading(paragraphs: BookPara[], level: Level): void {
+    const title = this.spaced(paragraphs.map(titleOf).join("\u3000"));
+    let id = "";
+    if (level <= this.splitLevel) {
+      const eyebrow = this.eyebrow(paragraphs[0]!);
+      this.endPage();
+      this.cur = this.newPage(title, level, true);
+      this.cur.parts.push(...eyebrow);
+    } else if (level <= this.navLevel) {
+      this.anchors += 1;
+      id = ` id="nav${this.anchors}"`;
+      this.page().subnav.push({ id: id.slice(5, -1), title, level });
+    }
+    for (const para of paragraphs) this.noteSigns(para, true);
+    const align = paragraphs[0]!.align;
+    const inner = paragraphs.map(({ inlines }) => inlinesHtml(inlines, this.context(true))).join("\u3000");
+    this.push(`<h${level}${id}${align ? ` class="${align}"` : ""}>${inner}</h${level}>`);
+  }
+
+  /** Takes back the short lines set above a title on the page it opens, such as the name of a place. */
+  private eyebrow({ page }: BookPara): string[] {
+    const { cur, opened } = this;
+    if (!cur || !opened || opened.page !== page || opened.at === 0) return [];
+    const above = cur.parts.slice(opened.at);
+    if (above.length > EYEBROW || above.some((html) => html.length > EYEBROW_CHARS || /noteref|<img|<h/.test(html))) return [];
+    return cur.parts.splice(opened.at);
+  }
+
+  private noteSigns(para: BookPara, isTitle: boolean): void {
+    if (para.inlines.some((one) => one.kind === "graphic" && !this.images.has(one.id))) this.signs.push({ page: this.printedPages([para])[0] ?? 0, text: textOf(para).trim(), isTitle });
+  }
+
+  private paragraph(para: BookPara, ornaments: Set<BookPara>): void {
+    const text = textOf(para).trim();
+    if (ornaments.has(para)) {
+      this.push(`<p class="star" data-source="break">${SCENE_BREAK}</p>`);
+      return;
+    }
+    const pictures = para.inlines.flatMap((one) => (one.kind === "graphic" ? (this.images.get(one.id) ?? []) : []));
+    for (const image of pictures) this.push(imageHtml(image, [], ""));
+    if (!text && !para.inlines.some(({ kind }) => kind === "note")) {
+      if (!pictures.length && !para.isPlaced) this.noteSigns(para, false);
+      return;
+    }
+    if (!pictures.length) this.noteSigns(para, false);
+    if (isSceneBreak(text) || isOrnament(text) || SINGLE_MARK.test(text)) {
+      this.push(`<p class="star">${isSceneBreak(text) ? SCENE_BREAK : inlinesHtml(para.inlines, this.context())}</p>`);
+      return;
+    }
+    const inner = inlinesHtml(para.inlines, this.context());
+    const cls = para.isCaption ? "caption" : para.align;
+    this.push(cls ? `<p class="${cls}">${inner}</p>` : `<p>${inner}</p>`);
+  }
+
+  private push(html: string): void {
+    this.page().parts.push(html);
+  }
+
+  private page(): Page {
+    this.cur ??= this.newPage("", 1, false);
+    return this.cur;
+  }
+
+  private newPage(title: string, level: Level, nav: boolean): Page {
+    return { title, untitled: !nav, level, nav, isFrontMatter: !nav && !this.pages.some((page) => page.nav), parts: [], subnav: [], hidden: false, pageClass: "main" };
+  }
+
+  private endPage(): void {
+    if (!this.cur) return;
+    this.footnotes.flush(chapterFile(this.pages.length), this.cur.parts);
+    this.pages.push(this.cur);
+    this.cur = null;
+  }
+}
+
+/** One or two asterisks alone on a line part scenes in print, where Word's rules ask for three. */
+const SINGLE_MARK = /^[*＊✽❋●○◯•‧]{1,2}$/;
+
+/** The font most of the text is set in. */
+function dominantFont(paragraphs: StoryPara[]): FontClass {
+  const chars = new Map<FontClass, number>();
+  for (const { inlines } of paragraphs) {
+    for (const one of inlines) if (one.kind === "text") chars.set(one.marks.font, (chars.get(one.marks.font) ?? 0) + one.text.length);
+  }
+  return [...chars].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "m";
+}

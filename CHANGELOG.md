@@ -6,6 +6,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `@likecoin/docx-to-epub/idml` makes an EPUB of a mostly textual book from its InDesign file, as IDML, and its PDF.
+  `readIdml` puts the text in the order it is read and suggests titles; `buildIdml` makes the EPUB, always set horizontally.
+  Pictures that stand on their own are cut out of the PDF; all others, and tables, are listed by page.
+  The text is checked against the IDML by a second reader, and against the PDF.
+- `ReportItem.pages` gives the pages of the PDF an item is about, for these books.
+- `PdfPictures.sizes` gives the size of each image in pixels.
+
 ## [0.6.1] - 2026-12-24
 
 ### Changed

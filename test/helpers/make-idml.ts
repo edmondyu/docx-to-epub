@@ -1,0 +1,92 @@
+import JSZip from "jszip";
+import type { PdfSource } from "../../src/tables/pdf.js";
+
+/** Pages are this large, in points. */
+export const PAGE = { width: 400, height: 600 };
+
+export interface ItemSpec {
+  /** On the spread of its page, from the page's top left. */
+  page: number;
+  box: [x0: number, y0: number, x1: number, y1: number];
+  story?: string;
+  file?: string;
+  id?: string;
+  next?: string;
+  previous?: string;
+  layer?: string;
+}
+
+export interface BookSpec {
+  pages: number;
+  stories: Record<string, string>;
+  items: ItemSpec[];
+  masterStories?: string[];
+  styles?: string;
+  layers?: { id: string; isVisible: boolean }[];
+}
+
+/** One paragraph, its runs as raw XML or plain text. */
+export const para = (text: string, { style = "body", size = 10, attributes = "" }: { style?: string; size?: number; attributes?: string } = {}): string =>
+  `<ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/${style}"><CharacterStyleRange PointSize="${size}" ${attributes}>` +
+  (text.startsWith("<") ? text : `<Content>${text}</Content>`) + `</CharacterStyleRange><CharacterStyleRange><Br/></CharacterStyleRange></ParagraphStyleRange>`;
+
+export const run = (text: string, attributes = ""): string => `</CharacterStyleRange><CharacterStyleRange PointSize="10" ${attributes}><Content>${text}</Content>`;
+
+export const note = (text: string): string => `<Footnote><ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/body"><CharacterStyleRange><Content>${text}</Content></CharacterStyleRange></ParagraphStyleRange></Footnote>`;
+
+const path = ([x0, y0, x1, y1]: ItemSpec["box"]): string =>
+  `<Properties><PathGeometry><GeometryPathType><PathPointArray>${[[x0, y0], [x0, y1], [x1, y1], [x1, y0]].map(([x, y]) => `<PathPointType Anchor="${x} ${y}"/>`).join("")}</PathPointArray></GeometryPathType></PathGeometry></Properties>`;
+
+export async function makeIdml({ pages, stories, items, masterStories = [], styles = "", layers = [] }: BookSpec): Promise<Uint8Array> {
+  const zip = new JSZip();
+  const spread = (page: number): string => {
+    const own = items.map((item, i) => ({ ...item, id: item.id ?? `i${i}` })).filter((item) => item.page === page);
+    return `<Spread Self="s${page}" ItemTransform="1 0 0 1 0 ${page * 1000}"><Page Self="p${page}" Name="${page + 1}" GeometricBounds="0 0 ${PAGE.height} ${PAGE.width}" ItemTransform="1 0 0 1 0 0"/>${own
+      .map(({ id, box, story, file, next = "n", previous = "n", layer = "l1" }) =>
+        story !== undefined
+          ? `<TextFrame Self="${id}" ParentStory="${story}" NextTextFrame="${next}" PreviousTextFrame="${previous}" ItemLayer="${layer}">${path(box)}</TextFrame>`
+          : `<Rectangle Self="${id}" ItemLayer="${layer}">${path(box)}<Image><Link LinkResourceURI="file:/x/${file}"/></Image></Rectangle>`,
+      )
+      .join("")}</Spread>`;
+  };
+  const numbers = Array.from({ length: pages }, (_, i) => i);
+  zip.file(
+    "designmap.xml",
+    `<Document>${layers.map(({ id, isVisible }) => `<Layer Self="${id}" Visible="${isVisible}"/>`).join("")}<MasterSpread src="MasterSpreads/m.xml"/>${numbers.map((i) => `<Spread src="Spreads/${i}.xml"/>`).join("")}</Document>`,
+  );
+  zip.file("Resources/Styles.xml", `<Styles><ParagraphStyle Self="ParagraphStyle/body" Name="body" PointSize="10"/>${styles}</Styles>`);
+  zip.file("Resources/Preferences.xml", "<Preferences/>");
+  zip.file("MasterSpreads/m.xml", `<MasterSpreads><MasterSpread>${masterStories.map((id) => `<TextFrame ParentStory="${id}"/>`).join("")}</MasterSpread></MasterSpreads>`);
+  for (const i of numbers) zip.file(`Spreads/${i}.xml`, `<Spreads>${spread(i)}</Spreads>`);
+  for (const [id, xml] of Object.entries(stories)) zip.file(`Stories/Story_${id}.xml`, `<Story><Story Self="${id}">${xml}</Story></Story>`);
+  return zip.generateAsync({ type: "uint8array" });
+}
+
+/** A PDF as pdf.js reads it: the lines of each page with where they stand from its top left. */
+export function fakePdf(pages: [x: number, y: number, text: string][][], { images = {}, isSpread = false, bleed = 0 }: { images?: Record<number, { box: number[]; size: number[] }[]>; isSpread?: boolean; bleed?: number } = {}): PdfSource {
+  const width = PAGE.width * (isSpread ? 2 : 1) + bleed * 2;
+  const height = PAGE.height + bleed * 2;
+  return {
+    numPages: pages.length,
+    page: (number) =>
+      Promise.resolve({
+        view: [0, 0, width, height],
+        rotate: 0,
+        items: pages[number - 1]!.map(([x, y, str]) => ({ str, transform: [10, 0, 0, 10, x + bleed, height - bleed - y], width: str.length * 10, height: 10 })),
+      }) as ReturnType<PdfSource["page"]>,
+    pictures: (number) =>
+      Promise.resolve({
+        images: (images[number] ?? []).map(({ box: [x0, y0, x1, y1] }) => [x0! + bleed, height - bleed - y1!, x1! + bleed, height - bleed - y0!]),
+        sizes: (images[number] ?? []).map(({ size }) => size),
+        drawings: [],
+      }),
+    render: (number, scale) => {
+      const raster = { width: Math.ceil(width * scale), height: Math.ceil(height * scale), data: new Uint8ClampedArray(Math.ceil(width * scale) * Math.ceil(height * scale) * 4).fill(255) };
+      for (const { box } of images[number] ?? []) {
+        const [x0, y0, x1, y1] = box.map((value) => Math.round((value + bleed) * scale)) as [number, number, number, number];
+        for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) raster.data.set([200, (x * 7) % 200, (y * 5) % 200, 255], (y * raster.width + x) * 4);
+      }
+      return Promise.resolve(raster);
+    },
+  };
+}
