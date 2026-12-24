@@ -13,6 +13,7 @@ export interface ContentsLine {
 
 const ENTRIES_MIN = 3;
 const PAGES_BETWEEN_MAX = 200;
+const SENTENCE_END = /[。！？!?…⋯.]["'」』”’）)]*$/u;
 /** Lines such as a part's name may stand among the entries. */
 const STRAYS_MAX = 2;
 const LINE_MAX_WIDTH = 60;
@@ -40,12 +41,14 @@ export function findContentsPages(lines: ContentsLine[]): ContentsPage[] {
     if (lines[start]!.isOther || !isContentsTitle(lines[start]!.text)) continue;
     const seen = new Set<string>();
     let end = start;
-    let strays = 0;
+    let strays: number[] = [];
+    const within: number[] = [];
+    let isCut = false;
     let lastPage = 0;
     for (let at = start + 1; at < lines.length; at += 1) {
       const { text, isHeading, isOther } = lines[at]!;
       if (!text && !isOther) continue;
-      if (isHeading || isOther) break;
+      if (isHeading || isOther || (seen.size && isContentsTitle(text))) break;
       const isEntry = CONTENTS_ENTRY.test(text);
       // Prose may end in a number too, but not after a tab or dots.
       if (!isEntry && widthOf(text) > LINE_MAX_WIDTH) break;
@@ -59,14 +62,24 @@ export function findContentsPages(lines: ContentsLine[]): ContentsPage[] {
       const key = keyOf(glued && hasPage ? text.replace(/\d+$/, "") : text);
       if (hasPage || repeatsTitle(key)) {
         seen.add(key);
-        strays = 0;
+        within.push(...strays);
+        strays = [];
         end = at;
-      } else if ((strays += 1) > STRAYS_MAX) break;
+        continue;
+      }
+      isCut = SENTENCE_END.test(text) && /[\p{L}\p{N}]/u.test(text);
+      if (isCut || strays.push(at) > STRAYS_MAX) break;
     }
     if (seen.size < ENTRIES_MIN) continue;
     const paragraphs = Array.from({ length: end - start + 1 }, (_, i) => start + i).filter((at) => lines[at]!.text);
     const ahead = lines.slice(end + 1).filter(({ text }) => text).slice(0, LINES_AHEAD);
-    pages.push({ paragraphs, lines: paragraphs.map((at) => lines[at]!.text), isPartial: ahead.some(({ text }) => CONTENTS_ENTRY.test(text)), isTitleOnly: false });
+    pages.push({
+      paragraphs,
+      lines: paragraphs.map((at) => lines[at]!.text),
+      strays: within.filter((at) => /[\p{L}\p{N}]/u.test(lines[at]!.text)),
+      isPartial: ahead.some(({ text, isHeading }) => CONTENTS_ENTRY.test(text) || (isCut && !isHeading && repeatsTitle(keyOf(text)))),
+      isTitleOnly: false,
+    });
     from = end + 1;
   }
   return pages;
@@ -96,7 +109,14 @@ export function contentsItems(found: ContentsPage[], isDropped: boolean | undefi
     paragraph: paragraphs.at(-1)!,
     detail: `最後認到的一行：${own.at(-1)!.replace(/\s+/g, " ")}`,
   }));
+  const strays: ReportItem[] = pages.filter((page) => page.strays.length).map((page) => ({
+    level: "yellow",
+    code: "contents-page-strays",
+    message: isDropped ? "目錄中間有些行沒有頁碼，也不重複章名，已隨目錄刪去，請核對是否屬於目錄" : "目錄中間有些行沒有頁碼，也不重複章名，選擇刪去時會一併刪去，請核對是否屬於目錄",
+    paragraph: page.strays[0]!,
+    detail: page.strays.map((at) => page.lines[page.paragraphs.indexOf(at)]!.replace(/\s+/g, " ")).join("\n"),
+  }));
   return isDropped
-    ? [{ level: "green", code: "contents-page-dropped", message: `已按選擇刪去原稿內的目錄（${lines.length} 行），由電子書目錄代替`, detail }, ...partial]
-    : [{ level: "yellow", code: "contents-page-kept", message: "原稿內有目錄頁，頁碼在電子書不適用；電子書另有目錄，可選擇刪去", paragraph: pages[0]!.paragraphs[0]!, detail }, ...partial, ...left];
+    ? [{ level: "green", code: "contents-page-dropped", message: `已按選擇刪去原稿內的目錄（${lines.length} 行），由電子書目錄代替`, detail }, ...strays, ...partial]
+    : [{ level: "yellow", code: "contents-page-kept", message: "原稿內有目錄頁，頁碼在電子書不適用；電子書另有目錄，可選擇刪去", paragraph: pages[0]!.paragraphs[0]!, detail }, ...strays, ...partial, ...left];
 }

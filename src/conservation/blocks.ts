@@ -28,6 +28,11 @@ export interface Blocks {
   notes: Block[];
 }
 
+export interface SourceBlocks extends Blocks {
+  /** The words of the paragraphs that hold more than text, by their `ParaInfo.index`, those without any words too. */
+  objects: Map<number, string>;
+}
+
 // ---------------------------------------------------------------- normalise
 
 // Whitespace as Python's \s reads it, which JS's \s lacks \x1c-\x1f and \x85 of,
@@ -134,16 +139,21 @@ const outermostParagraphs = (root: Element): Element[] =>
  * Unlike the Python, which reads document.xml alone, footnotes count,
  * in the order of their first reference, as the EPUB lists them.
  */
-export async function docxBlocks(docx: Uint8Array): Promise<Blocks> {
+export async function docxBlocks(docx: Uint8Array): Promise<SourceBlocks> {
   const pkg = await openDocx(docx, { media: false });
   const { body, noteRoot } = prepareParts(pkg, new StyleResolver(pkg.styles));
 
   const indexOf = new Map(bodyParagraphs(body).map((p, i) => [p, i]));
   const blocks: Block[] = [];
+  const objects = new Map<number, string>();
   const refs: string[] = [];
   const para = (p: Element, tag: string): void => {
-    const b = block("", tag, paragraphText(p, refs));
-    if (b) blocks.push({ ...b, paragraph: indexOf.get(p), holdsMore: holdsMore(p) });
+    const text = paragraphText(p, refs);
+    const paragraph = indexOf.get(p);
+    const hasMore = holdsMore(p);
+    if (hasMore && paragraph !== undefined) objects.set(paragraph, text);
+    const b = block("", tag, text);
+    if (b) blocks.push({ ...b, paragraph, holdsMore: hasMore });
   };
   const walk = (element: Element): void => {
     for (const child of childElements(element)) {
@@ -168,7 +178,7 @@ export async function docxBlocks(docx: Uint8Array): Promise<Blocks> {
       if (b) notes.push(b);
     }
   }
-  return { body: blocks, notes };
+  return { body: blocks, notes, objects };
 }
 
 // ---------------------------------------------------------------- EPUB side

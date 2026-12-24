@@ -55,6 +55,29 @@ describe("findContentsPages", () => {
     expect(found(...list, heading("渡口"), TEXT)).toEqual([list]);
   });
 
+  it("ends before a sentence, and at another list", () => {
+    const list = ["目錄", "渡口\t3", "燈塔\t12", "歸舟\t20"];
+    for (const said of ["那年的雨特別大。", "他說：「走吧！」", "誰在敲門？", "雨還在下⋯⋯", "It rained all night."]) {
+      const pages = findContentsPages([...list, said, "夜航\t31", TEXT].map((text) => line(text)));
+      expect(pages.map(({ lines, isPartial }) => ({ lines, isPartial }))).toEqual([{ lines: list, isPartial: true }]);
+      const untabbed = ["目錄", "第一章 渡口", "第二章 燈塔", "後記"];
+      expect(findContentsPages([...untabbed, said, "第二章 燈塔"].map((text) => line(text)).concat(BOOK.map((one) => (typeof one === "string" ? line(one) : one))))).toMatchObject([{ lines: untabbed, isPartial: true }]);
+    }
+    expect(found(...list, "獻給母親", ...list, TEXT)).toEqual([list, list]);
+    expect(found("｛目錄｝", ...list, TEXT)).toEqual([["｛目錄｝", ...list]]);
+    const asks = ["目錄", "誰在敲門？\t3", "走吧！", "燈塔\t12", "No. 5 St.\t20"];
+    expect(found(...asks, TEXT, heading("走吧！"), TEXT)).toEqual([asks]);
+  });
+
+  it("asks about the lines within it that may be none of it", () => {
+    const pages = findContentsPages(["目錄", "渡口\t3", "獻給母親", "-----", "燈塔\t12", "歸舟\t20", "獻給父親", TEXT].map((text) => line(text)));
+    expect(pages[0]!.strays).toEqual([2]);
+    for (const isDropped of [true, undefined]) {
+      expect(contentsItems(pages, isDropped).find(({ code }) => code === "contents-page-strays")).toMatchObject({ level: "yellow", paragraph: 2, detail: "獻給母親" });
+    }
+    expect(contentsItems(pages, false)).toEqual([]);
+  });
+
   it("leaves a line 目錄 with no list, too short a list, and a list without that line", () => {
     expect(found("目錄", TEXT, TEXT, ...BOOK)).toEqual([]);
     expect(found("目錄", "第一章　渡口", "後記", TEXT, ...BOOK)).toEqual([]);
@@ -76,7 +99,7 @@ describe("build with a contents page", () => {
 
   it("keeps it and asks, until told", async () => {
     const asked = await run(book({ runs: "目錄" }));
-    expect(asked.contentsPages).toEqual([{ paragraphs: [0, 1, 2, 3], lines: ["目錄", "渡口\t3", "燈塔\t12", "後記\t20"], isPartial: false, isTitleOnly: false }]);
+    expect(asked.contentsPages).toEqual([{ paragraphs: [0, 1, 2, 3], lines: ["目錄", "渡口\t3", "燈塔\t12", "後記\t20"], strays: [], isPartial: false, isTitleOnly: false }]);
     expect(asked.report.find(({ code }) => code === "contents-page-kept")).toMatchObject({ level: "yellow", detail: "目錄\n渡口 3\n燈塔 12\n後記 20" });
     expect((await run(book({ runs: "目錄" }), false)).codes).not.toContain("contents-page-kept");
   });

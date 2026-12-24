@@ -193,7 +193,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   const leftTitles = elements.flatMap((p, i) => (isLeftTitle(p) && !builder.isHeading(p, labels.get(i)) ? [i] : []));
   const contentsPages = [
     ...typedContents,
-    ...leftTitles.map((i) => ({ paragraphs: [i], lines: [paragraphText(elements[i]!).trim()], isPartial: false, isTitleOnly: true })),
+    ...leftTitles.map((i) => ({ paragraphs: [i], lines: [paragraphText(elements[i]!).trim()], strays: [], isPartial: false, isTitleOnly: true })),
   ].sort((a, b) => a.paragraphs[0]! - b.paragraphs[0]!);
   const dropped = new Set(opts.dropContentsPages ? contentsPages.flatMap(({ paragraphs }) => paragraphs) : []);
   const opening = elements.findIndex((p) => paragraphText(p).trim());
@@ -274,8 +274,10 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   groupFigures(pages);
   const pageBreaks = [...pages.flatMap((page) => placePageBreaks(page, opts.pageBreaks ?? "keep", ADDED_BREAK)), ...builder.innerBreaks]
     .sort((a, b) => a.paragraph - b.paragraph);
-  // Where only sections have titles, what the breaks part is no front matter but the chapters.
-  review.push(...(hasSections ? [] : frontPageItems(pages)), ...pageBreakItems(pageBreaks, opts.pageBreaks));
+  // Where only sections have titles, the front matter ends where the first of them starts a page.
+  const firstSection = hasSections ? pages.findIndex(({ parts }) => parts.some((part) => /^<h2\b/.test(part))) : pages.length;
+  const isOpening = /^<h2\b/.test(pages[firstSection]?.parts[0] ?? "");
+  review.push(...frontPageItems(pages.slice(0, isOpening ? firstSection : firstSection + 1)), ...pageBreakItems(pageBreaks, opts.pageBreaks));
 
   for (const page of pages) {
     for (const { tag, text } of underlinedHeadings(page.parts.join("\n"))) {
