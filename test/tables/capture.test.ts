@@ -318,7 +318,8 @@ describe("captureTables", () => {
   it("says when the text would come out small, and gives no picture where it is too small", async () => {
     const at = (size: number) => capture(docOf(ROWS), [pageOf(ROWS, { size })]);
     expect((await at(7)).tables[0]).toMatchObject({ problem: null, pictures: [{ width: 1600 }] });
-    expect((await at(5)).tables[0]).toMatchObject({ problem: "too-small", pictures: [] });
+    expect((await at(5)).tables[0]).toMatchObject({ problem: null, isSmall: true, pictures: [{ width: 1676 }] });
+    expect((await at(3)).tables[0]).toMatchObject({ problem: "too-small", pictures: [] });
   });
 });
 

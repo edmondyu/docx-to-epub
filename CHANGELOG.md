@@ -6,6 +6,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- `contents-page-strays` also lists lines that repeat no heading and have only a number at the end, unless most of the list is typed so, and `contents-page-dropped` lists every line that went.
+- A wide table whose text comes out small on a phone is cut all the same, down to 4 CSS pixels (`table-text-small`); it was refused below 6.
+  Its picture is as wide as its text needs to be read when enlarged.
+- The manuscript's own footnotes may stand between the parts of a table that goes over pages, whatever their size and length.
+
+### Fixed
+
+- A row more than the manuscript has, right before or after a table without lines, is no longer missed where its text stands somewhere in the manuscript or begins as a number does.
+- `pdfPictures` sees a shape whose only slanted edge is the one that closes it.
+
 ## [0.6.0] - 2026-12-24
 
 ### Added
@@ -14,8 +26,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `build` gives it as `tabName`, and `tab-name-kept` is reported until you choose.
 - `planMerge` lists the tab names above each file's text in `tabNames`, and `keepTabNames` on a file keeps them.
 - `content-dropped` (red), and the finding `object-deleted`, where a line left out as chosen holds a picture, an object, an equation or a note.
-- `contents-page-strays` lists the lines within a typed list of contents that may be none of it, also given as `strays`:
-  those that repeat no heading and have no page number, or only a number at the end, unless most of the list is typed so.
+- `contents-page-strays` lists the lines within a typed list of contents that may be none of it, also given as `strays`.
 - `captureTables` cuts the tables out of a PDF saved from the same manuscript, and `build` takes them as `tables` and sets each in its place as a picture,
   its alt text saying all of the table; `table-not-captured`, `tables-pictured`, `table-text-small`, `table-pictures-fewer`, `table-cell-split`, `table-notes` and `pdf-text-differs` report on them.
 - `pdfPictures` gives the pictures on a page from its pdf.js operator list, for `captureTables` to tell whether a table has all of its own.
@@ -25,7 +36,6 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - `typed-notes-converted` also lists the chapters whose notes were left as typed.
-- `contents-page-dropped` names every line of the list, not the first twenty.
 - When merging, 分頁 1 and the like go only where they are headings; in the body text they stay.
 
 ### Fixed
