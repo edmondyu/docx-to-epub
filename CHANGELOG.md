@@ -6,6 +6,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-24
+
 ### Changed
 
 - `contents-page-strays` also lists lines that repeat no heading and have only a number at the end, unless most of the list is typed so, and `contents-page-dropped` lists every line that went.
