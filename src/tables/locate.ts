@@ -161,6 +161,19 @@ function rowReach(lines: { chars: PdfChar[] }[]): number {
   return ROW_GAP * Math.max(gaps.length ? size : size * ROW_GAP_ALONE, ...gaps);
 }
 
+/** What is left of a note after a line of it, for each way to read the numbers Word gives its items; none where it has other text. */
+function restsOf(note: string, line: string): string[] {
+  for (let i = 0; i < line.length; i += 1) {
+    if (note[i] === NUMBER) {
+      const label = LABEL.exec(line.slice(i))?.[0];
+      const rest = note.slice(i + 1);
+      return [...(label ? restsOf(rest, line.slice(i + label.length)) : []), ...restsOf(rest, line.slice(i))];
+    }
+    if (note[i] !== line[i]) return [];
+  }
+  return [note.slice(line.length)];
+}
+
 /** The lines that are the manuscript's own footnotes, by where they start: each from its mark to its end, over as many lines as it takes. */
 function noteLines(pdf: PdfRead, lines: { chars: PdfChar[]; from: number }[], notes: string[]): Set<number> {
   const found = new Set<number>();
@@ -175,12 +188,12 @@ function noteLines(pdf: PdfRead, lines: { chars: PdfChar[]; from: number }[], no
     const own = chars.map(({ c }) => pdf.unit(c)).join("");
     const lengths = Array.from({ length: Math.min(NOTE_MARK_MAX, chars.length - 1) }, (_, n) => n + 1).filter((length) => chars.slice(0, length).every(({ c }) => NOTE_MARK.test(c)));
     const texts = [...(isMarked ? [own] : []), ...lengths.map((length) => own.slice(length))];
-    const next = rests.filter((rest) => rest.startsWith(own)).map((rest) => rest.slice(own.length));
+    const next = rests.flatMap((rest) => restsOf(rest, own));
     if (next.length) {
       read.push(from);
       rests = next;
     } else {
-      rests = texts.flatMap((text) => notes.filter((one) => one.startsWith(text)).map((one) => one.slice(text.length)));
+      rests = texts.flatMap((text) => notes.flatMap((note) => restsOf(note, text)));
       read = rests.length ? [...(isMarked ? [lines[i - 1]!.from] : []), from] : [];
     }
     if (rests.includes("")) read.forEach((one) => found.add(one));
@@ -583,7 +596,7 @@ function differencesOf(pdf: PdfRead, notes: string[], cells: Cell[], headerRows:
 
 /** Finds each table in the PDF by its cells' text, in order, and by how they stand on the page. */
 export function locateTables(pdf: PdfRead, { tables, body, notes: rawNotes }: WordTables): Location[] {
-  const notes = rawNotes.map((raw) => withoutMarks(unitsIn(pdf, raw))).filter(Boolean);
+  const notes = rawNotes.map((raw) => unitsIn(pdf, raw).replaceAll(NOTE, "")).filter(withoutMarks);
   const read = tables.map((table) => {
     const cells = table.cells.map((cell) => ({ cell, text: unitsIn(pdf, cell.raw) })).filter(({ text }) => text);
     return { table, cells, key: cells.map(({ cell: { row, col, rows, cols }, text }) => [row, col, rows, cols, text].join("\t")).join("\n"), ...(cells.length ? hitsOf(pdf, notes, cells, table.headerRows) : { hits: [], misplaced: null }) };
