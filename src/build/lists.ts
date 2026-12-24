@@ -33,6 +33,7 @@ const opening = (kind: ListKind, n: number): string => {
 export class ListBuilder {
   /** The open lists, outermost first, each with the Word level and list it was opened for. */
   private readonly open: (ListItemInfo & { n: number })[] = [];
+  // Word counts lists of one w:abstractNum on from each other unless a w:startOverride restarts one.
   /** The last number given at each level of each definition or list that counts apart, and when, as Word counts. */
   private readonly counters = new Map<string, { n: number; at: number }>();
   private items = 0;

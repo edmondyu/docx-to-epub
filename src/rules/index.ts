@@ -3,6 +3,7 @@ import novel from "../../rules/examples/novel-unstyled-chapters.json";
 import styledNovel from "../../rules/examples/styled-novel-short-lines.json";
 import contentsPage from "../../rules/examples/typed-contents-page.json";
 import prompt from "../../rules/structure.md?raw";
+import { CHAPTER_WORDING } from "./chapter-numbers.js";
 import { STRUCTURE_ROLES, type ParaInfo, type StructureLabel } from "../types.js";
 
 export type { ParaInfo, StructureLabel } from "../types.js";
@@ -104,7 +105,6 @@ export const STRUCTURE_PROMPT: string = [
 ].join("\n\n");
 
 const SENTENCE_END = /[。！？!?…⋯，；]["'」』”’）)]*$/;
-const CHAPTER_WORDING = /^第\s*[0-9０-９〇零一二三四五六七八九十百千兩]+\s*[章回節卷部篇話幕集]/;
 
 /** The size most of the text is set in, null when no size is known. */
 function bodySize(paragraphs: ParaInfo[]): number | null {

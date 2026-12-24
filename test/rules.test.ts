@@ -72,6 +72,10 @@ describe("dropSentenceHeadings", () => {
     expect(kept([body, ...texts.map((text, i) => para(i + 1, { text }))])).toEqual([]);
   });
 
+  it.each(["第廿一章 誰在敲門？", "第卅回 走吧！", "第两节 誰？", "第三话 走吧！"])("keeps every wording of a chapter number: %s", (text) => {
+    expect(kept([body, para(1, { text })])).toEqual([1]);
+  });
+
   it("keeps what is set apart, worded as a chapter, or no sentence", () => {
     expect(
       kept([

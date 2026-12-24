@@ -22,7 +22,9 @@ function gapAt(spacings: Spacing[], share: number): number {
 export function droppedBlankLines(spacings: Spacing[]): ReportItem[] {
   const chapters = new Map<number, Spacing[]>();
   for (const spacing of spacings) {
-    chapters.set(spacing.chapter, [...(chapters.get(spacing.chapter) ?? []), spacing]);
+    const own = chapters.get(spacing.chapter);
+    if (own) own.push(spacing);
+    else chapters.set(spacing.chapter, [spacing]);
   }
   const usualInBook = gapAt(spacings, 1 - HABIT_SHARE);
   // The gap between most paragraphs of a chapter is how it is set, not a break in the story.

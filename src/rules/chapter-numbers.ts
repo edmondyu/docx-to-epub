@@ -36,7 +36,11 @@ const DIGITS: Record<string, number> = {
 const UNITS: Record<string, number> = { 十: 10, 百: 100, 千: 1000 };
 const SHORT_TENS: Record<string, string> = { 廿: "二十", 卅: "三十" };
 
-const HEADING = /^第\s*([0-9０-９〇零一二兩两三四五六七八九十廿卅百千]+)\s*([章回節节卷部篇話话幕集])(.*)$/su;
+const NUMERALS = "[0-9０-９〇零一二兩两三四五六七八九十廿卅百千]+";
+const COUNTERS = "[章回節节卷部篇話话幕集]";
+/** How a numbered heading opens, its number and counter captured. */
+export const CHAPTER_WORDING = new RegExp(`^第\\s*(${NUMERALS})\\s*(${COUNTERS})`, "u");
+const HEADING = new RegExp(`${CHAPTER_WORDING.source}(.*)$`, "su");
 const TITLE_MAX_CHARS = 40;
 /** No book counts this far, and a number past it would make its gap endless. */
 const NUMBER_MAX = 9999;
@@ -80,7 +84,7 @@ export function chapterNumber(text: string): ChapterNumber | null {
 const SEPARATORS = "\\s─—–―－\\-~～：:｜|·・•／/";
 const PREFIXED = new RegExp(
   `^([^。！？!?，；]{0,30}?(?:[${SEPARATORS}]|[《〈【\\[（(「『]))` +
-    `(第\\s*[0-9０-９〇零一二兩两三四五六七八九十廿卅百千]+\\s*[章回節节卷部篇話话幕集])(?=$|[${SEPARATORS}》〉】\\]）)」』])(.*)$`,
+    `(第\\s*${NUMERALS}\\s*${COUNTERS})(?=$|[${SEPARATORS}》〉】\\]）)」』])(.*)$`,
   "su",
 );
 const PREFIXED_MAX_CHARS = 60;
@@ -187,7 +191,9 @@ export function reviewChapterNumbers(paragraphs: ParaInfo[], headings: HeadingLe
     const candidates = new Map<number, number[]>();
     numbers.forEach((number, at) => {
       if (number?.unit !== unit || isHeading.has(paragraphs[at]!.index) || isListed(at)) return;
-      candidates.set(number.n, [...(candidates.get(number.n) ?? []), at]);
+      const same = candidates.get(number.n);
+      if (same) same.push(at);
+      else candidates.set(number.n, [at]);
     });
     const styles = new Set(run.map(({ position }) => looks(paragraphs[position]!)));
     /** The best unlabelled paragraph numbered `n` between two positions, both excluded. */
