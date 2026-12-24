@@ -10,6 +10,7 @@ const TITLE_MAX_CHARS = 40;
 const TAB_NAME = /^(?:分頁|标签页|Tab)\s*\d+$/i;
 const FRONT = /^(?:(?:[代自總总譯译原]|推薦|推荐|作者|編者|编者|新版|再版|初版)?序|前言|導[言讀論]|导[言读论]|引[言子]|緒論|绪论|楔子)/;
 const BACK = /^(?:後記|后记|跋|結[語論]|结[语论]|尾聲|尾声|附錄|附录|參考|参考|鳴謝|鸣谢|致謝|致谢)/;
+const OUTLINE_NAME = /^(?:(?:全書|全书)?(?:大綱|大纲|綱要|纲要)|目錄|目录|目次)$/;
 /** An outline has at least this many lines, more than half of them other files' titles. */
 const OUTLINE_MIN_LINES = 3;
 const OUTLINE_LINE_MAX = 60;
@@ -150,7 +151,7 @@ export async function planMerge(files: MergeFile[]): Promise<MergePlan> {
       name: entry.name,
       title: entry.title,
       titleFrom: entry.from,
-      isOutline: isOutline(entry.lines, others),
+      isOutline: OUTLINE_NAME.test(entry.title) || OUTLINE_NAME.test(nameTitle(entry.name)) || isOutline(entry.lines, others),
       isUnplaced: entry.place === 2,
     };
   });

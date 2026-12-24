@@ -75,6 +75,8 @@ describe("planMerge", () => {
       await file("1.2.docx", ["山中來信", "想起渡口的燈，也想起一條路。", "又一段。", "再一段。"]),
     ]);
     expect(parts.map((part) => part.isOutline)).toEqual([true, false, false]);
+    const named = await planMerge([await file("0 大綱.docx", ["內容", "一", "二"]), await file("1.docx", ["目錄", "甲"]), await file("2.docx", ["大綱之外", "正文"])]);
+    expect(named.parts.map((part) => part.isOutline)).toEqual([true, true, false]);
   });
 });
 
