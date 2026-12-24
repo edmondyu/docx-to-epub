@@ -44,7 +44,9 @@ export interface ParaSpec {
 export interface StyleSpec {
   id: string;
   name: string;
-  type?: "paragraph" | "character";
+  type?: "paragraph" | "character" | "table";
+  /** The w:val of each border a table style sets, by side. */
+  borders?: Record<string, string>;
   basedOn?: string;
   vanish?: boolean;
   outlineLvl?: number;
@@ -248,6 +250,9 @@ function stylesXml(spec: DocSpec): string {
         (s.basedOn !== undefined ? val("basedOn", s.basedOn) : "") +
         (pPr && `<w:pPr>${pPr}</w:pPr>`) +
         (rPr && `<w:rPr>${rPr}</w:rPr>`) +
+        (s.borders
+          ? `<w:tblPr><w:tblBorders>${Object.entries(s.borders).map(([side, border]) => val(side, border)).join("")}</w:tblBorders></w:tblPr>`
+          : "") +
         "</w:style>"
       );
     })

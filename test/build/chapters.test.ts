@@ -843,6 +843,41 @@ describe("buildChapters frames", () => {
     expect(html).toMatch(/<div class="box"><h2[^>]*>小題<\/h2><p>甲<\/p><\/div>/);
   });
 
+  it("keeps a lone note reference and a kicker line in their frame", async () => {
+    const noted = { runs: "", footnotes: [{ afterRun: -1, text: "註文" }] };
+    expect(flat(await chapters({ paragraphs: [h1, ...body, { frame: [noted, { runs: "甲" }] }] }))).toMatch(
+      /<div class="box"><p>.*noteref.*<p>甲<\/p><\/div>/,
+    );
+    const { chapters: list } = await chapters({
+      paragraphs: [h1, ...body, { frame: [{ runs: "[kicker]" }, { runs: "甲" }] }, { runs: "第二章", style: "Heading1" }],
+    });
+    expect(list[0]!.html).toMatch(/<div class="box">\s*<p[^>]*>甲<\/p>\s*<\/div>/);
+  });
+
+  it("keeps a shaded paragraph before a frame in a box of its own", async () => {
+    const html = flat(await chapters({ paragraphs: [h1, ...body, { runs: "灰底", shading: "grey" }, { frame: [{ runs: "甲" }] }] }));
+    expect(html).toContain('<div class="box"><p>灰底</p></div><div class="box"><p>甲</p></div>');
+  });
+
+  it("reads a frame's fill from its table and its borders side by side from the table styles", async () => {
+    const table = (tblPr: string): ParaSpec => ({
+      raw: `<w:tbl><w:tblPr>${tblPr}</w:tblPr><w:tr><w:tc><w:p><w:r><w:t>甲</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`,
+    }) as unknown as ParaSpec;
+    const filled = await chapters({ paragraphs: [h1, ...body, table('<w:shd w:val="clear" w:fill="CFE2F3"/>')] });
+    expect(flat(filled)).toContain('<div class="bluesummary"><p>甲</p></div>');
+    const styled = async (id: string) =>
+      flat(await chapters({
+        styles: [
+          { id: "Grid", name: "Grid", type: "table", borders: { top: "single", bottom: "single" } },
+          { id: "Open", name: "Open", type: "table", basedOn: "Grid", borders: { top: "nil" } },
+          { id: "Bare", name: "Bare", type: "table", basedOn: "Open", borders: { bottom: "nil" } },
+        ],
+        paragraphs: [h1, ...body, table(`<w:tblStyle w:val="${id}"/>`)],
+      }));
+    expect(await styled("Open")).toContain('<div class="box"><p>甲</p></div>');
+    expect(await styled("Bare")).not.toContain("box");
+  });
+
   it("makes no box of a frame that draws nothing or holds a chapter", async () => {
     const plain = await chapters({ paragraphs: [h1, ...body, { frame: [{ runs: "甲" }], borders: "nil" }] });
     expect(flat(plain)).toMatch(/<p>甲<\/p>$/);

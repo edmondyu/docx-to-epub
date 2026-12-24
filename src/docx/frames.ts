@@ -29,13 +29,12 @@ function onlyCell(table: Element): Element | null {
 /** Whether any side of the cell is drawn, by the cell, the table or its style in that order. */
 function isDrawn(table: Element, cell: Element, styles: StyleResolver): boolean {
   const tblPr = wChild(table, "tblPr");
-  const layers = [
-    wChild(wChild(cell, "tcPr"), "tcBorders"),
-    wChild(tblPr, "tblBorders"),
-    styles.tableBorders(wAttr(wChild(tblPr, "tblStyle"), "val") ?? ""),
-  ];
+  const layers = [wChild(wChild(cell, "tcPr"), "tcBorders"), wChild(tblPr, "tblBorders")];
+  const styleId = wAttr(wChild(tblPr, "tblStyle"), "val") ?? "";
   return [["top"], ["bottom"], ["left", "start"], ["right", "end"]].some((names) => {
-    const side = layers.flatMap((layer) => names.map((name) => wChild(layer, name))).find(Boolean) ?? null;
+    const side =
+      layers.flatMap((layer) => names.map((name) => wChild(layer, name))).find(Boolean) ??
+      styles.tableBorder(styleId, names);
     return !["nil", "none"].includes(wAttr(side, "val") ?? "nil");
   });
 }
@@ -49,7 +48,8 @@ export function unwrapFrames(body: Element, styles: StyleResolver): void {
   const found = Array.from(body.getElementsByTagNameNS(W, "tbl")).flatMap((table, i) => {
     const cell = ancestor(table, "p") ? null : onlyCell(table);
     if (!cell) return [];
-    const shade = wAttr(wChild(wChild(cell, "tcPr"), "shd"), "fill") ?? "";
+    const shd = wChild(wChild(cell, "tcPr"), "shd") ?? wChild(wChild(table, "tblPr"), "shd");
+    const shade = wAttr(shd, "fill") ?? "";
     const fill = /^(?!f{6}$)[0-9a-f]{6}$/i.test(shade) ? shade : "";
     return [{ table, cell, mark: fill || isDrawn(table, cell, styles) ? `${i}:${fill}` : null }];
   });

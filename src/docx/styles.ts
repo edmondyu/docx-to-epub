@@ -110,9 +110,12 @@ export class StyleResolver {
     );
   }
 
-  /** The borders a table style draws, its own or those of the style it is based on. */
-  tableBorders(styleId: string): Element | null {
-    return this.inherited(this.styles.get(styleId), (style) => style.tblBorders);
+  /** One border of a table style, by the first of its names set there or in the styles it is based on. */
+  tableBorder(styleId: string, names: string[]): Element | null {
+    return this.inherited(
+      this.styles.get(styleId),
+      (style) => names.map((name) => wChild(style.tblBorders, name)).find(Boolean) ?? null,
+    );
   }
 
   /** Whether w:pageBreakBefore, the paragraph's own or its style's, is on. */

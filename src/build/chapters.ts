@@ -209,6 +209,9 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   };
 }
 
+const hasNoteReference = (p: Element): boolean =>
+  [...contentElements(p)].some((element) => isW(element, "footnoteReference"));
+
 /** A phone shows about this many characters on a line of a box, and a box of more lines than this fills half a page. */
 const BOX_LINE_CHARS = 18;
 const SHORT_BOX_LINES = 11;
@@ -326,7 +329,8 @@ class ChapterBuilder {
       if (newPage && !images.length) return;
     }
 
-    this.enterFrame(text || found.length ? frame : null, frame, longFrames);
+    const isEmpty = !text && !found.length && !hasNoteReference(p);
+    this.enterFrame(isEmpty ? null : frame, frame, longFrames);
 
     const startsChapter = kind === 1 || (kind === 2 && this.opts.splitLevel >= 2);
     if (!images.length && !startsChapter) this.flushPending();
@@ -420,6 +424,7 @@ class ChapterBuilder {
     if (!html) return;
     if (this.kickNext) {
       this.addPending(html, mark);
+      if (this.frame !== null) this.flushPending();
       this.kickNext = false;
     } else this.ensurePage().parts.push(html);
   }
@@ -456,7 +461,7 @@ class ChapterBuilder {
     const kind = this.headingKind(styleId, label);
     if (kind !== null && text) return kind === 1 || (kind === 2 && this.opts.splitLevel === 2) ? "chapter" : "other";
     if (paragraphImages(p, this.pkg).length || hasPageBreak(p) || this.ctx.styles.pageBreakBefore(p)) return "other";
-    if (!text) return [...contentElements(p)].some((element) => isW(element, "footnoteReference")) ? "other" : "blank";
+    if (!text) return hasNoteReference(p) ? "other" : "blank";
     // A break the author typed needs no blank line.
     if (parseMarker(text).marker || !/[\p{L}\p{N}]/u.test(text)) return "other";
     return "body";
@@ -581,6 +586,8 @@ class ChapterBuilder {
     if (this.frame !== null && this.frame !== frame?.id) this.closeBlock();
     // A block the author marked goes on through a frame.
     if (!holding || this.wrapper.current !== null && (this.frame !== null || this.wrapper.openedByMarker)) return;
+    // A shaded box right before the frame is one of its own.
+    this.closeBlock();
     this.flushPending();
     this.push(this.wrapper.open(`${boxOf(holding.fill)}${longFrames.has(holding.id) ? " long-box" : ""}`));
     this.frame = holding.id;
