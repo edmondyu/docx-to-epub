@@ -235,7 +235,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     ["possible-caption", "緊接圖片的短段可能是圖說；如是，請在 Word 套用「圖說」樣式", builder.possibleCaptions],
     ["caption-in-picture-paragraph", "與圖片同段的文字已當作圖說；如是正文，請在 Word 另起一段", builder.takenCaptions],
     ["picture-among-text", "圖片與文字同段，請核對圖片的位置；圖片最好在 Word 獨立成段", builder.unsurePictures],
-    ["possible-scene-break", "單獨成段的數字或破折號，可能是小節編號或場景分隔，已照原樣輸出，請確認", builder.possibleBreaks],
+    ["possible-scene-break", "單獨成段的數字、破折號或底線，可能是小節編號、場景分隔或填寫的空位，已照原樣輸出，請確認", builder.possibleBreaks],
     ["small-picture-moved", "句中的小圖已移到段落之後，句子可能缺字，請在 Word 改用文字或符號", builder.movedSigns],
   ];
   for (const [code, message, found] of listed) {
@@ -374,11 +374,11 @@ class ChapterBuilder {
   readonly takenCaptions: { paragraph: number; text: string }[] = [];
   /** Other text sharing a picture's paragraph, where Word may show the picture elsewhere. */
   readonly unsurePictures: { paragraph: number; text: string }[] = [];
-  /** Sentences that a small picture was moved out of. */
   /** How many pictures are output without an alt text. */
   missingAlts = 0;
+  /** Sentences that a small picture was moved out of. */
   readonly movedSigns: { paragraph: number; text: string }[] = [];
-  /** Lines of only a number or a 破折號. */
+  /** Lines of only a number, a 破折號 or an underline. */
   readonly possibleBreaks: { paragraph: number; text: string }[] = [];
   /** Whether blank lines before the next paragraph become a scene break. */
   breakNext = false;
@@ -511,7 +511,7 @@ class ChapterBuilder {
         this.push(`<p class="star">${isOrnament(text) ? runsHtml(p, this.ctx) : SCENE_BREAK}</p>`);
         return;
       }
-      if (/^(?:[\d０-９]{1,3}|[〇一二三四五六七八九十百]{1,4}|[—―─]{1,4})$/.test(text)) this.possibleBreaks.push({ paragraph: index, text });
+      if (/^(?:[\d０-９]{1,3}|[〇一二三四五六七八九十百]{1,4}|[—―─]{1,4}|[_＿\s]{3,})$/.test(text)) this.possibleBreaks.push({ paragraph: index, text });
     }
     const mark = this.footnotes.mark;
     const caption = !marker && hasCaptionStyle(p, this.ctx.styles);

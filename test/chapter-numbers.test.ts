@@ -184,6 +184,21 @@ describe("findUnnumberedHeadings", () => {
     expect(found(texts, 0, 2, 4, 12)).toEqual([6, 8, 10, 14]);
   });
 
+  it("puts a part within a chapter one level lower", () => {
+    const levels = (texts: string[], ...headings: number[]) =>
+      findUnnumberedHeadings(manuscript(texts), h(...headings)).map(({ index, level }) => [index, level]);
+    const texts = ["前言", TEXT, "第一章", TEXT, "後記", TEXT, "番外", TEXT, "第二章", TEXT, "楔子", TEXT, "結語", TEXT];
+    expect(levels(texts, 2, 8)).toEqual([[0, 1], [4, 2], [6, 1], [10, 2], [12, 1]]);
+    // The second volume counts from one again.
+    const volumes = ["第一章", TEXT, "第二章", TEXT, "後記", TEXT, "前言", TEXT, "第一章", TEXT, "第二章", TEXT, "後記", TEXT];
+    expect(levels(volumes, 0, 2, 8, 10)).toEqual([[4, 1], [6, 1], [12, 1]]);
+  });
+
+  it("leaves entries of a list of contents, and 外傳 about another work", () => {
+    expect(found(["後記\t123", TEXT, "後記", TEXT, "第一章", TEXT, "第二章", TEXT, "後記", TEXT], 4, 6, 8)).toEqual([]);
+    expect(found(["第一章", TEXT, "第二章", TEXT, "外傳《渡口》：雨夜", TEXT, "外傳：雨夜", TEXT], 0, 2)).toEqual([6]);
+  });
+
   it("leaves names, sentences and longer words", () => {
     const texts = ["第一章", TEXT, "跋涉", TEXT, "序曲", TEXT, "後記得帶傘", TEXT, "前言：他說不下去了。", TEXT, "某某｜後記", TEXT, "第二章", TEXT];
     expect(found(texts, 0, 12)).toEqual([]);

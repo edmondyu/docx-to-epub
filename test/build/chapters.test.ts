@@ -1203,18 +1203,18 @@ describe("buildChapters scene breaks", () => {
     expect(flat(await built([T("甲文。"), T(line), T("乙文。")]))).toBe(`<h1>第一章</h1><p>甲文。</p>${STAR}<p>乙文。</p>`);
   });
 
-  it.each(["❖", "◆◆◆", "※　※　※"])("centres the ornament %s as it is", async (line) => {
+  it.each(["❖", "◆◆◆", "※　※　※", "✽"])("centres the ornament %s as it is", async (line) => {
     expect(flat(await built([T("甲文。"), T(line)]))).toContain(`<p class="star">${line}</p>`);
   });
 
-  it.each(["…………", "……", "⋯⋯", "「……」", "——", "*", "**", "3"])("leaves %s in the text", async (line) => {
+  it.each(["…………", "……", "⋯⋯", "「……」", "——", "*", "**", "3", "______"])("leaves %s in the text", async (line) => {
     expect(flat(await built([T("甲文。"), T(line)]))).toContain(`<p>${line}</p>`);
   });
 
   it("asks about a number or a dash on its own line, not about a silence", async () => {
-    const { review } = await built([T("一"), T("甲文。"), T("……"), T("１２"), T("乙文。"), T("——"), T("3年")]);
+    const { review } = await built([T("一"), T("甲文。"), T("……"), T("１２"), T("乙文。"), T("——"), T("______"), T("3年")]);
     expect(review.filter((item) => item.code === "possible-scene-break")).toEqual([
-      expect.objectContaining({ level: "yellow", paragraph: 1, detail: "一\n１２\n——" }),
+      expect.objectContaining({ level: "yellow", paragraph: 1, detail: "一\n１２\n——\n______" }),
     ]);
   });
 

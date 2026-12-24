@@ -11,11 +11,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Text after a picture in the same paragraph is set as its caption, up to 100 characters (`caption-in-picture-paragraph`).
 - `picture-among-text`, for pictures that share a paragraph with other text and may stand elsewhere in Word,
   and `small-picture-moved`, for a small one taken out of a sentence.
-
 - `options.sceneBreaks` turns blank lines into scene breaks, chosen from `blankLines` in the result of `build`.
 - `options.stripTitleMarks`, `markedTitles` and `titles-in-marks`, for books whose chapter titles all stand in 《》 or 〈〉.
-- `./rules`: `findUnnumberedHeadings`, which finds 番外, 後記 and the like that are not headings.
-- `possible-scene-break`, for a line of only a number or a 破折號.
+- `./rules`: `findUnnumberedHeadings`, which finds 番外, 後記 and the like that are not headings, one level lower where they read as part of a chapter.
+- `possible-scene-break`, for a line of only a number, a 破折號 or an underline.
 
 ### Changed
 
