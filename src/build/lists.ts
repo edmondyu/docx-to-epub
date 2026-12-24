@@ -44,7 +44,7 @@ export class ListBuilder {
   }
 
   /** The number Word shows for the item, which counts on across other paragraphs and lists. */
-  private count({ def, level, numId }: ListItemInfo): { n: number; isFirst: boolean } {
+  count({ def, level, numId }: ListItemInfo): { n: number; isFirst: boolean } {
     const own = `num ${numId}`;
     const shared = def && !def.isOwn ? `abstract ${def.abstractId}` : own;
     const list = `${own}:${level}`;

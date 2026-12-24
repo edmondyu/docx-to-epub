@@ -8,6 +8,10 @@ export interface FootnoteCollector {
   ref(noteId: string): string;
 }
 
+/** A note's paragraphs as XHTML. A reference inside a note is not followed. */
+export const noteParagraphs = (paragraphs: Element[], ctx: RunContext): string[] =>
+  paragraphs.map((p) => runsHtml(p, { ...ctx, footnotes: { ref: () => "" } }).replaceAll("<br/>", " ").trim()).filter(Boolean);
+
 const SEPARATORS = new Set(["separator", "continuationSeparator"]);
 
 /**
@@ -16,17 +20,11 @@ const SEPARATORS = new Set(["separator", "continuationSeparator"]);
  */
 export function loadFootnotes(root: Element | null, ctx: RunContext): Map<string, string[]> {
   const notes = new Map<string, string[]>();
-  // A reference inside a note is not followed.
-  const noteCtx: RunContext = { ...ctx, footnotes: { ref: () => "" } };
   for (const note of root ? childElements(root) : []) {
     if (!isW(note, "footnote")) continue;
     const id = wAttr(note, "id");
     if (SEPARATORS.has(wAttr(note, "type") ?? "") || id === null || Number(id) < 0) continue;
-    const paras = childElements(note)
-      .filter((p) => isW(p, "p"))
-      .map((p) => runsHtml(p, noteCtx).replaceAll("<br/>", " ").trim())
-      .filter(Boolean);
-    notes.set(id, paras);
+    notes.set(id, noteParagraphs(childElements(note).filter((p) => isW(p, "p")), ctx));
   }
   return notes;
 }
@@ -60,6 +58,11 @@ export class Footnotes implements FootnoteCollector {
   private readonly homes = new Map<number, string>();
 
   constructor(private readonly notes: Map<string, string[]>) {}
+
+  /** Adds a note that is not Word's own, by an id of the caller's. */
+  add(id: string, paras: string[]): void {
+    this.notes.set(id, paras);
+  }
 
   get count(): number {
     return this.numbers.size;

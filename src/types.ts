@@ -169,6 +169,8 @@ export interface ContentsPage {
   /** The `ParaInfo.index` of its lines, its title first. */
   paragraphs: number[];
   lines: string[];
+  /** Whether it is only the line above a table of contents Word made, which is gone already. */
+  isTitleOnly: boolean;
 }
 
 /** Blank lines between two body paragraphs that may be a scene break. */
@@ -180,11 +182,70 @@ export interface BlankLines {
   at: string;
 }
 
+/** What becomes of the page breaks within chapters: a new page, a line of asterisks, or nothing. */
+export type PageBreakMode = "keep" | "star" | "drop";
+
+/** A page break within a chapter. */
+export interface PageBreak {
+  /** The `ParaInfo.index` of the paragraph it is in or next to. */
+  paragraph: number;
+  /** The chapter's title, "" when it has none. */
+  chapter: string;
+  /** The start of what follows it. */
+  text: string;
+  /** False within a paragraph or a box, which it would cut in two; the text then reads on. */
+  isPlaced: boolean;
+}
+
+/** One note an author typed. */
+export interface TypedNote {
+  n: number;
+  /** Its number and what follows it, as typed; empty when Word numbers it. */
+  prefix: string;
+  /** The `ParaInfo.index` of its lines. */
+  paragraphs: number[];
+  /** Its lines, the prefix included. */
+  lines: string[];
+}
+
+/** Where the text refers to a typed note. */
+export interface TypedMark {
+  n: number;
+  /** The `ParaInfo.index` of its paragraph, and where it stands in that text. */
+  paragraph: number;
+  at: number;
+  /** The mark as typed, brackets included. */
+  mark: string;
+  /** The words on either side, for the author to know the place by. */
+  before: string;
+  after: string;
+}
+
+/** The notes an author typed at the end of a chapter instead of using Word's footnotes. */
+export interface TypedNotes {
+  /** The `ParaInfo.index` of the line that heads them, by which `options.typedNotes` chooses them. */
+  paragraph: number;
+  /** The chapter's title, "" when it has none. */
+  chapter: string;
+  /** The line that heads them, such as 註釋. */
+  title: string;
+  notes: TypedNote[];
+  marks: TypedMark[];
+  /** The whole text of each paragraph with a mark, by its index. */
+  texts: Record<number, string>;
+  /** Whether the marks are superscript or in brackets, which numbers of other kinds rarely are. */
+  isSure: boolean;
+  /** Why they cannot be made footnotes, in words for the author; none when each note has its one mark, in order. */
+  problems: string[];
+}
+
 /** A short line right after a picture, which may be its caption. */
 export interface PossibleCaption {
   /** Its `ParaInfo.index`. */
   paragraph: number;
   text: string;
+  /** Whether it is set as a caption unless `options.notCaptions` has it, as it shares the picture's paragraph. */
+  isTaken: boolean;
 }
 
 export interface ChaptersResult {
@@ -195,6 +256,8 @@ export interface ChaptersResult {
   blankLines: BlankLines[];
   possibleCaptions: PossibleCaption[];
   contentsPages: ContentsPage[];
+  pageBreaks: PageBreak[];
+  typedNotes: TypedNotes[];
   /** The chapter titles in 《》 or 〈〉, when most are. */
   markedTitles: string[];
   /** The body font, which houseAppendix sets when it is not 明體. */
@@ -290,6 +353,8 @@ export interface ConservationOptions {
   strippedTitles?: string[];
   /** The `BuildResult.contentsPages` of a book built with `dropContentsPages`, which the EPUB lacks. */
   droppedPages?: ContentsPage[];
+  /** Those of the `BuildResult.typedNotes` that `options.typedNotes` made footnotes. */
+  movedNotes?: TypedNotes[];
 }
 
 export interface BuildOptions {
@@ -308,10 +373,19 @@ export interface BuildOptions {
   sceneBreaks?: number[];
   /** The lines, by `PossibleCaption.paragraph`, set as captions of the pictures before them; when not given none are, and the report says so. */
   captions?: number[];
+  /** Those `possibleCaptions` with `isTaken`, by `paragraph`, that are plain text after all. */
+  notCaptions?: number[];
   /** Takes the 《》 or 〈〉 off chapter titles that stand in them; when not given they stay, and the report says so. */
   stripTitleMarks?: boolean;
   /** Leaves out the manuscript's own list of contents; when not given it stays, and the report says so. */
   dropContentsPages?: boolean;
+  /**
+   * The typed notes, by `TypedNotes.paragraph`, made footnotes; those with `problems` never are.
+   * When not given none are, and the report says so.
+   */
+  typedNotes?: number[];
+  /** The page breaks within chapters; kept when not given, and the report lists them. */
+  pageBreaks?: PageBreakMode;
   /** Bare URLs in the body made links, on when not given. */
   autolink?: boolean;
 }
@@ -345,6 +419,10 @@ export interface BuildResult {
   possibleCaptions: PossibleCaption[];
   /** The lists of contents `options.dropContentsPages` is about, listed whether left out or not. */
   contentsPages: ContentsPage[];
+  /** The page breaks within chapters, whatever `options.pageBreaks` makes of them. */
+  pageBreaks: PageBreak[];
+  /** The typed notes `options.typedNotes` chooses from, listed whether chosen or not. */
+  typedNotes: TypedNotes[];
   /** The chapter titles `options.stripTitleMarks` is about, empty unless most stand in 《》 or 〈〉. */
   markedTitles: string[];
 }

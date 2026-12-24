@@ -20,7 +20,7 @@ interface Inline {
 }
 
 /** The text and reference elements of a paragraph, in document order. */
-function* inlineContent(root: Element): Generator<Inline> {
+export function* inlineContent(root: Element): Generator<Inline> {
   // One frame per open element: the next child to visit, and the properties of the run around it.
   const frames: { next: Element["firstChild"]; rPr: Element | null }[] = [{ next: root.firstChild, rPr: null }];
   while (frames.length) {

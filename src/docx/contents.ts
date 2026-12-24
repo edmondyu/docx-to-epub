@@ -1,6 +1,7 @@
 import type { Element } from "@xmldom/xmldom";
-import type { StyleResolver } from "./styles.js";
-import { W, ancestor, contentElements, isPageBreak, isW, leafText, wAttr, wChild } from "./xml.js";
+import { hasBreak, sectionEnds } from "./breaks.js";
+import { styleHeadingKind, type StyleResolver } from "./styles.js";
+import { W, ancestor, contentElements, isPageBreak, isW, leafText, paraStyleId, wAttr, wChild } from "./xml.js";
 
 /** The line above a list of contents, spaces and marks aside. */
 export const isContentsTitle = (text: string): boolean =>
@@ -59,6 +60,34 @@ const isNeeded = (p: Element, styles: StyleResolver, isFileStart: (p: Element) =
   styles.pageBreakBefore(p) ||
   [...contentElements(p)].some((element) => isPageBreak(element) || ["drawing", "pict", "object", "footnoteReference"].some((name) => isW(element, name)));
 
+/** What a line would take with it if it went: a picture, an object, a formula or a note. */
+const CARRIED = ["drawing", "pict", "object", "oMath", "footnoteReference", "endnoteReference"];
+
+const LEFT_TITLE_MAX_CHARS = 20;
+/** Marks the paragraph, so that a second reading of the same document still knows it. */
+const LEFT_TITLE = "data-contents-title";
+
+/** Whether a line stood over a table of contents Word made, alone with it on its page, but does not say so. */
+export const isLeftTitle = (p: Element): boolean => p.hasAttribute(LEFT_TITLE);
+
+/** Marks such a line; the first line of the book is its title. */
+function markLeftTitle(all: Element[], at: number, body: Element, styles: StyleResolver): void {
+  const p = all[at]!;
+  const text = textOf(p).trim();
+  if (Array.from(text).length > LEFT_TITLE_MAX_CHARS || /[，。！？；,;!?]$/.test(text) || styleHeadingKind(styles, paraStyleId(p)) !== null || ancestor(p, "tbl")) return;
+  if ([...contentElements(p)].some(({ localName }) => CARRIED.includes(localName ?? ""))) return;
+  let before = at - 1;
+  while (before >= 0 && !textOf(all[before]!).trim()) before -= 1;
+  if (before < 0) return;
+  const ends = sectionEnds(body);
+  const isShown = (element: Element): boolean => ["drawing", "pict", "object"].some((name) => isW(element, name));
+  const opensPage =
+    styles.pageBreakBefore(p) ||
+    hasBreak(p, "before", isShown) ||
+    all.slice(before, at).some((one, i) => ends.has(one) || (i ? [...contentElements(one)].some(isPageBreak) || styles.pageBreakBefore(one) : hasBreak(one, "after", isShown)));
+  if (opensPage) p.setAttribute(LEFT_TITLE, "1");
+}
+
 /**
  * Takes out the tables of contents Word made, by the marks Word gives them, and returns their lines.
  * The EPUB has one of its own, without page numbers. Run it before unwrapSdt, which drops the content controls.
@@ -77,6 +106,7 @@ export function stripContents(body: Element, styles: StyleResolver, isFileStart:
         paragraphs.add(above);
         for (const element of contentElements(above)) if (leafText(element) !== null && ancestor(element, "r")) leaves.add(element);
       }
+      else if (above && !paragraphs.has(above)) markLeftTitle(all, all.indexOf(above), body, styles);
       above = p;
     } else if (textOf(p).trim()) above = p;
   }

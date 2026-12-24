@@ -4,18 +4,23 @@ import { parseArgs } from "node:util";
 import { sniffCoverType } from "./build/assets.js";
 import { build } from "./node.js";
 import { hasRed } from "./report.js";
-import type { BookMeta, BuildInput, BuildOptions, ReportItem, StructureLabel } from "./types.js";
+import type { BookMeta, BuildInput, BuildOptions, PageBreakMode, ReportItem, StructureLabel } from "./types.js";
 
 const USAGE = `Usage: docx-to-epub <docx> <out.epub> --title <title> --author <author>
   [--publisher <name>] [--isbn <isbn>] [--date <yyyy-mm-dd>] [--lang <lang>]
   [--description <text>] [--tags <a,b,c>] [--cover <jpg|png>]
   [--split-level 1|2] [--nav-level 1-4] [--structure labels.json] [--alt-captions]
   [--strip-title-marks] [--drop-contents-pages] [--scene-breaks <index,index>]
-  [--captions <index,index>] [--report report.json]
+  [--captions <index,index>] [--not-captions <index,index>] [--page-breaks keep|star|drop] [--typed-notes <index,index>] [--report report.json]
 
 Writes the EPUB even when the report has a red item, then exits 2.`;
 
 class UsageError extends Error {}
+
+function pageBreakMode(value: string | undefined): PageBreakMode | undefined {
+  if (value === undefined || value === "keep" || value === "star" || value === "drop") return value;
+  throw new UsageError("--page-breaks must be one of keep, star, drop");
+}
 
 const SPLIT_LEVELS = [1, 2] as const;
 const NAV_LEVELS = [1, 2, 3, 4] as const;
@@ -76,6 +81,9 @@ async function parse(argv: string[]): Promise<{ input: BuildInput; out: string; 
       "drop-contents-pages": { type: "boolean" },
       "scene-breaks": { type: "string" },
       captions: { type: "string" },
+      "not-captions": { type: "string" },
+      "page-breaks": { type: "string" },
+      "typed-notes": { type: "string" },
       report: { type: "string" },
     },
   });
@@ -102,6 +110,9 @@ async function parse(argv: string[]): Promise<{ input: BuildInput; out: string; 
     dropContentsPages: values["drop-contents-pages"],
     sceneBreaks: indexes(values["scene-breaks"], "--scene-breaks"),
     captions: indexes(values.captions, "--captions"),
+    notCaptions: indexes(values["not-captions"], "--not-captions"),
+    pageBreaks: pageBreakMode(values["page-breaks"]),
+    typedNotes: indexes(values["typed-notes"], "--typed-notes"),
   };
   const coverData = values.cover === undefined ? undefined : new Uint8Array(await readFile(values.cover));
   const structure = values.structure === undefined
@@ -147,7 +158,9 @@ async function main(): Promise<number> {
     if (missing.length) process.stderr.write(`${flag}: nothing to choose at ${missing.join(", ")}, passed over\n`);
   };
   unknown("--scene-breaks", input.options?.sceneBreaks, result.blankLines);
-  unknown("--captions", input.options?.captions, result.possibleCaptions);
+  unknown("--captions", input.options?.captions, result.possibleCaptions.filter(({ isTaken }) => !isTaken));
+  unknown("--not-captions", input.options?.notCaptions, result.possibleCaptions.filter(({ isTaken }) => isTaken));
+  unknown("--typed-notes", input.options?.typedNotes, result.typedNotes.filter(({ problems }) => !problems.length));
 
   const { deleted, added } = conservation.ledger;
   const lines = [

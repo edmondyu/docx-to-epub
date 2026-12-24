@@ -1,8 +1,9 @@
 import type { Element } from "@xmldom/xmldom";
 import { bodyParagraphs, prepareParts, startsFile } from "../docx/body.js";
-import { hasBreak, picturesBeforeBreak, sectionEnds, type BreakPlace } from "../docx/breaks.js";
+import { hasBreak, hasInnerBreak, picturesBeforeBreak, sectionEnds, type BreakPlace } from "../docx/breaks.js";
+import { isLeftTitle } from "../docx/contents.js";
 import { frameOf, type Frame } from "../docx/frames.js";
-import { listFormats, type ListLevel } from "../docx/numbering.js";
+import { levelKey, listFormats, type ListLevel } from "../docx/numbering.js";
 import { StyleResolver, styleHeadingKind, type HeadingKind } from "../docx/styles.js";
 import { A, VML, W, ancestor, contentElements, isLineBreak, isNs, isPageBreak, isW, paraStyleId, wAttr } from "../docx/xml.js";
 import { chapterFile } from "../epub/chapter.js";
@@ -10,6 +11,9 @@ import { panguSpace } from "../text/pangu.js";
 import { numberedLineBreaks } from "../text/numbered-lines.js";
 import { SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
 import { contentsItems, findContentsPages } from "./contents-page.js";
+import { frontPageItems, isPageBreakMark, pageBreakAt, pageBreakItems, placePageBreaks, trimPageBreaks } from "./page-breaks.js";
+import { dropStart, isPlain, letters, placeReferences } from "./note-text.js";
+import { findTypedNotes, typedNotesItems } from "./typed-notes.js";
 import { markedTitles, stripTitleMarks, withoutTitleMarks } from "../text/title-marks.js";
 import { escapeHtml } from "../text/html.js";
 import type {
@@ -20,14 +24,17 @@ import type {
   PanguOptions,
   ReportItem,
   RunContext,
+  PageBreak,
+  PageBreakMode,
   StructureLabel,
+  TypedNotes,
   PossibleCaption,
 } from "../types.js";
 import { BlockWrapper, boxOf, paraAlign, paragraphHtml, shadingBox } from "./blocks.js";
 import { captionAlts, hasCaptionStyle, writtenAlt } from "./alt-captions.js";
 import { droppedBlankLines, unusualBlankLines, type Spacing } from "./blank-lines.js";
 import { isAltCaption, altCaptionHtml, groupFigures, isPicture, isTitleAbove, maybeCaption } from "./figures.js";
-import { Footnotes, loadFootnotes, type NoteUse } from "./footnotes.js";
+import { Footnotes, noteParagraphs, loadFootnotes, type NoteUse } from "./footnotes.js";
 import { ImageStore, imageHtml, paragraphImages, pictureRelId, type ParagraphImage } from "./images.js";
 import { collectLinks, pictureLinks } from "./links.js";
 import { ListBuilder, paraListInfo, type ListItemInfo } from "./lists.js";
@@ -55,6 +62,11 @@ export interface ChaptersOptions {
   stripTitleMarks?: boolean;
   /** Whether the manuscript's own list of contents is left out. */
   dropContentsPages?: boolean;
+  pageBreaks?: PageBreakMode;
+  /** The captions taken from picture paragraphs that are plain text after all. */
+  notCaptions?: number[];
+  /** The typed notes made footnotes; reported when not given. */
+  typedNotes?: number[];
 }
 
 /** A scene break in place of blank lines, marked so the conservation check knows it is not from the text. */
@@ -163,8 +175,9 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   const sceneBreaks = new Set(opts.sceneBreaks);
   let chapter = 0;
   let blanks: number | null = null;
+  builder.endsSection = sectionEnds(body);
   const flows = elements.map((p, index) => (inTable[index] ? "other" : builder.flowOf(p, labels.get(index))));
-  const contentsPages = findContentsPages(
+  const typedContents = findContentsPages(
     elements.map((p, i) => {
       const text = paragraphText(p).trim();
       return {
@@ -174,13 +187,28 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
       };
     }),
   );
+  const leftTitles = elements.flatMap((p, i) => (isLeftTitle(p) && !builder.isHeading(p, labels.get(i)) ? [i] : []));
+  const contentsPages = [
+    ...typedContents,
+    ...leftTitles.map((i) => ({ paragraphs: [i], lines: [paragraphText(elements[i]!).trim()], isPartial: false, isTitleOnly: true })),
+  ].sort((a, b) => a.paragraphs[0]! - b.paragraphs[0]!);
   const dropped = new Set(opts.dropContentsPages ? contentsPages.flatMap(({ paragraphs }) => paragraphs) : []);
   review.push(...contentsItems(contentsPages, opts.dropContentsPages));
   for (const index of dropped) flows[index] = "other";
+  builder.leftTitles = new Set(leftTitles);
   builder.isBeforeChapters = flows.includes("chapter");
+  const typedNotes = builder.typedNotes(elements, inTable, flows, labels, dropped);
+  const moved = typedNotes.filter(({ paragraph, problems }) => !problems.length && opts.typedNotes?.includes(paragraph));
+  for (const one of moved) {
+    const ids = builder.makeFootnotes(one, elements);
+    for (const index of ids) {
+      dropped.add(index);
+      flows[index] = "other";
+    }
+  }
+  review.push(...typedNotesItems(typedNotes, opts.typedNotes));
   const marked = markedTitles(elements.flatMap((p, i) => (flows[i] === "chapter" ? [titleText(paragraphText(p).trim())] : [])));
   builder.stripsMarks = opts.stripTitleMarks === true && marked.length > 0;
-  builder.endsSection = sectionEnds(body);
   // A frame that holds a chapter's title lays the page out, so it is no box.
   const layouts = new Set(elements.flatMap((p, i) => (flows[i] === "chapter" ? [frameOf(p)?.id] : [])));
   const frames = elements.map(frameOf).map((frame) => (frame && !layouts.has(frame.id) ? frame : null));
@@ -195,7 +223,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     if (flow === "chapter") chapter += 1;
     // Tables are not supported in this version: analyze reports them red.
     if (inTable[index]) builder.closeLists();
-    else if (dropped.has(index)) builder.leaveOut();
+    else if (dropped.has(index)) builder.leaveOut(p, index);
     else {
       builder.breakNext = flow === "body" && !!blanks && sceneBreaks.has(index);
       builder.paragraph(p, index, labels.get(index), frames[index]!, long);
@@ -234,6 +262,9 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   if (!builder.explicitHide) hideDividerHeadings(pages);
   classifyPages(pages, opts.bookTitle);
   groupFigures(pages);
+  const pageBreaks = [...pages.flatMap((page) => placePageBreaks(page, opts.pageBreaks ?? "keep", ADDED_BREAK)), ...builder.innerBreaks]
+    .sort((a, b) => a.paragraph - b.paragraph);
+  review.push(...frontPageItems(pages), ...pageBreakItems(pageBreaks, opts.pageBreaks));
 
   for (const page of pages) {
     for (const { tag, text } of underlinedHeadings(page.parts.join("\n"))) {
@@ -256,8 +287,8 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     });
   }
   const listed: [string, string, { paragraph: number; text: string }[]][] = [
-    ["possible-caption", "緊接圖片的短段可能是圖說；如是，請選擇設為圖說，或在 Word 套用「圖說」樣式", opts.captions ? [] : builder.possibleCaptions],
-    ["caption-in-picture-paragraph", "與圖片同段的文字已當作圖說；如是正文，請在 Word 另起一段", builder.takenCaptions],
+    ["possible-caption", "緊接圖片的短段可能是圖說；如是，請選擇設為圖說，或在 Word 套用「圖說」樣式", opts.captions ? [] : builder.possibleCaptions.filter(({ isTaken }) => !isTaken)],
+    ["caption-in-picture-paragraph", "與圖片同段的文字已當作圖說；如是正文，請取消，或在 Word 另起一段", opts.notCaptions ? [] : builder.possibleCaptions.filter(({ isTaken }) => isTaken)],
     ["picture-among-text", "圖片與文字同段，請核對圖片的位置；圖片最好在 Word 獨立成段", builder.unsurePictures],
     ["possible-scene-break", "單獨成段的數字、破折號或底線，可能是小節編號、場景分隔或填寫的空位，已照原樣輸出，請確認", builder.possibleBreaks],
     ["numbered-lines-split", "以換行分開的編號，已逐行分段，號碼照原樣保留；如想要編號清單，請在 Word 套用編號", builder.numberedLines],
@@ -305,6 +336,8 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     blankLines,
     possibleCaptions: builder.possibleCaptions,
     contentsPages,
+    pageBreaks,
+    typedNotes,
     markedTitles: marked,
   };
 }
@@ -396,20 +429,22 @@ class ChapterBuilder {
   private frontMatter = true;
   /** Whether the first chapter, at whatever level the book is split, is still to come. */
   isBeforeChapters = false;
+  /** The titles of contents that are gone, which no longer open a page. */
+  leftTitles = new Set<number>();
   /** The paragraphs with a new page after them, as their section ends there. */
   endsSection = new Set<Element>();
   private nextAnchor = 1;
   private readonly missed = new Map<string, { item: ReportItem; count: number }>();
   /** Plain short lines right after a picture, which only the author can tell from body text. */
   readonly possibleCaptions: PossibleCaption[] = [];
-  /** Text sharing a picture's paragraph that was set as its caption. */
-  readonly takenCaptions: { paragraph: number; text: string }[] = [];
   /** Other text sharing a picture's paragraph, where Word may show the picture elsewhere. */
   readonly unsurePictures: { paragraph: number; text: string }[] = [];
   /** How many pictures are output without an alt text. */
   missingAlts = 0;
   /** Sentences that a small picture was moved out of. */
   readonly movedSigns: { paragraph: number; text: string }[] = [];
+  /** The page breaks in the middle of a paragraph. */
+  readonly innerBreaks: PageBreak[] = [];
   /** Chapters that took the pictures right above their titles. */
   readonly movedPictures: { paragraph: number; text: string }[] = [];
   /** Paragraphs whose numbered lines were set as paragraphs. */
@@ -434,7 +469,24 @@ class ChapterBuilder {
     this.formats = listFormats(pkg.numbering);
   }
 
+  /** Sets a paragraph, with the new pages Word starts around it. */
   paragraph(p: Element, index: number, label: StructureLabel["role"] | undefined, frame: Frame | null, longFrames: Set<string>): void {
+    const isFront = this.frontMatter;
+    const before = this.ctx.styles.pageBreakBefore(p) || this.hasBreak(p, "before");
+    const after = this.endsSection.has(p) || this.hasBreak(p, "after");
+    if (this.leftTitles.has(index)) this.rejoin();
+    else if (before) this.markBreak(index);
+    this.setParagraph(p, index, label, frame, longFrames);
+    if (isFront && this.frontMatter) {
+      // A picture alone on its page goes on to the first chapter.
+      if (after && (this.cur || !this.pending.length)) this.endPage();
+    } else if (after) this.markBreak(index);
+    if (paragraphText(p).trim() && hasInnerBreak(p, (element) => pictureRelId(element) !== null)) {
+      this.innerBreaks.push({ paragraph: index, chapter: this.chapterName() ?? "", text: excerpt(paragraphText(p).trim().replace(/\s+/g, " ")), isPlaced: false });
+    }
+  }
+
+  private setParagraph(p: Element, index: number, label: StructureLabel["role"] | undefined, frame: Frame | null, longFrames: Set<string>): void {
     // A picture at the end of one file belongs to it, not to the chapter the next file opens.
     if (startsFile(p)) this.flushPending();
     const styleId = paraStyleId(p);
@@ -449,7 +501,7 @@ class ChapterBuilder {
 
     // A page break splits the front matter, which has no heading to split at; body text stays reflowable.
     const newPage = marker?.kind === "line" && marker.line === "newpage";
-    if (newPage || (this.frontMatter && (hasPageBreak(p) || this.ctx.styles.pageBreakBefore(p)))) {
+    if (newPage || (this.frontMatter && !this.leftTitles.has(index) && (this.ctx.styles.pageBreakBefore(p) || this.hasBreak(p, "before")))) {
       this.endPage();
       if (newPage && !images.length) return;
     }
@@ -494,7 +546,7 @@ class ChapterBuilder {
       const staying = text || hasNoteReference(p) || this.isBeforeChapters ? 0 : picturesBeforeBreak(p, (element) => pictureRelId(element) !== null);
       if (staying) {
         this.addImages(p, images.slice(0, staying), index, text, marker, rest);
-        this.flushPending();
+        this.markBreak(index);
       }
       this.addImages(p, images.slice(staying), index, text, marker, rest);
       if (flushes) this.flushPending();
@@ -568,7 +620,7 @@ class ChapterBuilder {
     // Lines of a title page are no captions of its pictures, and those of a poem stay in it.
     const canCaption = !marker && !caption && !this.isBeforeChapters && this.wrapper.current !== "poem";
     if (canCaption && this.followsPicture() && maybeCaption(text)) {
-      this.possibleCaptions.push({ paragraph: index, text });
+      this.possibleCaptions.push({ paragraph: index, text, isTaken: false });
       caption = this.opts.captions?.includes(index) ?? false;
     }
     const whole = paragraphHtml(p, this.ctx, this.wrapper.current, { text, marker, caption });
@@ -619,17 +671,84 @@ class ChapterBuilder {
     return hasBreak(p, place, (element) => pictureRelId(element) !== null);
   }
 
+  /** Goes on with the page before a break just made. */
+  private rejoin(): void {
+    if (this.frontMatter) this.cur ??= this.pages.pop() ?? null;
+    else while (this.cur?.parts.length && isPageBreakMark(this.cur.parts.at(-1)!)) this.cur.parts.pop();
+  }
+
+  /** Marks a page break in the running chapter; what is before it stays there. */
+  private markBreak(index: number): void {
+    if (!this.cur || this.frontMatter) return;
+    this.flushPending();
+    this.closeLists();
+    this.cur.parts.push(pageBreakAt(index));
+  }
+
   /** What a paragraph is to the lines around it; a page break or a note makes an empty one no plain blank. */
   flowOf(p: Element, label: StructureLabel["role"] | undefined): "chapter" | "body" | "blank" | "other" {
     const text = paragraphText(p).trim();
     const styleId = paraStyleId(p);
     const kind = this.headingKind(styleId, label);
     if (kind !== null && text) return kind === 1 || (kind === 2 && this.opts.splitLevel === 2) ? "chapter" : "other";
-    if (paragraphImages(p, this.pkg).length || hasPageBreak(p) || this.ctx.styles.pageBreakBefore(p)) return "other";
+    if (paragraphImages(p, this.pkg).length || hasPageBreak(p) || this.ctx.styles.pageBreakBefore(p) || this.endsSection.has(p)) return "other";
     if (!text) return hasNoteReference(p) ? "other" : "blank";
     // A break the author typed needs no blank line.
     if (parseMarker(text).marker || !/[\p{L}\p{N}]/u.test(text)) return "other";
     return "body";
+  }
+
+  /** The number Word shows before each paragraph that is an item of a plain numbered list. */
+  private itemNumbers(elements: Element[]): (number | null)[] {
+    const lists = new ListBuilder();
+    return elements.map((p) => {
+      const item = paragraphText(p).trim() ? paraListInfo(p, this.formats, this.ctx.styles) : null;
+      if (item?.kind !== "ol") return null;
+      const { n } = lists.count(item);
+      const format = this.formats.get(levelKey(item.numId, String(item.level)))?.format ?? "";
+      return item.level === 0 && /^(?:decimal|chinese|taiwanese|ideographDigital|japaneseCounting)/.test(format) ? n : null;
+    });
+  }
+
+  /** The notes typed at the ends of chapters, as `findTypedNotes` pairs them. */
+  typedNotes(elements: Element[], inTable: boolean[], flows: string[], labels: Map<number, StructureLabel["role"]>, dropped: Set<number>): TypedNotes[] {
+    const items = this.itemNumbers(elements);
+    const found = findTypedNotes(
+      elements.map((p, i) => {
+        const { text, letters: from } = letters(p);
+        return {
+          text,
+          isRaised: from.map(({ isRaised }) => isRaised),
+          item: items[i]!,
+          isChapter: flows[i] === "chapter",
+          ...this.levelOf(p, inTable[i]! || !text.trim(), labels.get(i)),
+          isOther: inTable[i]! || dropped.has(i) || paragraphImages(p, this.pkg).length > 0,
+          hasFootnote: hasNoteReference(p),
+        };
+      }),
+    );
+    const isWhole = ({ marks, notes }: TypedNotes): boolean =>
+      marks.every((mark) => isPlain(letters(elements[mark.paragraph]!).letters, mark)) &&
+      notes.every(({ prefix, paragraphs: [first] }) => isPlain(letters(elements[first!]!).letters, { at: 0, mark: prefix.trimEnd() }));
+    return found.map((one) => (isWhole(one) ? one : { ...one, problems: [...one.problems, "註號內有符號，不能轉換"] }));
+  }
+
+  /** Turns typed notes into footnotes, and returns the paragraphs that no longer stand in the text. */
+  makeFootnotes({ paragraph, notes, marks }: TypedNotes, elements: Element[]): number[] {
+    const idOf = (n: number): string => `typed-${paragraph}-${n}`;
+    for (const index of new Set(marks.map((mark) => mark.paragraph))) {
+      placeReferences(elements[index]!, marks.filter((mark) => mark.paragraph === index), idOf, this.ctx.links);
+    }
+    for (const { n, prefix, paragraphs } of notes) {
+      dropStart(elements[paragraphs[0]!]!, prefix.length);
+      this.footnotes.add(idOf(n), noteParagraphs(paragraphs.map((index) => elements[index]!), this.ctx));
+    }
+    return [paragraph, ...notes.flatMap(({ paragraphs }) => paragraphs)];
+  }
+
+  private levelOf(p: Element, isNone: boolean, label: StructureLabel["role"] | undefined): { isHeading: boolean; level: number | null } {
+    const kind = isNone ? null : this.headingKind(paraStyleId(p), label);
+    return { isHeading: kind !== null, level: typeof kind === "number" ? kind : null };
   }
 
   isHeading(p: Element, label: StructureLabel["role"] | undefined): boolean {
@@ -637,9 +756,13 @@ class ChapterBuilder {
   }
 
   /** Passes over a paragraph; in the front matter what follows it still opens a page, as it did in Word. */
-  leaveOut(): void {
+  leaveOut(p: Element, index: number): void {
     this.closeLists();
+    // A list may go on after it, from the number Word shows.
+    const item = paragraphText(p).trim() ? paraListInfo(p, this.formats, this.ctx.styles) : null;
+    if (item) this.lists.count(item);
     if (this.frontMatter) this.endPage();
+    else if (hasPageBreak(p) || this.ctx.styles.pageBreakBefore(p) || this.endsSection.has(p)) this.markBreak(index);
   }
 
   /** Applies a line or block marker that outputs nothing itself, returning whether it was one. */
@@ -733,7 +856,8 @@ class ChapterBuilder {
     // A marker or Word's Caption style says what the text is, and the pictures come first.
     const layout = text && !marker && !isCaption ? pictureText(p, text) : null;
     // A picture whose own alt text is shown has its caption.
-    const takesCaption = layout?.isCaption === true && !images.some(({ description }) => this.shownAlts.has(description));
+    const isTaken = layout?.isCaption === true && !images.some(({ description }) => this.shownAlts.has(description));
+    const takesCaption = isTaken && !this.opts.notCaptions?.includes(index);
     addPictures("before");
     // Unlike the Python, which keeps it only as the alt, the text also stays visible.
     const mark = this.footnotes.mark;
@@ -752,7 +876,7 @@ class ChapterBuilder {
     if (!pieces) breaks.forEach(addPictures);
     addPictures("after");
     if (layout?.movesSign) this.movedSigns.push({ paragraph: index, text: excerpt(text) });
-    if (takesCaption && CAPTION.test(html)) this.takenCaptions.push({ paragraph: index, text });
+    if (isTaken && (!takesCaption || CAPTION.test(html))) this.possibleCaptions.push({ paragraph: index, text, isTaken });
     else if (layout?.isUnsure || (breaks.length && !pieces)) this.unsurePictures.push({ paragraph: index, text: excerpt(text) });
   }
 
@@ -885,6 +1009,7 @@ class ChapterBuilder {
 
   private endChapter(): void {
     if (!this.cur) return;
+    this.cur.parts = trimPageBreaks(this.cur.parts);
     this.footnotes.flush(chapterFile(this.pages.length), this.cur.parts);
     this.pages.push(this.cur);
     this.cur = null;

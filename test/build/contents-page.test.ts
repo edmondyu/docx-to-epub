@@ -30,6 +30,8 @@ describe("findContentsPages", () => {
     expect(found(...long, TEXT)).toEqual([long]);
     const wide = ["目次", "渡口003", `${"The Lighthouse Keeper ".repeat(4)}and I009`, "燈塔012", "歸舟120"];
     expect(found(...wide, TEXT)).toEqual([wide]);
+    const mixed = ["目錄", "渡口  503", "燈塔  512", "歸舟520"];
+    expect(found(...mixed, TEXT)).toEqual([mixed]);
     const leaders = ["目錄", `渡口${".".repeat(80)}3`, `燈塔${".".repeat(80)}12`, `歸舟${".".repeat(80)}20`];
     expect(found(...leaders, TEXT)).toEqual([leaders]);
     expect(found(...glued, "渡口", "一共150", TEXT)).toEqual([glued]);
@@ -74,7 +76,7 @@ describe("build with a contents page", () => {
 
   it("keeps it and asks, until told", async () => {
     const asked = await run(book({ runs: "目錄" }));
-    expect(asked.contentsPages).toEqual([{ paragraphs: [0, 1, 2, 3], lines: ["目錄", "渡口\t3", "燈塔\t12", "後記\t20"], isPartial: false }]);
+    expect(asked.contentsPages).toEqual([{ paragraphs: [0, 1, 2, 3], lines: ["目錄", "渡口\t3", "燈塔\t12", "後記\t20"], isPartial: false, isTitleOnly: false }]);
     expect(asked.report.find(({ code }) => code === "contents-page-kept")).toMatchObject({ level: "yellow", detail: "目錄\n渡口 3\n燈塔 12\n後記 20" });
     expect((await run(book({ runs: "目錄" }), false)).codes).not.toContain("contents-page-kept");
   });

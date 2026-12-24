@@ -84,6 +84,9 @@ Its input:
 | `options.stripTitleMarks` | Takes the 《》 or 〈〉 off chapter titles when most of the book's stand in them; `build` lists them in `markedTitles`, and `titles-in-marks` is reported until you choose |
 | `options.dropContentsPages` | Leaves out the manuscript's own list of contents; `build` lists its lines in `contentsPages`, and `contents-page-kept` is reported until you choose |
 | `options.captions` | Lines right after a picture set as its caption; `build` lists them in `possibleCaptions`, and `possible-caption` is reported until you choose |
+| `options.notCaptions` | Text beside a picture, set as its caption, that is plain text after all; those of `possibleCaptions` with `isTaken` |
+| `options.pageBreaks` | Page breaks within chapters: `"keep"`, as by default, `"star"` for a line of asterisks, or `"drop"`; `build` lists them in `pageBreaks`, and `page-breaks-kept` is reported until you choose |
+| `options.typedNotes` | Chapters whose notes were typed by hand, by the `paragraph` of each in `typedNotes`, made footnotes; those with `problems` never are, and `typed-notes` is reported until you choose |
 | `options.sceneBreaks` | Paragraphs whose blank lines before them become a scene break; `build` lists them in `blankLines`, and `blank-lines-dropped` is reported until you choose |
 | `options.autolink` | Bare URLs made into links, on by default |
 | `images` | Your own `ImageProcessor` |
@@ -123,6 +126,9 @@ docx-to-epub <docx> <out.epub> --title <title> --author <author> [options]
 | `--alt-captions` | Show pictures' alt texts as captions |
 | `--strip-title-marks`, `--drop-contents-pages` | As `options.stripTitleMarks` and `options.dropContentsPages` |
 | `--captions <index,index>` | As `options.captions`, from the `paragraph` of each of the report's `possibleCaptions` |
+| `--not-captions <index,index>` | As `options.notCaptions` |
+| `--page-breaks <mode>` | As `options.pageBreaks`: `keep`, `star` or `drop` |
+| `--typed-notes <index,index>` | As `options.typedNotes`, from the `paragraph` of each of the report's `typedNotes` |
 | `--scene-breaks <index,index>` | As `options.sceneBreaks`, from the `paragraph` of each of the report's `blankLines` |
 | `--nav-level 1\|2\|3\|4` | Deepest heading in the table of contents |
 | `--structure <labels.json>` | A JSON array of `{ index, role }`, `index` an integer; any other shape is a usage error |
@@ -212,8 +218,15 @@ const structure = [...labels.values()];
 | `underlined-chapter-heading` | yellow | A level 1 or 2 heading is underlined |
 | `contents-page-kept` | yellow | The manuscript has a list of contents of its own, whose page numbers mean nothing in an EPUB; `detail` lists it |
 | `contents-page-dropped` | green | That list was left out, as chosen |
+| `contents-title-left` | yellow | The line above a table of contents Word made, which is gone, stayed behind on its own; `options.dropContentsPages` leaves it out too |
 | `contents-page-partial` | yellow | Lines right after that list still look like entries, so it may not have been found, or left out, whole |
+| `front-pages-kept` | green | Page breaks before the first chapter each start a page, whatever `options.pageBreaks` is; `detail` lists what follows each |
+| `page-breaks-kept` | yellow | Page breaks within chapters start a new page; `detail` lists what follows each |
+| `page-break-not-kept` | yellow | Page breaks in the middle of a paragraph or a box start no new page, as they would cut it in two |
 | `picture-before-title` | yellow | Pictures right above a chapter title, with no page break between, were set in that chapter; add a page break after those of the chapter before |
+| `typed-notes` | yellow | Chapters whose notes were typed by hand and pair off with the numbers in the text; `options.typedNotes` makes them footnotes. `detail` lists the chapters |
+| `typed-notes-unmatched` | yellow | Chapters whose typed notes do not pair off, set as they are; `detail` says why for each |
+| `typed-notes-converted` | green | The typed notes made footnotes, as chosen |
 | `numbered-lines-split` | yellow | A paragraph's numbered lines, such as 1、 2、 3、, were set as paragraphs, their numbers kept; apply Word's numbering for a list |
 | `blank-lines-dropped` | yellow | Blank lines that stand out from the usual spacing, perhaps scene breaks, are not output; `detail` lists them |
 | `alt-text-missing` | yellow | How many pictures have no alt text, one that Word or a camera wrote not counted as any |

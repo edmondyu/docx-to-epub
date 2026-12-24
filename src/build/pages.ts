@@ -1,4 +1,5 @@
 import { stripTags, unescapeHtml } from "../text/html.js";
+import { isPageBreakMark } from "./page-breaks.js";
 
 /** A chapter while it is built: its markup is a list of parts, each one or more lines. */
 export interface Page {
@@ -22,7 +23,7 @@ const HEADING = /^<(h[1-4])\b([^>]*)>/;
 const ALT = /<img\b[^>]*\balt="([^"]*)"/g;
 
 const lines = (page: Page): string[] =>
-  page.parts.flatMap((part) => part.split("\n")).map((line) => line.trim()).filter(Boolean);
+  page.parts.flatMap((part) => part.split("\n")).map((line) => line.trim()).filter((line) => line && !isPageBreakMark(line));
 
 /** Adds displaynone to a heading line, null when the line is no visible heading. */
 function hiddenHeading(line: string): string | null {
