@@ -178,10 +178,12 @@ export async function captureTables(docx: Uint8Array | ArrayBuffer, source: PdfS
     found.isSmall = found.phoneSize < SMALL;
     found.isCellSplit = isCellSplit(pdf, hit);
     found.picturesFound = parts.reduce((sum, { pictures }) => sum + pictures.found, 0);
+    // One picture may be counted as several, so more of them say something only where they were taken in by guess.
+    const mayHaveOthers = found.picturesFound > found.picturesInWord && parts.some((part) => part.isPictureGuessed);
     // A cell in one colour may be a picture.
     const hasNone = found.picturesInWord > 0 && !found.picturesFound && parts.every(({ pictures }) => !pictures.fills);
     if (hasNone) found.problem = "no-picture";
-    else if (parts.some(({ faults }) => faults.length)) found.problem = "not-clean";
+    else if (mayHaveOthers || parts.some(({ faults }) => faults.length)) found.problem = "not-clean";
     else if (found.phoneSize < TOO_SMALL) found.problem = "too-small";
     else {
       // The pages of a header left out for its repeat go with the picture after it.

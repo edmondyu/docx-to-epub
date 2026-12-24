@@ -51,8 +51,8 @@ export function makePdf(pages: PageSpec[]): PdfSource & { drawn: { page: number;
       const height = Math.ceil(PAGE.height * scale);
       const data = new Uint8Array(width * height * 4).fill(255);
       const fill = ([x0, y0, x1, y1]: [number, number, number, number], grey: number): void => {
-        for (let y = Math.round(y0 * scale); y < Math.round(y1 * scale); y += 1) {
-          for (let x = Math.round(x0 * scale); x < Math.round(x1 * scale); x += 1) data.fill(grey, (y * width + x) * 4, (y * width + x) * 4 + 3);
+        for (let y = Math.max(0, Math.round(y0 * scale)); y < Math.min(height, Math.round(y1 * scale)); y += 1) {
+          for (let x = Math.max(0, Math.round(x0 * scale)); x < Math.min(width, Math.round(x1 * scale)); x += 1) data.fill(grey, (y * width + x) * 4, (y * width + x) * 4 + 3);
         }
       };
       for (const { box, grey = 0 } of pages[number - 1]!.boxes ?? []) fill(box, grey);

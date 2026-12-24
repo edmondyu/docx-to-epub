@@ -18,6 +18,8 @@ export interface TablePart {
   isHeaderOnly: boolean;
   /** What stands in the cut besides text and lines, counted only for a table with pictures. */
   pictures: { found: number; fills: number };
+  /** Whether ink beside the text was taken for the table's pictures, with no line to show that it is. */
+  isPictureGuessed: boolean;
   /** Other text within the cut, ink cut through, or a picture that may be the table's left out; empty when the cut is clean. */
   faults: ("other-text" | "cut-ink" | "picture-out")[];
 }
@@ -190,6 +192,7 @@ export async function cropTable(
     let table = text.map((value) => value * scale) as Box;
     const isLarge = ({ box: [x0, y0, x1, y1] }: Patch): boolean => Math.min(x1 - x0, y1 - y0) > PICTURE_MIN * scale;
     const wide = (text[2] - text[0]) * scale * 0.5;
+    let isPictureGuessed = false;
     for (let grew = true; grew; ) {
       grew = false;
       for (const patch of patches) {
@@ -199,6 +202,7 @@ export async function cropTable(
         const isLineNear = x0 < table[2] && x1 > table[0] && x1 - x0 >= wide && y1 - y0 <= LINE_MAX * scale && y0 - table[3] <= REACH * scale && table[1] - y1 <= REACH * scale;
         const isPictureBeside = pictures.isAny && isLarge(patch) && y0 < table[3] && y1 > table[1];
         if (!overlaps && !isLineNear && !isPictureBeside) continue;
+        if (!overlaps && isPictureBeside) isPictureGuessed = true;
         patch.isTable = true;
         grew = true;
         table = [Math.min(table[0], x0), Math.min(table[1], y0), Math.max(table[2], x1), Math.max(table[3], y1)];
@@ -251,6 +255,7 @@ export async function cropTable(
       page,
       pageArea: width * height,
       pictures: found,
+      isPictureGuessed,
       crop,
       tight: table.map((value) => value / scale) as Box,
       size: Math.min(...(here.some((i) => readable.has(i)) ? here.filter((i) => readable.has(i)) : here).map((i) => pdf.chars[i]!.size)),

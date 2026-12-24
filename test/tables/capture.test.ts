@@ -2,7 +2,7 @@ import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { captureTables } from "../../src/tables/capture.js";
 import { makeDocx, type DocSpec } from "../helpers/make-docx.js";
-import { PAGE, PAGE, line, makePdf, tableOn, together, type PageSpec } from "../helpers/make-pdf.js";
+import { PAGE, line, makePdf, tableOn, together, type PageSpec } from "../helpers/make-pdf.js";
 
 const HEAD = ["地塊", "作物", "收成"];
 const ROWS = [HEAD, ["甲", "黃瓜", "三斤"], ["乙", "番茄", "四斤"], ["丙", "菠菜", "兩斤"]];
@@ -149,6 +149,21 @@ describe("captureTables", () => {
       // One colour may be a cell's fill as well as a picture.
       expect(await tableOf(page({ box: [180, 105, 290, 155], grey: 200 }))).toMatchObject({ problem: null, picturesFound: 0 });
     }
+  });
+
+  it("gives no picture where one beside a table without lines may not be its own", async () => {
+    const picture = '<w:p><w:r><w:drawing><a:blip xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"/></w:drawing></w:r></w:p>';
+    const cell = (inner: string): string => `<w:tc>${inner}</w:tc>`;
+    const text = (own: string): string => `<w:p><w:r><w:t>${own}</w:t></w:r></w:p>`;
+    const doc: DocSpec = { paragraphs: [{ raw: `<w:tbl><w:tr>${cell(text("甲地"))}${cell(picture)}</w:tr><w:tr>${cell(text("乙地"))}${cell(text("無圖"))}</w:tr></w:tbl>` }] };
+    const drawn = (x: number): PageSpec["boxes"] => [{ box: [x, 110, x + 25, 150], grey: 90 }, { box: [x + 25, 110, x + 50, 150], grey: 170 }];
+    const page = (isRuled: boolean, ...boxes: NonNullable<PageSpec["boxes"]>): PageSpec => {
+      const own = tableOn([["甲地", ""], ["乙地", "無圖"]], { at: [40, 100], widths: [100, 100], rowHeight: 60, isRuled });
+      return { ...own, boxes: [...(own.boxes ?? []), ...boxes] };
+    };
+    const tableOf = async (own: PageSpec) => (await capture(doc, [own])).tables[0]!;
+    expect(await tableOf(page(false, ...drawn(150)!))).toMatchObject({ problem: null, picturesFound: 1 });
+    expect(await tableOf(page(false, ...drawn(150)!, ...drawn(320)!))).toMatchObject({ problem: "not-clean", pictures: [], picturesFound: 2 });
   });
 
   it("draws no page larger than a browser can, however narrow the table", async () => {
