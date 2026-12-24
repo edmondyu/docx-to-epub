@@ -54,7 +54,8 @@ export function findContentsPages(lines: ContentsLine[]): ContentsPage[] {
       // Pages only go up, unlike a year or a count that a line happens to end in.
       const glued = Number(GLUED_PAGE.exec(text)?.[1] ?? 0);
       const hasPage = isEntry || (glued > 0 && glued >= lastPage && glued < lastPage + PAGES_BETWEEN_MAX);
-      if (glued && hasPage) lastPage = glued;
+      const page = isEntry ? Number(/\d+\s*$/.exec(text.normalize("NFKC"))?.[0] ?? 0) : glued;
+      if (page && hasPage) lastPage = page;
       const key = keyOf(glued && hasPage ? text.replace(/\d+$/, "") : text);
       if (hasPage || repeatsTitle(key)) {
         seen.add(key);

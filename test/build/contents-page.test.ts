@@ -30,6 +30,8 @@ describe("findContentsPages", () => {
     expect(found(...long, TEXT)).toEqual([long]);
     const wide = ["目次", "渡口003", `${"The Lighthouse Keeper ".repeat(4)}and I009`, "燈塔012", "歸舟120"];
     expect(found(...wide, TEXT)).toEqual([wide]);
+    const mixed = ["目錄", "渡口  503", "燈塔  512", "歸舟520"];
+    expect(found(...mixed, TEXT)).toEqual([mixed]);
     const leaders = ["目錄", `渡口${".".repeat(80)}3`, `燈塔${".".repeat(80)}12`, `歸舟${".".repeat(80)}20`];
     expect(found(...leaders, TEXT)).toEqual([leaders]);
     expect(found(...glued, "渡口", "一共150", TEXT)).toEqual([glued]);

@@ -98,6 +98,12 @@ describe("a page break within a chapter", () => {
   });
 });
 
+it("parts a picture from the next chapter at the break before a list of contents left out", async () => {
+  const list = ["渡口\t3", "燈塔\t12", "歸舟\t20"].map((line) => p(line));
+  const { chapters } = await buildBook([h1("渡口"), p("甲"), { runs: "", image: { png: PNG } }, p("目錄", { breakBeforeProp: true }), ...list, h1("燈塔"), p("乙")], { dropContentsPages: true });
+  expect(chapters.map(({ html }) => html.includes("<img"))).toEqual([true, false]);
+});
+
 it("gives each page before the first chapter a file, by a break at either end", async () => {
   const { chapters } = await buildBook([p("書名", { raw: BREAK }), p("獻詞"), section(), p("人物表"), h1("渡口"), p("甲")]);
   expect(chapters.map(({ html }) => html)).toEqual(["<p>書名</p>", "<p>獻詞</p>", "<p>人物表</p>", "<h1>渡口</h1>\n<p>甲</p>"]);
