@@ -17,6 +17,8 @@ export interface Block {
   text: string;
   /** The text in the form two sides are compared in. */
   n: string;
+  /** Whether a source paragraph holds more than text: a picture, an object, a formula or a note. */
+  holdsMore?: boolean;
 }
 
 export interface Blocks {
@@ -107,6 +109,15 @@ function paragraphText(p: Element, refs: string[]): string {
   return text;
 }
 
+const MORE = new Set(["drawing", "pict", "object", "oMath", "footnoteReference", "endnoteReference"]);
+
+/** Whether anything but text stands in an element, tracked removals and unread branches aside. */
+const holdsMore = (element: Element): boolean =>
+  childElements(element).some(
+    (child) =>
+      !(child.namespaceURI === W && REMOVED_REVISIONS.has(child.localName!)) && !unreadBranch(child) && (MORE.has(child.localName!) || holdsMore(child)),
+  );
+
 const outermostParagraphs = (root: Element): Element[] =>
   Array.from(root.getElementsByTagNameNS(W, "p")).filter((p) => {
     for (let parent = p.parentNode; parent && parent !== root; parent = parent.parentNode) {
@@ -129,7 +140,7 @@ export async function docxBlocks(docx: Uint8Array): Promise<Blocks> {
   const refs: string[] = [];
   const para = (p: Element, tag: string): void => {
     const b = block("", tag, paragraphText(p, refs));
-    if (b) blocks.push(b);
+    if (b) blocks.push(holdsMore(p) ? { ...b, holdsMore: true } : b);
   };
   const walk = (element: Element): void => {
     for (const child of childElements(element)) {

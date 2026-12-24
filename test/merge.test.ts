@@ -59,7 +59,7 @@ describe("planMerge", () => {
       await file("1.docx", ["渡口", "正文。"]),
     ]);
     expect(parts).toEqual([
-      { index: 2, name: "1.docx", title: "渡口", titleFrom: "text", isOutline: false, isUnplaced: false },
+      { index: 2, name: "1.docx", title: "渡口", titleFrom: "text", tabNames: [], isOutline: false, isUnplaced: false },
     ]);
   });
 
@@ -77,6 +77,20 @@ describe("planMerge", () => {
     expect(parts.map(({ title, titleFrom }) => [title, titleFrom])).toEqual([
       ["舊城", "heading"], ["１．晨霧", "text"], ["夜航", "name"], ["4", "name"],
     ]);
+  });
+
+  it("lists the names of Google Docs' tabs above a title, which go unless kept, and only where they are headings", async () => {
+    const tabbed = await file("1.docx", { paragraphs: [{ runs: "分頁 1", style: "Heading1" }, { runs: "舊城", style: "Heading1" }, { runs: "正文。" }] });
+    const plain = await file("2.docx", ["Tab 3", "鋼琴譜的說明。"]);
+    const files = [tabbed, plain];
+    expect((await planMerge(files)).parts.map(({ title, tabNames }) => [title, tabNames])).toEqual([["舊城", ["分頁 1"]], ["Tab 3", []]]);
+    expect((await chaptersOf(...files)).map(({ title }) => title)).toEqual(["舊城", "Tab 3"]);
+
+    const kept = [{ ...tabbed, keepTabNames: true }, plain];
+    expect((await planMerge(kept)).parts.map(({ title, tabNames }) => [title, tabNames])).toEqual([["分頁 1", ["分頁 1"]], ["Tab 3", []]]);
+    const merged = await build({ docx: await mergeDocx(kept), meta: { title: "書", author: "某" } });
+    expect(merged.outline.map(({ title }) => title)).toEqual(["分頁 1", "舊城", "Tab 3"]);
+    expect(merged.tabName).toBeNull();
   });
 
   it("reads a title as the builder will, without web-hidden text or ruby annotations", async () => {

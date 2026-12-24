@@ -4,6 +4,23 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `options.dropTabName` (`--drop-tab-name`) leaves out the name of a Google Docs tab that heads the text, such as 分頁 1;
+  `build` gives it as `tabName`, and `tab-name-kept` is reported until you choose.
+- `planMerge` lists the tab names above each file's text in `tabNames`, and `keepTabNames` on a file keeps them.
+- `content-dropped` (red), and the finding `object-deleted`, where a line left out as chosen holds a picture, an object, an equation or a note.
+
+### Changed
+
+- When merging, 分頁 1 and the like go only where they are headings; in the body text they stay.
+
+### Fixed
+
+- `front-pages-kept` no longer lists the chapters of a book that has only second-level headings.
+
 ## [0.5.0] - 2026-12-24
 
 ### Added

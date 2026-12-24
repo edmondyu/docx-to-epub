@@ -3,6 +3,7 @@ import { bodyParagraphs, prepareParts, startsFile } from "../docx/body.js";
 import { hasBreak, hasInnerBreak, picturesBeforeBreak, sectionEnds, type BreakPlace } from "../docx/breaks.js";
 import { isLeftTitle } from "../docx/contents.js";
 import { frameOf, type Frame } from "../docx/frames.js";
+import { isTabName } from "../docx/tab-names.js";
 import { levelKey, listFormats, type ListLevel } from "../docx/numbering.js";
 import { StyleResolver, styleHeadingKind, type HeadingKind } from "../docx/styles.js";
 import { A, VML, W, ancestor, contentElements, isLineBreak, isNs, isPageBreak, isW, paraStyleId, wAttr } from "../docx/xml.js";
@@ -62,6 +63,8 @@ export interface ChaptersOptions {
   stripTitleMarks?: boolean;
   /** Whether the manuscript's own list of contents is left out. */
   dropContentsPages?: boolean;
+  /** Whether the name of a Google Docs tab above the text is left out; reported when not given. */
+  dropTabName?: boolean;
   pageBreaks?: PageBreakMode;
   /** The captions taken from picture paragraphs that are plain text after all. */
   notCaptions?: number[];
@@ -193,6 +196,12 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     ...leftTitles.map((i) => ({ paragraphs: [i], lines: [paragraphText(elements[i]!).trim()], isPartial: false, isTitleOnly: true })),
   ].sort((a, b) => a.paragraphs[0]! - b.paragraphs[0]!);
   const dropped = new Set(opts.dropContentsPages ? contentsPages.flatMap(({ paragraphs }) => paragraphs) : []);
+  const opening = elements.findIndex((p) => paragraphText(p).trim());
+  // The names above files that mergeDocx joined were asked about there.
+  const hasTabName = opening >= 0 && !startsFile(elements[opening]!) && isTabName(elements[opening]!, styles);
+  const tabName = hasTabName ? paragraphText(elements[opening]!).trim() : null;
+  if (hasTabName && opts.dropTabName) dropped.add(opening);
+  if (tabName !== null && opts.dropTabName !== false) review.push(tabNameItem(tabName, opening, opts.dropTabName));
   review.push(...contentsItems(contentsPages, opts.dropContentsPages));
   for (const index of dropped) flows[index] = "other";
   builder.leftTitles = new Set(leftTitles);
@@ -242,9 +251,10 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   });
   const pages = builder.finish();
 
+  let hasSections = false;
   if (!pages.some((page) => page.nav)) {
     Object.assign(pages[0]!, { title: opts.bookTitle, untitled: false, nav: true, isFrontMatter: false });
-    const hasSections = pages.some((page) => page.parts.some((part) => /^<h2\b/.test(part)));
+    hasSections = pages.some((page) => page.parts.some((part) => /^<h2\b/.test(part)));
     review.push(
       hasSections
         ? {
@@ -264,7 +274,8 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   groupFigures(pages);
   const pageBreaks = [...pages.flatMap((page) => placePageBreaks(page, opts.pageBreaks ?? "keep", ADDED_BREAK)), ...builder.innerBreaks]
     .sort((a, b) => a.paragraph - b.paragraph);
-  review.push(...frontPageItems(pages), ...pageBreakItems(pageBreaks, opts.pageBreaks));
+  // Where only sections have titles, what the breaks part is no front matter but the chapters.
+  review.push(...(hasSections ? [] : frontPageItems(pages)), ...pageBreakItems(pageBreaks, opts.pageBreaks));
 
   for (const page of pages) {
     for (const { tag, text } of underlinedHeadings(page.parts.join("\n"))) {
@@ -336,11 +347,17 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     blankLines,
     possibleCaptions: builder.possibleCaptions,
     contentsPages,
+    tabName,
     pageBreaks,
     typedNotes,
     markedTitles: marked,
   };
 }
+
+const tabNameItem = (name: string, paragraph: number, isDropped: boolean | undefined): ReportItem =>
+  isDropped
+    ? { level: "green", code: "tab-name-dropped", message: "已按選擇刪去全文第一行的 Google 文件分頁名稱", detail: name }
+    : { level: "yellow", code: "tab-name-kept", message: "全文第一行似是 Google 文件的分頁名稱，現時當作標題；可選擇刪去", paragraph, detail: name };
 
 const hasNoteReference = (p: Element): boolean =>
   [...contentElements(p)].some((element) => isW(element, "footnoteReference"));

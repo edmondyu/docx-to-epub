@@ -62,6 +62,7 @@ const isNeeded = (p: Element, styles: StyleResolver, isFileStart: (p: Element) =
 
 /** What a line would take with it if it went: a picture, an object, a formula or a note. */
 const CARRIED = ["drawing", "pict", "object", "oMath", "footnoteReference", "endnoteReference"];
+export const carriesMore = (p: Element): boolean => [...contentElements(p)].some(({ localName }) => CARRIED.includes(localName ?? ""));
 
 const LEFT_TITLE_MAX_CHARS = 20;
 /** Marks the paragraph, so that a second reading of the same document still knows it. */
@@ -75,7 +76,7 @@ function markLeftTitle(all: Element[], at: number, body: Element, styles: StyleR
   const p = all[at]!;
   const text = textOf(p).trim();
   if (Array.from(text).length > LEFT_TITLE_MAX_CHARS || /[，。！？；,;!?]$/.test(text) || styleHeadingKind(styles, paraStyleId(p)) !== null || ancestor(p, "tbl")) return;
-  if ([...contentElements(p)].some(({ localName }) => CARRIED.includes(localName ?? ""))) return;
+  if (carriesMore(p)) return;
   let before = at - 1;
   while (before >= 0 && !textOf(all[before]!).trim()) before -= 1;
   if (before < 0) return;

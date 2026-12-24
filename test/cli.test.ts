@@ -47,7 +47,7 @@ describe("cli", () => {
     expect(result.code).toBe(0);
     expect(existsSync(out)).toBe(true);
     const json = JSON.parse(await readFile(report, "utf8"));
-    expect(Object.keys(json)).toEqual(["report", "conservation", "outline", "blankLines", "possibleCaptions", "contentsPages", "pageBreaks", "typedNotes", "markedTitles"]);
+    expect(Object.keys(json)).toEqual(["report", "conservation", "outline", "blankLines", "possibleCaptions", "contentsPages", "tabName", "pageBreaks", "typedNotes", "markedTitles"]);
     expect(json.conservation.ok).toBe(true);
     expect(json.outline).toEqual([{ file: "chapter_001.xhtml", level: 1, title: "第一章" }]);
   }, 60_000);

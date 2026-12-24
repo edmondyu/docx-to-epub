@@ -370,15 +370,15 @@ export async function mergeDocx(files: MergeFile[]): Promise<Uint8Array> {
   const relationships = new RelationshipMerger(out);
   let merged: { document: Document; body: Element } | null = null;
 
-  for (const [index, { name, data }] of files.entries()) {
-    const zip = await JSZip.loadAsync(data);
+  for (const [index, file] of files.entries()) {
+    const zip = await JSZip.loadAsync(file.data);
     const { document, rels } = await readMain(zip);
     const body = docxBody({ document });
     const part = (type: string): Promise<Document | null> => readXml(zip, targetOfType(rels, type));
     const own = { styles: await part("styles"), footnotes: await part("footnotes"), endnotes: await part("endnotes") };
 
     const resolver = new StyleResolver(own.styles);
-    const { title, paragraph, tabNames, notes, textless, first } = partTitle(body, resolver, name);
+    const { title, paragraph, tabNames, notes, textless, first } = partTitle(body, resolver, file);
     for (const tabName of tabNames) tabName.parentNode!.removeChild(tabName);
     // Nothing is taken out, as a symbol or hidden text there is still to be reported.
     // At the start of the book the textless ones stay, where the builder reads the front matter's page breaks.
