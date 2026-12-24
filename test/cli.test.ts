@@ -71,6 +71,13 @@ describe("cli", () => {
     expect(after.conservation.ok).toBe(true);
   }, 60_000);
 
+  it("says which indexes have nothing to choose", async () => {
+    const docx = await docxFile("unknown.docx", { paragraphs: [{ runs: "第一章", style: "Heading1" }, { runs: "正文。" }] });
+    const result = await cli([docx, join(dir, "unknown.epub"), "--title", "書", "--author", "某", "--cover", cover, "--captions", "7", "--scene-breaks", "1,9"]);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe("--scene-breaks: nothing to choose at 1, 9, passed over\n--captions: nothing to choose at 7, passed over\n");
+  }, 60_000);
+
   it("exits 1 when --scene-breaks is not a list of indexes", async () => {
     const result = await cli(["a.docx", "b.epub", "--title", "書", "--author", "某", "--scene-breaks", "1,x"]);
     expect(result.code).toBe(1);

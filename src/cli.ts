@@ -141,6 +141,14 @@ async function main(): Promise<number> {
   await writeFile(out, epub);
   if (reportPath) await writeFile(reportPath, `${JSON.stringify(result, null, 2)}\n`);
 
+  // Indexes from another version of the manuscript, or of this tool, may be off.
+  const unknown = (flag: string, chosen: number[] = [], listed: { paragraph: number }[]): void => {
+    const missing = chosen.filter((index) => !listed.some(({ paragraph }) => paragraph === index));
+    if (missing.length) process.stderr.write(`${flag}: nothing to choose at ${missing.join(", ")}, passed over\n`);
+  };
+  unknown("--scene-breaks", input.options?.sceneBreaks, result.blankLines);
+  unknown("--captions", input.options?.captions, result.possibleCaptions);
+
   const { deleted, added } = conservation.ledger;
   const lines = [
     `EPUB written: ${out}`,
