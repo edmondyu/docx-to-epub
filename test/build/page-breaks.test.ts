@@ -86,6 +86,13 @@ describe("a page break within a chapter", () => {
     expect(inner.codes).toContain("page-break-not-kept");
   });
 
+  it.each(["poem", "box"])("starts none where a %s closes the chapter, not even for the notes under it", async (kind) => {
+    const { html, news, pageBreaks } = await chapter([p(`[${kind}]`), p("甲", { footnotes: [{ afterRun: 0, text: "註文" }] }), BROKEN, p(`[/${kind}]`)]);
+    expect(html).toContain("註文");
+    expect([news, pageBreaks]).toEqual([0, []]);
+    expect(html.match(/<div\b/g)?.length).toBe(html.match(/<\/div>/g)?.length);
+  });
+
   it("lists a break within a paragraph that has one before it too", async () => {
     const { html, pageBreaks } = await chapter([p("序"), p("甲", { breakBeforeProp: true, raw: `${BREAK}<w:r><w:t>乙</w:t></w:r>` })]);
     expect(html).toContain('<p class="nextpage">甲乙</p>');

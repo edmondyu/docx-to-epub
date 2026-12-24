@@ -142,6 +142,8 @@ describe("a short line above that table, on a page of its own", () => {
     ["the first line of the book", [{ runs: "沿途各站" }, ...toc(), ...BOOK]],
     ["one of several lines", [{ runs: "書名" }, BREAK, { runs: "獻給渡口" }, { runs: "沿途各站" }, ...toc(), ...BOOK]],
     ["a sentence", [{ runs: "書名" }, BREAK, { runs: "獻給渡口的人。" }, ...toc(), ...BOOK]],
+    ["the caption of a picture beside it", [{ runs: "書名" }, BREAK, { runs: "沿途各站", image: { png: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]) } }, ...toc(), ...BOOK]],
+    ["a line with a note", [{ runs: "書名" }, BREAK, { runs: "沿途各站", footnotes: [{ afterRun: 0, text: "按船期。" }] }, ...toc(), ...BOOK]],
     ["a chapter's title", [{ runs: "書名" }, BREAK, h1("沿途各站"), ...toc(), ...BOOK]],
   ])("is not %s", async (_, paragraphs) => {
     expect((await run(paragraphs)).contentsPages).toEqual([]);

@@ -43,6 +43,8 @@ export function trimPageBreaks(parts: string[]): string[] {
     isOpening = HEADING.test(part) ? headings === 1 : headings === 0 && /<img\b/.test(part);
   }
   while (kept.length && (isPageBreakMark(kept.at(-1)!) || !kept.at(-1))) kept.pop();
+  // A poem, a box or a list may close after the last break.
+  for (let at = kept.length - 1; at >= 0 && (CLOSER.test(kept[at]!) || isPageBreakMark(kept[at]!) || !kept[at]); at -= 1) if (isPageBreakMark(kept[at]!)) kept.splice(at, 1);
   return kept;
 }
 
@@ -82,7 +84,8 @@ export function placePageBreaks(page: Page, mode: PageBreakMode, sceneBreak: str
     }
     const next = lines[at + 1];
     if (next === undefined) break;
-    const text = lines.slice(at + 1).filter((line) => !MARK.test(line)).map(wordsOf).find(Boolean) ?? "";
+    let text = "";
+    for (let ahead = at + 1; !text && ahead < lines.length; ahead += 1) if (!MARK.test(lines[ahead]!)) text = wordsOf(lines[ahead]!);
     const isInBox = open.some((line) => !POEM.test(line));
     found.push({ paragraph: Number(paragraph), chapter: page.untitled ? "" : page.title, text, isPlaced: !isInBox });
     if (isInBox || mode === "drop") continue;
