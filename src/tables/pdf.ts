@@ -22,11 +22,20 @@ export interface PdfPage {
   items: PdfText[];
 }
 
+/** Where a page's pictures stand, each as [left, bottom, right, top] in the coordinates of its text. */
+export interface PdfPictures {
+  images: number[][];
+  /** Shapes with curves or slanted lines, which may be pictures too. */
+  drawings: number[][];
+}
+
 /** A PDF opened by the caller, as this package brings no PDF reader. */
 export interface PdfSource {
   numPages: number;
   /** Counts from 1. */
   page(number: number): Promise<PdfPage>;
+  /** For tables with pictures, to know that none is missing; without it their author is asked to check. */
+  pictures?(number: number): Promise<PdfPictures>;
   /** Draws a page on white, `scale` pixels to the point. */
   render(number: number, scale: number): Promise<Raster>;
 }
@@ -52,7 +61,7 @@ export interface PdfRead {
   unit: (c: string) => string;
   /** The characters that units stand for, to show them. */
   shown: (units: string) => string;
-  pages: { start: number; end: number; width: number; height: number }[];
+  pages: { start: number; end: number; width: number; height: number; place: (point: Point) => Point }[];
 }
 
 const UNITS_FROM = 0xdc00;
@@ -120,7 +129,7 @@ export async function readPdf(source: PdfSource): Promise<PdfRead> {
       });
     }
     const [p, q] = [place([corners[0], corners[1]]), place([corners[2], corners[3]])];
-    pages.push({ start, end: chars.length, width: Math.abs(p[0] - q[0]), height: Math.abs(p[1] - q[1]) });
+    pages.push({ start, end: chars.length, width: Math.abs(p[0] - q[0]), height: Math.abs(p[1] - q[1]), place });
   }
   return { chars, pages, ...units, text: chars.map(({ c }) => units.unit(c)).join("") };
 }

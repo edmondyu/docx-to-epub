@@ -60,9 +60,9 @@ export function tableItems(uses: TableUse[], capture: TableCapture | undefined):
     items.push({
       level: "yellow",
       code: "table-pictures-fewer",
-      message: "表格內的圖片，在 PDF 找到的比 Word 少，可能有遺漏，也可能只是兩張圖相連；請看預覽核對",
+      message: "表格內的圖片，未能在 PDF 全部找到，可能有遺漏，也可能只是圖片相連或是用線條繪畫；請看預覽核對",
       paragraph: fewer[0]!.info.paragraph,
-      detail: listed(fewer.map(({ info, captured }) => `${nameOf(info)}：Word 有 ${captured!.picturesInWord} 張，PDF 約有 ${captured!.picturesFound} 張`)),
+      detail: listed(fewer.map(({ info, captured }) => `${nameOf(info)}：Word 有 ${captured!.picturesInWord} 張，${captured!.picturesFound === null ? "PDF 的數目未能核對" : `PDF 找到 ${captured!.picturesFound} 張`}`)),
     });
   }
   group("yellow", "table-notes", "表格內有註腳，註號已列在圖後；圖中的號碼來自 PDF，可能與電子書的不同，請核對", pictured.filter(({ hasNotes }) => hasNotes));

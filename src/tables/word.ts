@@ -67,8 +67,8 @@ export interface WordTable {
   /** The `ParaInfo.index` of all its paragraphs. */
   paragraphs: number[];
   cells: WordCell[];
-  /** Whether it holds pictures or shapes, how many picture files it shows, and whether its first or last row has nothing else. */
-  pictures: { isAny: boolean; count: number; isFirstRow: boolean; isLastRow: boolean };
+  /** Whether it holds pictures or shapes, how many, how many of them are picture files, and whether its first or last row has nothing else. */
+  pictures: { isAny: boolean; count: number; files: number; isFirstRow: boolean; isLastRow: boolean };
   /** How many rows at the top Word repeats on each page, at least one. */
   headerRows: number;
 }
@@ -154,7 +154,7 @@ const hasFile = (picture: Element): boolean => [...contentElements(picture)].som
 function picturesIn(table: Element, cells: WordCell[]): WordTable["pictures"] {
   const rows = wChildren(table, "tr");
   const isOnlyPictures = (at: number): boolean => hasPicture(rows[at]!) && !cells.some(({ row, raw }) => row === at && clean(raw));
-  return { isAny: hasPicture(table), count: picturesOf(table).filter(hasFile).length, isFirstRow: isOnlyPictures(0), isLastRow: isOnlyPictures(rows.length - 1) };
+  return { isAny: hasPicture(table), count: picturesOf(table).length, files: picturesOf(table).filter(hasFile).length, isFirstRow: isOnlyPictures(0), isLastRow: isOnlyPictures(rows.length - 1) };
 }
 
 const holds = (table: Element, p: Element): boolean => {

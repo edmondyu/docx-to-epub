@@ -129,41 +129,46 @@ describe("captureTables", () => {
     expect((await tableOf(below, page())).problem).toBe("not-clean");
   });
 
-  it("counts a table's pictures in the PDF, and stops where it has none", async () => {
-    const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
-    const picture = `<w:p><w:r><w:drawing><a:blip xmlns:a="${A}"/></w:drawing></w:r></w:p>`;
-    const cell = (inner: string): string => `<w:tc>${inner}</w:tc>`;
-    const text = (own: string): string => `<w:p><w:r><w:t>${own}</w:t></w:r></w:p>`;
-    const doc: DocSpec = { paragraphs: [{ raw: `<w:tbl><w:tr>${cell(text("甲地"))}${cell(picture)}</w:tr><w:tr>${cell(text("乙地"))}${cell(picture)}</w:tr></w:tbl>` }] };
-    /** Two greys, unlike the fill of a cell. */
-    const drawn = (y: number): PageSpec["boxes"] => [{ box: [200, y, 230, y + 40], grey: 90 }, { box: [230, y, 260, y + 40], grey: 170 }];
-    for (const isRuled of [true, false]) {
-      const page = (...boxes: NonNullable<PageSpec["boxes"]>): PageSpec => {
-        const own = tableOn([["甲地", ""], ["乙地", ""]], { at: [40, 100], widths: [130, 130], rowHeight: 60, isRuled });
-        return { ...own, boxes: [...(own.boxes ?? []), ...boxes] };
-      };
-      const tableOf = async (own: PageSpec) => (await capture(doc, [own])).tables[0]!;
-      expect(await tableOf(page(...drawn(110)!, ...drawn(170)!))).toMatchObject({ problem: null, picturesInWord: 2, picturesFound: 2 });
-      expect(await tableOf(page(...drawn(110)!))).toMatchObject({ problem: null, picturesInWord: 2, picturesFound: 1 });
-      expect(await tableOf(page())).toMatchObject({ problem: "no-picture", pictures: [], picturesFound: 0 });
-      // One colour may be a cell's fill as well as a picture.
-      expect(await tableOf(page({ box: [180, 105, 290, 155], grey: 200 }))).toMatchObject({ problem: null, picturesFound: 0 });
-    }
-  });
-
-  it("gives no picture where one beside a table without lines may not be its own", async () => {
+  describe("with pictures in a table", () => {
     const picture = '<w:p><w:r><w:drawing><a:blip xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"/></w:drawing></w:r></w:p>';
     const cell = (inner: string): string => `<w:tc>${inner}</w:tc>`;
     const text = (own: string): string => `<w:p><w:r><w:t>${own}</w:t></w:r></w:p>`;
-    const doc: DocSpec = { paragraphs: [{ raw: `<w:tbl><w:tr>${cell(text("甲地"))}${cell(picture)}</w:tr><w:tr>${cell(text("乙地"))}${cell(text("無圖"))}</w:tr></w:tbl>` }] };
-    const drawn = (x: number): PageSpec["boxes"] => [{ box: [x, 110, x + 25, 150], grey: 90 }, { box: [x + 25, 110, x + 50, 150], grey: 170 }];
-    const page = (isRuled: boolean, ...boxes: NonNullable<PageSpec["boxes"]>): PageSpec => {
-      const own = tableOn([["甲地", ""], ["乙地", "無圖"]], { at: [40, 100], widths: [100, 100], rowHeight: 60, isRuled });
-      return { ...own, boxes: [...(own.boxes ?? []), ...boxes] };
+    const row = (...cells: string[]): string => `<w:tr>${cells.map(cell).join("")}</w:tr>`;
+    const doc = (...rows: string[]): DocSpec => ({ paragraphs: [{ raw: `<w:tbl>${row(text("地塊"), text("相片"))}${rows.join("")}</w:tbl>` }] });
+    const TWO = doc(row(text("甲地"), picture), row(text("乙地"), picture));
+    const [FIRST, SECOND, BESIDE] = [[200, 170, 260, 210], [200, 230, 260, 270], [330, 170, 380, 210]] as [number, number, number, number][];
+    const page = (images: [number, number, number, number][], { isRuled = true, isShaded = false, rotate = 0 as PageSpec["rotate"], last = "" } = {}): PageSpec => {
+      const own = tableOn([["地塊", "相片"], ["甲地", ""], ["乙地", last]], { at: [40, 100], widths: [130, 130], rowHeight: 60, isRuled });
+      const shade = isShaded ? [{ box: [40, 100, 300, 160] as [number, number, number, number], grey: 170 }, { box: [170, 160, 300, 280] as [number, number, number, number], grey: 220 }] : [];
+      return { ...own, rotate, images, boxes: [...shade, ...(own.boxes ?? []), ...images.map((box) => ({ box, grey: 90 }))] };
     };
-    const tableOf = async (own: PageSpec) => (await capture(doc, [own])).tables[0]!;
-    expect(await tableOf(page(false, ...drawn(150)!))).toMatchObject({ problem: null, picturesFound: 1 });
-    expect(await tableOf(page(false, ...drawn(150)!, ...drawn(320)!))).toMatchObject({ problem: "not-clean", pictures: [], picturesFound: 2 });
+    const tableOf = async (own: PageSpec, spec = TWO) => (await capture(spec, [own])).tables[0]!;
+
+    it("counts them in the PDF, whatever fills the cells, and stops where it has none", async () => {
+      for (const options of [{}, { isRuled: false }, { isShaded: true }, { isRuled: false, isShaded: true }, { rotate: 90 as const }]) {
+        expect(await tableOf(page([FIRST!, SECOND!], options))).toMatchObject({ problem: null, picturesInWord: 2, picturesFound: 2 });
+        expect(await tableOf(page([FIRST!], options))).toMatchObject({ problem: null, picturesInWord: 2, picturesFound: 1 });
+        expect(await tableOf(page([], options))).toMatchObject({ problem: "no-picture", pictures: [], picturesFound: 0 });
+      }
+      // One behind the text is no picture of a cell, but may be one.
+      expect(await tableOf({ ...page([], { isShaded: true }), images: [[40, 100, 300, 160]] })).toMatchObject({ problem: null, picturesFound: 0 });
+    });
+
+    it("takes an image in parts for one, and leaves drawings and unread pages for the author to check", async () => {
+      const [x0, y0, x1, y1] = FIRST!;
+      expect((await tableOf(page([[x0, y0, x1, 190], [x0, 190, x1, y1]]))).picturesFound).toBe(1);
+      expect(await tableOf({ ...page([FIRST!, SECOND!]), images: [], drawings: [FIRST!, SECOND!] })).toMatchObject({ problem: null, picturesFound: 0 });
+      const { pictures: _, ...source } = makePdf([page([])]);
+      expect((await captureTables(await makeDocx(TWO), source)).tables[0]).toMatchObject({ problem: null, picturesInWord: 2, picturesFound: null });
+    });
+
+    it("gives no picture where one beside a table without lines may not be its own", async () => {
+      const one = doc(row(text("甲地"), picture), row(text("乙地"), text("無圖")));
+      const options = { isRuled: false, last: "無圖" };
+      expect(await tableOf(page([FIRST!], options), one)).toMatchObject({ problem: null, picturesFound: 1 });
+      expect(await tableOf(page([FIRST!, BESIDE!], options), one)).toMatchObject({ problem: "not-clean", pictures: [], picturesFound: 2 });
+      expect(await tableOf({ ...page([FIRST!, BESIDE!], options), images: [FIRST!], drawings: [BESIDE!] }, one)).toMatchObject({ problem: "not-clean", pictures: [] });
+    });
   });
 
   it("draws no page larger than a browser can, however narrow the table", async () => {

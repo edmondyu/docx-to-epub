@@ -1,5 +1,5 @@
-import { cropTable, drawGroup, groupParts, phoneSize, scaleWithin, type TablePart } from "./crop.js";
-import { locateTables, missingParagraphs, type Difference, type TableHit } from "./locate.js";
+import { cropTable, drawGroup, groupParts, phoneSize, scaleWithin, type PagePictures, type TablePart } from "./crop.js";
+import { locateTables, missingParagraphs, type Box, type Difference, type TableHit } from "./locate.js";
 import { readPdf, type PdfRead, type PdfSource, type Raster } from "./pdf.js";
 import { encodePng } from "./png.js";
 import { clean, clusters, NOTE, NUMBER, readTables } from "./word.js";
@@ -49,7 +49,7 @@ export interface CapturedTable {
   isSmall: boolean;
   /** Whether a merged cell goes on to the next page, where the PDF draws a line through it. */
   isCellSplit: boolean;
-  /** How many pictures it has in the manuscript, and about how many the PDF shows there, null where it was not found. */
+  /** How many pictures it has in the manuscript, and how many the PDF has there, null where that is not known. */
   picturesInWord: number;
   picturesFound: number | null;
 }
@@ -143,6 +143,17 @@ export async function captureTables(docx: Uint8Array | ArrayBuffer, source: PdfS
     }
     return last.ink;
   };
+  const picturesOn = async (page: number): Promise<PagePictures> => {
+    if (!source.pictures) return null;
+    const { images, drawings } = await source.pictures(page);
+    const { place } = pdf.pages[page - 1]!;
+    const boxesOf = (boxes: number[][]): Box[] =>
+      boxes.map(([x0, y0, x1, y1]) => {
+        const [p, q] = [place([x0!, y0!]), place([x1!, y1!])];
+        return [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])];
+      });
+    return { images: boxesOf(images), drawings: boxesOf(drawings) };
+  };
   const tables: CapturedTable[] = [];
   for (const location of locateTables(pdf, word.tables)) {
     const { table } = location;
@@ -171,17 +182,20 @@ export async function captureTables(docx: Uint8Array | ArrayBuffer, source: PdfS
       continue;
     }
     const { hit } = location;
-    const parts = await cropTable(pdf, hit, table, ink);
+    const parts = await cropTable(pdf, hit, table, ink, picturesOn);
     const groups = groupParts(parts);
     found.pages = parts.map(({ page }) => page);
     found.phoneSize = Math.min(...groups.map(phoneSize));
     found.isSmall = found.phoneSize < SMALL;
     found.isCellSplit = isCellSplit(pdf, hit);
-    found.picturesFound = parts.reduce((sum, { pictures }) => sum + pictures.found, 0);
-    // One picture may be counted as several, so more of them say something only where they were taken in by guess.
-    const mayHaveOthers = found.picturesFound > found.picturesInWord && parts.some((part) => part.isPictureGuessed);
-    // A cell in one colour may be a picture.
-    const hasNone = found.picturesInWord > 0 && !found.picturesFound && parts.every(({ pictures }) => !pictures.fills);
+    const { count, files } = table.pictures;
+    const seen = parts.flatMap(({ pictures }) => pictures ?? []);
+    const isKnown = seen.length === parts.length;
+    const inPdf = seen.reduce((sum, one) => sum + one.found, 0);
+    if (isKnown) found.picturesFound = inPdf;
+    // More of them say that one is not the table's only where they were taken in by guess.
+    const mayHaveOthers = isKnown && count > 0 && ((inPdf > count && parts.some(({ guessed }) => guessed.isAny)) || (inPdf >= count && parts.some(({ guessed }) => guessed.hasDrawing)));
+    const hasNone = isKnown && files > 0 && !inPdf && !seen.some(({ mayHaveMore }) => mayHaveMore);
     if (hasNone) found.problem = "no-picture";
     else if (mayHaveOthers || parts.some(({ faults }) => faults.length)) found.problem = "not-clean";
     else if (found.phoneSize < TOO_SMALL) found.problem = "too-small";

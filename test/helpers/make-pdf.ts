@@ -1,9 +1,14 @@
 import type { PdfPage, PdfSource, Raster } from "../../src/tables/pdf.js";
 
+type Box = [number, number, number, number];
+
 /** What a page shows, in points from its top left: text by its baseline, and black or grey boxes. */
 export interface PageSpec {
   texts: { x: number; y: number; text: string; size?: number }[];
-  boxes?: { box: [number, number, number, number]; grey?: number }[];
+  /** Where images stand, and shapes with curves, both left to `boxes` to draw. */
+  images?: Box[];
+  drawings?: Box[];
+  boxes?: { box: Box; grey?: number }[];
   /** The turn the page is stored with; what it shows stands as given all the same. */
   rotate?: 0 | 90 | 180 | 270;
 }
@@ -11,7 +16,6 @@ export interface PageSpec {
 export const PAGE = { width: 400, height: 560 };
 export const SIZE = 12;
 
-/** A made-up PDF whose letters are small blocks, enough to tell ink from paper. */
 /** As ImageData, whose fields are not its own and so are lost when it is spread. */
 class BrowserImage implements Raster {
   readonly #fields: Raster;
@@ -29,6 +33,14 @@ class BrowserImage implements Raster {
   }
 }
 
+/** The transform a page turned so holds for text read at a point, from its top left. */
+const storedOn = (rotate: NonNullable<PageSpec["rotate"]>) => {
+  const { width: w, height: h } = PAGE;
+  return (x: number, y: number, s: number): number[] =>
+    ({ 0: [s, 0, 0, s, x, h - y], 90: [0, s, -s, 0, y, x], 180: [-s, 0, 0, -s, w - x, y], 270: [0, -s, s, 0, h - y, w - x] })[rotate];
+};
+
+/** A made-up PDF whose letters are small blocks, enough to tell ink from paper. */
 export function makePdf(pages: PageSpec[]): PdfSource & { drawn: { page: number; scale: number }[] } {
   const drawn: { page: number; scale: number }[] = [];
   return {
@@ -37,13 +49,21 @@ export function makePdf(pages: PageSpec[]): PdfSource & { drawn: { page: number;
     page: async (number): Promise<PdfPage> => {
       const { texts, rotate = 0 } = pages[number - 1]!;
       const { width: w, height: h } = PAGE;
-      const stored = (x: number, y: number, s: number): number[] =>
-        ({ 0: [s, 0, 0, s, x, h - y], 90: [0, s, -s, 0, y, x], 180: [-s, 0, 0, -s, w - x, y], 270: [0, -s, s, 0, h - y, w - x] })[rotate];
+      const stored = storedOn(rotate);
       return {
         view: rotate % 180 ? [0, 0, h, w] : [0, 0, w, h],
         ...(rotate && { rotate }),
         items: texts.map(({ x, y, text, size = SIZE }) => ({ str: text, transform: stored(x, y, size), width: Array.from(text).length * size })),
       };
+    },
+    pictures: async (number) => {
+      const { images = [], drawings = [], rotate = 0 } = pages[number - 1]!;
+      const stored = storedOn(rotate);
+      const boxOf = ([x0, y0, x1, y1]: Box): number[] => {
+        const [p, q] = [stored(x0, y0, 0).slice(4), stored(x1, y1, 0).slice(4)];
+        return [Math.min(p[0]!, q[0]!), Math.min(p[1]!, q[1]!), Math.max(p[0]!, q[0]!), Math.max(p[1]!, q[1]!)];
+      };
+      return { images: images.map(boxOf), drawings: drawings.map(boxOf) };
     },
     render: async (number, scale): Promise<Raster> => {
       drawn.push({ page: number, scale });
@@ -88,5 +108,5 @@ export function tableOn(
   };
 }
 
-export const together = (...parts: PageSpec[]): PageSpec => ({ texts: parts.flatMap(({ texts }) => texts), boxes: parts.flatMap(({ boxes }) => boxes ?? []) });
+export const together = (...parts: PageSpec[]): PageSpec => ({ texts: parts.flatMap(({ texts }) => texts), boxes: parts.flatMap(({ boxes }) => boxes ?? []), images: parts.flatMap(({ images }) => images ?? []), drawings: parts.flatMap(({ drawings }) => drawings ?? []) });
 export const line = (text: string, y: number, x = 40): PageSpec => ({ texts: [{ x, y, text }] });

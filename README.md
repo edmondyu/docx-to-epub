@@ -118,8 +118,8 @@ Tables are cut as pictures out of a PDF saved from the same manuscript, which lo
 The package brings no PDF reader: open the PDF yourself, for example with [pdf.js](https://mozilla.github.io/pdf.js/), and hand its pages over.
 
 ```ts
-import { build, captureTables } from "@likecoin/docx-to-epub";
-import { getDocument } from "pdfjs-dist";
+import { build, captureTables, pdfPictures } from "@likecoin/docx-to-epub";
+import { getDocument, OPS } from "pdfjs-dist";
 
 const pdf = await getDocument({ data: await pdfFile.arrayBuffer() }).promise;
 
@@ -129,6 +129,10 @@ const tables = await captureTables(docx, {
     const page = await pdf.getPage(number);
     const { items } = await page.getTextContent();
     return { view: page.view, rotate: page.rotate, items: items.filter((item) => "str" in item) };
+  },
+  async pictures(number) {
+    const page = await pdf.getPage(number);
+    return pdfPictures(await page.getOperatorList(), OPS);
   },
   async render(number, scale) {
     const page = await pdf.getPage(number);
@@ -144,6 +148,7 @@ const result = await build({ docx, meta, tables });
 
 A table is cut only where the PDF has the same text, laid out as a table; its picture's alt text says all of it.
 One that goes over pages is joined again, or set as several pictures where it is too tall.
+`pictures` may be left out, but then every table with pictures in it is reported `table-pictures-fewer`, for its author to check that none is missing.
 A table not cut is reported `table-not-captured`, with why and what to do.
 Without a PDF, or in its place, `options.tablesAsRows` sets a table of two or three columns as lines of text:
 
@@ -243,7 +248,7 @@ const structure = [...labels.values()];
 | `table-not-captured` | red | A table that could not be cut out of the PDF; the message says why and what to do, `detail` the pages and the words that differ |
 | `tables-pictured` | green | The tables set as pictures, cut out of the PDF |
 | `table-text-small` | yellow | Tables whose text comes out small on a phone |
-| `table-pictures-fewer` | yellow | Tables with more pictures in the manuscript than were found in the PDF |
+| `table-pictures-fewer` | yellow | Tables with more pictures in the manuscript than were found in the PDF, or whose pictures could not be counted |
 | `table-cell-split` | yellow | Tables with a merged cell that goes over a page, where the picture has a line too many |
 | `table-notes` | yellow | Tables with footnotes, whose numbers are listed after the picture |
 | `tables-as-rows` | yellow | The tables set as lines of text, as chosen |
