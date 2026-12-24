@@ -204,6 +204,8 @@ const structure = [...labels.values()];
 | `blank-lines-dropped` | yellow | Blank lines that stand out from the usual spacing, perhaps scene breaks, are not output; `detail` lists them |
 | `alt-text-not-shown` | yellow | Pictures have alt texts that may be captions; see `options.altCaptions` |
 | `possible-caption` | yellow | Short lines right after a picture may be captions lacking Word's Caption style |
+| `caption-in-picture-paragraph` | yellow | Text after a picture in the same paragraph, of up to 100 characters less web addresses, was set as its caption |
+| `picture-among-text` | yellow | A picture shares its paragraph with other text, and Word may show it elsewhere than it is output |
 | `marker-unbalanced` | yellow | A block marker has no matching opening or closing marker, or closes another block |
 | `link-dropped` | yellow | Links to anything but a web or mail address, and those of headings and pictures, keep only their words |
 | `link-target-differs` | yellow | The words of a link are another address than the one it leads to, which is output |
@@ -248,7 +250,8 @@ Content that is not ordinary Word text is outside the ledger, so the report cove
 
 - No tables and no text boxes in this version. A table of a single cell is a frame, and is set as a box.
 - Place pictures "In line with text", in a paragraph of their own.
-  Use JPEG or PNG. Text in the same paragraph stays, after the picture.
+  Use JPEG or PNG. Text in the same paragraph keeps its order: short text after the picture is set as its caption,
+  and a picture within a sentence comes after the paragraph (`caption-in-picture-paragraph`, `picture-among-text`).
   A picture just before a chapter heading moves to that chapter's page (see `[keepimg]`).
 - Add footnotes with Word's footnote feature, text only. Endnotes are not supported (`endnotes-present`).
 - No charts, SmartArt, shapes or linked pictures (`object-unsupported`); use a picture.
@@ -291,7 +294,8 @@ Content that is not ordinary Word text is outside the ledger, so the report cove
 
 - 本版本不支援表格及文字方塊。
 - 圖片請設為「與文字排列」，並單獨成段，格式用 JPEG 或 PNG。
-  同段文字會作為圖片的替代文字，同時照常顯示。
+  同段文字按原來次序顯示：圖片後的短文字會當作圖說，句子中間的圖片會移到該段之後
+  （`caption-in-picture-paragraph`、`picture-among-text`）。
   緊接章節標題之前的圖片，會移到該章的頁面（可用 `[keepimg]` 保留原位）。
 - 註腳請用 Word 的註腳功能，只放文字。不支援章節附註（尾註，`endnotes-present`）。
 - 請勿使用圖表、SmartArt、圖案或連結圖片（`object-unsupported`），請改用圖片。

@@ -3,7 +3,7 @@ import { A, R, VML, contentElements, isNs } from "../docx/xml.js";
 import { escapeHtml } from "../text/html.js";
 import type { DocxPackage, ImageRef } from "../types.js";
 
-const WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+export const WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
 
 const MEDIA_TYPES: Record<string, string> = {
   ".jpg": "image/jpeg",
@@ -35,15 +35,19 @@ function description(picture: Element): string {
   return "";
 }
 
+/** The relationship of a DrawingML or VML picture, null for any other element. */
+export const pictureRelId = (element: Element): string | null =>
+  (isNs(element, A, "blip")
+    ? element.getAttributeNS(R, "embed")
+    : isNs(element, VML, "imagedata")
+      ? element.getAttributeNS(R, "id")
+      : null) || null;
+
 /** Every picture of a paragraph, DrawingML and VML, in document order. */
 export function paragraphImages(p: Element, pkg: DocxPackage): ParagraphImage[] {
   const images: ParagraphImage[] = [];
   for (const element of contentElements(p)) {
-    const relId = isNs(element, A, "blip")
-      ? element.getAttributeNS(R, "embed")
-      : isNs(element, VML, "imagedata")
-        ? element.getAttributeNS(R, "id")
-        : null;
+    const relId = pictureRelId(element);
     if (!relId) continue;
     const path = pkg.rels.get(relId);
     images.push({

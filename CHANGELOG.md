@@ -4,6 +4,22 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Text after a picture in the same paragraph is set as its caption, up to 100 characters (`caption-in-picture-paragraph`).
+- `picture-among-text`, for pictures that share a paragraph with other text and may stand elsewhere in Word.
+
+### Changed
+
+- A picture and the text of its paragraph keep Word's order, instead of the picture always coming first.
+- `symbol-font-char` says when a symbol is not output.
+
+### Fixed
+
+- `mergeDocx` gives a renamed bookmark a name that no joined file has.
+
 ## [0.2.0] - 2026-12-24
 
 ### Added

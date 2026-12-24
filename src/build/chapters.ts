@@ -26,7 +26,8 @@ import { ImageStore, imageHtml, paragraphImages, type ParagraphImage } from "./i
 import { collectLinks, pictureLinks } from "./links.js";
 import { ListBuilder, paraListInfo, type ListItemInfo } from "./lists.js";
 import { BLOCK_CLASS, guideClasses, parseMarker } from "./markers.js";
-import { classifyPages, hideDividerHeadings, hideLastHeading, type Page } from "./pages.js";
+import { CAPTION, classifyPages, hideDividerHeadings, hideLastHeading, type Page } from "./pages.js";
+import { cutAtBreaks, pictureText, type PicturePlace } from "./picture-text.js";
 import { reviewItem, underlinedHeadings, wholeParagraphBoldUnderlined } from "./review.js";
 import { dominantFontClass, paragraphText, runsHtml } from "./runs.js";
 import { structureLabels } from "./structure.js";
@@ -53,6 +54,12 @@ export function hasPageBreak(p: Element): boolean {
   }
   return false;
 }
+
+/** The start of a paragraph, to find it by. */
+const excerpt = (text: string): string => {
+  const chars = Array.from(text);
+  return chars.length > REVIEW_TEXT_MAX_CHARS ? `${chars.slice(0, REVIEW_TEXT_MAX_CHARS).join("")}⋯⋯` : text;
+};
 
 const headingHtml = (tag: string, inner: string, cls: string | null, id?: string): string =>
   `<${tag}${id ? ` id="${id}"` : ""}${cls ? ` class="${cls}"` : ""}>${inner}</${tag}>`;
@@ -204,14 +211,14 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
       detail: alts.slice(0, ALT_EXAMPLES).join("\n"),
     });
   }
-  if (builder.possibleCaptions.length) {
-    review.push({
-      level: "yellow",
-      code: "possible-caption",
-      message: "緊接圖片的短段可能是圖說；如是，請在 Word 套用「圖說」樣式",
-      paragraph: builder.possibleCaptions[0]!.paragraph,
-      detail: builder.possibleCaptions.map(({ text }) => text).join("\n"),
-    });
+  const listed: [string, string, { paragraph: number; text: string }[]][] = [
+    ["possible-caption", "緊接圖片的短段可能是圖說；如是，請在 Word 套用「圖說」樣式", builder.possibleCaptions],
+    ["caption-in-picture-paragraph", "與圖片同段的文字已當作圖說；如是正文，請在 Word 另起一段", builder.takenCaptions],
+    ["picture-among-text", "圖片與文字同段，請核對圖片的位置；圖片最好在 Word 獨立成段", builder.unsurePictures],
+  ];
+  for (const [code, message, found] of listed) {
+    if (!found.length) continue;
+    review.push({ level: "yellow", code, message, paragraph: found[0]!.paragraph, detail: found.map(({ text }) => text).join("\n") });
   }
   review.push(...droppedBlankLines(chapter ? spacings.filter((spacing) => spacing.chapter) : spacings));
   review.push(...linkItems(linkIssues));
@@ -330,6 +337,10 @@ class ChapterBuilder {
   private readonly missed = new Map<string, { item: ReportItem; count: number }>();
   /** Plain short lines right after a picture, which only the author can tell from body text. */
   readonly possibleCaptions: { paragraph: number; text: string }[] = [];
+  /** Text sharing a picture's paragraph that was set as its caption. */
+  readonly takenCaptions: { paragraph: number; text: string }[] = [];
+  /** Other text sharing a picture's paragraph, where Word may show the picture elsewhere. */
+  readonly unsurePictures: { paragraph: number; text: string }[] = [];
   private readonly formats: Map<string, ListLevel>;
 
   constructor(
@@ -581,18 +592,36 @@ class ChapterBuilder {
     const isUnderTitle = this.pending.every((item) => item.stays) && isTitleAbove(this.cur?.parts.at(-1));
     const stays = (rest !== "" && !isCaption) || isUnderTitle;
     // Unlike the Python, body text never stands in for the alt text, which only the author can give; a caption may.
-    const pictures = this.imageParts(images, index, classes, isCaption ? rest : "");
-    if (isKept) this.pendingKeep.push(...pictures);
-    else this.pending.push(...pictures.map((html) => ({ html, notes: [], stays })));
-    // Unlike the Python, which keeps it only as the alt, the text also stays visible after the picture.
+    const parts = (at: PicturePlace): string[] =>
+      this.imageParts(images.filter((_, i) => (layout?.places[i] ?? "before") === at), index, classes, isCaption ? rest : "");
+    const addPictures = (at: PicturePlace): void => {
+      const pictures = parts(at);
+      if (isKept) this.pendingKeep.push(...pictures);
+      else this.pending.push(...pictures.map((html) => ({ html, notes: [], stays })));
+    };
+    // A marker or Word's Caption style says what the text is, and the pictures come first.
+    const layout = text && !marker && !isCaption ? pictureText(p, text) : null;
+    // A picture whose own alt text is shown has its caption.
+    const takesCaption = layout?.isCaption === true && !images.some(({ description }) => this.shownAlts.has(description));
+    addPictures("before");
+    // Unlike the Python, which keeps it only as the alt, the text also stays visible.
     const mark = this.footnotes.mark;
     // [u:] classes size the picture, not the text; with no text, its note references stay.
     const html =
-      paragraphHtml(p, this.ctx, this.wrapper.current, { text, marker, bare: utility, caption: isCaption && !marker }) ||
+      paragraphHtml(p, this.ctx, this.wrapper.current, { text, marker, bare: utility, caption: (isCaption && !marker) || takesCaption }) ||
       this.noteRefs(p);
     if (!html) return;
-    if (isKept) this.pendingKeep.push(html);
-    else this.addPending(html, mark, stays);
+    const breaks = [...new Set(layout?.places.filter((at) => typeof at === "number"))].sort((a, b) => a - b);
+    const pieces = layout ? cutAtBreaks(html, breaks) : null;
+    (pieces ?? [html]).forEach((piece, i) => {
+      if (isKept) this.pendingKeep.push(piece);
+      else this.addPending(piece, mark, stays);
+      if (pieces && i < breaks.length) addPictures(breaks[i]!);
+    });
+    if (!pieces) breaks.forEach(addPictures);
+    addPictures("after");
+    if (takesCaption && CAPTION.test(html)) this.takenCaptions.push({ paragraph: index, text });
+    else if (layout?.isUnsure || (breaks.length && !pieces)) this.unsurePictures.push({ paragraph: index, text: excerpt(text) });
   }
 
   /** The pictures' markup, each missing file reported red; `caption` is the alt of one without its own. */
