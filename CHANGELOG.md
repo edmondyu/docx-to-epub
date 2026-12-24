@@ -4,6 +4,25 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Page breaks within chapters are kept (`page-breaks-kept`); `options.pageBreaks` makes them lines of asterisks or leaves them out,
+  `build` lists them in `pageBreaks`, and `page-break-not-kept` lists those within a paragraph or a box.
+- `options.notCaptions` sets text beside a picture as plain text; `possibleCaptions` lists it too, with `isTaken`.
+- `options.typedNotes` makes notes typed by hand at the end of a chapter footnotes, where each pairs off with one number in the text;
+  `build` lists them in `typedNotes` with the words around each number, and `typed-notes-unmatched` says why the rest cannot be.
+- The command line takes `--not-captions`, `--page-breaks` and `--typed-notes`.
+
+### Changed
+
+- A page break at the end of a paragraph, or a section that ends, also parts the pages before the first chapter.
+
+### Fixed
+
+- A list of contents left out keeps the page break before it, and is found whole where some of its pages are set off by spaces.
+
 ## [0.4.0] - 2026-12-24
 
 ### Added
@@ -12,12 +31,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `contents-page-kept` asks about it until you choose, `contents-page-dropped` lists what went,
   and `contents-page-partial` warns when the lines after it still look like entries.
 - `options.captions` sets lines right after pictures as their captions, chosen from `possibleCaptions` in the result of `build`.
-- Page breaks within chapters are kept (`page-breaks-kept`); `options.pageBreaks` makes them lines of asterisks or leaves them out,
-  `build` lists them in `pageBreaks`, and `page-break-not-kept` lists those within a paragraph or a box.
-- `options.notCaptions` sets text beside a picture as plain text; `possibleCaptions` lists it too, with `isTaken`.
-- `options.typedNotes` makes notes typed by hand at the end of a chapter footnotes, where each pairs off with one number in the text;
-  `build` lists them in `typedNotes` with the words around each number, and `typed-notes-unmatched` says why the rest cannot be.
-- The command line takes `--strip-title-marks`, `--drop-contents-pages`, `--scene-breaks`, `--captions`, `--not-captions`, `--page-breaks` and `--typed-notes`, and its report lists what they choose from.
+- The command line takes `--strip-title-marks`, `--drop-contents-pages`, `--scene-breaks` and `--captions`, and its report lists what they choose from.
 
 ### Changed
 
