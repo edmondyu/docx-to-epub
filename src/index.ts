@@ -24,7 +24,7 @@ export { browserImageProcessor };
 export { urnFor, writeEpub } from "./epub/zip.js";
 export type { BookMeta, CoverImage, EpubInput } from "./types.js";
 export { checkConservation } from "./conservation/index.js";
-export type { ConservationFinding, ConservationOptions, ConservationResult } from "./types.js";
+export type { ConservationFinding, ConservationOptions, ConservationResult, LinesLeftOut } from "./types.js";
 export type { BlankLines, BuildInput, BuildOptions, BuildResult, ContentsPage, OutlineEntry, PageBreak, PageBreakMode, PossibleCaption, StructureLabel, TypedMark, TypedNote, TypedNotes } from "./types.js";
 
 /** Builds the EPUB and its report, with images processed on a canvas unless `images` is given. */

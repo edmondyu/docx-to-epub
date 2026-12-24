@@ -1,6 +1,6 @@
 import JSZip from "jszip";
 import type { Element, Node } from "@xmldom/xmldom";
-import { prepareParts } from "../docx/body.js";
+import { bodyParagraphs, prepareParts } from "../docx/body.js";
 import { openDocx, resolvePath } from "../docx/package.js";
 import { StyleResolver } from "../docx/styles.js";
 import { isSceneBreak } from "../text/separators.js";
@@ -17,6 +17,10 @@ export interface Block {
   text: string;
   /** The text in the form two sides are compared in. */
   n: string;
+  /** Whether a source paragraph holds more than text: a picture, an object, a formula or a note. */
+  holdsMore?: boolean;
+  /** The `ParaInfo.index` of a source paragraph. */
+  paragraph?: number;
 }
 
 export interface Blocks {
@@ -107,6 +111,15 @@ function paragraphText(p: Element, refs: string[]): string {
   return text;
 }
 
+const MORE = new Set(["drawing", "pict", "object", "oMath", "footnoteReference", "endnoteReference"]);
+
+/** Whether anything but text stands in an element, tracked removals and unread branches aside. */
+const holdsMore = (element: Element): boolean =>
+  childElements(element).some(
+    (child) =>
+      !(child.namespaceURI === W && REMOVED_REVISIONS.has(child.localName!)) && !unreadBranch(child) && (MORE.has(child.localName!) || holdsMore(child)),
+  );
+
 const outermostParagraphs = (root: Element): Element[] =>
   Array.from(root.getElementsByTagNameNS(W, "p")).filter((p) => {
     for (let parent = p.parentNode; parent && parent !== root; parent = parent.parentNode) {
@@ -125,11 +138,12 @@ export async function docxBlocks(docx: Uint8Array): Promise<Blocks> {
   const pkg = await openDocx(docx, { media: false });
   const { body, noteRoot } = prepareParts(pkg, new StyleResolver(pkg.styles));
 
+  const indexOf = new Map(bodyParagraphs(body).map((p, i) => [p, i]));
   const blocks: Block[] = [];
   const refs: string[] = [];
   const para = (p: Element, tag: string): void => {
     const b = block("", tag, paragraphText(p, refs));
-    if (b) blocks.push(b);
+    if (b) blocks.push({ ...b, paragraph: indexOf.get(p), holdsMore: holdsMore(p) });
   };
   const walk = (element: Element): void => {
     for (const child of childElements(element)) {

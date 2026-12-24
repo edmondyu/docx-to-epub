@@ -3,14 +3,13 @@ import { parseMarker } from "./build/markers.js";
 import { paragraphText } from "./build/runs.js";
 import { bodyParagraphs, docxBody, prepareBody } from "./docx/body.js";
 import { frameOf } from "./docx/frames.js";
+import { isTabName } from "./docx/tab-names.js";
 import { openDocx } from "./docx/package.js";
 import { StyleResolver, styleHeadingKind } from "./docx/styles.js";
 import { W, ancestor, contentElements, isW, paraStyleId } from "./docx/xml.js";
 import type { MergeFile, MergePart, MergePlan } from "./types.js";
 
 const TITLE_MAX_CHARS = 40;
-/** The name Google Docs gives a document's tab, exported as its first heading. */
-const TAB_NAME = /^(?:分頁|标签页|Tab)\s*\d+$/i;
 const FRONT = /^(?:(?:[代自總总譯译原]|推薦|推荐|作者|編者|编者|新版|再版|初版)?序|前言|導[言讀論]|导[言读论]|引[言子]|緒論|绪论|楔子)/;
 const BACK = /^(?:後記|后记|跋|結[語論]|结[语论]|尾聲|尾声|附錄|附录|參考|参考|鳴謝|鸣谢|致謝|致谢)/;
 const OUTLINE_NAME = /^(?:(?:全書|全书)?(?:大綱|大纲|綱要|纲要)|目錄|目录|目次)$/;
@@ -43,6 +42,8 @@ export interface PartTitle {
   first: Element | null;
   /** The visible text of each paragraph below the tab names, blank ones left out. */
   lines: string[];
+  /** The text of the tab names, whether they go or stay. */
+  tabTexts: string[];
 }
 
 const baseName = (name: string): string => name.replace(/^.*[/\\]/, "").replace(/\.docx?$/i, "").trim();
@@ -61,16 +62,18 @@ function nameTitle(name: string): string {
  * else the file name, so that no text ever joins the chapter of the file before.
  * It is read from a copy prepared as the builder prepares the body, so both see the same text; `body` stays as it is.
  */
-export function partTitle(body: Element, styles: StyleResolver, name: string): PartTitle {
+export function partTitle(body: Element, styles: StyleResolver, { name, keepTabNames }: Pick<MergeFile, "name" | "keepTabNames">): PartTitle {
   const copy = body.cloneNode(true) as Element;
   const originals = Array.from(body.getElementsByTagNameNS(W, "p"));
   const original = new Map(Array.from(copy.getElementsByTagNameNS(W, "p"), (p, i) => [p, originals[i]!]));
   prepareBody(copy, styles);
   const paragraphs = bodyParagraphs(copy).map((p) => ({ p, text: paragraphText(p).replace(/\s+/g, " ").trim() }));
   const shown = paragraphs.filter(({ text }) => text);
-  const start = shown.findIndex(({ text }) => !TAB_NAME.test(text));
-  const own = start < 0 ? [] : shown.slice(start);
-  const tabNames = shown.slice(0, shown.length - own.length).map(({ p }) => original.get(p)!);
+  const start = shown.findIndex(({ p }) => !isTabName(p, styles));
+  const tabs = start < 0 ? shown : shown.slice(0, start);
+  const tabTexts = tabs.map(({ text }) => text);
+  const own = keepTabNames ? shown : shown.slice(tabs.length);
+  const tabNames = keepTabNames ? [] : tabs.map(({ p }) => original.get(p)!);
   const lines = own.map(({ text }) => text);
   const first = own[0];
   // A marker is an instruction to the builder, which opens no chapter.
@@ -87,12 +90,13 @@ export function partTitle(body: Element, styles: StyleResolver, name: string): P
       textless: others.filter((p) => !holdsNote(p)).map((p) => original.get(p)!),
       first: original.get(opening)!,
       lines,
+      tabTexts,
     };
     if (kind === 1 || kind === "title") return { ...found, from: "heading" };
     // Words in a box are a quotation or a note sooner than a title.
     if (!frameOf(first.p) && [...first.text].length <= TITLE_MAX_CHARS && !/[。，；]$/.test(first.text)) return { ...found, from: "text" };
   }
-  return { title: nameTitle(name), from: "name", paragraph: null, tabNames, notes: [], textless: [], first: null, lines };
+  return { title: nameTitle(name), from: "name", paragraph: null, tabNames, notes: [], textless: [], first: null, lines, tabTexts };
 }
 
 const compareNumbers = (a: number[], b: number[]): number => {
@@ -113,7 +117,7 @@ function skipped(a: number[], b: number[]): string[] {
   return Array.from({ length: Math.max(0, count) }, (_, i) => [...a.slice(0, at), a[at]! + 1 + i].join("."));
 }
 
-interface Entry extends Pick<PartTitle, "title" | "from" | "lines"> {
+interface Entry extends Pick<PartTitle, "title" | "from" | "lines" | "tabTexts"> {
   index: number;
   name: string;
   number: number[] | null;
@@ -139,17 +143,18 @@ function isOutline(lines: string[], others: string[]): boolean {
  */
 export async function planMerge(files: MergeFile[]): Promise<MergePlan> {
   const entries: Entry[] = [];
-  for (const [index, { name, data }] of files.entries()) {
+  for (const [index, file] of files.entries()) {
+    const { name, data } = file;
     if (/^[~.]/.test(name.replace(/^.*[/\\]/, ""))) continue;
     const pkg = await openDocx(data, { media: false }).catch((error: Error) => {
       throw new Error(`${name}: ${error.message}`, { cause: error });
     });
-    const { title, from, lines } = partTitle(docxBody(pkg), new StyleResolver(pkg.styles), name);
+    const { title, from, lines, tabTexts } = partTitle(docxBody(pkg), new StyleResolver(pkg.styles), file);
     const digits = NUMBER.exec(baseName(name))?.[1];
     const number = digits === undefined ? null : digits.split(".").map(Number);
     const words = [nameTitle(name), title];
     const place = number ? 1 : words.some((word) => FRONT.test(word)) ? 0 : words.some((word) => BACK.test(word)) ? 3 : 2;
-    entries.push({ index, name, title, from, lines, number, place });
+    entries.push({ index, name, title, from, lines, tabTexts, number, place });
   }
   entries.sort(
     (a, b) =>
@@ -174,6 +179,7 @@ export async function planMerge(files: MergeFile[]): Promise<MergePlan> {
       name: entry.name,
       title: entry.title,
       titleFrom: entry.from,
+      tabNames: entry.tabTexts,
       isOutline: OUTLINE_NAME.test(entry.title) || OUTLINE_NAME.test(nameTitle(entry.name)) || isOutline(entry.lines, others),
       isUnplaced: entry.place === 2,
     };

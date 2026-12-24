@@ -63,11 +63,24 @@ function textPasses(chapters: Chapter[], links: boolean): ReportItem[] {
 /** Where the text differs, never the paragraphs themselves. */
 function conservationItems({ ok, ledger, findings }: ConservationResult): ReportItem[] {
   if (ok) return [];
-  const listed = findings
-    .filter((finding) => finding.kind !== "text-moved")
+  const lost = findings.filter(({ kind }) => kind === "object-deleted");
+  const items: ReportItem[] = lost.length
+    ? [
+        {
+          level: "red",
+          code: "content-dropped",
+          message: "按選擇刪去的段落內有圖片、物件、公式或註腳，會一併刪去；請改選保留，或在 Word 把它們移到另一段",
+          detail: lost.map(({ where }) => where).join("\n"),
+        },
+      ]
+    : [];
+  const texts = findings.filter(({ kind }) => kind !== "text-moved" && kind !== "object-deleted");
+  if (!ledger.deleted && !ledger.added && !texts.length) return items;
+  const listed = texts
     .slice(0, CONSERVATION_DETAIL_MAX)
     .map((finding) => `${finding.kind} ${finding.where}`);
   return [
+    ...items,
     {
       level: "red",
       code: "conservation-failed",
@@ -102,6 +115,7 @@ export async function buildWith(input: BuildInput, processor: ImageProcessor): P
     captions: options.captions,
     stripTitleMarks: options.stripTitleMarks,
     dropContentsPages: options.dropContentsPages,
+    dropTabName: options.dropTabName,
     typedNotes: options.typedNotes,
     pageBreaks: options.pageBreaks,
     notCaptions: options.notCaptions,
@@ -123,7 +137,10 @@ export async function buildWith(input: BuildInput, processor: ImageProcessor): P
   });
   const conservation = await checkConservation(docx, epub, {
     strippedTitles: options.stripTitleMarks ? built.markedTitles : [],
-    droppedPages: options.dropContentsPages ? built.contentsPages : [],
+    droppedPages: [
+      ...(options.dropTabName && built.tabName !== null ? [{ lines: [built.tabName] }] : []),
+      ...(options.dropContentsPages ? built.contentsPages : []),
+    ],
     movedNotes: built.typedNotes.filter(({ paragraph, problems }) => !problems.length && options.typedNotes?.includes(paragraph)),
   });
   const report = mergeReport(
@@ -135,6 +152,6 @@ export async function buildWith(input: BuildInput, processor: ImageProcessor): P
     await validateEpub(epub),
     conservationItems(conservation),
   );
-  const { blankLines, possibleCaptions, contentsPages, pageBreaks, typedNotes, markedTitles } = built;
-  return { epub, report, conservation, outline: outlineOf(chapters), blankLines, possibleCaptions, contentsPages, pageBreaks, typedNotes, markedTitles };
+  const { blankLines, possibleCaptions, contentsPages, tabName, pageBreaks, typedNotes, markedTitles } = built;
+  return { epub, report, conservation, outline: outlineOf(chapters), blankLines, possibleCaptions, contentsPages, tabName, pageBreaks, typedNotes, markedTitles };
 }

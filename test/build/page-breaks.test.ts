@@ -138,3 +138,11 @@ it("ends a page before the first chapter after the paragraph a break ends, not b
   expect(untitled.find(({ code }) => code === "front-pages-kept")!.detail).toBe("「乙」之前\n「丙」之前");
   expect(review.map(({ code }) => code)).toContain("page-break-not-kept");
 });
+
+it("does not take the chapters of a book with only second-level headings for front matter", async () => {
+  const paragraphs = [p("渡口", { style: "Heading2" }), p("甲"), BROKEN, p("燈塔", { style: "Heading2" }), p("乙")];
+  const { report } = await build({ docx: await makeDocx({ paragraphs }), meta: { title: "書", author: "某" } });
+  const codes = report.map(({ code }) => code);
+  expect(codes).toContain("only-second-level-headings");
+  expect(codes).not.toContain("front-pages-kept");
+});

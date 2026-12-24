@@ -83,6 +83,7 @@ Its input:
 | `options.altCaptions` | Pictures' alt texts shown as captions; `analyze` lists them in `captionAlts`, and `alt-text-not-shown` is reported until you choose |
 | `options.stripTitleMarks` | Takes the 《》 or 〈〉 off chapter titles when most of the book's stand in them; `build` lists them in `markedTitles`, and `titles-in-marks` is reported until you choose |
 | `options.dropContentsPages` | Leaves out the manuscript's own list of contents; `build` lists its lines in `contentsPages`, and `contents-page-kept` is reported until you choose |
+| `options.dropTabName` | Leaves out the name Google Docs gives a tab, such as 分頁 1, exported as a heading above the text; `build` gives it as `tabName`, and `tab-name-kept` is reported until you choose |
 | `options.captions` | Lines right after a picture set as its caption; `build` lists them in `possibleCaptions`, and `possible-caption` is reported until you choose |
 | `options.notCaptions` | Text beside a picture, set as its caption, that is plain text after all; those of `possibleCaptions` with `isTaken` |
 | `options.pageBreaks` | Page breaks within chapters: `"keep"`, as by default, `"star"` for a line of asterisks, or `"drop"`; `build` lists them in `pageBreaks`, and `page-breaks-kept` is reported until you choose |
@@ -124,7 +125,7 @@ docx-to-epub <docx> <out.epub> --title <title> --author <author> [options]
 | `--cover <file>` | JPEG or PNG, recognised by its content; any other file is reported `cover-unsupported` |
 | `--split-level 1\|2` | Heading level that starts a page |
 | `--alt-captions` | Show pictures' alt texts as captions |
-| `--strip-title-marks`, `--drop-contents-pages` | As `options.stripTitleMarks` and `options.dropContentsPages` |
+| `--strip-title-marks`, `--drop-contents-pages`, `--drop-tab-name` | As `options.stripTitleMarks`, `options.dropContentsPages` and `options.dropTabName` |
 | `--captions <index,index>` | As `options.captions`, from the `paragraph` of each of the report's `possibleCaptions` |
 | `--not-captions <index,index>` | As `options.notCaptions` |
 | `--page-breaks <mode>` | As `options.pageBreaks`: `keep`, `star` or `drop` |
@@ -132,7 +133,7 @@ docx-to-epub <docx> <out.epub> --title <title> --author <author> [options]
 | `--scene-breaks <index,index>` | As `options.sceneBreaks`, from the `paragraph` of each of the report's `blankLines` |
 | `--nav-level 1\|2\|3\|4` | Deepest heading in the table of contents |
 | `--structure <labels.json>` | A JSON array of `{ index, role }`, `index` an integer; any other shape is a usage error |
-| `--report <report.json>` | Writes all that `build` returns but the EPUB: `{ report, conservation, outline, blankLines, possibleCaptions, contentsPages, markedTitles }` |
+| `--report <report.json>` | Writes all that `build` returns but the EPUB: `{ report, conservation, outline, blankLines, possibleCaptions, contentsPages, tabName, pageBreaks, typedNotes, markedTitles }` |
 
 The EPUB is written even when the report has a red item.
 
@@ -204,6 +205,7 @@ const structure = [...labels.values()];
 | `equation-present` | red | The document has an equation, which is not supported |
 | `epubcheck-error` | red | epubcheck found an error or fatal problem |
 | `conservation-failed` | red | The EPUB text differs from the Word text |
+| `content-dropped` | red | A line left out as chosen holds a picture, an object, an equation or a note, which would go with it; `detail` lists the lines |
 | `epubcheck-warning` | yellow | epubcheck gave a warning |
 | `cover-low-resolution` | yellow | The cover's short side is under 1600 px |
 | `cover-reencoded` | yellow | The cover was converted to an sRGB JPEG; check its colours |
@@ -219,6 +221,8 @@ const structure = [...labels.values()];
 | `contents-page-kept` | yellow | The manuscript has a list of contents of its own, whose page numbers mean nothing in an EPUB; `detail` lists it |
 | `contents-page-dropped` | green | That list was left out, as chosen |
 | `contents-title-left` | yellow | The line above a table of contents Word made, which is gone, stayed behind on its own; `options.dropContentsPages` leaves it out too |
+| `tab-name-kept` | yellow | The first line is the name of a Google Docs tab, exported as a heading; see `options.dropTabName` |
+| `tab-name-dropped` | green | That name was left out, as chosen |
 | `contents-page-partial` | yellow | Lines right after that list still look like entries, so it may not have been found, or left out, whole |
 | `front-pages-kept` | green | Page breaks before the first chapter each start a page, whatever `options.pageBreaks` is; `detail` lists what follows each |
 | `page-breaks-kept` | yellow | Page breaks within chapters start a new page; `detail` lists what follows each |
@@ -262,6 +266,8 @@ and ignores all whitespace, so two Latin words joined together are not caught.
 
 Inserted symbols count when they map to Unicode, on both sides alike.
 Ruby annotations are left out on both sides.
+
+Lines left out as an option chose are not counted either, but `content-dropped` is red where anything but text stands in them.
 
 Content that is not ordinary Word text is outside the ledger, so the report covers it instead:
 `endnotes-present`, `equation-present` and `object-unsupported` are red,

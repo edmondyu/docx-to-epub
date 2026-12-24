@@ -256,6 +256,8 @@ export interface ChaptersResult {
   blankLines: BlankLines[];
   possibleCaptions: PossibleCaption[];
   contentsPages: ContentsPage[];
+  /** The name of a Google Docs tab that heads the text, null when none does. */
+  tabName: string | null;
   pageBreaks: PageBreak[];
   typedNotes: TypedNotes[];
   /** The chapter titles in 《》 or 〈〉, when most are. */
@@ -330,15 +332,18 @@ export interface EpubInput {
 }
 
 export interface ConservationFinding {
-  kind: "text-deleted" | "text-added" | "count-mismatch" | "text-moved";
-  /** The normalised run of text, or for a count mismatch, its block. */
+  kind: "text-deleted" | "text-added" | "count-mismatch" | "text-moved" | "object-deleted";
+  /** The normalised run of text, or for a count mismatch or an object lost, its block. */
   text: string;
-  /** A chapter file and up to 20 characters of nearby text. */
+  /** A chapter file and up to 20 characters of nearby text; the text alone where the block is not in the EPUB. */
   where: string;
 }
 
 export interface ConservationResult {
-  /** No character deleted or added, no run of text deleted or added, and no block held a different number of times. */
+  /**
+   * No character deleted or added, no run of text deleted or added, no block held a different number of times,
+   * and nothing but text lost with the lines left out.
+   */
   ok: boolean;
   /** Characters the two sides do not share, which is the verdict. */
   ledger: { deleted: number; added: number };
@@ -346,13 +351,20 @@ export interface ConservationResult {
   findings: ConservationFinding[];
 }
 
+/** Lines of the manuscript the EPUB lacks, as its author chose. */
+export interface LinesLeftOut {
+  lines: string[];
+  /** The `ParaInfo.index` of each, without which the first place they stand together is taken for theirs. */
+  paragraphs?: number[];
+}
+
 export interface ConservationOptions {
   /** The shortest run of characters reported as a finding, 8 when not given. */
   minRun?: number;
   /** The `BuildResult.markedTitles` of a book built with `stripTitleMarks`, whose headings may lack their marks. */
   strippedTitles?: string[];
-  /** The `BuildResult.contentsPages` of a book built with `dropContentsPages`, which the EPUB lacks. */
-  droppedPages?: ContentsPage[];
+  /** The lines left out of the EPUB, as the `BuildResult.contentsPages` of a book built with `dropContentsPages`. */
+  droppedPages?: LinesLeftOut[];
   /** Those of the `BuildResult.typedNotes` that `options.typedNotes` made footnotes. */
   movedNotes?: TypedNotes[];
 }
@@ -379,6 +391,8 @@ export interface BuildOptions {
   stripTitleMarks?: boolean;
   /** Leaves out the manuscript's own list of contents; when not given it stays, and the report says so. */
   dropContentsPages?: boolean;
+  /** Leaves out the name Google Docs gives a tab, such as 分頁 1, where it heads the text; when not given it stays, and the report says so. */
+  dropTabName?: boolean;
   /**
    * The typed notes, by `TypedNotes.paragraph`, made footnotes; those with `problems` never are.
    * When not given none are, and the report says so.
@@ -419,6 +433,8 @@ export interface BuildResult {
   possibleCaptions: PossibleCaption[];
   /** The lists of contents `options.dropContentsPages` is about, listed whether left out or not. */
   contentsPages: ContentsPage[];
+  /** The name of a Google Docs tab that heads the text, which `options.dropTabName` is about; null when none does. */
+  tabName: string | null;
   /** The page breaks within chapters, whatever `options.pageBreaks` makes of them. */
   pageBreaks: PageBreak[];
   /** The typed notes `options.typedNotes` chooses from, listed whether chosen or not. */
@@ -432,6 +448,8 @@ export interface MergeFile {
   /** The file name, which gives the order, and the title when the text has none. */
   name: string;
   data: Uint8Array | ArrayBuffer;
+  /** Whether the names of Google Docs' tabs above its text stay, the first as its title, rather than go. */
+  keepTabNames?: boolean;
 }
 
 export interface MergePart {
@@ -442,6 +460,8 @@ export interface MergePart {
   title: string;
   /** Where the title is from: the file's first heading, its first line, or the file name. */
   titleFrom: "heading" | "text" | "name";
+  /** The names of Google Docs' tabs above its text, such as 分頁 1, which mergeDocx leaves out unless `keepTabNames`. */
+  tabNames: string[];
   /** Whether the file only lists the other files' titles, and so is best left out. */
   isOutline: boolean;
   /** Whether neither a number nor a word such as 序 says where the file goes. */

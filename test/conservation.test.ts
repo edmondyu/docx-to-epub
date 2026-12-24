@@ -4,6 +4,7 @@ import { BLOCK_CLASS } from "../src/build/markers.js";
 import { norm } from "../src/conservation/blocks.js";
 import { SequenceMatcher, compare } from "../src/conservation/compare.js";
 import { checkConservation } from "../src/index.js";
+import { build } from "../src/node.js";
 import { autolink } from "../src/text/autolink.js";
 import { normalizeDashes, panguSpace } from "../src/text/pangu.js";
 import { applyHouseTypo } from "../src/text/typo.js";
@@ -384,5 +385,51 @@ describe("checkConservation with changes the build makes", () => {
     expect(await check(book, without("h1"), opts)).toMatchObject({ ok: true });
     expect(await check(book, without("h1"))).toMatchObject({ ok: false });
     expect(await check(book, (chapters) => { without("h1")(chapters); without("p")(chapters); }, opts)).toMatchObject({ ok: false });
+  });
+});
+
+describe("lines left out as the author chose", () => {
+  const LINES = ["目錄", "渡口的早晨", "夜航船", "燈塔下"];
+  const spec = (more: Partial<ParaSpec>): ParaSpec[] => [...LINES.map((runs, i) => ({ runs, ...(i === 1 ? more : {}) })), ...BOOK];
+  // Whatever the builder took the lines for, all of what they hold is gone.
+  const cut: Mutate = (chapters) => {
+    for (const chapter of chapters) for (const line of LINES) chapter.html = chapter.html.replace(new RegExp(`<p[^>]*>${line}.*?</p>`), "");
+  };
+
+  it("take only their own words", async () => {
+    expect(await check(spec({}), cut, { droppedPages: [{ lines: LINES }] })).toMatchObject({ ok: true, findings: [] });
+  });
+
+  it.each<[string, Partial<ParaSpec>]>([
+    ["a picture", { image: { png: PNG } }],
+    ["an object", { raw: "<w:r><w:object/></w:r>" }],
+    ["an equation", { raw: "<m:oMath><m:r><m:t>x</m:t></m:r></m:oMath>" }],
+    ["a note", { footnotes: [{ afterRun: 0, text: "" }] }],
+  ])("fail the check where %s goes with them", async (_, more) => {
+    const result = await check(spec(more), cut, { droppedPages: [{ lines: LINES }] });
+    expect(result.ok).toBe(false);
+    expect(result.findings).toContainEqual({ kind: "object-deleted", text: "渡口的早晨", where: "渡口的早晨" });
+  });
+
+  it("are red in the report, by what was lost rather than the text", async () => {
+    const lines = ["目錄", "起點 11", "渡海 25", "夜航 39"].map((runs, i): ParaSpec => ({ runs, ...(i === 2 ? { raw: "<w:r><w:object/></w:r>" } : {}) }));
+    const docx = await makeDocx({ paragraphs: [...lines, ...BOOK] });
+    const run = async (dropContentsPages: boolean) => (await build({ docx, meta: { title: "書", author: "某" }, options: { dropContentsPages } })).report;
+    expect(await run(true)).toContainEqual(expect.objectContaining({ level: "red", code: "content-dropped", detail: "渡海 25" }));
+    expect((await run(true)).map(({ code }) => code)).not.toContain("conservation-failed");
+    expect((await run(false)).map(({ code }) => code)).not.toContain("content-dropped");
+  });
+
+  it("are told from an earlier copy that stays, picture and all", async () => {
+    const list = (more: Partial<ParaSpec>): ParaSpec[] => ["目錄", "起點 11", "渡海 25", "夜航 39"].map((runs, i) => ({ runs, ...(i ? {} : more) }));
+    const run = async (first: Partial<ParaSpec>, second: Partial<ParaSpec>) => {
+      const docx = await makeDocx({ paragraphs: [...list(first), { runs: "以下再列一次。" }, ...list(second), ...BOOK] });
+      return build({ docx, meta: { title: "書", author: "某" }, options: { dropContentsPages: true } });
+    };
+    for (const [first, second] of [[{ image: { png: PNG } }, {}], [{}, { image: { png: PNG } }]] as const) {
+      const { contentsPages, conservation } = await run(first, second);
+      expect(contentsPages).toHaveLength(1);
+      expect(conservation).toMatchObject({ ok: true, findings: [] });
+    }
   });
 });

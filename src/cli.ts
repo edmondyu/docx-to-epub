@@ -10,7 +10,7 @@ const USAGE = `Usage: docx-to-epub <docx> <out.epub> --title <title> --author <a
   [--publisher <name>] [--isbn <isbn>] [--date <yyyy-mm-dd>] [--lang <lang>]
   [--description <text>] [--tags <a,b,c>] [--cover <jpg|png>]
   [--split-level 1|2] [--nav-level 1-4] [--structure labels.json] [--alt-captions]
-  [--strip-title-marks] [--drop-contents-pages] [--scene-breaks <index,index>]
+  [--strip-title-marks] [--drop-contents-pages] [--drop-tab-name] [--scene-breaks <index,index>]
   [--captions <index,index>] [--not-captions <index,index>] [--page-breaks keep|star|drop] [--typed-notes <index,index>] [--report report.json]
 
 Writes the EPUB even when the report has a red item, then exits 2.`;
@@ -79,6 +79,7 @@ async function parse(argv: string[]): Promise<{ input: BuildInput; out: string; 
       "alt-captions": { type: "boolean" },
       "strip-title-marks": { type: "boolean" },
       "drop-contents-pages": { type: "boolean" },
+      "drop-tab-name": { type: "boolean" },
       "scene-breaks": { type: "string" },
       captions: { type: "string" },
       "not-captions": { type: "string" },
@@ -108,6 +109,7 @@ async function parse(argv: string[]): Promise<{ input: BuildInput; out: string; 
     altCaptions: values["alt-captions"],
     stripTitleMarks: values["strip-title-marks"],
     dropContentsPages: values["drop-contents-pages"],
+    dropTabName: values["drop-tab-name"],
     sceneBreaks: indexes(values["scene-breaks"], "--scene-breaks"),
     captions: indexes(values.captions, "--captions"),
     notCaptions: indexes(values["not-captions"], "--not-captions"),
