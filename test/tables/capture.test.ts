@@ -431,7 +431,7 @@ describe("a table over two pages", () => {
     };
     const lines = (`1${note}`.match(/.{1,30}/gu) ?? []) as string[];
     expect(await problemOf(...lines)).toBeNull();
-    // As Word and LibreOffice set a mark: small, and well above the line.
+    // A note's mark as typically set: small, and well above the line.
     for (const by of [0, 4, 6]) {
       const [first, second] = [[HEAD, ...rows(1, 4)], rows(4, 7)].map((part, i) => tableOn(part, { ...AT, at: [40, i ? 100 : 280], isRuled: false }));
       const foot = note.match(/.{1,30}/gu)!.map((text, i) => ({ x: 27, y: 400 + i * 14, text }));
