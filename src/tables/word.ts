@@ -184,6 +184,6 @@ export async function readTables(docx: Uint8Array | ArrayBuffer): Promise<WordTa
       };
     }),
     body: paragraphs.filter((_, i) => !owner[i]).map((p) => paragraphRaw(p, styles)),
-    notes: noteRoot ? Array.from(noteRoot.getElementsByTagNameNS(W, "p")).map((p) => paragraphRaw(p, styles)) : [],
+    notes: noteRoot ? childElements(noteRoot).map((note) => Array.from(note.getElementsByTagNameNS(W, "p")).map((p) => paragraphRaw(p, styles)).join("")) : [],
   };
 }

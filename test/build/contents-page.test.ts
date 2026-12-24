@@ -117,6 +117,12 @@ describe("findContentsPages", () => {
     expect(contentsItems(pages, false)).toEqual([]);
   });
 
+  it("knows a title of one character only where a heading is no more than that", () => {
+    const straysOf = (...headings: string[]) => findContentsPages([...["目錄", "渡口\t3", "序", "燈塔\t12", "歸舟\t20", TEXT].map((text) => line(text)), ...headings.map((text) => ({ ...line(text), isHeading: true }))])[0]!.strays;
+    expect(straysOf("序", "渡口")).toEqual([]);
+    expect(straysOf("序幕", "渡口")).toEqual([2]);
+  });
+
   it("asks about lines that only end in a number, unless most of the list is typed so", () => {
     const straysOf = (lines: string[], ...more: ContentsLine[]) => findContentsPages([...lines.map((text) => line(text)), ...more])[0]!.strays;
     expect(straysOf(["目錄", "渡口\t3", "燈塔\t12", "那年他剛好18", "歸舟 20", "後記\t31", TEXT])).toEqual([3, 4]);

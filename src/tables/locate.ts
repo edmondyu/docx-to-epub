@@ -161,25 +161,31 @@ function rowReach(lines: { chars: PdfChar[] }[]): number {
   return ROW_GAP * Math.max(gaps.length ? size : size * ROW_GAP_ALONE, ...gaps);
 }
 
-/** The lines that are the manuscript's own footnotes, by where they start: each from its mark, over as many lines as it takes. */
+/** The lines that are the manuscript's own footnotes, by where they start: each from its mark to its end, over as many lines as it takes. */
 function noteLines(pdf: PdfRead, lines: { chars: PdfChar[]; from: number }[], notes: string[]): Set<number> {
   const found = new Set<number>();
-  /** What is still to come of the note being read. */
-  let rest = "";
-  for (const { chars, from } of lines) {
-    const text = chars.map(({ c }) => pdf.unit(c)).join("");
-    if (rest.startsWith(text)) rest = rest.slice(text.length);
-    else {
-      const marks = Array.from({ length: Math.min(NOTE_MARK_MAX, chars.length - 1) }, (_, i) => i + 1).filter((length) => chars.slice(0, length).every(({ c }) => NOTE_MARK.test(c)));
-      const note = marks.flatMap((length) => notes.filter((one) => one.startsWith(text.slice(length))).map((one) => one.slice(text.length - length)));
-      if (!note.length) {
-        rest = "";
-        continue;
-      }
-      rest = note[0]!;
+  /** The lines of the note being read, and what is still to come of it, for each note that it may be. */
+  let read: number[] = [];
+  let rests: string[] = [];
+  lines.forEach(({ chars, from }, i) => {
+    // A small raised mark may stand as a line of its own, right before the one it belongs to.
+    const mark = lines[i - 1]?.chars ?? [];
+    const [last, first] = [mark.at(-1), chars[0]!];
+    const isMarked = !!last && mark.length <= NOTE_MARK_MAX && mark.every(({ c }) => NOTE_MARK.test(c)) && last.page === first.page && last.y0 < first.y1 && last.y1 > first.y0 && Math.abs(first.x0 - last.x1) < first.size;
+    const own = chars.map(({ c }) => pdf.unit(c)).join("");
+    const lengths = Array.from({ length: Math.min(NOTE_MARK_MAX, chars.length - 1) }, (_, n) => n + 1).filter((length) => chars.slice(0, length).every(({ c }) => NOTE_MARK.test(c)));
+    const texts = [...(isMarked ? [own] : []), ...lengths.map((length) => own.slice(length))];
+    const next = rests.filter((rest) => rest.startsWith(own)).map((rest) => rest.slice(own.length));
+    if (next.length) {
+      read.push(from);
+      rests = next;
+    } else {
+      rests = texts.flatMap((text) => notes.filter((one) => one.startsWith(text)).map((one) => one.slice(text.length)));
+      read = rests.length ? [...(isMarked ? [lines[i - 1]!.from] : []), from] : [];
     }
-    found.add(from);
-  }
+    if (rests.includes("")) read.forEach((one) => found.add(one));
+    rests = rests.filter(Boolean);
+  });
   return found;
 }
 
@@ -236,7 +242,7 @@ function rowBeside(pdf: PdfRead, { spans, end }: TableHit, headers: Header[], ar
     if (around.places.some((place) => place[0] < to && place[1] > from)) return false;
     const text = line.map(({ c }) => pdf.unit(c)).join("");
     const held = columns.filter(([left, right]) => line.some(({ x0, x1 }) => x1 > left && x0 < right));
-    return partsOf(line).length > 1 && held.length > 1 && !isKnown(text, around) && !headers.some((header) => header.text === text);
+    return partsOf(line).length > 1 && held.length > 1 && !isKnown(text, around);
   };
   const isMargin = (line: PdfChar[]): boolean => (partsOf(line).length === 1 && PAGE_NUMBER.test(textOf(line))) || onOtherPages(pdf, line).some((other) => wordsOf(other) === wordsOf(line) && /\p{L}/u.test(textOf(other)));
   const above = linesIn(pdf, pages[chars[start]!.page - 1]!.start, start).at(-1);

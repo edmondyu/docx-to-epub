@@ -38,7 +38,7 @@ const keyOf = (text: string): string =>
  */
 export function findContentsPages(lines: ContentsLine[], missed: number[] = []): ContentsPage[] {
   const titles = lines.filter(({ isHeading }) => isHeading).map(({ text }) => keyOf(text));
-  const repeatsTitle = (key: string): boolean => key.length > 1 && titles.some((title) => title.includes(key));
+  const repeatsTitle = (key: string): boolean => titles.some((title) => (key.length > 1 ? title.includes(key) : key !== "" && title === key));
   const pages: ContentsPage[] = [];
   let from = 0;
   while (from < lines.length) {
