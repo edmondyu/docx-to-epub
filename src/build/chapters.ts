@@ -16,6 +16,8 @@ import type {
   StructureLabel,
 } from "../types.js";
 import { BlockWrapper, paraAlign, paragraphHtml, shadingBox } from "./blocks.js";
+import { droppedBlankLines, type Spacing } from "./blank-lines.js";
+import { groupFigures, isNumberedCaption, isPicture } from "./figures.js";
 import { Footnotes, loadFootnotes, type NoteUse } from "./footnotes.js";
 import { ImageStore, imageHtml, paragraphImages, type ParagraphImage } from "./images.js";
 import { ListBuilder, paraListInfo, type ListItemInfo } from "./lists.js";
@@ -97,16 +99,25 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   const labels = structureLabels(opts.structure ?? [], elements, inTable, pkg, review);
 
   const colourUses: ColourUse[] = [...ctx.colours].map((colour) => ({ colour, place: "註腳" }));
+  const spacings: Spacing[] = [];
+  let blanks: number | null = null;
   elements.forEach((p, index) => {
     ctx.colours.clear();
+    const flow = inTable[index] ? "other" : builder.flowOf(p, labels.get(index));
+    if (flow === "blank") blanks = blanks === null ? null : blanks + 1;
     // Tables are not supported in this version: analyze reports them red.
     if (inTable[index]) builder.closeLists();
     else {
       builder.paragraph(p, index, labels.get(index));
+      if (flow === "body" && blanks !== null) {
+        const { at = "" } = builder.placeOf(p, index, labels.get(index));
+        spacings.push({ blanks, paragraph: index, at, text: paragraphText(p).trim() });
+      }
       for (const colour of ctx.colours) {
         colourUses.push({ colour, ...builder.placeOf(p, index, labels.get(index)) });
       }
     }
+    if (flow !== "blank") blanks = flow === "body" ? 0 : null;
   });
   const pages = builder.finish();
 
@@ -129,12 +140,25 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   }
   if (!builder.explicitHide) hideDividerHeadings(pages);
   classifyPages(pages, opts.bookTitle);
+  groupFigures(pages);
 
   for (const page of pages) {
     for (const { tag, text } of underlinedHeadings(page.parts.join("\n"))) {
       review.push(reviewItem("underlinedHeading", text, { chapter: page.title, detail: `<${tag}> 內有 <u>` }));
     }
   }
+  if (builder.guessedCaptions.length) {
+    review.push({
+      level: "yellow",
+      code: "caption-guessed",
+      message: "緊接圖片的「圖 N」短段已當作圖說，請確認",
+      paragraph: builder.guessedCaptions[0]!.paragraph,
+      detail: builder.guessedCaptions.map(({ text }) => text).join("\n"),
+    });
+  }
+  const firstHeading = elements.findIndex((p, i) => !inTable[i] && builder.flowOf(p, labels.get(i)) === "heading");
+  // Title pages before the first heading are spaced by eye.
+  review.push(...droppedBlankLines(spacings.filter(({ paragraph }) => paragraph > firstHeading)));
   if (colourUses.length) {
     review.push({
       level: "yellow",
@@ -161,6 +185,15 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   };
 }
 
+/** Markup waiting to see whether a chapter heading comes next. */
+interface Pending {
+  html: string;
+  /** The notes it refers to, listed in whichever chapter receives it. */
+  notes: NoteUse[];
+  /** Text sharing a picture's paragraph, which stays in its own chapter when the picture moves on. */
+  stays: boolean;
+}
+
 class ChapterBuilder {
   readonly images = new ImageStore();
   explicitHide = false;
@@ -169,18 +202,16 @@ class ChapterBuilder {
   private readonly lists = new ListBuilder();
   private readonly wrapper = new BlockWrapper(this.lists);
   /** Pictures and kicker lines that ride onto the page of a chapter heading coming next. */
-  private pending: string[] = [];
+  private pending: Pending[] = [];
   /** [keepimg] pictures, which stay on the current page. */
   private pendingKeep: string[] = [];
-  /** The notes referenced by `pending`, listed in whichever chapter receives it. */
-  private pendingNotes: NoteUse[] = [];
   private keepNext = false;
   private kickNext = false;
   /** Whether the first Heading 1 is still to come. */
   private frontMatter = true;
   private nextAnchor = 1;
-  /** Ordered top-level list items seen per numId, to spot Word continuing a list. */
-  private readonly numbered = new Map<string, number>();
+  /** Paragraphs read as 圖說 from their wording alone. */
+  readonly guessedCaptions: { paragraph: number; text: string }[] = [];
   private readonly formats: Map<string, ListLevel>;
 
   constructor(
@@ -220,7 +251,7 @@ class ChapterBuilder {
     const item = plain ? paraListInfo(p, this.formats, this.ctx.styles) : null;
     if (!item) this.closeLists();
     else {
-      this.listItem(p, index, text, item);
+      this.listItem(p, item);
       return;
     }
 
@@ -258,13 +289,15 @@ class ChapterBuilder {
 
     const align = paraAlign(p, this.ctx.styles);
     if (startsChapter) {
+      const staying = this.pending.filter((item) => item.stays);
+      this.pending = this.pending.filter((item) => !item.stays);
+      this.release(staying);
       if (kind === 1) this.frontMatter = false;
       this.closeBlock();
       if (this.cur) this.cur.parts.push(...this.pendingKeep.splice(0));
       this.endChapter();
       this.cur = this.newPage(text, kind, true);
-      this.cur.parts.push(...this.pending.splice(0));
-      this.footnotes.attach(this.pendingNotes.splice(0));
+      this.release(this.pending.splice(0));
       // Rendered only now, so its note references land in the chapter it opens.
       this.cur.parts.push(
         headingHtml(`h${kind}`, this.headingInner(p, text), align),
@@ -295,7 +328,8 @@ class ChapterBuilder {
 
     this.push(this.wrapper.enter(this.ctx.styles.nameOf(styleId), shadingBox(p)));
     const mark = this.footnotes.mark;
-    const html = paragraphHtml(p, this.ctx, this.wrapper.current, { text, marker });
+    const caption = !marker && this.isCaption(styleId, text, index, isPicture(this.cur?.parts.at(-1)));
+    const html = paragraphHtml(p, this.ctx, this.wrapper.current, { text, marker, caption });
     if (!html) return;
     if (this.kickNext) {
       this.addPending(html, mark);
@@ -310,6 +344,26 @@ class ChapterBuilder {
     }
     const chapter = this.chapterName();
     return { place: "正文", at: `${chapter ? `「${chapter}」` : ""}第 ${index + 1} 段` };
+  }
+
+  /** What a paragraph is to the lines around it; a page break or a note makes an empty one no plain blank. */
+  flowOf(p: Element, label: StructureLabel["role"] | undefined): "heading" | "body" | "blank" | "other" {
+    const text = paragraphText(p).trim();
+    const styleId = paraStyleId(p);
+    if (this.headingKind(styleId, label) !== null && text) return "heading";
+    if (paragraphImages(p, this.pkg).length || hasPageBreak(p) || this.ctx.styles.pageBreakBefore(p)) return "other";
+    if (!text) return [...contentElements(p)].some((element) => isW(element, "footnoteReference")) ? "other" : "blank";
+    // A break the author typed needs no blank line.
+    if (parseMarker(text).marker || !/[\p{L}\p{N}]/u.test(text)) return "other";
+    return "body";
+  }
+
+  /** Whether a paragraph is a 圖說: by Word's Caption style, or right after a picture and worded 「圖三：」. */
+  private isCaption(styleId: string, text: string, index: number, afterPicture: boolean): boolean {
+    if (/^(?:caption|圖說|標號)$/i.test(this.ctx.styles.nameOf(styleId))) return true;
+    if (!afterPicture || !isNumberedCaption(text)) return false;
+    this.guessedCaptions.push({ paragraph: index, text });
+    return true;
   }
 
   /** Applies a line or block marker that outputs nothing itself, returning whether it was one. */
@@ -364,26 +418,12 @@ class ChapterBuilder {
     return this.cur && !this.cur.untitled ? this.cur.title : undefined;
   }
 
-  private listItem(p: Element, index: number, text: string, item: ListItemInfo): void {
+  private listItem(p: Element, item: ListItemInfo): void {
     const inner = runsHtml(p, this.ctx);
     if (!inner) return;
     this.push(this.wrapper.enter(this.ctx.styles.nameOf(paraStyleId(p)), shadingBox(p)));
     const page = this.ensurePage();
-    const { html, opened } = this.lists.push(item, inner);
-    if (item.kind === "ol" && item.level === 0) {
-      const seen = (this.numbered.get(item.numId) ?? 0) + 1;
-      this.numbered.set(item.numId, seen);
-      if (opened && seen > 1) {
-        this.review.push(
-          reviewItem("listContinued", text, {
-            chapter: this.chapterName(),
-            paragraph: index,
-            detail: `Word 編號約為 ${seen}，EPUB 由 1 起`,
-          }),
-        );
-      }
-    }
-    page.parts.push(html);
+    page.parts.push(this.lists.push(item, inner));
   }
 
   private addImages(
@@ -396,17 +436,22 @@ class ChapterBuilder {
   ): void {
     const utility = marker?.kind === "prefix" && marker.prefix === "u";
     const classes = guideClasses(utility ? (marker.classes ?? []) : [], this.ctx);
-    const buffer = this.keepNext ? this.pendingKeep : this.pending;
+    const isKept = this.keepNext;
     this.keepNext = false;
     // The paragraph's text less any marker is the alt, as in the Python, else Word's own alt text.
-    buffer.push(...this.imageParts(images, index, classes, rest));
+    const pictures = this.imageParts(images, index, classes, rest);
+    if (isKept) this.pendingKeep.push(...pictures);
+    else this.pending.push(...pictures.map((html) => ({ html, notes: [], stays: false })));
     // Unlike the Python, which keeps it only as the alt, the text also stays visible after the picture.
     const mark = this.footnotes.mark;
     // [u:] classes size the picture, not the text; with no text, its note references stay.
-    const html = paragraphHtml(p, this.ctx, this.wrapper.current, { text, marker, bare: utility }) || this.noteRefs(p);
+    const caption = !marker && text !== "" && this.isCaption(paraStyleId(p), text, index, true);
+    const html =
+      paragraphHtml(p, this.ctx, this.wrapper.current, { text, marker, bare: utility, caption }) || this.noteRefs(p);
     if (!html) return;
-    if (buffer === this.pending) this.addPending(html, mark);
-    else buffer.push(html);
+    const isCaption = caption || (marker?.kind === "prefix" && marker.prefix === "cap");
+    if (isKept) this.pendingKeep.push(html);
+    else this.addPending(html, mark, text !== "" && !isCaption);
   }
 
   /** The pictures' markup, each missing file reported red; `alt` falls back to Word's own alt text. */
@@ -430,9 +475,15 @@ class ChapterBuilder {
   }
 
   /** Buffers markup for the next chapter, with the notes it referenced since `mark`. */
-  private addPending(html: string, mark: number): void {
-    this.pending.push(html);
-    this.pendingNotes.push(...this.footnotes.detach(mark));
+  private addPending(html: string, mark: number, stays = false): void {
+    this.pending.push({ html, notes: this.footnotes.detach(mark), stays });
+  }
+
+  /** Puts buffered markup on the current page, with its notes. */
+  private release(items: Pending[]): void {
+    if (!items.length) return;
+    this.ensurePage().parts.push(...items.map((item) => item.html));
+    this.footnotes.attach(items.flatMap((item) => item.notes));
   }
 
   /**
@@ -493,8 +544,8 @@ class ChapterBuilder {
   private flushPending(): void {
     if (!this.pending.length && !this.pendingKeep.length) return;
     this.closeLists();
-    this.ensurePage().parts.push(...this.pending.splice(0), ...this.pendingKeep.splice(0));
-    this.footnotes.attach(this.pendingNotes.splice(0));
+    this.release(this.pending.splice(0));
+    this.ensurePage().parts.push(...this.pendingKeep.splice(0));
   }
 
   /** Ends the page at an explicit or front-matter page break; the next content opens a page off the TOC. */

@@ -246,6 +246,14 @@ describe("build text passes", () => {
     expect(await (await unzip(off.epub))("OEBPS/Text/chapter_001.xhtml")).toContain("中文ABC");
   });
 
+  it("puts no space at a 破折號 or after an ellipsis unless asked", async () => {
+    const spec = doc([h1("第1章"), { runs: "天氣——忽晴……誰知道。" }]);
+    const page = async (pangu?: { dash: "space"; ellipsis: "space" }): Promise<string> =>
+      (await unzip((await run(spec, { options: { pangu } })).epub))("OEBPS/Text/chapter_001.xhtml");
+    expect(await page()).toContain("天氣——忽晴……誰知道。");
+    expect(await page({ dash: "space", ellipsis: "space" })).toContain("天氣 —— 忽晴…… 誰知道。");
+  });
+
   it("links bare URLs in the body only, never in the head", async () => {
     const spec = doc([h1("https://a.hk/x 章"), { runs: "請看https://example.com/path之後。" }]);
     const page = await (await unzip((await run(spec)).epub))("OEBPS/Text/chapter_001.xhtml");

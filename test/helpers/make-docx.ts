@@ -30,7 +30,8 @@ export interface ParaSpec {
   /** The w:pageBreakBefore paragraph property. */
   breakBeforeProp?: boolean;
   markVanish?: boolean | "spec";
-  shading?: "grey" | "blue";
+  /** `nil` is the borders Google Docs writes around ordinary paragraphs. */
+  shading?: "grey" | "blue" | "nil";
   list?: { numId: number; ilvl: number };
   /** `raw` is the note's whole content, for tables and pictures in a note. */
   footnotes?: { afterRun: number; text: string | RunSpec[] | { raw: string } }[];
@@ -59,7 +60,7 @@ export interface DocSpec {
   paragraphs: (ParaSpec | { table: string[][]; sdt?: boolean } | { raw: string })[];
   styles?: StyleSpec[];
   /** Every level of a list gets `fmt` and `lvlText`, `%1.` when not given. */
-  numbering?: { numId: number; fmt: string; lvlText?: string }[];
+  numbering?: { numId: number; fmt: string; lvlText?: string; start?: number; abstractId?: number; startOverride?: number }[];
   /** Endnote texts, ids from 1, referenced with raw w:endnoteReference runs. */
   endnotes?: string[];
   docDefaultsVanish?: boolean;
@@ -84,7 +85,7 @@ const NAMESPACES = [
 ].join(" ");
 const PACKAGE_RELS = "http://schemas.openxmlformats.org/package/2006/relationships";
 const WML = "application/vnd.openxmlformats-officedocument.wordprocessingml";
-const SHADING = { grey: "D9D9D9", blue: "CFE2F3" };
+const SHADING = { grey: "D9D9D9", blue: "CFE2F3", nil: "auto" };
 
 const BUILTIN_STYLES: StyleSpec[] = [
   { id: "Normal", name: "Normal" },
@@ -163,7 +164,7 @@ function drawingXml(id: number, alt: string): string {
 
 function paragraphXml(para: ParaSpec, parts: Parts): string {
   const border = ["top", "left", "bottom", "right"]
-    .map((side) => `<w:${side} w:val="single" w:sz="4" w:space="1" w:color="000000"/>`)
+    .map((side) => `<w:${side} w:val="${para.shading === "nil" ? "nil" : "single"}" w:sz="4" w:space="1" w:color="000000"/>`)
     .join("");
   const pPr = [
     para.style !== undefined && val("pStyle", para.style),
@@ -254,17 +255,24 @@ function stylesXml(spec: DocSpec): string {
 
 function numberingXml(numbering: NonNullable<DocSpec["numbering"]>): string {
   const abstracts = numbering
-    .map(({ numId, fmt, lvlText }) => {
+    .filter(({ abstractId }) => abstractId === undefined)
+    .map(({ numId, fmt, lvlText, start }) => {
       const levels = Array.from(
         { length: 9 },
         (_, ilvl) =>
-          `<w:lvl w:ilvl="${ilvl}">${val("numFmt", fmt)}${val("lvlText", lvlText ?? `%${ilvl + 1}.`)}</w:lvl>`,
+          `<w:lvl w:ilvl="${ilvl}">${start === undefined ? "" : val("start", start)}${val("numFmt", fmt)}${val("lvlText", lvlText ?? `%${ilvl + 1}.`)}</w:lvl>`,
       ).join("");
       return `<w:abstractNum w:abstractNumId="${numId}">${levels}</w:abstractNum>`;
     })
     .join("");
   const nums = numbering
-    .map(({ numId }) => `<w:num w:numId="${numId}">${val("abstractNumId", numId)}</w:num>`)
+    .map(({ numId, abstractId, startOverride }) => {
+      const override =
+        startOverride === undefined
+          ? ""
+          : `<w:lvlOverride w:ilvl="0">${val("startOverride", startOverride)}</w:lvlOverride>`;
+      return `<w:num w:numId="${numId}">${val("abstractNumId", abstractId ?? numId)}${override}</w:num>`;
+    })
     .join("");
   return xmlFile(`<w:numbering xmlns:w="${W}">${abstracts}${nums}</w:numbering>`);
 }

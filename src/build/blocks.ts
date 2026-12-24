@@ -1,6 +1,6 @@
 import type { Element } from "@xmldom/xmldom";
 import type { StyleResolver } from "../docx/styles.js";
-import { paraStyleId, wAttr, wChild } from "../docx/xml.js";
+import { childElements, paraStyleId, wAttr, wChild } from "../docx/xml.js";
 import type { Marker, RunContext } from "../types.js";
 import type { ListBuilder } from "./lists.js";
 import { guideClasses, parseMarker } from "./markers.js";
@@ -17,8 +17,12 @@ export function paraAlign(p: Element, styles: StyleResolver): "align-center" | "
 export function shadingBox(p: Element): "box" | "bluesummary" | null {
   const pPr = wChild(p, "pPr");
   // A fill without a border is not a frame.
-  if (!wChild(pPr, "pBdr")) return null;
+  const pBdr = wChild(pPr, "pBdr");
+  if (!pBdr) return null;
   const fill = wAttr(wChild(pPr, "shd"), "fill") ?? "";
+  // Google Docs writes borders of nil around ordinary paragraphs; those frame nothing unless filled.
+  const isDrawn = childElements(pBdr).some((side) => !["nil", "none"].includes(wAttr(side, "val") ?? "nil"));
+  if (!isDrawn && !/^(?!f{6}$)[0-9a-f]{6}$/i.test(fill)) return null;
   if (!/^[0-9a-f]{6}$/i.test(fill)) return "box";
   const [r, , b] = [0, 2, 4].map((at) => parseInt(fill.slice(at, at + 2), 16)) as number[];
   return b! >= r! && b! > 0x90 && b! - r! >= 6 ? "bluesummary" : "box";
@@ -108,6 +112,8 @@ export interface ParagraphOptions {
   marker?: Marker | null;
   /** Leaves the class off the <p>, the classes still checked. */
   bare?: boolean;
+  /** Sets it as a 圖說, as [cap] does. */
+  caption?: boolean;
 }
 
 /**
@@ -144,6 +150,7 @@ export function paragraphHtml(p: Element, ctx: RunContext, block?: string | null
     if (marker.prefix === "tight") return paragraph(["m-bottom-0", align], inner);
     return paragraph([...classes, align], inner);
   }
+  if (opts.caption) return paragraph(["caption"], inner);
   if (text.startsWith("#")) return paragraph(["hash"], inner);
   return paragraph([align], inner);
 }

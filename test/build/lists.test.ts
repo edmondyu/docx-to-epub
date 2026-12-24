@@ -23,7 +23,7 @@ async function build(paragraphs: ParaSpec[], styles?: StyleSpec[]): Promise<stri
   const parts = elements.map((p) => {
     const info = paraListInfo(p, formats, ctx.styles);
     return info
-      ? lists.push(info, runsHtml(p, ctx)).html
+      ? lists.push(info, runsHtml(p, ctx))
       : `${lists.close()}<p>${runsHtml(p, ctx)}</p>`;
   });
   return [...parts, lists.close()].join("");
@@ -68,7 +68,7 @@ describe("ListBuilder", () => {
 
   it("closes the list at a non-list paragraph", async () => {
     const body = await build([item("甲", 0, 2), { runs: "段" }, item("乙", 0, 2)]);
-    expect(body.replace(/\n/g, "")).toBe("<ol><li>甲</li></ol><p>段</p><ol><li>乙</li></ol>");
+    expect(body.replace(/\n/g, "")).toBe("<ol><li>甲</li></ol><p>段</p><ol start=\"2\"><li>乙</li></ol>");
   });
 
   it("reads a list the paragraph style applies, as a direct one", async () => {

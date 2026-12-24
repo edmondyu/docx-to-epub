@@ -79,7 +79,7 @@ Its input:
 | `structure` | `{ index, role }[]` with role `h1`, `h2`, `h3` or `body`, overriding the Word heading level of `ParaInfo.index` |
 | `options.splitLevel` | `1` (default) or `2`: the heading level that starts a page |
 | `options.navLevel` | `1` to `4`: the deepest heading in the table of contents; defaults to, and is never above, `splitLevel` |
-| `options.pangu` | Spacing between CJK and Latin text, on by default |
+| `options.pangu` | Spacing between CJK and Latin text, on by default; `{ dash: "space", ellipsis: "space" }` also spaces —— and …… |
 | `options.autolink` | Bare URLs made into links, on by default |
 | `images` | Your own `ImageProcessor` |
 
@@ -199,7 +199,8 @@ const structure = [...labels.values()];
 | `only-second-level-headings` | yellow | Heading 2 but no Heading 1 at split level 1, so the book is a single chapter |
 | `possible-missed-heading` | yellow | A short bold and underlined body line may be a subheading |
 | `underlined-chapter-heading` | yellow | A level 1 or 2 heading is underlined |
-| `list-numbering-continued` | yellow | Word continues a numbered list, but the EPUB restarts at 1 |
+| `blank-lines-dropped` | yellow | Blank lines that stand out from the usual spacing, perhaps scene breaks, are not output; `detail` lists them |
+| `caption-guessed` | yellow | A short 圖 N line right after a picture was made its caption |
 | `marker-unbalanced` | yellow | A block marker has no matching opening or closing marker, or closes another block |
 | `inline-colour-dropped` | yellow | Text colours are not output; the detail names the headings and paragraphs that use each |
 | `guide-class-dropped` | yellow | A `[u:]` or `[gap:]` class that the style sheet lacks was ignored |

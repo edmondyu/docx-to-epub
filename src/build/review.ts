@@ -9,7 +9,6 @@ import { runToggle } from "./runs.js";
  * Kinds as in the reference SKILL.md.
  */
 export const REVIEW = {
-  listContinued: { code: "list-numbering-continued", label: "列表續號" },
   missedHeading: { code: "possible-missed-heading", label: "疑似漏升小標題" },
   underlinedHeading: { code: "underlined-chapter-heading", label: "章標題帶底線" },
 } as const;

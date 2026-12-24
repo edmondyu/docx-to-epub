@@ -22,7 +22,7 @@ import type {
 } from "./types.js";
 import { validateEpub } from "./validate.js";
 
-const PANGU: PanguOptions = { dash: "space", ellipsis: "space" };
+const PANGU: PanguOptions = { dash: "tight", ellipsis: "tight" };
 const CONSERVATION_DETAIL_MAX = 10;
 
 /** The ellipsis rule on every metadata string, as the Python runs it over the OPF. */
@@ -97,7 +97,7 @@ export async function buildWith(input: BuildInput, processor: ImageProcessor): P
     splitLevel,
     navLevel: Math.max(options.navLevel ?? splitLevel, splitLevel) as 1 | 2 | 3 | 4,
     structure: input.structure,
-    pangu: options.pangu === false ? undefined : PANGU,
+    pangu: options.pangu === false ? undefined : { ...PANGU, ...(options.pangu === true ? {} : options.pangu) },
   });
   const { chapters } = built;
   const images = await processImages(chapters, built.images, processor);

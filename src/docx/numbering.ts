@@ -12,7 +12,16 @@ export interface ListLevel {
   format: string;
   /** The w:lvlText template, such as %1. */
   text: string;
+  /** The first item's number. */
+  start: number;
+  /** The definition behind the list; lists sharing one count on from each other. */
+  abstractId: string;
+  /** Whether the list starts over although it shares its definition. */
+  restarts: boolean;
 }
+
+const numberOr = (value: string | null, fallback: number): number =>
+  value !== null && /^\d+$/.test(value) ? Number(value) : fallback;
 
 /** Every list level, keyed `numId:ilvl`. */
 export function listFormats(numbering: Document | null): Map<string, ListLevel> {
@@ -24,14 +33,29 @@ export function listFormats(numbering: Document | null): Map<string, ListLevel> 
       Array.from(abstract.getElementsByTagNameNS(W, "lvl"), (lvl) => {
         const format = wAttr(wChild(lvl, "numFmt"), "val") ?? "bullet";
         const text = wAttr(wChild(lvl, "lvlText"), "val") ?? "";
-        return [wAttr(lvl, "ilvl"), { ordered: format !== "bullet" && format !== "none", format, text }] as const;
+        const start = numberOr(wAttr(wChild(lvl, "start"), "val"), 1);
+        const ordered = format !== "bullet" && format !== "none";
+        return [wAttr(lvl, "ilvl"), { ordered, format, text, start }] as const;
       }),
     ]),
   );
   const formats = new Map<string, ListLevel>();
   for (const num of all("num")) {
-    for (const [ilvl, level] of abstracts.get(wAttr(wChild(num, "abstractNumId"), "val")) ?? []) {
-      formats.set(levelKey(wAttr(num, "numId"), ilvl), level);
+    const abstractId = wAttr(wChild(num, "abstractNumId"), "val") ?? "";
+    const overrides = new Map(
+      Array.from(num.getElementsByTagNameNS(W, "lvlOverride"), (override) => [
+        wAttr(override, "ilvl"),
+        wAttr(wChild(override, "startOverride"), "val"),
+      ]),
+    );
+    for (const [ilvl, level] of abstracts.get(abstractId) ?? []) {
+      const override = overrides.get(ilvl) ?? null;
+      formats.set(levelKey(wAttr(num, "numId"), ilvl), {
+        ...level,
+        start: numberOr(override, level.start),
+        abstractId,
+        restarts: override !== null,
+      });
     }
   }
   return formats;
@@ -51,7 +75,7 @@ export function paraNumbering(p: Element, styles: StyleResolver): { numId: strin
 
 /**
  * Whether the EPUB's list markers lose the level's label: only bullets and a plain 1. survive,
- * as an <ol> numbers 1. 2. 3. whatever Word showed.
+ * as an <ol> numbers in plain digits whatever Word showed.
  */
 export const labelDropped = ({ format, text }: ListLevel): boolean =>
   format === "none" ? text.trim() !== "" : format !== "bullet" && !(format === "decimal" && /^%\d\.$/.test(text));

@@ -6,7 +6,7 @@ import { openDocx } from "../../src/docx/package.js";
 import { chapterXhtml } from "../../src/epub/chapter.js";
 import { buildBook } from "../helpers/book.js";
 import { makeDocx, type DocSpec, type ParaSpec } from "../helpers/make-docx.js";
-import type { ChaptersResult, StructureLabel } from "../../src/types.js";
+import type { ChaptersResult, ReportItem, StructureLabel } from "../../src/types.js";
 
 const PNG_A = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
 const PNG_B = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 4, 5, 6]);
@@ -252,16 +252,16 @@ describe("buildChapters images", () => {
     expect(result.review.map((item) => item.code)).not.toContain("image-text-as-alt");
   });
 
-  it("moves an image paragraph's text with its picture onto the next chapter", async () => {
+  it("moves only the picture onto the next chapter, not the text and note of its paragraph", async () => {
     const { chapters: list } = await chapters([
       { runs: "第一章", style: "Heading1" },
-      { runs: "扉頁字", image: { png: PNG_A } },
+      { runs: "段末附圖。", image: { png: PNG_A }, footnotes: [{ afterRun: 0, text: "圖註" }] },
       { runs: "第二章", style: "Heading1" },
     ]);
-    expect(list[0]!.html).toBe("<h1>第一章</h1>");
+    expect(list[0]!.html).toContain("<h1>第一章</h1>\n<p>段末附圖。<sup>");
+    expect(list[0]!.html).toContain('id="note_1"');
     expect(list[1]!.html).toBe(
-      '<p class="align-center"><img class="fit" src="../Images/image_001.png" alt="扉頁字"/></p>\n' +
-        "<p>扉頁字</p>\n<h1>第二章</h1>",
+      '<p class="align-center"><img class="fit" src="../Images/image_001.png" alt="段末附圖。"/></p>\n<h1>第二章</h1>',
     );
   });
 
@@ -577,51 +577,127 @@ describe("buildChapters without Heading 1", () => {
   });
 });
 
-describe("buildChapters review list", () => {
-  it("reports a numbered list that Word continues after other paragraphs", async () => {
+const flat = (result: ChaptersResult): string => result.chapters[0]!.html.replace(/\n/g, "");
+
+describe("buildChapters list numbers", () => {
+  const item = (runs: string, numId: number, ilvl = 0): ParaSpec => ({ runs, list: { numId, ilvl } });
+
+  it("counts on after other paragraphs and after another list, as Word does", async () => {
     const result = await chapters({
-      paragraphs: [
-        { runs: "第一章", style: "Heading1" },
-        { runs: "一", list: { numId: 1, ilvl: 0 } },
-        { runs: "插話" },
-        { runs: "二", list: { numId: 1, ilvl: 0 } },
-      ],
+      paragraphs: [item("一", 1), { runs: "插話" }, item("二", 1), item("甲", 2), item("三", 1)],
+      numbering: [{ numId: 1, fmt: "decimal" }, { numId: 2, fmt: "decimal" }],
+    });
+    expect(flat(result)).toBe(
+      '<ol><li>一</li></ol><p>插話</p><ol start="2"><li>二</li></ol><ol><li>甲</li></ol><ol start="3"><li>三</li></ol>',
+    );
+  });
+
+  it("joins items that each have a list of their own, starting one higher", async () => {
+    const result = await chapters({
+      paragraphs: [item("一", 1), item("二", 2), item("三", 3)],
+      numbering: [1, 2, 3].map((n) => ({ numId: n, fmt: "decimal", start: n })),
+    });
+    expect(flat(result)).toBe("<ol><li>一</li><li>二</li><li>三</li></ol>");
+  });
+
+  it("counts lists of one definition together unless one starts over", async () => {
+    const spec = (startOverride?: number): DocSpec => ({
+      paragraphs: [item("一", 1), { runs: "插話" }, item("二", 2)],
+      numbering: [{ numId: 1, fmt: "decimal" }, { numId: 2, fmt: "decimal", abstractId: 1, startOverride }],
+    });
+    expect(flat(await chapters(spec()))).toContain('<ol start="2"><li>二');
+    expect(flat(await chapters(spec(1)))).toContain("<ol><li>二");
+  });
+
+  it("starts deeper levels over under each item", async () => {
+    const result = await chapters({
+      paragraphs: [item("一", 1), item("子", 1, 1), item("二", 1), item("子", 1, 1)],
       numbering: [{ numId: 1, fmt: "decimal" }],
     });
-    const items = result.review.filter((item) => item.code === "list-numbering-continued");
-    expect(items).toEqual([
-      expect.objectContaining({
-        level: "yellow",
-        message: "待確認（列表續號）",
-        chapter: "第一章",
-        paragraph: 3,
-        detail: "二｜Word 編號約為 2，EPUB 由 1 起",
-      }),
-    ]);
-    expect(result.chapters[0]!.html).toContain("<ol>\n<li>二");
+    expect(flat(result)).not.toContain("start=");
   });
+});
 
-  it("restarts and reports a numbered list Word continues right after another list", async () => {
-    const result = await chapters({
-      paragraphs: [
-        { runs: "第一章", style: "Heading1" },
-        { runs: "一", list: { numId: 1, ilvl: 0 } },
-        { runs: "甲", list: { numId: 2, ilvl: 0 } },
-        { runs: "二", list: { numId: 1, ilvl: 0 } },
-      ],
-      numbering: [
-        { numId: 1, fmt: "decimal" },
-        { numId: 2, fmt: "decimal" },
-      ],
+describe("buildChapters figures", () => {
+  const picture = (png: Uint8Array): ParaSpec => ({ runs: "", image: { png } });
+  const IMG = (n: number, cap = " plate-cap"): string =>
+    `<p class="align-center"><img class="fit${cap}" src="../Images/image_00${n}.png" alt=""/></p>`;
+  const body = async (...paragraphs: ParaSpec[]): Promise<ChaptersResult> =>
+    chapters({
+      paragraphs: [{ runs: "第一章", style: "Heading1" }, ...paragraphs, { runs: "正文" }],
+      styles: [{ id: "Caption", name: "caption" }],
     });
-    expect(result.chapters[0]!.html.replace(/\n/g, "")).toBe(
-      "<h1>第一章</h1><ol><li>一</li></ol><ol><li>甲</li></ol><ol><li>二</li></ol>",
+
+  it.each([
+    ["Word's Caption style", { runs: "渡口", style: "Caption" }],
+    ["[cap]", { runs: "[cap] 渡口" }],
+  ])("boxes a picture with its caption, by %s", async (_, caption) => {
+    const result = await body(picture(PNG_A), caption);
+    expect(flat(result)).toBe(
+      `<h1>第一章</h1><div class="figure">${IMG(1)}<p class="caption">渡口</p></div><p>正文</p>`,
     );
+    expect(codes(result)).not.toContain("caption-guessed");
+  });
+
+  it("takes 圖 N right after a picture for its caption, and says so", async () => {
+    const result = await body(picture(PNG_A), { runs: "圖三：渡口" }, { runs: "圖四：遠處的正文" });
+    expect(flat(result)).toContain(`${IMG(1)}<p class="caption">圖三：渡口</p></div><p>圖四：遠處的正文</p>`);
     expect(result.review).toContainEqual(
-      expect.objectContaining({ code: "list-numbering-continued", paragraph: 3 }),
+      expect.objectContaining({ code: "caption-guessed", paragraph: 2, detail: "圖三：渡口" }),
     );
   });
 
+  it("leaves a picture followed by ordinary text alone", async () => {
+    const result = await body(picture(PNG_A), { runs: "圖書館在河邊。" });
+    expect(flat(result)).toBe(`<h1>第一章</h1>${IMG(1, "")}<p>圖書館在河邊。</p><p>正文</p>`);
+  });
+
+  it("pairs captions that name a position, and boxes others together", async () => {
+    const pictures = [picture(PNG_A), picture(PNG_B)];
+    const paired = flat(await body(...pictures, { runs: "[cap] 上｜渡口" }, { runs: "[cap] 下｜燈塔" }));
+    expect(paired.match(/<div class="figure">/g)).toHaveLength(2);
+    const shared = flat(await body(...pictures, { runs: "[cap] 渡口和燈塔" }));
+    expect(shared).toContain(`<div class="figure">${IMG(1)}${IMG(2)}<p class="caption">渡口和燈塔</p></div>`);
+  });
+
+  it("binds a table title to the picture under it", async () => {
+    const html = flat(await body({ runs: "表 1　船期", style: "Caption" }, picture(PNG_A)));
+    expect(html).toContain(`<div class="figure"><p class="caption">表 1　船期</p>${IMG(1)}</div>`);
+  });
+});
+
+describe("buildChapters blank lines", () => {
+  const blank = { runs: "" };
+  const text = (n: number): ParaSpec[] => Array.from({ length: n }, (_, i) => ({ runs: `正文${i}` }));
+  const found = async (...paragraphs: ParaSpec[]): Promise<ReportItem[]> =>
+    (await chapters([{ runs: "第一章", style: "Heading1" }, ...paragraphs])).review.filter(
+      ({ code }) => code === "blank-lines-dropped",
+    );
+
+  it("lists the odd blank line in text that has none", async () => {
+    const [item] = await found(...text(8), blank, { runs: "天亮了。" }, ...text(3));
+    expect(item).toMatchObject({ level: "yellow", paragraph: 10, detail: "「第一章」第 11 段之前空 1 行：天亮了。" });
+  });
+
+  it("lists only the wider gap where every paragraph has a blank line", async () => {
+    const spaced = text(10).flatMap((p) => [p, blank]);
+    expect(await found(...spaced)).toEqual([]);
+    const [item] = await found(...spaced, blank, { runs: "天亮了。" });
+    expect(item!.detail).toBe("「第一章」第 23 段之前空 2 行：天亮了。");
+  });
+
+  it("ignores blanks by headings and pictures, at the end, and before the first heading", async () => {
+    const paragraphs = [
+      ...text(8), blank, { runs: "第二節", style: "Heading2" }, blank, ...text(2),
+      blank, { runs: "", image: { png: PNG_A } }, blank, ...text(2), blank,
+    ];
+    expect(await found(...paragraphs)).toEqual([]);
+    const front = await chapters([{ runs: "書名" }, blank, { runs: "作者" }, { runs: "第一章", style: "Heading1" }, ...text(8)]);
+    expect(codes(front)).not.toContain("blank-lines-dropped");
+  });
+});
+
+describe("buildChapters review list", () => {
   it("reports a short body line wholly bold and underlined", async () => {
     const result = await chapters([
       { runs: "第一章", style: "Heading1" },

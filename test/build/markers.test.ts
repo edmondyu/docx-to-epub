@@ -158,9 +158,10 @@ describe("paragraph shading and alignment", () => {
         { runs: "樣式置中", style: "Centred" },
         { runs: "樣式靠右", style: "Flush" },
         { runs: "段落蓋過樣式", style: "Flush", align: "center" },
+        { runs: "空框", shading: "nil" },
       ],
     });
-    expect(paragraphs.map(shadingBox)).toEqual(["box", "bluesummary", null, null, null, null]);
+    expect(paragraphs.map(shadingBox)).toEqual(["box", "bluesummary", null, null, null, null, null]);
     expect(paragraphs.map((p) => paraAlign(p, ctx.styles))).toEqual([
       null,
       null,
@@ -168,6 +169,7 @@ describe("paragraph shading and alignment", () => {
       "align-center",
       "align-right",
       "align-center",
+      null,
     ]);
   });
 });

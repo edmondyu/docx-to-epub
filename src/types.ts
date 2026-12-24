@@ -239,8 +239,8 @@ export interface BuildOptions {
   splitLevel?: 1 | 2;
   /** The deepest heading in the table of contents, never above splitLevel, which it defaults to. */
   navLevel?: 1 | 2 | 3 | 4;
-  /** 盤古之白 between CJK and Latin text, on when not given. */
-  pangu?: boolean;
+  /** 盤古之白 between CJK and Latin text, on when not given, with none at a 破折號 or after a ……. */
+  pangu?: boolean | Partial<PanguOptions>;
   /** Bare URLs in the body made links, on when not given. */
   autolink?: boolean;
 }

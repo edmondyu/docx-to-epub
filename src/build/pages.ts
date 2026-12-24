@@ -14,9 +14,9 @@ export interface Page {
   pageClass: "main" | "photo";
 }
 
-const IMG_P = /^<p[^>]*>\s*(?:<a[^>]*>\s*)?<img\b[^>]*\/?>\s*(?:<\/a>\s*)?<\/p>$/;
+export const IMG_P = /^<p[^>]*>\s*(?:<a[^>]*>\s*)?<img\b[^>]*\/?>\s*(?:<\/a>\s*)?<\/p>$/;
 const HIDDEN = /^<(?:h[1-6]|p)\b[^>]*\bclass="[^"]*\bdisplaynone\b[^"]*"[^>]*>/;
-const CAPTION = /^<p\b[^>]*\bclass="[^"]*\bcaption\b[^"]*"/;
+export const CAPTION = /^<p\b[^>]*\bclass="[^"]*\bcaption\b[^"]*"/;
 const BARE_DIV = /^<\/?div\b[^>]*>$/;
 const HEADING = /^<(h[1-4])\b([^>]*)>/;
 const ALT = /<img\b[^>]*\balt="([^"]*)"/g;

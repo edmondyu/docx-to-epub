@@ -112,12 +112,12 @@ describe("footnotes in chapters", () => {
     const result = await chapters([
       { runs: "第一章", style: "Heading1" },
       { runs: "正文" },
-      { runs: "圖說", image: { png: new Uint8Array([1, 2]) }, footnotes: [{ afterRun: 0, text: "圖註" }] },
+      { runs: "[cap] 圖說", image: { png: new Uint8Array([1, 2]) }, footnotes: [{ afterRun: 0, text: "圖註" }] },
       { runs: "第二章", style: "Heading1" },
     ]);
     const [one, two] = result.chapters;
     expect(one!.html).not.toContain("note_1");
-    expect(two!.html).toContain(`<p>圖說${noteref(1)}</p>`);
+    expect(two!.html).toContain(`<p class="caption">圖說${noteref(1)}</p>`);
     expect(two!.html).toContain('id="note_1"');
   });
 
