@@ -420,6 +420,23 @@ describe("lines left out as the author chose", () => {
     expect((await run(false)).map(({ code }) => code)).not.toContain("content-dropped");
   });
 
+  it("count what stands in a paragraph without words", async () => {
+    const paragraphs = [{ runs: "", image: { png: PNG } }, ...BOOK];
+    const cutPicture: Mutate = (chapters) => {
+      for (const chapter of chapters) chapter.html = chapter.html.replace(/<img[^>]*>/, "");
+    };
+    expect(await check(paragraphs, cutPicture, { droppedPages: [{ lines: [""], paragraphs: [0] }] })).toMatchObject({ ok: false, findings: [{ kind: "object-deleted" }] });
+  });
+
+  it("name the line whose text box went with it", async () => {
+    const boxed = "<w:r><w:pict><v:shape xmlns:v=\"urn:schemas-microsoft-com:vml\"><v:textbox><w:txbxContent><w:p><w:r><w:t>框內的字</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r>";
+    const lines = ["目錄", "起點 11", "渡海 25", "夜航 39"].map((runs, i): ParaSpec => ({ runs, ...(i === 2 ? { raw: boxed } : {}) }));
+    const docx = await makeDocx({ paragraphs: [...lines, ...BOOK] });
+    const { report, contentsPages } = await build({ docx, meta: { title: "書", author: "某" }, options: { dropContentsPages: true } });
+    expect(contentsPages[0]!.lines).toHaveLength(4);
+    expect(report).toContainEqual(expect.objectContaining({ level: "red", code: "content-dropped" }));
+  });
+
   it("are told from an earlier copy that stays, picture and all", async () => {
     const list = (more: Partial<ParaSpec>): ParaSpec[] => ["目錄", "起點 11", "渡海 25", "夜航 39"].map((runs, i) => ({ runs, ...(i ? {} : more) }));
     const run = async (first: Partial<ParaSpec>, second: Partial<ParaSpec>) => {

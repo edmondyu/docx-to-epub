@@ -169,6 +169,8 @@ export interface ContentsPage {
   /** The `ParaInfo.index` of its lines, its title first. */
   paragraphs: number[];
   lines: string[];
+  /** Those of `paragraphs` between its entries that may be none of it, as they have no page number and repeat no heading. */
+  strays: number[];
   /** Whether it is only the line above a table of contents Word made, which is gone already. */
   isTitleOnly: boolean;
 }
