@@ -656,6 +656,14 @@ describe("buildChapters figures", () => {
       styles: [{ id: "Caption", name: "caption" }],
     });
 
+  it("knows the Caption style by the name LibreOffice gives it", async () => {
+    const result = await chapters({
+      paragraphs: [{ runs: "第一章", style: "Heading1" }, picture(PNG_A), { runs: "渡口", style: "caption1" }, { runs: "正文" }],
+      styles: [{ id: "caption1", name: "caption1" }],
+    });
+    expect(flat(result)).toContain('<p class="caption">渡口</p></div>');
+  });
+
   it.each([
     ["Word's Caption style", { runs: "渡口", style: "Caption" }],
     ["[cap]", { runs: "[cap] 渡口" }],

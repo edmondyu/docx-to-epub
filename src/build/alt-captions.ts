@@ -17,9 +17,9 @@ const AUTOMATIC = [
 
 const isWritten = (text: string): boolean => /[\p{L}\p{N}]/u.test(text) && !AUTOMATIC.some((pattern) => pattern.test(text));
 
-/** Whether a paragraph carries Word's Caption style. */
+/** Whether a paragraph carries Word's Caption style, which LibreOffice may save as caption1. */
 export const hasCaptionStyle = (p: Element, styles: StyleResolver): boolean =>
-  /^(?:caption|圖說|標號)$/i.test(styles.nameOf(paraStyleId(p)));
+  /^(?:caption|圖說|標號)\s*\d*$/i.test(styles.nameOf(paraStyleId(p)));
 
 /**
  * The pictures' alt texts that read as captions the author wrote, one per picture, in order.

@@ -140,7 +140,8 @@ export function droppedNumbering(
     const heading = styleHeadingKind(styles, para.styleId) !== null;
     const levelId = levelKey(level.numId, level.ilvl);
     const def = formats.get(levelId);
-    if (!heading && !(def && labelDropped(def))) return;
+    // LibreOffice gives every heading style a numbering that shows nothing.
+    if (heading ? def && !def.text.trim() : !(def && labelDropped(def))) return;
     const key = `${heading}:${levelId}`;
     const entry = found.get(key) ?? { paragraph: para.index, heading, def, count: 0 };
     found.set(key, { ...entry, count: entry.count + 1 });

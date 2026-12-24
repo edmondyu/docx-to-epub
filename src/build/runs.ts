@@ -97,6 +97,9 @@ function runColour(rPr: Element | null): string | null {
 
 const span = (cls: string, html: string): string => `<span class="${cls}">${html}</span>`;
 
+/** The class for each w:em mark; one unknown is set as the plain dot, as none may be lost. */
+const EMPHASIS: Record<string, string> = { comma: "emphasis-comma", circle: "emphasis-circle" };
+
 // The order of wrapping, from the inside out, is that of the reference build.
 function wrapEmphasis(html: string, rPr: Element | null, ctx: RunContext): string {
   if (!html) return html;
@@ -109,6 +112,7 @@ function wrapEmphasis(html: string, rPr: Element | null, ctx: RunContext): strin
   if (on("b")) out = span("bold", out);
   if (on("u")) out = `<u>${out}</u>`;
   if (on("strike") || on("dstrike")) out = span("line-through", out);
+  if (on("em")) out = span(EMPHASIS[wAttr(wChild(rPr, "em"), "val") ?? ""] ?? "emphasis-dot", out);
   const font = fontClass(rPr);
   if (font !== ctx.dominantFont) out = span(`${font}font`, out);
   const colour = runColour(rPr);

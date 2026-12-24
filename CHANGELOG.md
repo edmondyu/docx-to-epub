@@ -10,6 +10,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 - A table of a single cell is set as a box, with its notes and pictures, instead of being refused as a table;
   `frame-holds-chapter` asks about one that holds most of a chapter. One of more than about 200 characters may run over a page.
+- Emphasis marks (著重號) are kept, always below the text.
+
+### Changed
+
+- For documents saved by LibreOffice: `numbering-label-dropped` leaves out headings whose numbering shows nothing,
+  and a style named `caption1` makes a caption.
 
 ## [0.1.1] - 2026-12-24
 
