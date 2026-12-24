@@ -26,7 +26,7 @@ export interface ChapterNumberReview {
   relevelled: HeadingLevel[];
   /** Holes that no paragraph fills. */
   gaps: ChapterGap[];
-  /** Unstyled headings that read as sentences, in a book whose chapters are numbered. */
+  /** In a book whose chapters are numbered: unstyled headings that read as sentences, and a lone 「第一集」 on the front. */
   doubtful: number[];
 }
 
@@ -115,6 +115,7 @@ const RANKS: Record<string, number> = { 章: 1, 回: 1, 話: 1, 话: 1, 節: 2, 
 const rankOf = (unit: string): number => RANKS[unit] ?? 0;
 
 const BRACKETED_TITLE = /^(?:《[^《》]+》|【[^【】]+】)$/u;
+const LABEL_ALONE = /^第[^\s：:]{1,6}$/u;
 const SPOKEN_END = /[。！？!?…⋯，；]["'」』”’）)]*$/u;
 /** This many numbered headings show how the book words its titles. */
 const NUMBERED_BOOK_MIN = 10;
@@ -255,6 +256,13 @@ export function reviewChapterNumbers(paragraphs: ParaInfo[], headings: HeadingLe
     if (para && para.headingLevel === 0 && !numbers[position!] && SPOKEN_END.test(para.text.trim())) {
       review.doubtful.push(index);
     }
+  }
+  // 「第一集」 by itself before the chapters says which book of a series this is.
+  const chapters = [...numbered.filter(({ unit }) => rankOf(unit) > 0), ...review.added];
+  const labels = numbered.filter(({ unit }) => unit !== "篇" && rankOf(unit) === 0);
+  const label = labels[0];
+  if (label && labels.length === 1 && chapters.length >= REPEATS_MIN && chapters.every(({ index }) => index > label.index)) {
+    if (LABEL_ALONE.test(paragraphs[label.position]!.text.trim())) review.doubtful.push(label.index);
   }
   review.added.sort((a, b) => a.index - b.index);
   return review;

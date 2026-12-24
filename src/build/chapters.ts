@@ -17,7 +17,7 @@ import type {
 } from "../types.js";
 import { BlockWrapper, paraAlign, paragraphHtml, shadingBox } from "./blocks.js";
 import { droppedBlankLines, type Spacing } from "./blank-lines.js";
-import { groupFigures, isNumberedCaption, isPicture } from "./figures.js";
+import { groupFigures, isPicture, maybeCaption } from "./figures.js";
 import { Footnotes, loadFootnotes, type NoteUse } from "./footnotes.js";
 import { ImageStore, imageHtml, paragraphImages, type ParagraphImage } from "./images.js";
 import { ListBuilder, paraListInfo, type ListItemInfo } from "./lists.js";
@@ -59,6 +59,8 @@ interface ColourUse {
 }
 
 const COLOUR_PLACES_MAX = 3;
+/** How much of a paragraph tells the author which one it is. */
+const PLACE_CHARS = 15;
 
 /** One line per colour, naming the first few headings and body paragraphs that use it. */
 function colourDetail(uses: ColourUse[]): string {
@@ -111,7 +113,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
       builder.paragraph(p, index, labels.get(index));
       if (flow === "body" && blanks !== null) {
         const { at = "" } = builder.placeOf(p, index, labels.get(index));
-        spacings.push({ blanks, paragraph: index, at, text: paragraphText(p).trim() });
+        spacings.push({ blanks, paragraph: index, at });
       }
       for (const colour of ctx.colours) {
         colourUses.push({ colour, ...builder.placeOf(p, index, labels.get(index)) });
@@ -147,13 +149,13 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
       review.push(reviewItem("underlinedHeading", text, { chapter: page.title, detail: `<${tag}> 內有 <u>` }));
     }
   }
-  if (builder.guessedCaptions.length) {
+  if (builder.possibleCaptions.length) {
     review.push({
       level: "yellow",
-      code: "caption-guessed",
-      message: "緊接圖片的「圖 N」短段已當作圖說，請確認",
-      paragraph: builder.guessedCaptions[0]!.paragraph,
-      detail: builder.guessedCaptions.map(({ text }) => text).join("\n"),
+      code: "possible-caption",
+      message: "緊接圖片的短段可能是圖說；如是，請在 Word 套用「圖說」樣式",
+      paragraph: builder.possibleCaptions[0]!.paragraph,
+      detail: builder.possibleCaptions.map(({ text }) => text).join("\n"),
     });
   }
   const firstHeading = elements.findIndex((p, i) => !inTable[i] && builder.flowOf(p, labels.get(i)) === "heading");
@@ -190,7 +192,7 @@ interface Pending {
   html: string;
   /** The notes it refers to, listed in whichever chapter receives it. */
   notes: NoteUse[];
-  /** Text sharing a picture's paragraph, which stays in its own chapter when the picture moves on. */
+  /** A picture among text, with that text, which stays in its own chapter. */
   stays: boolean;
 }
 
@@ -210,8 +212,8 @@ class ChapterBuilder {
   /** Whether the first Heading 1 is still to come. */
   private frontMatter = true;
   private nextAnchor = 1;
-  /** Paragraphs read as 圖說 from their wording alone. */
-  readonly guessedCaptions: { paragraph: number; text: string }[] = [];
+  /** Plain short lines right after a picture, which only the author can tell from body text. */
+  readonly possibleCaptions: { paragraph: number; text: string }[] = [];
   private readonly formats: Map<string, ListLevel>;
 
   constructor(
@@ -328,7 +330,10 @@ class ChapterBuilder {
 
     this.push(this.wrapper.enter(this.ctx.styles.nameOf(styleId), shadingBox(p)));
     const mark = this.footnotes.mark;
-    const caption = !marker && this.isCaption(styleId, text, index, isPicture(this.cur?.parts.at(-1)));
+    const caption = !marker && this.isCaption(styleId);
+    if (!marker && !caption && isPicture(this.cur?.parts.at(-1)) && maybeCaption(text)) {
+      this.possibleCaptions.push({ paragraph: index, text });
+    }
     const html = paragraphHtml(p, this.ctx, this.wrapper.current, { text, marker, caption });
     if (!html) return;
     if (this.kickNext) {
@@ -343,7 +348,9 @@ class ChapterBuilder {
       return { place: "標題", at: `「${titleText(paragraphText(p).trim())}」` };
     }
     const chapter = this.chapterName();
-    return { place: "正文", at: `${chapter ? `「${chapter}」` : ""}第 ${index + 1} 段` };
+    const text = Array.from(paragraphText(p).replace(/\s+/g, " ").trim());
+    const start = text.length ? `「${text.slice(0, PLACE_CHARS).join("")}${text.length > PLACE_CHARS ? "⋯⋯" : ""}」` : "";
+    return { place: "正文", at: `${chapter ? `〈${chapter}〉` : ""}${start || `第 ${index + 1} 段`}` };
   }
 
   /** What a paragraph is to the lines around it; a page break or a note makes an empty one no plain blank. */
@@ -358,12 +365,9 @@ class ChapterBuilder {
     return "body";
   }
 
-  /** Whether a paragraph is a 圖說: by Word's Caption style, or right after a picture and worded 「圖三：」. */
-  private isCaption(styleId: string, text: string, index: number, afterPicture: boolean): boolean {
-    if (/^(?:caption|圖說|標號)$/i.test(this.ctx.styles.nameOf(styleId))) return true;
-    if (!afterPicture || !isNumberedCaption(text)) return false;
-    this.guessedCaptions.push({ paragraph: index, text });
-    return true;
+  /** Whether Word's Caption style makes a paragraph a 圖說. */
+  private isCaption(styleId: string): boolean {
+    return /^(?:caption|圖說|標號)$/i.test(this.ctx.styles.nameOf(styleId));
   }
 
   /** Applies a line or block marker that outputs nothing itself, returning whether it was one. */
@@ -440,18 +444,21 @@ class ChapterBuilder {
     this.keepNext = false;
     // The paragraph's text less any marker is the alt, as in the Python, else Word's own alt text.
     const pictures = this.imageParts(images, index, classes, rest);
+    const isCaption =
+      (!marker && this.isCaption(paraStyleId(p))) || (marker?.kind === "prefix" && marker.prefix === "cap");
+    // A picture among text belongs to that text, while one alone or with its caption may open the next chapter.
+    const stays = rest !== "" && !isCaption;
     if (isKept) this.pendingKeep.push(...pictures);
-    else this.pending.push(...pictures.map((html) => ({ html, notes: [], stays: false })));
+    else this.pending.push(...pictures.map((html) => ({ html, notes: [], stays })));
     // Unlike the Python, which keeps it only as the alt, the text also stays visible after the picture.
     const mark = this.footnotes.mark;
     // [u:] classes size the picture, not the text; with no text, its note references stay.
-    const caption = !marker && text !== "" && this.isCaption(paraStyleId(p), text, index, true);
     const html =
-      paragraphHtml(p, this.ctx, this.wrapper.current, { text, marker, bare: utility, caption }) || this.noteRefs(p);
+      paragraphHtml(p, this.ctx, this.wrapper.current, { text, marker, bare: utility, caption: isCaption && !marker }) ||
+      this.noteRefs(p);
     if (!html) return;
-    const isCaption = caption || (marker?.kind === "prefix" && marker.prefix === "cap");
     if (isKept) this.pendingKeep.push(html);
-    else this.addPending(html, mark, text !== "" && !isCaption);
+    else this.addPending(html, mark, stays);
   }
 
   /** The pictures' markup, each missing file reported red; `alt` falls back to Word's own alt text. */

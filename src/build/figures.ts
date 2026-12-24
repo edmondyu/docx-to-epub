@@ -5,13 +5,11 @@ import { CAPTION, IMG_P, type Page } from "./pages.js";
 const TITLE_ABOVE = /^(?:表格?|Table|TABLE|Tab\.)\s*[0-9一二三四五六七八九十百]/;
 /** 「上｜」 or 「左下｜」, which says which of several pictures a caption belongs to. */
 const POSITION_LABEL = /^[㐀-鿿豈-﫿]{1,3}｜/;
-const NUMBERED_CAPTION =
-  /^圖\s*[0-9０-９一二三四五六七八九十百]+(?:\s*[-–.．‧·]\s*[0-9０-９一二三四五六七八九十]+)*(?:$|[\s：:、.．｜|])/;
-const CAPTION_MAX_CHARS = 80;
+const CAPTION_MAX_CHARS = 40;
 
-/** Whether a line opens as 「圖三：」 or 「圖 2.1 」 does. */
-export const isNumberedCaption = (text: string): boolean =>
-  NUMBERED_CAPTION.test(text) && Array.from(text).length <= CAPTION_MAX_CHARS;
+/** Whether a line right after a picture may be its 圖說: short, and not ending as a sentence does. */
+export const maybeCaption = (text: string): boolean =>
+  Array.from(text).length <= CAPTION_MAX_CHARS && /[\p{L}\p{N}]/u.test(text) && !/[。！？!?…⋯，；：」』”]$/u.test(text);
 
 export const isPicture = (part: string | undefined): boolean => part !== undefined && IMG_P.test(part.trim());
 

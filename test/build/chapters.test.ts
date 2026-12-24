@@ -252,17 +252,15 @@ describe("buildChapters images", () => {
     expect(result.review.map((item) => item.code)).not.toContain("image-text-as-alt");
   });
 
-  it("moves only the picture onto the next chapter, not the text and note of its paragraph", async () => {
+  it("keeps a picture among text in its chapter, with the text and its note", async () => {
     const { chapters: list } = await chapters([
       { runs: "第一章", style: "Heading1" },
       { runs: "段末附圖。", image: { png: PNG_A }, footnotes: [{ afterRun: 0, text: "圖註" }] },
       { runs: "第二章", style: "Heading1" },
     ]);
-    expect(list[0]!.html).toContain("<h1>第一章</h1>\n<p>段末附圖。<sup>");
+    expect(list[0]!.html).toContain('image_001.png" alt="段末附圖。"/></p>\n<p>段末附圖。<sup>');
     expect(list[0]!.html).toContain('id="note_1"');
-    expect(list[1]!.html).toBe(
-      '<p class="align-center"><img class="fit" src="../Images/image_001.png" alt="段末附圖。"/></p>\n<h1>第二章</h1>',
-    );
+    expect(list[1]!.html).toBe("<h1>第二章</h1>");
   });
 
   it("keeps the heading when the plate is decorative", async () => {
@@ -549,7 +547,7 @@ describe("buildChapters blocks", () => {
       })),
     ]);
     const items = result.review.filter((item) => item.code === "inline-colour-dropped");
-    expect(items).toEqual([expect.objectContaining({ level: "yellow", detail: "FF0000（正文：「第一章」第 2 段）\n0000FF（標題：「第二章」、「第三章」、「第四章」等 4 處；正文：「第一章」第 2 段）",
+    expect(items).toEqual([expect.objectContaining({ level: "yellow", detail: "FF0000（正文：〈第一章〉「紅藍紅」）\n0000FF（標題：「第二章」、「第三章」、「第四章」等 4 處；正文：〈第一章〉「紅藍紅」）",
       }),
     ]);
   });
@@ -636,19 +634,20 @@ describe("buildChapters figures", () => {
     expect(flat(result)).toBe(
       `<h1>第一章</h1><div class="figure">${IMG(1)}<p class="caption">渡口</p></div><p>正文</p>`,
     );
-    expect(codes(result)).not.toContain("caption-guessed");
+    expect(codes(result)).not.toContain("possible-caption");
   });
 
-  it("takes 圖 N right after a picture for its caption, and says so", async () => {
-    const result = await body(picture(PNG_A), { runs: "圖三：渡口" }, { runs: "圖四：遠處的正文" });
-    expect(flat(result)).toContain(`${IMG(1)}<p class="caption">圖三：渡口</p></div><p>圖四：遠處的正文</p>`);
+  it("only reports a short plain line after a picture", async () => {
+    const result = await body(picture(PNG_A), { runs: "圖三：渡口" }, { runs: "圖四" });
+    expect(flat(result)).toContain(`${IMG(1, "")}<p>圖三：渡口</p><p>圖四</p>`);
     expect(result.review).toContainEqual(
-      expect.objectContaining({ code: "caption-guessed", paragraph: 2, detail: "圖三：渡口" }),
+      expect.objectContaining({ code: "possible-caption", paragraph: 2, detail: "圖三：渡口" }),
     );
   });
 
   it("leaves a picture followed by ordinary text alone", async () => {
     const result = await body(picture(PNG_A), { runs: "圖書館在河邊。" });
+    expect(codes(result)).not.toContain("possible-caption");
     expect(flat(result)).toBe(`<h1>第一章</h1>${IMG(1, "")}<p>圖書館在河邊。</p><p>正文</p>`);
   });
 
@@ -676,14 +675,14 @@ describe("buildChapters blank lines", () => {
 
   it("lists the odd blank line in text that has none", async () => {
     const [item] = await found(...text(8), blank, { runs: "天亮了。" }, ...text(3));
-    expect(item).toMatchObject({ level: "yellow", paragraph: 10, detail: "「第一章」第 11 段之前空 1 行：天亮了。" });
+    expect(item).toMatchObject({ level: "yellow", detail: "〈第一章〉「天亮了。」之前空 1 行" });
   });
 
   it("lists only the wider gap where every paragraph has a blank line", async () => {
     const spaced = text(10).flatMap((p) => [p, blank]);
     expect(await found(...spaced)).toEqual([]);
     const [item] = await found(...spaced, blank, { runs: "天亮了。" });
-    expect(item!.detail).toBe("「第一章」第 23 段之前空 2 行：天亮了。");
+    expect(item!.detail).toBe("〈第一章〉「天亮了。」之前空 2 行");
   });
 
   it("ignores blanks by headings and pictures, at the end, and before the first heading", async () => {

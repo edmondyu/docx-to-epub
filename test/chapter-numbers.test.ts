@@ -151,4 +151,12 @@ describe("reviewChapterNumbers", () => {
     expect(reviewChapterNumbers(paragraphs, h(0, 2, 20, 22)).doubtful).toEqual([20]);
     expect(reviewChapterNumbers(manuscript(["你終於來了。", TEXT]), h(0)).doubtful).toEqual([]);
   });
+
+  it("doubts a lone volume label before the chapters, but not one with a title or several", () => {
+    const texts = (label: string): ParaInfo[] => manuscript([label, ...book(4, prefixed)]);
+    expect(reviewChapterNumbers(texts("第一集"), h(0)).doubtful).toEqual([0]);
+    expect(reviewChapterNumbers(texts("第一集 渡口"), h(0)).doubtful).toEqual([]);
+    const volumes = manuscript(["第一集", ...book(3, prefixed), "第二集", ...book(3, prefixed)]);
+    expect(reviewChapterNumbers(volumes, h(0, 7)).doubtful).toEqual([]);
+  });
 });

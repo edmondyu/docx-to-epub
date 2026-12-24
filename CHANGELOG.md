@@ -14,7 +14,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
   also behind a repeated book or volume name, and sentences taken for headings in a numbered book.
 - `only-second-level-headings`, reported in place of `no-headings` when the manuscript styles its chapters as Heading 2.
 - `blank-lines-dropped`, for blank lines that may be scene breaks.
-- Word's Caption style, and a 圖 N line right after a picture (`caption-guessed`), make a caption.
+- Word's Caption style makes a caption; other short lines right after a picture are listed as `possible-caption`.
 - An example of a styled novel whose body has short one-line paragraphs.
 
 ### Changed
@@ -26,7 +26,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - A picture and its captions share one `div.figure`, which no page break splits.
 - Numbered lists keep Word's numbers through `start`, so `list-numbering-continued` is gone.
 - No space at a 破折號 or after a …… by default; `options.pangu` turns it back on.
-- Text sharing a paragraph with a picture stays in its chapter when the picture moves to the next.
+- A picture among text stays in its chapter with that text, instead of moving to the next.
 - Borders of `nil` or `none` no longer make a grey box.
 - `inline-colour-dropped` names the headings and paragraphs that use each colour.
 

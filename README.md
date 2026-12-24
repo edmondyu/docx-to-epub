@@ -200,7 +200,7 @@ const structure = [...labels.values()];
 | `possible-missed-heading` | yellow | A short bold and underlined body line may be a subheading |
 | `underlined-chapter-heading` | yellow | A level 1 or 2 heading is underlined |
 | `blank-lines-dropped` | yellow | Blank lines that stand out from the usual spacing, perhaps scene breaks, are not output; `detail` lists them |
-| `caption-guessed` | yellow | A short 圖 N line right after a picture was made its caption |
+| `possible-caption` | yellow | Short lines right after a picture may be captions lacking Word's Caption style |
 | `marker-unbalanced` | yellow | A block marker has no matching opening or closing marker, or closes another block |
 | `inline-colour-dropped` | yellow | Text colours are not output; the detail names the headings and paragraphs that use each |
 | `guide-class-dropped` | yellow | A `[u:]` or `[gap:]` class that the style sheet lacks was ignored |
