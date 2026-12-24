@@ -336,6 +336,13 @@ div.bluesummary > p {
   text-indent: 0; font-size: 0.9em; font-weight: bold; color: #457895; margin: 0 0 0.4em 0;
 }
 
+/* E2a. 長框（約 200 字以上、行數相當或有圖片）准許跨頁，否則整框推到下一頁，
+ * 前一頁會留下大片空白。框內的圖片本身仍不會切開。 */
+div.long-box {
+  page-break-inside: auto !important;
+  break-inside: auto !important;
+}
+
 /* E3. 引文／釋義／表單 [quote] [term] [doc]。預設中性灰；主題色由 theme 覆寫
  * （例：theme-pink-handbook 把 quote 重映為 .lawbox）。顏色用字面值，不用 var()。
  * doc：目前沒有書用過。 */

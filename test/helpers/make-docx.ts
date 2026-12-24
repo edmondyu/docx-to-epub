@@ -44,7 +44,9 @@ export interface ParaSpec {
 export interface StyleSpec {
   id: string;
   name: string;
-  type?: "paragraph" | "character";
+  type?: "paragraph" | "character" | "table";
+  /** The w:val of each border a table style sets, by side. */
+  borders?: Record<string, string>;
   basedOn?: string;
   vanish?: boolean;
   outlineLvl?: number;
@@ -57,7 +59,7 @@ export interface StyleSpec {
 }
 
 export interface DocSpec {
-  paragraphs: (ParaSpec | { table: string[][]; sdt?: boolean } | { raw: string })[];
+  paragraphs: (ParaSpec | { table: string[][]; sdt?: boolean } | { frame: ParaSpec[]; borders?: string; fill?: string } | { raw: string })[];
   styles?: StyleSpec[];
   /** Every level of a list gets `fmt` and `lvlText`, `%1.` when not given. */
   numbering?: { numId: number; fmt: string; lvlText?: string; start?: number; lvlRestart?: number; abstractId?: number; startOverride?: number }[];
@@ -201,6 +203,16 @@ function paragraphXml(para: ParaSpec, parts: Parts): string {
   return para.sdt ? sdtXml(xml) : xml;
 }
 
+/** A table of one cell. */
+function frameXml(paragraphs: string[], borders = "single", fill?: string): string {
+  const sides = ["top", "left", "bottom", "right"].map((side) => `<w:${side} w:val="${borders}" w:sz="8"/>`).join("");
+  const shade = fill ? `<w:shd w:val="clear" w:fill="${fill}"/>` : "";
+  return (
+    `<w:tbl><w:tblPr><w:tblBorders>${sides}</w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="8000"/></w:tblGrid>` +
+    `<w:tr><w:tc><w:tcPr>${shade}</w:tcPr>${paragraphs.join("")}</w:tc></w:tr></w:tbl>`
+  );
+}
+
 function tableXml(rows: string[][]): string {
   const grid = (rows[0] ?? []).map(() => '<w:gridCol w:w="2000"/>').join("");
   const body = rows
@@ -238,6 +250,9 @@ function stylesXml(spec: DocSpec): string {
         (s.basedOn !== undefined ? val("basedOn", s.basedOn) : "") +
         (pPr && `<w:pPr>${pPr}</w:pPr>`) +
         (rPr && `<w:rPr>${rPr}</w:rPr>`) +
+        (s.borders
+          ? `<w:tblPr><w:tblBorders>${Object.entries(s.borders).map(([side, border]) => val(side, border)).join("")}</w:tblBorders></w:tblPr>`
+          : "") +
         "</w:style>"
       );
     })
@@ -307,6 +322,7 @@ export async function makeDocx(spec: DocSpec): Promise<Uint8Array> {
   const body = spec.paragraphs
     .map((p) => {
       if ("raw" in p && !("runs" in p)) return p.raw;
+      if ("frame" in p) return frameXml(p.frame.map((para) => paragraphXml(para, parts)), p.borders, p.fill);
       if (!("table" in p)) return paragraphXml(p as ParaSpec, parts);
       return p.sdt ? sdtXml(tableXml(p.table)) : tableXml(p.table);
     })

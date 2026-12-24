@@ -30,6 +30,25 @@ function splice(parent: Node, control: Element, content: Element | null): void {
   at.parentNode = at.previousSibling = at.nextSibling = null;
 }
 
+/** Replaces each control, given in document order, with the children of its content. */
+export function dissolve(items: { control: Element; content: Element | null }[]): void {
+  // xmldom reindexes a parent's childNodes on every insert or removal,
+  // so the links are rewired first and each parent reindexed once.
+  const parents = new Set<Node>();
+  // Document order lists a control before those inside it, so go backwards.
+  for (const { control, content } of [...items].reverse()) {
+    const parent = control.parentNode!;
+    splice(parent, control, content);
+    parents.add(parent);
+  }
+  // Appending is cheap, while a removal reindexes the whole list and refreshes live lists.
+  for (const parent of parents) {
+    const marker = parent.ownerDocument!.createTextNode("");
+    parent.appendChild(marker);
+    parent.removeChild(marker);
+  }
+}
+
 /**
  * Dissolves every content control under `root` into its own content, in place,
  * and returns how many there were.
@@ -38,20 +57,6 @@ function splice(parent: Node, control: Element, content: Element | null): void {
  */
 export function unwrapSdt(root: Element): number {
   const controls = Array.from(root.getElementsByTagNameNS(W, "sdt"));
-  // xmldom reindexes a parent's childNodes on every insert or removal,
-  // so the links are rewired first and each parent reindexed once.
-  const parents = new Set<Node>();
-  // Document order lists a control before those inside it, so go backwards.
-  for (const control of controls.reverse()) {
-    const parent = control.parentNode!;
-    splice(parent, control, wChild(control, "sdtContent"));
-    parents.add(parent);
-  }
-  // Appending is cheap, while a removal reindexes the whole list and refreshes live lists.
-  const marker = root.ownerDocument!.createTextNode("");
-  for (const parent of parents) {
-    parent.appendChild(marker);
-    parent.removeChild(marker);
-  }
+  dissolve(controls.map((control) => ({ control, content: wChild(control, "sdtContent") })));
   return controls.length;
 }

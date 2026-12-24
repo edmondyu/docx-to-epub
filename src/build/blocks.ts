@@ -13,7 +13,14 @@ export function paraAlign(p: Element, styles: StyleResolver): "align-center" | "
   return jc === "center" ? "align-center" : null;
 }
 
-/** The box a bordered paragraph belongs to: a blue fill makes it a summary. */
+/** The box that a frame of a given fill makes: a blue one is a summary. */
+export function boxOf(fill: string): "box" | "bluesummary" {
+  if (!/^[0-9a-f]{6}$/i.test(fill)) return "box";
+  const [r, , b] = [0, 2, 4].map((at) => parseInt(fill.slice(at, at + 2), 16)) as number[];
+  return b! >= r! && b! > 0x90 && b! - r! >= 6 ? "bluesummary" : "box";
+}
+
+/** The box a bordered paragraph belongs to. */
 export function shadingBox(p: Element): "box" | "bluesummary" | null {
   const pPr = wChild(p, "pPr");
   // A fill without a border is not a frame.
@@ -23,9 +30,7 @@ export function shadingBox(p: Element): "box" | "bluesummary" | null {
   // Google Docs writes borders of nil around ordinary paragraphs; those frame nothing unless filled.
   const isDrawn = childElements(pBdr).some((side) => !["nil", "none"].includes(wAttr(side, "val") ?? "nil"));
   if (!isDrawn && !/^(?!f{6}$)[0-9a-f]{6}$/i.test(fill)) return null;
-  if (!/^[0-9a-f]{6}$/i.test(fill)) return "box";
-  const [r, , b] = [0, 2, 4].map((at) => parseInt(fill.slice(at, at + 2), 16)) as number[];
-  return b! >= r! && b! > 0x90 && b! - r! >= 6 ? "bluesummary" : "box";
+  return boxOf(fill);
 }
 
 /**

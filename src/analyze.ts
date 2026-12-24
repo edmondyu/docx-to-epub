@@ -1,6 +1,7 @@
 import type { Element, Node } from "@xmldom/xmldom";
 import { captionAlts } from "./build/alt-captions.js";
 import { bodyParagraphs, docxBody } from "./docx/body.js";
+import { unwrapFrames } from "./docx/frames.js";
 import { stripHidden } from "./docx/hidden.js";
 import { openDocx } from "./docx/package.js";
 import { unwrapSdt } from "./docx/sdt.js";
@@ -160,12 +161,13 @@ export async function analyze(docx: Uint8Array | ArrayBuffer): Promise<AnalyzeRe
   return analyzePackage(await openDocx(docx, { media: false }));
 }
 
-/** As `analyze`, on an opened package, which it leaves through unwrapSdt and stripHidden. */
+/** As `analyze`, on an opened package, which it leaves through unwrapSdt, unwrapFrames and stripHidden. */
 export function analyzePackage(pkg: DocxPackage): AnalyzeResult {
   const styles = new StyleResolver(pkg.styles);
   const body = docxBody(pkg);
 
   unwrapSdt(body);
+  unwrapFrames(body, styles);
   const original = paragraphsOf(body);
   const hidden = stripHidden(body, styles);
   const elements = bodyParagraphs(body);

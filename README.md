@@ -179,7 +179,7 @@ const structure = [...labels.values()];
 
 | Code | Level | Meaning |
 | --- | --- | --- |
-| `table-present` | red | The document has a table, which is not supported |
+| `table-present` | red | The document has a table of more than one cell, which is not supported |
 | `textbox-present` | red | The document has a text box, which is not supported |
 | `image-missing` | red | A picture's file is not in the docx |
 | `image-unsupported` | red | A picture cannot be decoded and was left out |
@@ -211,6 +211,7 @@ const structure = [...labels.values()];
 | `check-opening-quote` | yellow | A word-initial `‘` may be an apostrophe or an opening quote |
 | `symbol-font-char` | yellow | An Insert › Symbol character; output when it maps to Unicode, left out when it is a symbol font's private glyph |
 | `numbering-label-dropped` | yellow | Word's automatic numbering on a heading, or a list format other than bullets or `1.`, is not shown |
+| `frame-holds-chapter` | yellow | A table of one cell, set as a box, holds most of its chapter and may only lay the page out |
 | `structure-label-ignored` | yellow | A structure label with an unknown role, or on a table, picture-only or missing paragraph, was ignored |
 
 Messages are in Traditional Chinese and never quote the book; any quoted text is in `detail`.
@@ -243,7 +244,7 @@ Content that is not ordinary Word text is outside the ledger, so the report cove
 
 **Content**
 
-- No tables and no text boxes in this version.
+- No tables and no text boxes in this version. A table of a single cell is a frame, and is set as a box.
 - Place pictures "In line with text", in a paragraph of their own.
   Use JPEG or PNG. Text in the same paragraph stays, after the picture.
   A picture just before a chapter heading moves to that chapter's page (see `[keepimg]`).

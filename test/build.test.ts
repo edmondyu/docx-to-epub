@@ -246,6 +246,21 @@ describe("build text passes", () => {
     expect(await (await unzip(off.epub))("OEBPS/Text/chapter_001.xhtml")).toContain("中文ABC");
   });
 
+  it("carries a frame's text through the checks, while a table inside one is a table still", async () => {
+    const text = { runs: "雨下了整夜，屋簷的水一直滴到天亮才停。" };
+    const frame = { frame: [{ runs: "框內的文字內容" }, text] };
+    const result = await run(doc([h1("第一章"), text, text, text, frame, text]));
+    expect(result.report).toEqual([]);
+    expect(result.conservation.ok).toBe(true);
+    const cell = (inner: string): string => `<w:tc><w:tcPr/>${inner}</w:tc>`;
+    const p = "<w:p><w:r><w:t>格</w:t></w:r></w:p>";
+    const inner = `<w:tbl><w:tblPr/><w:tr>${cell(p)}${cell(p)}</w:tr></w:tbl>`;
+    const nested = await run(doc([h1("第一章"), text, { raw: `<w:tbl><w:tblPr/><w:tr>${cell(p + inner + p)}</w:tr></w:tbl>` }]));
+    expect(codes(nested.report).filter((code) => code === "table-present")).toHaveLength(1);
+    const rows = await run(doc([h1("第一章"), { table: [["甲"], ["乙"]] }]));
+    expect(codes(rows.report)).toContain("table-present");
+  });
+
   it("shows alt texts as captions without upsetting the checks", async () => {
     const spec = doc([h1("第一章"), { runs: "", image: { png: PNG, alt: "渡口的黃昏" } }, { runs: "正文" }]);
     const result = await run(spec, { options: { altCaptions: true } });

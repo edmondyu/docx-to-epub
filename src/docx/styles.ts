@@ -9,6 +9,7 @@ interface Style {
   rPr: Element | null;
   pPr: Element | null;
   outlineLvl: string | null;
+  tblBorders: Element | null;
 }
 
 // styles.xml stores these built-in names in another case than Word shows,
@@ -37,6 +38,7 @@ export class StyleResolver {
         rPr: wChild(element, "rPr"),
         pPr,
         outlineLvl: wAttr(wChild(pPr, "outlineLvl"), "val"),
+        tblBorders: wChild(wChild(element, "tblPr"), "tblBorders"),
       });
       const isDefault = ["1", "true"].includes(wAttr(element, "default") ?? "");
       if (isDefault && wAttr(element, "type") === "paragraph") this.defaultParagraphId = id;
@@ -105,6 +107,14 @@ export class StyleResolver {
     return (
       wChild(pPr, prop) ??
       this.inherited(this.paragraphStyle(styleId), (style) => wChild(style.pPr, prop))
+    );
+  }
+
+  /** One border of a table style, by the first of its names set there or in the styles it is based on. */
+  tableBorder(styleId: string, names: string[]): Element | null {
+    return this.inherited(
+      this.styles.get(styleId),
+      (style) => names.map((name) => wChild(style.tblBorders, name)).find(Boolean) ?? null,
     );
   }
 

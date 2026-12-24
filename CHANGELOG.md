@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- A table of a single cell is set as a box, with its notes and pictures, instead of being refused as a table;
+  `frame-holds-chapter` asks about one that holds most of a chapter. One of more than about 200 characters may run over a page.
+
 ## [0.1.1] - 2026-12-24
 
 ### Added
