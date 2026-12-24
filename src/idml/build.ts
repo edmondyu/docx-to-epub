@@ -90,16 +90,19 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
 function orderItems({ pictures, print, match }: IdmlBook, images: Map<string, unknown>): ReportItem[] {
   const counts = new Map<number, number>();
   for (const [id, { page }] of pictures) if (images.has(id)) counts.set(page, (counts.get(page) ?? 0) + 1);
-  // The two halves of a spread are one page of the PDF.
-  const several = new Map<number, number>();
+  // The halves of a spread are one page of the PDF, but which of them comes first is known.
+  const totals = new Map<number, number>();
+  const unsure = new Set<number>();
   for (const [page, count] of [...counts].sort(([a], [b]) => a - b)) {
     const { number } = print[page + match.offset]!;
-    if (count > 1) several.set(number, (several.get(number) ?? 0) + count);
+    totals.set(number, (totals.get(number) ?? 0) + count);
+    if (count > 1) unsure.add(number);
   }
-  if (!several.size) return [];
+  const several = [...totals].filter(([number]) => unsure.has(number));
+  if (!several.length) return [];
   return [{
-    level: "yellow", code: "picture-order", message: `有 ${several.size} 頁多於一張圖片，先後次序和圖說位置按版面推斷，請核對`,
-    detail: [...several].map(([number, count]) => `PDF 第 ${number} 頁：${count} 張`).join("\n"), pages: [...several.keys()],
+    level: "yellow", code: "picture-order", message: `有 ${several.length} 頁多於一張圖片，先後次序和圖說位置按版面推斷，請核對`,
+    detail: several.map(([number, count]) => `PDF 第 ${number} 頁：${count} 張`).join("\n"), pages: several.map(([number]) => number),
   }];
 }
 

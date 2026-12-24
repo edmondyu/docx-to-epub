@@ -151,6 +151,21 @@ describe("a book from InDesign", () => {
     expect(codes).not.toContain("pages-unsure");
   });
 
+  it("counts the pictures of both halves of a spread, but is unsure of the order only within one", async () => {
+    const boxes: [number, number, number, number][] = [[40, 200, 180, 340], [200, 200, 340, 340]];
+    const right = ([x0, y0, x1, y1]: number[]): number[] => [x0! + 400, y0!, x1! + 400, y1!];
+    const print = [[...PRINT[0]!, ...PRINT[1]!.map(([x, y, text]): [number, number, string] => [x + 400, y, text])], PRINT[2]!];
+    const order = async (left: typeof boxes): Promise<ReturnType<typeof item>> => {
+      const items = [...left.map((box, i) => ({ page: 0, box, file: `l${i}.jpg`, id: `l${i}` })), { page: 1, box: boxes[0]!, file: "r.jpg", id: "r" }];
+      const images = { 1: [...left, right(boxes[0]!)].map((box) => ({ box, size: [900, 900] })) };
+      const made = await make(book({ pages: 4, items }), fakePdf(print, { isSpread: true, images }));
+      expect(made.built.counts.pictures).toBe(left.length + 1);
+      return item(made, "picture-order");
+    };
+    expect(await order(boxes)).toMatchObject({ pages: [1], detail: "PDF 第 1 頁：3 張" });
+    expect(await order(boxes.slice(0, 1))).toBeUndefined();
+  });
+
   it("reads the pages of a PDF stored turned as they are read", async () => {
     const plain = fakePdf(PRINT, { images: { 1: [{ box: [100, 200, 300, 400], size: [900, 900] }] } });
     const { width: w, height: h } = PAGE;
