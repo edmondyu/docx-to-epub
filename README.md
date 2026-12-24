@@ -205,6 +205,8 @@ const structure = [...labels.values()];
 | `alt-text-not-shown` | yellow | Pictures have alt texts that may be captions; see `options.altCaptions` |
 | `possible-caption` | yellow | Short lines right after a picture may be captions lacking Word's Caption style |
 | `marker-unbalanced` | yellow | A block marker has no matching opening or closing marker, or closes another block |
+| `link-dropped` | yellow | Links to anything but a web or mail address, and those of headings and pictures, keep only their words |
+| `link-target-differs` | yellow | The words of a link are another address than the one it leads to, which is output |
 | `inline-colour-dropped` | yellow | Text colours are not output; the detail names the headings and paragraphs that use each |
 | `guide-class-dropped` | yellow | A `[u:]` or `[gap:]` class that the style sheet lacks was ignored |
 | `footnote-only-paragraph` | yellow | A paragraph holds only footnote numbers |

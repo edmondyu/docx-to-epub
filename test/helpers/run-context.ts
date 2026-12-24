@@ -13,6 +13,8 @@ export async function load(spec: DocSpec) {
     dominantFont: "m",
     footnotes: { ref: (id) => `<sup>[${id}]</sup>` },
     colours: new Set(),
+    links: new Map(),
+    linkIssues: [],
     droppedClasses: new Set(),
   };
   const paragraphs = bodyParagraphs(wChild(pkg.document.documentElement, "body")!);

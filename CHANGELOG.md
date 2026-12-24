@@ -11,6 +11,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - A table of a single cell is set as a box, with its notes and pictures, instead of being refused as a table;
   `frame-holds-chapter` asks about one that holds most of a chapter. One of more than about 200 characters may run over a page.
 - Emphasis marks (著重號) are kept, always below the text.
+- Word's links to web and mail addresses are kept, in the text and the notes; `link-dropped` and `link-target-differs`
+  report the links left out and those whose words are another address.
 
 ### Changed
 

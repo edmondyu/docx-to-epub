@@ -569,6 +569,8 @@ u {
   text-underline-offset: -0.3em;
   text-decoration-skip-ink: none;
 }
+/* 連結繼承 u 的位移後，自己的底線會穿過文字，像刪除線。特異度要高過 .hltr a。 */
+.hltr u a, .vrtl u a, a u { text-decoration: none; }
 
 /* J2. 隱藏標題：篇章扉頁是整頁設計圖，<h1> 只為目錄保留（[hide-title]）。 */
 .displaynone { display: none; }

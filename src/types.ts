@@ -1,4 +1,4 @@
-import type { Document } from "@xmldom/xmldom";
+import type { Document, Element } from "@xmldom/xmldom";
 import type { FootnoteCollector } from "./build/footnotes.js";
 import type { StyleResolver } from "./docx/styles.js";
 
@@ -11,6 +11,8 @@ export interface DocxPackage {
   endnotes: Document | null;
   /** Main document relationships: id to zip path, or to the URL when external. */
   rels: Map<string, string>;
+  /** The same of the footnotes, whose ids are apart from the main document's. */
+  footnoteRels: Map<string, string>;
   /** Images of the main document, keyed by zip path; empty when opened without media. */
   media: Map<string, Uint8Array>;
 }
@@ -69,6 +71,21 @@ export interface AnalyzeResult {
 /** The three-font palette: 明體, 黑體 and 楷體, as in the guide's mfont/gfont/kfont. */
 export type FontClass = "m" | "g" | "k";
 
+/** A link of the manuscript to an address outside it. */
+export interface Link {
+  /** The address as Word has it. */
+  target: string;
+  /** The address as output, null when it is not. */
+  href: string | null;
+}
+
+export interface LinkIssue {
+  /** Whether the link is left out, or its words are another address than its own. */
+  kind: "dropped" | "differs";
+  shown: string;
+  target: string;
+}
+
 export interface RunContext {
   styles: StyleResolver;
   /** The body font, whose runs get no font class. */
@@ -76,6 +93,11 @@ export interface RunContext {
   footnotes: FootnoteCollector;
   /** Inline colours as RRGGBB, which are not output, for `inline-colour-dropped`. */
   colours: Set<string>;
+  /** The link of each run that has one. */
+  links: Map<Element, Link>;
+  /** Whether links are left out, as in a heading, which the table of contents repeats. */
+  plainLinks?: boolean;
+  linkIssues: LinkIssue[];
   /** [u:] and [gap:] classes that style-standard.css does not define. */
   droppedClasses: Set<string>;
   /** 盤古之白 per w:t and across runs, as the Python does; none when not given. */

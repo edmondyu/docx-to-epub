@@ -2,7 +2,8 @@ import type { Element } from "@xmldom/xmldom";
 import { W, ancestor, isLineBreak, isOn, isOutsideContent, leafText, symChar, wAttr, wChild } from "../docx/xml.js";
 import { escapeHtml } from "../text/html.js";
 import { panguBoundary, panguSpace } from "../text/pangu.js";
-import type { FontClass, RunContext } from "../types.js";
+import type { FontClass, Link, RunContext } from "../types.js";
+import { showsAnother } from "./links.js";
 
 // Properties hold no text, only w:tab settings.
 const PROPERTIES = new Set(["pPr", "rPr"]);
@@ -16,12 +17,15 @@ interface Inline {
   node: Element;
   /** The properties of the run that holds the node. */
   rPr: Element | null;
+  run: Element | null;
 }
 
 /** The text and reference elements of a paragraph, in document order. */
 function* inlineContent(root: Element): Generator<Inline> {
   // One frame per open element: the next child to visit, and the properties of the run around it.
-  const frames: { next: Element["firstChild"]; rPr: Element | null }[] = [{ next: root.firstChild, rPr: null }];
+  const frames: { next: Element["firstChild"]; rPr: Element | null; run: Element | null }[] = [
+    { next: root.firstChild, rPr: null, run: null },
+  ];
   while (frames.length) {
     const frame = frames.at(-1)!;
     const child = frame.next;
@@ -34,8 +38,9 @@ function* inlineContent(root: Element): Generator<Inline> {
     const node = child as Element;
     const name = node.namespaceURI === W ? node.localName! : "";
     if (PROPERTIES.has(name) || isOutsideContent(node)) continue;
-    if (LEAVES.has(name)) yield { node, rPr: frame.rPr };
-    else frames.push({ next: node.firstChild, rPr: name === "r" ? wChild(node, "rPr") : frame.rPr });
+    if (LEAVES.has(name)) yield { node, rPr: frame.rPr, run: frame.run };
+    else if (name === "r") frames.push({ next: node.firstChild, rPr: wChild(node, "rPr"), run: node });
+    else frames.push({ ...frame, next: node.firstChild });
   }
 }
 
@@ -101,7 +106,7 @@ const span = (cls: string, html: string): string => `<span class="${cls}">${html
 const EMPHASIS: Record<string, string> = { comma: "emphasis-comma", circle: "emphasis-circle" };
 
 // The order of wrapping, from the inside out, is that of the reference build.
-function wrapEmphasis(html: string, rPr: Element | null, ctx: RunContext): string {
+function wrapEmphasis(html: string, rPr: Element | null, ctx: RunContext, isLink = false): string {
   if (!html) return html;
   const on = (prop: string): boolean => runToggle(rPr, prop);
   let out = html;
@@ -110,14 +115,15 @@ function wrapEmphasis(html: string, rPr: Element | null, ctx: RunContext): strin
   else if (align === "subscript") out = `<sub>${out}</sub>`;
   if (on("i")) out = span("italic", out);
   if (on("b")) out = span("bold", out);
-  if (on("u")) out = `<u>${out}</u>`;
+  // Word underlines and colours a link, which the style sheet does here.
+  const isLinked = isLink || (rPr !== null && ancestor(rPr, "hyperlink") !== null);
+  if (on("u") && !isLinked) out = `<u>${out}</u>`;
   if (on("strike") || on("dstrike")) out = span("line-through", out);
   if (on("em")) out = span(EMPHASIS[wAttr(wChild(rPr, "em"), "val") ?? ""] ?? "emphasis-dot", out);
   const font = fontClass(rPr);
   if (font !== ctx.dominantFont) out = span(`${font}font`, out);
   const colour = runColour(rPr);
-  // A link has a colour of its own in every reader.
-  if (colour && !(rPr && ancestor(rPr, "hyperlink"))) ctx.colours.add(colour);
+  if (colour && !isLinked) ctx.colours.add(colour);
   return out;
 }
 
@@ -128,10 +134,40 @@ function wrapEmphasis(html: string, rPr: Element | null, ctx: RunContext): strin
 const healUnderline = (html: string): string =>
   html.replace(/<\/u>((?:<sup>.*?<\/sup>)+)<u>/gs, "$1").replaceAll("</u><u>", "");
 
+/** The words of a link as an <a>, or as they are when the link is left out, which is reported. */
+function linkHtml(html: string, shown: string, link: Link, ctx: RunContext): string {
+  if (!shown.trim()) return html;
+  const { href, target } = link;
+  const differs = showsAnother(shown, target);
+  if (href === null || ctx.plainLinks) {
+    // Nothing is lost where the words are the address.
+    if (href === null || differs || !/^(?:https?:|www\.)|@/i.test(shown.trim())) ctx.linkIssues.push({ kind: "dropped", shown: shown.trim(), target });
+    return html;
+  }
+  if (differs) ctx.linkIssues.push({ kind: "differs", shown: shown.trim(), target });
+  const [, before, words, after] = /^(\s*)(.*?)(\s*)$/s.exec(html)!;
+  return `${before}<a href="${escapeHtml(href)}">${words}</a>${after}`;
+}
+
 /** The inline XHTML of an element's runs, with `state.prev` the last text emitted, for 盤古之白. */
 function inlineHtml(root: Element, ctx: RunContext, state: { prev: string }): string {
+  let done = "";
   let html = "";
-  for (const { node, rPr } of inlineContent(root)) {
+  // The link the markup in `html` belongs to, and its words as Word has them.
+  let link: Link | undefined;
+  let shown = "";
+  const endLink = (): void => {
+    done += link ? linkHtml(html, shown, link, ctx) : html;
+    html = shown = "";
+    link = undefined;
+  };
+  for (const { node, rPr, run } of inlineContent(root)) {
+    // A note reference is a link itself, which cannot stand in another.
+    const own = run && node.localName !== "footnoteReference" ? ctx.links.get(run) : undefined;
+    if (own?.target !== link?.target) endLink();
+    link = own;
+    const isLink = link !== undefined;
+    if (link) shown += leafText(node) ?? (node.localName === "ruby" ? paragraphText(wChild(node, "rubyBase") ?? node) : "");
     if (node.localName === "t") {
       let text = node.textContent ?? "";
       if (ctx.pangu) {
@@ -139,7 +175,7 @@ function inlineHtml(root: Element, ctx: RunContext, state: { prev: string }): st
         if (text && panguBoundary(state.prev.slice(-1), text[0]!, ctx.pangu)) text = ` ${text}`;
       }
       if (text) state.prev = text;
-      html += wrapEmphasis(escapeHtml(text), rPr, ctx);
+      html += wrapEmphasis(escapeHtml(text), rPr, ctx, isLink);
     } else if (node.localName === "br" || node.localName === "cr") {
       if (isLineBreak(node)) html += "<br/>";
       state.prev = "";
@@ -147,17 +183,17 @@ function inlineHtml(root: Element, ctx: RunContext, state: { prev: string }): st
       html += " ";
       state.prev = "";
     } else if (node.localName === "noBreakHyphen") {
-      html += wrapEmphasis("\u2011", rPr, ctx);
+      html += wrapEmphasis("\u2011", rPr, ctx, isLink);
       state.prev = "\u2011";
     } else if (node.localName === "sym") {
       // A private-use glyph is left out, and analyze reports it.
       const char = symChar(node) ?? "";
-      html += wrapEmphasis(escapeHtml(char), rPr, ctx);
+      html += wrapEmphasis(escapeHtml(char), rPr, ctx, isLink);
       state.prev = char;
     } else if (node.localName === "ruby") {
       const part = (name: string): string => {
         const element = wChild(node, name);
-        return element ? inlineHtml(element, ctx, { prev: "" }).trim() : "";
+        return element ? inlineHtml(element, { ...ctx, links: new Map() }, { prev: "" }).trim() : "";
       };
       html += `<ruby>${part("rubyBase")}<rt>${part("rt")}</rt></ruby>`;
       state.prev = "";
@@ -167,7 +203,8 @@ function inlineHtml(root: Element, ctx: RunContext, state: { prev: string }): st
       state.prev = "";
     }
   }
-  return html;
+  endLink();
+  return done;
 }
 
 /** The inner XHTML of a paragraph: its runs, line breaks and note references. */

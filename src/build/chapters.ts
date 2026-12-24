@@ -3,13 +3,14 @@ import { bodyParagraphs, prepareParts } from "../docx/body.js";
 import { frameOf, type Frame } from "../docx/frames.js";
 import { listFormats, type ListLevel } from "../docx/numbering.js";
 import { StyleResolver, styleHeadingKind, type HeadingKind } from "../docx/styles.js";
-import { A, VML, ancestor, contentElements, isLineBreak, isNs, isPageBreak, isW, paraStyleId, wAttr } from "../docx/xml.js";
+import { A, VML, W, ancestor, contentElements, isLineBreak, isNs, isPageBreak, isW, paraStyleId, wAttr } from "../docx/xml.js";
 import { chapterFile } from "../epub/chapter.js";
 import { panguSpace } from "../text/pangu.js";
 import { escapeHtml } from "../text/html.js";
 import type {
   ChaptersResult,
   DocxPackage,
+  LinkIssue,
   Marker,
   PanguOptions,
   ReportItem,
@@ -22,6 +23,7 @@ import { droppedBlankLines, type Spacing } from "./blank-lines.js";
 import { altCaptionHtml, groupFigures, isPicture, isTitleAbove, maybeCaption } from "./figures.js";
 import { Footnotes, loadFootnotes, type NoteUse } from "./footnotes.js";
 import { ImageStore, imageHtml, paragraphImages, type ParagraphImage } from "./images.js";
+import { collectLinks, pictureLinks } from "./links.js";
 import { ListBuilder, paraListInfo, type ListItemInfo } from "./lists.js";
 import { BLOCK_CLASS, guideClasses, parseMarker } from "./markers.js";
 import { classifyPages, hideDividerHeadings, hideLastHeading, type Page } from "./pages.js";
@@ -55,11 +57,32 @@ export function hasPageBreak(p: Element): boolean {
 const headingHtml = (tag: string, inner: string, cls: string | null, id?: string): string =>
   `<${tag}${id ? ` id="${id}"` : ""}${cls ? ` class="${cls}"` : ""}>${inner}</${tag}>`;
 
-interface ColourUse {
-  colour: string;
+interface Place {
   place: "標題" | "正文" | "註腳";
-  /** Where the use is, as an author would look it up; none for a footnote. */
+  /** Where it is, as an author would look it up; none for a footnote. */
   at?: string;
+}
+
+interface ColourUse extends Place {
+  colour: string;
+}
+
+const LINKS_MAX = 20;
+
+/** One yellow item for the links left out, and one for those whose words are another address. */
+function linkItems(issues: (LinkIssue & Place)[]): ReportItem[] {
+  const messages = {
+    dropped: ["link-dropped", "這些連結不會輸出，只保留文字；需要的話，請在 Word 寫出網址"],
+    differs: ["link-target-differs", "連結顯示的網址和實際網址不同，現按實際網址輸出，請確認"],
+  } as const;
+  return (["dropped", "differs"] as const).flatMap((kind) => {
+    const found = issues.filter((issue) => issue.kind === kind);
+    if (!found.length) return [];
+    const lines = found.slice(0, LINKS_MAX).map(({ place, shown, target }) => `${place}：${shown} → ${target || "沒有網址"}`);
+    if (found.length > LINKS_MAX) lines.push(`另有 ${found.length - LINKS_MAX} 處`);
+    const [code, message] = messages[kind];
+    return [{ level: "yellow" as const, code, message, detail: lines.join("\n") }];
+  });
 }
 
 const ALT_EXAMPLES = 3;
@@ -97,9 +120,13 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     dominantFont: dominantFontClass(elements.filter((_, i) => !inTable[i])),
     footnotes: { ref: () => "" },
     colours: new Set(),
+    links: new Map(),
+    linkIssues: [],
     droppedClasses: new Set(),
     pangu: opts.pangu,
   };
+  for (const p of elements) collectLinks(p, pkg.rels, ctx.links);
+  for (const p of noteRoot ? Array.from(noteRoot.getElementsByTagNameNS(W, "p")) : []) collectLinks(p, pkg.footnoteRels, ctx.links);
   const footnotes = new Footnotes(loadFootnotes(noteRoot, ctx));
   ctx.footnotes = footnotes;
   const alts = captionAlts(elements, inTable, pkg, styles);
@@ -107,6 +134,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   const labels = structureLabels(opts.structure ?? [], elements, inTable, pkg, review);
 
   const colourUses: ColourUse[] = [...ctx.colours].map((colour) => ({ colour, place: "註腳" }));
+  const linkIssues = ctx.linkIssues.splice(0).map((issue): LinkIssue & Place => ({ ...issue, place: "註腳" }));
   const spacings: Spacing[] = [];
   let chapter = 0;
   let blanks: number | null = null;
@@ -130,6 +158,9 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
       if (flow === "body" && blanks !== null) {
         const { at = "" } = builder.placeOf(p, index, labels.get(index));
         spacings.push({ blanks, at, chapter });
+      }
+      for (const issue of [...ctx.linkIssues.splice(0), ...pictureLinks(p, ctx.links)]) {
+        linkIssues.push({ ...issue, place: builder.placeOf(p, index, labels.get(index)).place });
       }
       for (const colour of ctx.colours) {
         colourUses.push({ colour, ...builder.placeOf(p, index, labels.get(index)) });
@@ -183,6 +214,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     });
   }
   review.push(...droppedBlankLines(chapter ? spacings.filter((spacing) => spacing.chapter) : spacings));
+  review.push(...linkItems(linkIssues));
   if (colourUses.length) {
     review.push({
       level: "yellow",
@@ -507,7 +539,7 @@ class ChapterBuilder {
 
   /** A heading's inner markup, its plain text when the runs render to nothing. */
   private headingInner(p: Element, text: string): string {
-    return runsHtml(p, this.ctx) || escapeHtml(text);
+    return runsHtml(p, { ...this.ctx, plainLinks: true }) || escapeHtml(text);
   }
 
   /** The pictures of a heading paragraph, after the heading. */
