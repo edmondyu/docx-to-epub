@@ -4,12 +4,13 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.4.0] - 2026-12-24
 
 ### Added
 
 - `options.dropContentsPages` leaves out the manuscript's own list of contents, which `build` lists in `contentsPages`;
-  `contents-page-kept` asks about it until you choose, and `contents-page-dropped` lists what went.
+  `contents-page-kept` asks about it until you choose, `contents-page-dropped` lists what went,
+  and `contents-page-partial` warns when the lines after it still look like entries.
 - `options.captions` sets lines right after pictures as their captions, chosen from `possibleCaptions` in the result of `build`.
 - The command line takes `--strip-title-marks`, `--drop-contents-pages`, `--scene-breaks` and `--captions`, and its report lists what they choose from.
 
