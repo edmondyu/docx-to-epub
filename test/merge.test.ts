@@ -133,6 +133,14 @@ describe("planMerge", () => {
     const named = await planMerge([await file("0 大綱.docx", ["內容", "一", "二"]), await file("1.docx", ["目錄", "甲"]), await file("2.docx", ["大綱之外", "正文"])]);
     expect(named.parts.map((part) => part.isOutline)).toEqual([true, true, false]);
   });
+
+  it("takes in a file that opens with a list of contents and goes on with the text", async () => {
+    const { parts } = await planMerge([
+      await file("1.docx", ["目錄", "渡口\t1", "燈塔\t9", "渡口", "雨下了整夜。", "燈塔", "天亮才停。"]),
+      await file("2.docx", ["後記", "寫於雨後。"]),
+    ]);
+    expect(parts.map((part) => part.isOutline)).toEqual([false, false]);
+  });
 });
 
 describe("mergeDocx", () => {

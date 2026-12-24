@@ -15,6 +15,8 @@ const ENTRIES_MIN = 3;
 const PAGES_BETWEEN_MAX = 200;
 /** A sentence's end, whatever marks or note number stand after it. */
 const SENTENCE_END = /[。！？!?…⋯.][^\p{L}\p{N}]*(?:[([]\d+[)\]])?$/u;
+/** A sentence's end with a number right after it, which is its note's sooner than a page. */
+const NOTED_END = /[。！？!?]["'」』”’）)】》\]]*[1-9]\d{0,3}$/u;
 /** Dots that led to a page number, longer than an ellipsis. */
 const LEADERS = /(?:[…⋯]{3,}|[.．·]{7,})\s*$/u;
 /** Lines such as a part's name may stand among the entries. */
@@ -62,6 +64,10 @@ export function findContentsPages(lines: ContentsLine[], missed: number[] = []):
       // Pages only go up, unlike a year or a count that a line happens to end in.
       const glued = Number(GLUED_PAGE.exec(text)?.[1] ?? 0);
       const hasPage = isEntry || (glued > 0 && glued >= lastPage && glued < lastPage + PAGES_BETWEEN_MAX);
+      if (!isEntry && NOTED_END.test(text.normalize("NFKC")) && !repeatsTitle(keyOf(text.normalize("NFKC").replace(/\d+$/, "")))) {
+        isCut = true;
+        break;
+      }
       const page = isEntry ? Number(/\d+\s*$/.exec(text.normalize("NFKC"))?.[0] ?? 0) : glued;
       if (page && hasPage) lastPage = page;
       const key = keyOf(glued && hasPage ? text.replace(/\d+$/, "") : text);
@@ -78,8 +84,12 @@ export function findContentsPages(lines: ContentsLine[], missed: number[] = []):
     const paragraphs = Array.from({ length: end - start + 1 }, (_, i) => start + i).filter((at) => lines[at]!.text);
     const after = lines.slice(end + 1).filter(({ text }) => text).slice(0, LINES_AHEAD);
     const next = after.findIndex(({ text }) => isContentsTitle(text));
+    const isMore = (text: string): boolean => {
+      const page = Number(GLUED_PAGE.exec(text)?.[1] ?? 0);
+      return repeatsTitle(keyOf(text)) || (page > 0 && page >= lastPage && page < lastPage + PAGES_BETWEEN_MAX && !NOTED_END.test(text.normalize("NFKC")));
+    };
     const ahead = (next < 0 ? after : after.slice(0, next))
-      .filter(({ text, isHeading }) => CONTENTS_ENTRY.test(text) || (isCut && !isHeading && repeatsTitle(keyOf(text))));
+      .filter(({ text, isHeading }) => CONTENTS_ENTRY.test(text) || (isCut && !isHeading && isMore(text)));
     if (seen.size < ENTRIES_MIN) {
       if (isCut && seen.size + ahead.length >= ENTRIES_MIN) missed.push(start);
       continue;
