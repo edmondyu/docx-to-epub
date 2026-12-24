@@ -1,5 +1,5 @@
 import type { ConservationOptions, ConservationResult, ContentsPage } from "../types.js";
-import { docxBlocks, epubBlocks, norm, type Block } from "./blocks.js";
+import { docxBlocks, epubBlocks, norm, normalOf, type Block } from "./blocks.js";
 import { charLedger, compare } from "./compare.js";
 import { withoutTitleMarks } from "../text/title-marks.js";
 
@@ -30,7 +30,7 @@ export async function checkConservation(
 /** The blocks without the pages left out, each only where its lines stand together, so that any others lost still show. */
 function withoutPages(blocks: Block[], pages: ContentsPage[]): Block[] {
   return pages.reduce((left, { lines }) => {
-    const page = lines.map(norm).filter(Boolean);
+    const page = lines.map(normalOf).filter(Boolean);
     const at = left.findIndex((_, i) => page.every((line, j) => left[i + j]?.n === line));
     return at < 0 || !page.length ? left : [...left.slice(0, at), ...left.slice(at + page.length)];
   }, blocks);

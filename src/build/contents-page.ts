@@ -42,12 +42,12 @@ export function findContentsPages(lines: ContentsLine[]): ContentsPage[] {
     for (let at = start + 1; at < lines.length; at += 1) {
       const { text, isHeading, isOther } = lines[at]!;
       if (!text && !isOther) continue;
-      const key = keyOf(text);
       if (isHeading || isOther) break;
       // Pages only go up, unlike a year or a count that a line happens to end in.
       const glued = Number(GLUED_PAGE.exec(text)?.[1] ?? 0);
       const hasPage = CONTENTS_ENTRY.test(text) || (glued > 0 && glued >= lastPage && glued < lastPage + PAGES_BETWEEN_MAX);
       if (glued && hasPage) lastPage = glued;
+      const key = keyOf(glued && hasPage ? text.replace(/\d+$/, "") : text);
       // The same title again without a page is the chapter itself.
       if (!hasPage && (Array.from(text).length > LINE_MAX_CHARS || seen.has(key))) break;
       if (hasPage || repeatsTitle(key)) {
