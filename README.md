@@ -218,7 +218,9 @@ const structure = [...labels.values()];
 | `underlined-chapter-heading` | yellow | A level 1 or 2 heading is underlined |
 | `contents-page-kept` | yellow | The manuscript has a list of contents of its own, whose page numbers mean nothing in an EPUB; `detail` lists it |
 | `contents-page-dropped` | green | That list was left out, as chosen |
+| `contents-title-left` | yellow | The line above a table of contents Word made, which is gone, stayed behind on its own; `options.dropContentsPages` leaves it out too |
 | `contents-page-partial` | yellow | Lines right after that list still look like entries, so it may not have been found, or left out, whole |
+| `front-pages-kept` | green | Page breaks before the first chapter each start a page, whatever `options.pageBreaks` is; `detail` lists what follows each |
 | `page-breaks-kept` | yellow | Page breaks within chapters start a new page; `detail` lists what follows each |
 | `page-break-not-kept` | yellow | Page breaks in the middle of a paragraph or a box start no new page, as they would cut it in two |
 | `picture-before-title` | yellow | Pictures right above a chapter title, with no page break between, were set in that chapter; add a page break after those of the chapter before |

@@ -10,7 +10,8 @@ const STAR = /^<p class="star"/;
 const CLOSER = /^<\/(?:div|ul|ol|li)>$/;
 const OPEN_DIV = /^<div\b[^>]*>$/;
 /** Lists end at a page break, so only these stay open over one. A poem reads on over a page, a box is one piece. */
-const POEM = /^<div class="poem">$/;
+const POEM = /^<div class="poem(?: nextpage)?">$/;
+const POEM_OPEN = "<div class=\"poem\">";
 const TEXT_MAX_CHARS = 30;
 
 export const isPageBreakMark = (line: string): boolean => MARK.test(line);
@@ -89,8 +90,8 @@ export function placePageBreaks(page: Page, mode: PageBreakMode, sceneBreak: str
     if (mode === "star") {
       // A heading or the author's own asterisks part the text already.
       if (HEADING.test(next) || STAR.test(next) || STAR.test(out.at(-1) ?? "")) continue;
-      out.push(...(inPoem ? ["</div>", sceneBreak, open[0]!] : [sceneBreak]));
-    } else if (inPoem) out.push("</div>", withClass(open[0]!, "nextpage"));
+      out.push(...(inPoem ? ["</div>", sceneBreak, POEM_OPEN] : [sceneBreak]));
+    } else if (inPoem) out.push("</div>", withClass(POEM_OPEN, "nextpage"));
     else lines[at + 1] = withClass(next, "nextpage");
   }
   page.parts = out;
@@ -98,6 +99,20 @@ export function placePageBreaks(page: Page, mode: PageBreakMode, sceneBreak: str
 }
 
 const placeOf = ({ chapter, text }: PageBreak): string => `${chapter ? `〈${chapter}〉` : ""}「${text}」`;
+
+/** Lists the pages before the first chapter that a break parted, whatever becomes of those within chapters. */
+export function frontPageItems(pages: Page[]): ReportItem[] {
+  const parted = pages.slice(1).filter(({ isFrontMatter }) => isFrontMatter);
+  if (!parted.length) return [];
+  return [
+    {
+      level: "green",
+      code: "front-pages-kept",
+      message: `${pages[0]!.isFrontMatter ? "章名之前" : "沒有章名的部分"}有 ${parted.length} 處分頁，已各自成頁`,
+      detail: parted.map(({ parts }) => `「${parts.flatMap((part) => part.split("\n")).map(wordsOf).find(Boolean) ?? ""}」之前`).join("\n"),
+    },
+  ];
+}
 
 /** Lists the page breaks within chapters, until the author chooses, and those that could not be kept. */
 export function pageBreakItems(found: PageBreak[], mode: PageBreakMode | undefined): ReportItem[] {

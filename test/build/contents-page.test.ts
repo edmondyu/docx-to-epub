@@ -76,7 +76,7 @@ describe("build with a contents page", () => {
 
   it("keeps it and asks, until told", async () => {
     const asked = await run(book({ runs: "目錄" }));
-    expect(asked.contentsPages).toEqual([{ paragraphs: [0, 1, 2, 3], lines: ["目錄", "渡口\t3", "燈塔\t12", "後記\t20"], isPartial: false }]);
+    expect(asked.contentsPages).toEqual([{ paragraphs: [0, 1, 2, 3], lines: ["目錄", "渡口\t3", "燈塔\t12", "後記\t20"], isPartial: false, isTitleOnly: false }]);
     expect(asked.report.find(({ code }) => code === "contents-page-kept")).toMatchObject({ level: "yellow", detail: "目錄\n渡口 3\n燈塔 12\n後記 20" });
     expect((await run(book({ runs: "目錄" }), false)).codes).not.toContain("contents-page-kept");
   });

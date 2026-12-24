@@ -169,6 +169,8 @@ export interface ContentsPage {
   /** The `ParaInfo.index` of its lines, its title first. */
   paragraphs: number[];
   lines: string[];
+  /** Whether it is only the line above a table of contents Word made, which is gone already. */
+  isTitleOnly: boolean;
 }
 
 /** Blank lines between two body paragraphs that may be a scene break. */

@@ -72,6 +72,10 @@ describe("a page break within a chapter", () => {
     const poem = await chapter([p("[poem]"), p("甲"), BROKEN, p("乙"), p("[/poem]")]);
     expect(poem.html).toMatch(/<div class="poem">\n.*甲.*\n<\/div>\n<div class="poem nextpage">\n.*乙.*\n<\/div>/);
 
+    const after = await chapter([p("序"), BROKEN, p("[poem]"), p("甲"), BROKEN, p("乙"), p("[/poem]")]);
+    expect(after.pageBreaks.map(({ isPlaced }) => isPlaced)).toEqual([true, true]);
+    expect(after.html.match(/<div class="poem nextpage">/g)).toHaveLength(2);
+
     const box = await chapter([p("[box]"), p("甲"), BROKEN, p("乙"), p("[/box]"), BROKEN, p("丙")]);
     expect(box.news).toBe(1);
     expect(box.html).toContain('<p class="nextpage">丙</p>');
@@ -104,7 +108,20 @@ it("parts a picture from the next chapter at the break before a list of contents
   expect(chapters.map(({ html }) => html.includes("<img"))).toEqual([true, false]);
 });
 
-it("gives each page before the first chapter a file, by a break at either end", async () => {
-  const { chapters } = await buildBook([p("書名", { raw: BREAK }), p("獻詞"), section(), p("人物表"), h1("渡口"), p("甲")]);
+it("gives each page before the first chapter a file, by a break at either end, and lists them", async () => {
+  const { chapters, review } = await buildBook([p("書名", { raw: BREAK }), p("獻詞"), section(), p("人物表"), h1("渡口"), p("甲")]);
   expect(chapters.map(({ html }) => html)).toEqual(["<p>書名</p>", "<p>獻詞</p>", "<p>人物表</p>", "<h1>渡口</h1>\n<p>甲</p>"]);
+  expect(review.find(({ code }) => code === "front-pages-kept")).toMatchObject({ level: "green", detail: "「獻詞」之前\n「人物表」之前" });
+});
+
+it("ends a page before the first chapter after the paragraph a break ends, not before it", async () => {
+  const pagesOf = async (paragraphs: ParaSpec[]) => (await buildBook(paragraphs)).chapters.map(({ html }) => html.replace(/<img[^>]*>/, "圖").replace(/<[^>]+>/g, ""));
+  expect(await pagesOf([p("甲段。"), p("末句在此。", { raw: BREAK }), p("乙段。")])).toEqual(["甲段。\n末句在此。", "乙段。"]);
+  expect(await pagesOf([p("甲段。"), p("乙段。", { pageBreakBefore: true })])).toEqual(["甲段。", "乙段。"]);
+  expect(await pagesOf([p("甲段。"), { runs: "", image: { png: PNG }, raw: BREAK }, p("乙段。")])).toEqual(["甲段。\n圖", "乙段。"]);
+  const { chapters, review } = await buildBook([p("甲", { raw: `${BREAK}<w:r><w:t>乙</w:t></w:r>` }), p("丙")]);
+  expect(chapters).toHaveLength(1);
+  const { review: untitled } = await buildBook([p("甲", { raw: BREAK }), p("乙", { raw: BREAK }), p("丙")]);
+  expect(untitled.find(({ code }) => code === "front-pages-kept")!.detail).toBe("「乙」之前\n「丙」之前");
+  expect(review.map(({ code }) => code)).toContain("page-break-not-kept");
 });

@@ -66,7 +66,7 @@ export function findContentsPages(lines: ContentsLine[]): ContentsPage[] {
     if (seen.size < ENTRIES_MIN) continue;
     const paragraphs = Array.from({ length: end - start + 1 }, (_, i) => start + i).filter((at) => lines[at]!.text);
     const ahead = lines.slice(end + 1).filter(({ text }) => text).slice(0, LINES_AHEAD);
-    pages.push({ paragraphs, lines: paragraphs.map((at) => lines[at]!.text), isPartial: ahead.some(({ text }) => CONTENTS_ENTRY.test(text)) });
+    pages.push({ paragraphs, lines: paragraphs.map((at) => lines[at]!.text), isPartial: ahead.some(({ text }) => CONTENTS_ENTRY.test(text)), isTitleOnly: false });
     from = end + 1;
   }
   return pages;
@@ -75,8 +75,17 @@ export function findContentsPages(lines: ContentsLine[]): ContentsPage[] {
 const LINES_SHOWN = 20;
 
 /** Asks about the lists of contents found, or says they are gone. */
-export function contentsItems(pages: ContentsPage[], isDropped: boolean | undefined): ReportItem[] {
-  if (!pages.length || isDropped === false) return [];
+export function contentsItems(found: ContentsPage[], isDropped: boolean | undefined): ReportItem[] {
+  if (isDropped === false) return [];
+  const pages = found.filter(({ isTitleOnly }) => isDropped || !isTitleOnly);
+  const left: ReportItem[] = found.filter((page) => !pages.includes(page)).map(({ paragraphs, lines: [title] }) => ({
+    level: "yellow",
+    code: "contents-title-left",
+    message: "Word 自動產生的目錄已移除，其上的短行可能是目錄的標題，仍留在書內；可選擇刪去",
+    paragraph: paragraphs[0]!,
+    detail: title!,
+  }));
+  if (!pages.length) return left;
   const lines = pages.flatMap((page) => page.lines).map((line) => line.replace(/\s+/g, " "));
   const more = lines.length - LINES_SHOWN;
   const detail = [...lines.slice(0, LINES_SHOWN), ...(more > 0 ? [`另有 ${more} 行`] : [])].join("\n");
@@ -89,5 +98,5 @@ export function contentsItems(pages: ContentsPage[], isDropped: boolean | undefi
   }));
   return isDropped
     ? [{ level: "green", code: "contents-page-dropped", message: `已按選擇刪去原稿內的目錄（${lines.length} 行），由電子書目錄代替`, detail }, ...partial]
-    : [{ level: "yellow", code: "contents-page-kept", message: "原稿內有目錄頁，頁碼在電子書不適用；電子書另有目錄，可選擇刪去", paragraph: pages[0]!.paragraphs[0]!, detail }, ...partial];
+    : [{ level: "yellow", code: "contents-page-kept", message: "原稿內有目錄頁，頁碼在電子書不適用；電子書另有目錄，可選擇刪去", paragraph: pages[0]!.paragraphs[0]!, detail }, ...partial, ...left];
 }

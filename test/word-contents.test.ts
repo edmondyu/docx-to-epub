@@ -105,3 +105,45 @@ it("keeps a line 目錄 above a table of contents that only an unread branch has
   const pages = await Promise.all(Object.keys(zip.files).filter((name) => /Text\/chapter.*xhtml$/.test(name)).map((name) => zip.file(name)!.async("string")));
   expect(pages.join("")).toMatch(/<p[^>]*>目錄<\/p>/);
 });
+
+describe("a short line above that table, on a page of its own", () => {
+  const BREAK = { runs: "", raw: '<w:r><w:br w:type="page"/></w:r>' };
+  const run = async (paragraphs: ParaSpec[], dropContentsPages?: boolean) => {
+    const result = await build({ docx: await makeDocx({ paragraphs }), meta: { title: "書", author: "某" }, options: { dropContentsPages } });
+    const epub = await JSZip.loadAsync(result.epub);
+    const names = Object.keys(epub.files).filter((name) => /Text\/chapter.*xhtml$/.test(name)).sort();
+    const pages = await Promise.all(names.map(async (name) => (await epub.file(name)!.async("string")).replace(/<head>[^]*?<\/head>|<[^>]+>/g, "").trim()));
+    return { ...result, pages, codes: result.report.map(({ code }) => code) };
+  };
+  const front = (...between: ParaSpec[]): ParaSpec[] => [{ runs: "書名" }, BREAK, { runs: "沿途各站" }, ...between, ...toc(), BREAK, ...BOOK];
+
+  it.each<[string, ParaSpec[]]>([
+    ["with the table", []],
+    ["before the table's page", [BREAK]],
+  ])("stays without a page of its own until the author lets it go, %s", async (_, between) => {
+    const asked = await run(front(...between));
+    expect(asked.pages[0]).toMatch(/^書名\s+沿途各站$/);
+    expect(asked.pages).toHaveLength(3);
+    expect(asked.contentsPages).toMatchObject([{ lines: ["沿途各站"], isTitleOnly: true }]);
+    expect(asked.codes).toContain("contents-title-left");
+    expect(asked.codes).not.toContain("contents-page-kept");
+    expect(asked.conservation).toMatchObject({ ok: true });
+
+    const gone = await run(front(...between), true);
+    expect(gone.pages[0]).toBe("書名");
+    expect(gone.pages).toHaveLength(3);
+    expect(gone.pages.join("")).not.toContain("沿途各站");
+    expect(gone.codes).toContain("contents-page-dropped");
+    expect(gone.conservation).toMatchObject({ ok: true });
+    expect((await run(front(...between), false)).codes).not.toContain("contents-title-left");
+  });
+
+  it.each<[string, ParaSpec[]]>([
+    ["the first line of the book", [{ runs: "沿途各站" }, ...toc(), ...BOOK]],
+    ["one of several lines", [{ runs: "書名" }, BREAK, { runs: "獻給渡口" }, { runs: "沿途各站" }, ...toc(), ...BOOK]],
+    ["a sentence", [{ runs: "書名" }, BREAK, { runs: "獻給渡口的人。" }, ...toc(), ...BOOK]],
+    ["a chapter's title", [{ runs: "書名" }, BREAK, h1("沿途各站"), ...toc(), ...BOOK]],
+  ])("is not %s", async (_, paragraphs) => {
+    expect((await run(paragraphs)).contentsPages).toEqual([]);
+  });
+});

@@ -19,9 +19,9 @@ async function make(spec: DocSpec | ParaSpec[], options: BuildOptions = {}) {
   return { ...result, pages, codes, text: pages.join("\n").replace(/<head>[^]*?<\/head>|<[^>]+>/g, "") };
 }
 /** Built once to list the notes, and again with all that can be made footnotes chosen. */
-async function convert(spec: DocSpec | ParaSpec[]) {
-  const before = await make(spec);
-  const after = await make(spec, { typedNotes: before.typedNotes.map(({ paragraph }) => paragraph) });
+async function convert(spec: DocSpec | ParaSpec[], options: BuildOptions = {}) {
+  const before = await make(spec, options);
+  const after = await make(spec, { ...options, typedNotes: before.typedNotes.map(({ paragraph }) => paragraph) });
   return { before, after };
 }
 const chapter = (...texts: (string | ParaSpec)[]): ParaSpec[] => [h1("渡口"), ...texts.map((one) => (typeof one === "string" ? p(one) : one))];
@@ -121,6 +121,31 @@ describe("typed notes that do not", () => {
     const { before, after } = await convert([...chapter("水塔[1]。"), h1("註釋"), p("[1] 高塔。")]);
     expect(before.typedNotes[0]!.problems).toEqual(["註文集中在書末"]);
     expect(after.text).toBe(before.text);
+  });
+});
+
+describe("typed notes under other lines", () => {
+  const h2 = (runs: string): ParaSpec => ({ runs, style: "Heading2" });
+  const text = [h1("渡口"), p("水塔1，碼頭2。"), h1("燈塔"), p("石階1，舊鐘2。")];
+  const notes = [p("1. 高塔。"), p("2. 泊船。")];
+  it.each<[string, ParaSpec[], 1 | 2]>([
+    ["plain names", [h1("註釋"), p("渡口"), ...notes, p("燈塔"), ...notes], 1],
+    ["names set as headings", [h1("註釋"), h2("渡口"), ...notes, h2("燈塔"), ...notes], 1],
+    ["names that are chapters too", [h1("註釋"), h2("渡口"), ...notes, h2("燈塔"), ...notes], 2],
+  ])("are reported when sorted by chapter at the end of the book, under %s", async (_, end, splitLevel) => {
+    const { before, after } = await convert([...text, ...end], { splitLevel });
+    expect(before.typedNotes.map(({ problems }) => problems)).toEqual([["註文按章分組", "註文集中在書末"]]);
+    expect(before.codes).toContain("typed-notes-unmatched");
+    expect(after.text).toBe(before.text);
+    expect(after.conservation).toMatchObject({ ok: true });
+  });
+
+  it("are reported after a remark, but plain text under the title is not", async () => {
+    const { before, after } = await convert(chapter("水塔1，碼頭2。", "註釋", "以下由編者所加。", "1. 高塔。", "2. 泊船。"));
+    expect(before.typedNotes[0]!.problems).toEqual(["標題和第一條註文之間有其他文字"]);
+    expect(after.text).toBe(before.text);
+    const plain = await make(chapter("甲1，乙2。", "註釋", TEXT, TEXT, TEXT, TEXT, "1. 高塔。"));
+    expect(plain.typedNotes).toEqual([]);
   });
 });
 

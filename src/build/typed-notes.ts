@@ -10,6 +10,8 @@ export interface NoteLine {
   /** Whether it opens a chapter, where the one before it ends. */
   isChapter: boolean;
   isHeading: boolean;
+  /** The level of a heading, null for anything else. */
+  level: number | null;
   /** Whether it holds a picture, is in a table, or is left out. */
   isOther: boolean;
   hasFootnote: boolean;
@@ -19,6 +21,8 @@ const TITLE = /^(?:[註注][釋释解]|[附尾][註注]|[註注][腳脚]|[腳脚
 /** Also heads the remarks under a table or a recipe, so it counts only where every note is surely referred to. */
 const SHORT_TITLE = /^[註注]$/;
 const CONTEXT_CHARS = 15;
+/** Lines such as a chapter's name or a remark that may stand between the title and the first note. */
+const LEAD_LINES_MAX = 3;
 
 const numbers = (list: number[]): string => [...new Set(list)].join("、");
 
@@ -56,31 +60,40 @@ export function findTypedNotes(lines: NoteLine[]): TypedNotes[] {
     }
     if (!isAnyTitle(line)) continue;
 
+    const isBookwide = line.isChapter;
+    const isUnder = (one: NoteLine): boolean => line.level !== null && one.level !== null && one.level > line.level;
+    // Notes for the whole book may be sorted under the names of its chapters.
+    const isGroupName = (i: number): boolean =>
+      lines[i]!.isHeading && isUnder(lines[i]!) && (isBookwide || lines.slice(at + 1, i).every(({ text }) => !text.trim()));
     let end = at + 1;
-    while (end < lines.length && !lines[end]!.isHeading && !lines[end]!.isChapter) end += 1;
+    while (end < lines.length && (isGroupName(end) || (!lines[end]!.isHeading && !lines[end]!.isChapter))) end += 1;
     const notes: TypedNote[] = [];
     const problems = new Set<string>();
     let trailing = false;
+    let lead = 0;
+    let isGrouped = false;
     for (let i = at + 1; i < end; i += 1) {
-      const { text, item, isOther, hasFootnote } = lines[i]!;
+      const { text, item, isOther, hasFootnote, isHeading } = lines[i]!;
       if (isOther || hasFootnote) problems.add("註文內有圖片、表格或 Word 註腳");
       if (!text.trim() || isOther) continue;
-      const start = item === null ? noteStart(text) : { n: item, prefix: "" };
+      const start = isHeading ? null : item === null ? noteStart(text) : { n: item, prefix: "" };
       if (start) {
-        if (notes.length && start.n !== notes.at(-1)!.n + 1) problems.add("註文編號不連續");
+        if (trailing && start.n === 1) isGrouped = true;
+        else if (notes.length && start.n !== notes.at(-1)!.n + 1) problems.add("註文編號不連續");
         notes.push({ n: start.n, prefix: start.prefix, paragraphs: [i], lines: [text] });
         trailing = false;
       } else if (notes.length) {
         notes.at(-1)!.paragraphs.push(i);
         notes.at(-1)!.lines.push(text);
         trailing = true;
-      } else break;
+      } else if ((lead += 1) > LEAD_LINES_MAX) break;
     }
     if (!notes.length) continue;
+    if (isGrouped || (isBookwide && lead)) problems.add("註文按章分組");
+    else if (lead) problems.add("標題和第一條註文之間有其他文字");
     // It may be a date, a signature or the text going on.
     if (trailing) problems.add("最後一條註文之後還有沒有編號的段落");
 
-    const isBookwide = line.isChapter;
     // The text may go on under a later section that has no notes of its own.
     let tail = end;
     while (tail < lines.length && !lines[tail]!.isChapter && !isAnyTitle(lines[tail]!)) tail += 1;
@@ -167,7 +180,7 @@ export function typedNotesItems(found: TypedNotes[], chosen: number[] | undefine
     items.push({
       level: "yellow",
       code: "typed-notes-unmatched",
-      message: `有 ${wrong.length} 章似乎有手打的註釋，但註號和註文對不上，已照原文輸出；請在 Word 改用「插入註腳」功能`,
+      message: `有 ${wrong.length} 章似乎有手打的註釋，但未能逐一配對，已照原文輸出；請在 Word 改用「插入註腳」功能`,
       paragraph: wrong[0]!.paragraph,
       detail: wrong.map((one) => `${placeOf(one)}：${one.problems.join("；")}`).join("\n"),
     });

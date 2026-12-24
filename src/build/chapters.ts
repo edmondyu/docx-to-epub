@@ -1,6 +1,7 @@
 import type { Element } from "@xmldom/xmldom";
 import { bodyParagraphs, prepareParts, startsFile } from "../docx/body.js";
 import { hasBreak, picturesBeforeBreak, sectionEnds, type BreakPlace } from "../docx/breaks.js";
+import { isLeftTitle } from "../docx/contents.js";
 import { frameOf, type Frame } from "../docx/frames.js";
 import { levelKey, listFormats, type ListLevel } from "../docx/numbering.js";
 import { StyleResolver, styleHeadingKind, type HeadingKind } from "../docx/styles.js";
@@ -10,7 +11,7 @@ import { panguSpace } from "../text/pangu.js";
 import { numberedLineBreaks } from "../text/numbered-lines.js";
 import { SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
 import { contentsItems, findContentsPages } from "./contents-page.js";
-import { pageBreakAt, pageBreakItems, placePageBreaks, trimPageBreaks } from "./page-breaks.js";
+import { frontPageItems, isPageBreakMark, pageBreakAt, pageBreakItems, placePageBreaks, trimPageBreaks } from "./page-breaks.js";
 import { dropStart, isPlain, letters, placeReferences } from "./note-text.js";
 import { findTypedNotes, typedNotesItems } from "./typed-notes.js";
 import { markedTitles, stripTitleMarks, withoutTitleMarks } from "../text/title-marks.js";
@@ -176,7 +177,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   let blanks: number | null = null;
   builder.endsSection = sectionEnds(body);
   const flows = elements.map((p, index) => (inTable[index] ? "other" : builder.flowOf(p, labels.get(index))));
-  const contentsPages = findContentsPages(
+  const typedContents = findContentsPages(
     elements.map((p, i) => {
       const text = paragraphText(p).trim();
       return {
@@ -186,9 +187,15 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
       };
     }),
   );
+  const leftTitles = elements.flatMap((p, i) => (isLeftTitle(p) && !builder.isHeading(p, labels.get(i)) ? [i] : []));
+  const contentsPages = [
+    ...typedContents,
+    ...leftTitles.map((i) => ({ paragraphs: [i], lines: [paragraphText(elements[i]!).trim()], isPartial: false, isTitleOnly: true })),
+  ].sort((a, b) => a.paragraphs[0]! - b.paragraphs[0]!);
   const dropped = new Set(opts.dropContentsPages ? contentsPages.flatMap(({ paragraphs }) => paragraphs) : []);
   review.push(...contentsItems(contentsPages, opts.dropContentsPages));
   for (const index of dropped) flows[index] = "other";
+  builder.leftTitles = new Set(leftTitles);
   builder.isBeforeChapters = flows.includes("chapter");
   const typedNotes = builder.typedNotes(elements, inTable, flows, labels, dropped);
   const moved = typedNotes.filter(({ paragraph, problems }) => !problems.length && opts.typedNotes?.includes(paragraph));
@@ -257,7 +264,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   groupFigures(pages);
   const pageBreaks = [...pages.flatMap((page) => placePageBreaks(page, opts.pageBreaks ?? "keep", ADDED_BREAK)), ...builder.innerBreaks]
     .sort((a, b) => a.paragraph - b.paragraph);
-  review.push(...pageBreakItems(pageBreaks, opts.pageBreaks));
+  review.push(...frontPageItems(pages), ...pageBreakItems(pageBreaks, opts.pageBreaks));
 
   for (const page of pages) {
     for (const { tag, text } of underlinedHeadings(page.parts.join("\n"))) {
@@ -422,6 +429,8 @@ class ChapterBuilder {
   private frontMatter = true;
   /** Whether the first chapter, at whatever level the book is split, is still to come. */
   isBeforeChapters = false;
+  /** The titles of contents that are gone, which no longer open a page. */
+  leftTitles = new Set<number>();
   /** The paragraphs with a new page after them, as their section ends there. */
   endsSection = new Set<Element>();
   private nextAnchor = 1;
@@ -465,13 +474,14 @@ class ChapterBuilder {
     const isFront = this.frontMatter;
     const before = this.ctx.styles.pageBreakBefore(p) || this.hasBreak(p, "before");
     const after = this.endsSection.has(p) || this.hasBreak(p, "after");
-    if (before) this.markBreak(index);
+    if (this.leftTitles.has(index)) this.rejoin();
+    else if (before) this.markBreak(index);
     this.setParagraph(p, index, label, frame, longFrames);
     if (isFront && this.frontMatter) {
-      // A picture that opens the book goes on to the first chapter.
-      if (after && !this.pending.length) this.endPage();
+      // A picture alone on its page goes on to the first chapter.
+      if (after && (this.cur || !this.pending.length)) this.endPage();
     } else if (after) this.markBreak(index);
-    if (!this.frontMatter && !before && !after && paragraphText(p).trim() && hasPageBreak(p)) {
+    if (!before && !after && paragraphText(p).trim() && hasPageBreak(p)) {
       this.innerBreaks.push({ paragraph: index, chapter: this.chapterName() ?? "", text: excerpt(paragraphText(p).trim().replace(/\s+/g, " ")), isPlaced: false });
     }
   }
@@ -491,7 +501,7 @@ class ChapterBuilder {
 
     // A page break splits the front matter, which has no heading to split at; body text stays reflowable.
     const newPage = marker?.kind === "line" && marker.line === "newpage";
-    if (newPage || (this.frontMatter && (hasPageBreak(p) || this.ctx.styles.pageBreakBefore(p)))) {
+    if (newPage || (this.frontMatter && !this.leftTitles.has(index) && (this.ctx.styles.pageBreakBefore(p) || this.hasBreak(p, "before")))) {
       this.endPage();
       if (newPage && !images.length) return;
     }
@@ -661,6 +671,12 @@ class ChapterBuilder {
     return hasBreak(p, place, (element) => pictureRelId(element) !== null);
   }
 
+  /** Goes on with the page before a break just made. */
+  private rejoin(): void {
+    if (this.frontMatter) this.cur ??= this.pages.pop() ?? null;
+    else while (this.cur?.parts.length && isPageBreakMark(this.cur.parts.at(-1)!)) this.cur.parts.pop();
+  }
+
   /** Marks a page break in the running chapter; what is before it stays there. */
   private markBreak(index: number): void {
     if (!this.cur || this.frontMatter) return;
@@ -705,7 +721,7 @@ class ChapterBuilder {
           isRaised: from.map(({ isRaised }) => isRaised),
           item: items[i]!,
           isChapter: flows[i] === "chapter",
-          isHeading: !inTable[i] && text.trim() !== "" && this.isHeading(p, labels.get(i)),
+          ...this.levelOf(p, inTable[i]! || !text.trim(), labels.get(i)),
           isOther: inTable[i]! || dropped.has(i) || paragraphImages(p, this.pkg).length > 0,
           hasFootnote: hasNoteReference(p),
         };
@@ -727,6 +743,11 @@ class ChapterBuilder {
       this.footnotes.add(idOf(n), noteParagraphs(paragraphs.map((index) => elements[index]!), this.ctx));
     }
     return [paragraph, ...notes.flatMap(({ paragraphs }) => paragraphs)];
+  }
+
+  private levelOf(p: Element, isNone: boolean, label: StructureLabel["role"] | undefined): { isHeading: boolean; level: number | null } {
+    const kind = isNone ? null : this.headingKind(paraStyleId(p), label);
+    return { isHeading: kind !== null, level: typeof kind === "number" ? kind : null };
   }
 
   isHeading(p: Element, label: StructureLabel["role"] | undefined): boolean {

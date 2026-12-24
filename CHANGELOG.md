@@ -13,11 +13,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `options.notCaptions` sets text beside a picture as plain text; `possibleCaptions` lists it too, with `isTaken`.
 - `options.typedNotes` makes notes typed by hand at the end of a chapter footnotes, where each pairs off with one number in the text;
   `build` lists them in `typedNotes` with the words around each number, and `typed-notes-unmatched` says why the rest cannot be.
+- The line left behind above a table of contents Word made is listed in `contentsPages`, with `isTitleOnly`, and gets no page of its own (`contents-title-left`).
+- `front-pages-kept` lists the page breaks before the first chapter.
 - The command line takes `--not-captions`, `--page-breaks` and `--typed-notes`.
 
 ### Changed
 
-- A page break at the end of a paragraph, or a section that ends, also parts the pages before the first chapter.
+- A page break at the end of a paragraph, or a section that ends, also parts the pages before the first chapter, after that paragraph rather than before it.
 
 ### Fixed
 
