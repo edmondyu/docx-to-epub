@@ -212,14 +212,14 @@ const PLAIN = { styleName: "", size: null, bold: false, align: null, startsPage:
 const pictureOf = ({ id, page }: Graphic): BookPara => withPlace({ ...PLAIN, story: `picture-${id}`, inlines: [{ kind: "graphic", id, ornament: null }] }, page, null, true);
 
 /** Finds a paragraph where its frame is printed, which tells apart words said more than once on the page. */
-function placeInBox(para: StoryPara, frames: TextFrame[], print: PrintedPage[], offset: number): Place | null {
+function placeInBox(para: StoryPara, frames: TextFrame[], print: PrintedPage[], offset: number, isTaken: (place: Place) => boolean): Place | null {
   const letters = lettersOf(textOf(para));
   if (letters.length < 2) return null;
   for (const { page, box } of frames) {
     const printed = print[page + offset];
     for (let at = printed?.letters.indexOf(letters) ?? -1; at >= 0; at = printed!.letters.indexOf(letters, at + 1)) {
       const [x, y] = [printed!.x[at]!, printed!.y[at]!];
-      if (x >= box.x0 - NEAR_BOX && x <= box.x1 + NEAR_BOX && y >= box.y0 - NEAR_BOX && y <= box.y1 + NEAR_BOX) return { page: page + offset, at };
+      if (x >= box.x0 - NEAR_BOX && x <= box.x1 + NEAR_BOX && y >= box.y0 - NEAR_BOX && y <= box.y1 + NEAR_BOX && !isTaken({ page: page + offset, at })) return { page: page + offset, at };
     }
   }
   return null;
@@ -232,18 +232,23 @@ function placeApart(paragraphs: StoryPara[], frames: TextFrame[], print: Printed
   for (const { page, box } of frames) if (!boxes.has(page)) boxes.set(page, box);
   const pages = [...boxes.keys()].sort((a, b) => a - b);
   const out = new Map<number, Placed>();
+  // The same words said again are printed again.
+  const taken = new Set<string>();
+  const isTaken = ({ page: on, at }: Place): boolean => taken.has(`${on}:${at}`);
   let page = frames[0]!.page;
   for (const para of paragraphs) {
-    let place: Place | null = placeInBox(para, frames, print, offset);
+    let place: Place | null = placeInBox(para, frames, print, offset, isTaken);
     if (place) page = place.page - offset;
     for (const one of place ? [] : pages) {
       const number = one + offset;
-      const found = print[number] && findPlace(print, textOf(para), { page: number, at: 0 }, 1);
+      let found = print[number] && findPlace(print, textOf(para), { page: number, at: 0 }, 1);
+      while (found?.page === number && isTaken(found)) found = findPlace(print, textOf(para), { page: number, at: found.at + lettersOf(textOf(para)).length }, 1);
       if (found?.page !== number) continue;
       place = found;
       page = one;
       break;
     }
+    if (place) taken.add(`${place.page}:${place.at}`);
     const own = out.get(page) ?? { box: boxes.get(page)!, paragraphs: [] };
     own.paragraphs.push(withPlace(para, page, place, true));
     out.set(page, own);
@@ -312,7 +317,39 @@ function printedBox({ box, paragraphs }: Placed, print: PrintedPage[]): Box {
 
 const TOUCH = 2;
 
-/** Puts the caption of each picture right after it. */
+/** A caption that says which of the pictures around it is meant, as 左上｜. */
+const SPOT = /^\s*[（(]?([上下左右中]{1,2})(?:圖|图)?[)）]?\s*[｜|︱:：]/;
+
+/**
+ * What a caption frame says of each picture around it, by where they stand: print sets them all at once, and an EPUB in
+ * a row. Null unless every label tells its own picture from the others.
+ */
+function bySpot(lines: BookPara[], pictures: Placed[]): Map<Placed, BookPara[]> | null {
+  const [x0, x1] = [Math.min(...pictures.map(({ box }) => box.x0)), Math.max(...pictures.map(({ box }) => box.x1))];
+  const [y0, y1] = [Math.min(...pictures.map(({ box }) => box.y0)), Math.max(...pictures.map(({ box }) => box.y1))];
+  const isAt = ({ box }: Placed, side: string): boolean => {
+    const [across, down] = [box.x0 + box.x1 - x0 - x1, box.y0 + box.y1 - y0 - y1];
+    return side === "左" ? across < -TOUCH : side === "右" ? across > TOUCH : side === "上" ? down < -TOUCH : side === "下" && down > TOUCH;
+  };
+  const out = new Map<Placed, BookPara[]>();
+  const told = new Set<Placed>();
+  let own: BookPara[] | null = null;
+  for (const line of lines) {
+    const sides = SPOT.exec(textOf(line))?.[1];
+    if (sides) {
+      const meant = pictures.filter((picture) => [...sides].every((side) => isAt(picture, side)));
+      if (!meant.length || meant.some((picture) => told.has(picture))) return null;
+      for (const picture of meant) told.add(picture);
+      own = [];
+      out.set(meant.at(-1)!, own);
+    }
+    if (!own) return null;
+    own.push(line);
+  }
+  return out;
+}
+
+/** Puts the caption of each picture right after it, and one that several share after the last. */
 function bindCaptions(own: BookPara[], apart: Placed[]): void {
   const isPicture = ({ paragraphs: [first] }: Placed): boolean => first?.story.startsWith("picture-") ?? false;
   const taken = new Set<Placed>();
@@ -321,7 +358,11 @@ function bindCaptions(own: BookPara[], apart: Placed[]): void {
     if (!caption) continue;
     taken.add(caption);
     own.splice(own.indexOf(caption.paragraphs[0]!), caption.paragraphs.length);
-    own.splice(own.indexOf(paragraphs[0]!) + 1, 0, ...caption.paragraphs);
+    const isShared = caption.paragraphs.filter((para) => SPOT.test(textOf(para))).length > 1;
+    const last = isShared ? own.map((para) => para.story.startsWith("picture-")).lastIndexOf(true) : own.indexOf(paragraphs[0]!);
+    const each = isShared ? bySpot(caption.paragraphs, apart.filter(isPicture)) : null;
+    if (each) for (const [picture, lines] of each) own.splice(own.indexOf(picture.paragraphs[0]!) + 1, 0, ...lines);
+    else own.splice(last + 1, 0, ...caption.paragraphs);
     for (const para of caption.paragraphs) para.isCaption = true;
   }
 }

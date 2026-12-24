@@ -90,14 +90,17 @@ describe("a book from InDesign", () => {
   });
 
   it("drops the printed contents, whose entries say which lines are titles", async () => {
-    const contents = para("目錄", { size: 14 }) + ["山谷的早晨 1", "鐘聲 2", "細雨 3"].map((line) => para(line)).join("");
+    const contents = para("目錄", { size: 14 }) + para(`<Content>山谷的早晨 1</Content>${note("目次的註")}`) + ["鐘聲 2", "細雨 3"].map((line) => para(line)).join("");
     const body = [para("山谷的早晨"), para(LINES[0]!), para("鐘聲"), para(LINES[2]!), para("細雨"), para(LINES[3]!)].join("");
     const print = PRINT.map((lines) => [...lines]);
     const spec = book({ body, pages: 4, stories: { contents }, items: [{ page: 3, box: [40, 60, 360, 540], story: "contents" }] });
     const made = await make(spec, fakePdf([...print, [[40, 80, "目錄"], [40, 100, "山谷的早晨1"], [40, 120, "鐘聲2"], [40, 140, "細雨3"]]]));
     expect(made.built.outline.map(({ title, level }) => [title, level])).toEqual([["山谷的早晨", 1], ["鐘聲", 1], ["細雨", 1]]);
     expect(item(made, "contents-dropped")).toBeDefined();
-    expect(made.html.join("")).not.toContain("目錄");
+    expect(made.html.join("")).not.toContain("目");
+    expect(item(made, "left-out-contents")!.detail).toContain("目次的註");
+    expect(made.codes).not.toContain("conservation-failed");
+    expect(made.codes).not.toContain("note-mismatch");
   });
 
   it("joins a chapter's number to the title in the next paragraph", async () => {
@@ -177,6 +180,30 @@ describe("a book from InDesign", () => {
     expect(read.paragraphs.map(({ page }) => page)).toEqual([0, 0, 1, 2]);
   });
 
+  it("finds words said again in a story of two frames on the page of the second", async () => {
+    const twice = para("同一句說話") + para("同一句說話");
+    const items = [{ page: 0, id: "a", next: "b", box: [40, 400, 360, 450] as [number, number, number, number], story: "twice" }, { page: 1, id: "b", previous: "a", box: [40, 400, 360, 450] as [number, number, number, number], story: "twice" }];
+    const print = PRINT.map((lines) => [...lines]);
+    print[0]!.push([40, 420, "同一句說話"]);
+    print[1]!.push([40, 420, "同一句說話"]);
+    const { read } = await make(book({ stories: { twice }, items }), fakePdf(print));
+    expect(read.paragraphs.filter(({ story }) => story === "twice").map(({ page }) => page)).toEqual([0, 1]);
+  });
+
+  it("gives each picture what a shared caption says of it by its place, and asks to check their order", async () => {
+    const caption = para("左｜木橋") + para("右｜榕樹");
+    const items = [{ page: 0, box: [40, 200, 180, 340], file: "a.jpg", id: "a" }, { page: 0, box: [200, 200, 340, 340], file: "b.jpg", id: "b" }, { page: 0, box: [40, 345, 340, 380], story: "caption" }] as BookSpec["items"];
+    const print = PRINT.map((lines) => [...lines]);
+    print[0]!.push([40, 355, "左｜木橋"], [40, 370, "右｜榕樹"]);
+    const made = await make(book({ stories: { caption }, items }), fakePdf(print, { images: { 1: [{ box: [40, 200, 180, 340], size: [900, 900] }, { box: [200, 200, 340, 340], size: [900, 900] }] } }));
+    expect(made.html[0]).toMatch(/image_001.*左｜木橋.*image_002.*右｜榕樹/s);
+    expect(item(made, "picture-order")).toMatchObject({ level: "yellow", pages: [1] });
+    // The caption names the right one first, though the left one comes first.
+    const swapped = para("右｜榕樹") + para("左｜木橋");
+    const other = await make(book({ stories: { caption: swapped }, items }), fakePdf(print, { images: { 1: [{ box: [40, 200, 180, 340], size: [900, 900] }, { box: [200, 200, 340, 340], size: [900, 900] }] } }));
+    expect(other.html[0]).toMatch(/image_001.*左｜木橋.*image_002.*右｜榕樹/s);
+  });
+
   it("sees text that starts beside a picture and runs over it", async () => {
     const print = PRINT.map((lines) => [...lines]);
     print[0]!.push([60, 300, "這一行由圖外伸入圖內的文字"]);
@@ -250,6 +277,13 @@ describe("checkIdml", () => {
     expect(await codes(await change(built.epub, (html) => html.replace("牧人趕着", "")))).toContain("conservation-failed");
     expect(await codes(await change(built.epub, (html) => html.replace("牧人", "牧人牧人")))).toContain("conservation-failed");
     expect(await codes(await change(built.epub, (html) => html.replace("甲註", "丙").replace("乙註", "甲註").replace("丙", "乙註")))).toEqual(["note-mismatch"]);
+  });
+
+  it("counts words in brackets that a Word manuscript would use as marks", async () => {
+    const { read, built } = await make(book({ body: para("請看[tip]這一句。") + para("[quote]") + para(LINES[1]!) }), fakePdf(PRINT));
+    const codes = async (epub: Uint8Array): Promise<string[]> => (await checkIdml(read.data, epub, built.leftOut)).report.map(({ code }) => code);
+    expect(await codes(built.epub)).toEqual([]);
+    expect(await codes(await change(built.epub, (html) => html.replace("[tip]", "")))).toEqual(["conservation-failed"]);
   });
 
   it("allows for typed scene breaks and for words hidden within a paragraph", async () => {

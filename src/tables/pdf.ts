@@ -91,7 +91,6 @@ function unitsOf(): Pick<PdfRead, "unit" | "shown"> & { read: PdfRead["unit"] } 
 
 type Point = [x: number, y: number];
 
-/** Where a point of a page stands when the page is drawn as it is read, from its top left. */
 /** Where a point of a page as it is stored stands on it as it is read, from its top left. */
 export function placing([left, bottom, right, top]: [number, number, number, number], rotate: number): (point: Point) => Point {
   switch (((rotate % 360) + 360) % 360) {

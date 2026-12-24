@@ -79,11 +79,28 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   });
   const check = await checkIdml(book.data, epub, built.leftOut);
   const tables: ReportItem[] = tableItems(book);
-  const report = mergeReport(check.report, book.report, tables, built.report, pictures.report, skippedItems(book.skipped), leftOutItems(built.leftOut), finished);
+  const report = mergeReport(check.report, book.report, tables, built.report, pictures.report, skippedItems(book.skipped), orderItems(book, pictures.images), leftOutItems(built.leftOut), finished);
   return {
     epub, report, outline: outlineOf(built.chapters), blankLines: built.blankLines, leftOut: built.leftOut,
     counts: { pictures: pictures.images.size, skipped: book.skipped.length, notes: check.notes },
   };
+}
+
+/** Print shows several pictures at once, but an EPUB one after another. */
+function orderItems({ pictures, print, match }: IdmlBook, images: Map<string, unknown>): ReportItem[] {
+  const counts = new Map<number, number>();
+  for (const [id, { page }] of pictures) if (images.has(id)) counts.set(page, (counts.get(page) ?? 0) + 1);
+  // The two halves of a spread are one page of the PDF.
+  const several = new Map<number, number>();
+  for (const [page, count] of [...counts].sort(([a], [b]) => a - b)) {
+    const { number } = print[page + match.offset]!;
+    if (count > 1) several.set(number, (several.get(number) ?? 0) + count);
+  }
+  if (!several.size) return [];
+  return [{
+    level: "yellow", code: "picture-order", message: `有 ${several.size} 頁多於一張圖片，先後次序和圖說位置按版面推斷，請核對`,
+    detail: [...several].map(([number, count]) => `PDF 第 ${number} 頁：${count} 張`).join("\n"), pages: [...several.keys()],
+  }];
 }
 
 function tableItems({ paragraphs, layout, print, match }: IdmlBook): ReportItem[] {

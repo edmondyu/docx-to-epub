@@ -28,6 +28,22 @@ const unescapeXml = (text: string): string =>
   unescapeHtml(text.replace(/&#(x[\da-f]+|\d+);/gi, (_, code: string) => String.fromCodePoint(/^x/i.test(code) ? parseInt(code.slice(1), 16) : Number(code))));
 const isIgnored = (name: string, attributes: string): boolean => name === "Note" || (name === "Change" && attribute(attributes, "ChangeType") === "DeletedText");
 
+// The comparison takes [tip] and the like for marks of a Word manuscript, which here are words of the book.
+const BRACKET = "\ue000";
+const kept = (text: string): string => text.replace(/[[［]/g, BRACKET);
+const shown = (text: string): string => text.replaceAll(BRACKET, "[");
+
+/** The EPUB without its pictures, its brackets kept from the comparison. */
+async function readable(epub: Uint8Array): Promise<Uint8Array> {
+  const out = new JSZip();
+  for (const [path, file] of Object.entries((await JSZip.loadAsync(epub)).files)) {
+    if (file.dir || /\/Images\//.test(path)) continue;
+    const text = await file.async("string");
+    out.file(path, /\/chapter_\d+\.xhtml$/.test(path) ? kept(text) : text);
+  }
+  return out.generateAsync({ type: "uint8array" });
+}
+
 async function readSource(idml: Uint8Array): Promise<Source> {
   const zip = await JSZip.loadAsync(idml);
   const blocks: string[] = [];
@@ -52,7 +68,7 @@ async function readSource(idml: Uint8Array): Promise<Source> {
         continue;
       }
       if (words !== undefined || cdata !== undefined) {
-        if (isContent) text += cdata ?? unescapeXml(words!);
+        if (isContent) text += kept(cdata ?? unescapeXml(words!));
         continue;
       }
       if (!close && isIgnored(name, attributes)) {
@@ -61,7 +77,7 @@ async function readSource(idml: Uint8Array): Promise<Source> {
       }
       if (name === "Content") isContent = !close && !isEmpty;
       else if (name === "Br") end();
-      else if (name === "TextVariableInstance" && !close) text += attribute(attributes, "ResultText");
+      else if (name === "TextVariableInstance" && !close) text += kept(attribute(attributes, "ResultText"));
       else if (name === "Endnote" && !close) refs.push({ id: attribute(attributes, "Self"), before: text });
       else if (name === "ParagraphStyleRange" && close) end();
       else if (name === "EndnoteRange") {
@@ -125,7 +141,9 @@ const EXCERPT = 40;
 const LISTED = 20;
 
 /** Proves that the EPUB has all the text of the IDML but what is named in `leftOut`, nothing more, and each note where it belongs. */
-export async function checkIdml(idml: Uint8Array, epub: Uint8Array, leftOut: LeftOut[]): Promise<{ ledger: { deleted: number; added: number }; notes: number; report: ReportItem[] }> {
+export async function checkIdml(idml: Uint8Array, built: Uint8Array, omitted: LeftOut[]): Promise<{ ledger: { deleted: number; added: number }; notes: number; report: ReportItem[] }> {
+  const epub = await readable(built);
+  const leftOut = omitted.map((one) => ({ ...one, text: kept(one.text) }));
   const [source, book, uses] = await Promise.all([readSource(idml), epubBlocks(epub), readNotes(epub)]);
   const written = [...book.body, ...book.notes];
   const out = leftOut.map(({ text }) => asBlock(text));
@@ -140,7 +158,7 @@ export async function checkIdml(idml: Uint8Array, epub: Uint8Array, leftOut: Lef
   if (ledger.deleted || ledger.added || lost.length) {
     report.push({
       level: "red", code: "conservation-failed", message: "EPUB 與 INDD 的文字不一致，請檢查",
-      detail: [`刪 ${ledger.deleted} 字，增 ${ledger.added} 字`, ...lost.slice(0, LISTED).map((text) => `「${text.trim().slice(0, EXCERPT)}」`)].join("\n"),
+      detail: [`刪 ${ledger.deleted} 字，增 ${ledger.added} 字`, ...lost.slice(0, LISTED).map((text) => `「${shown(text.trim().slice(0, EXCERPT))}」`)].join("\n"),
     });
   }
   const left = [...uses];
@@ -156,7 +174,7 @@ export async function checkIdml(idml: Uint8Array, epub: Uint8Array, leftOut: Lef
   if (real.length || left.length) {
     report.push({
       level: "red", code: "note-mismatch", message: `有 ${real.length + left.length} 個註號與註釋內容對不上，請檢查`,
-      detail: [...real, ...left].slice(0, LISTED).map(({ before, text }) => `「${before}」→「${text.slice(0, EXCERPT)}」`).join("\n"),
+      detail: [...real, ...left].slice(0, LISTED).map(({ before, text }) => `「${shown(before)}」→「${shown(text.slice(0, EXCERPT))}」`).join("\n"),
     });
   }
   return { ledger, notes: uses.length, report };
