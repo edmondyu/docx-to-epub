@@ -691,7 +691,7 @@ describe("buildChapters figures", () => {
     const again = (cm = 5, holder = "inline") =>
       `<w:r><w:drawing><wp:${holder}><wp:extent cx="${cm * 360000}" cy="9"/><wp:docPr id="9" name="x"/><a:graphic><a:graphicData uri="u"><a:blip r:embed="rIdImage1"/></a:graphicData></a:graphic></wp:${holder}></w:drawing></w:r>`;
     const withRaw = (raw: string) => body(picture(PNG_A), { runs: "前段。" }, { runs: "", raw });
-    const LIST = ["caption-in-picture-paragraph", "picture-among-text"];
+    const LIST = ["caption-in-picture-paragraph", "picture-among-text", "small-picture-moved"];
     const listed = (result: Awaited<ReturnType<typeof body>>) => codes(result).filter((code) => LIST.includes(code));
 
     it.each(["渡口的早晨", "渡口的早晨。", `渡口${"晨".repeat(90)}。`, `渡口 https://example.com/${"a".repeat(90)}`])(
@@ -731,6 +731,14 @@ describe("buildChapters figures", () => {
       expect(listed(result)).toEqual(["picture-among-text"]);
     });
 
+    it("says when a sentence loses the small picture within it", async () => {
+      const result = await withRaw(T("按下") + again(0.5) + T("鍵即可。"));
+      expect(flat(result)).toContain(`<p>按下鍵即可。</p>${IMG(1, "")}`);
+      expect(listed(result)).toEqual(["small-picture-moved"]);
+      expect(listed(await withRaw(T("按下") + again(0.5) + T("鍵，見") + again() + T("圖。")))).toEqual(["picture-among-text", "small-picture-moved"]);
+      expect(listed(await withRaw(T("按下此鍵。") + again(0.5)))).toEqual([]);
+    });
+
     it("parts the text at a line break beside the picture, and only there", async () => {
       const parted = `<p>甲<br/>乙</p>${IMG(1, "")}<p>丙<br/>丁</p>`;
       for (const beside of [BR + again() + BR, BR + again(), again() + BR]) {
@@ -749,6 +757,7 @@ describe("buildChapters figures", () => {
 
     it("keeps the line breaks at an end without a picture", async () => {
       expect(flat(await withRaw(BR + T("甲。") + BR + again()))).toContain(`<p><br/>甲。</p>${IMG(1, "")}`);
+      expect(flat(await withRaw(T("船到") + again() + T("渡口。") + BR))).toContain(`<p>船到渡口。<br/></p>${IMG(1, "")}`);
     });
 
     it("reads the size of a VML picture", async () => {
@@ -843,6 +852,25 @@ describe("buildChapters alt texts as captions", () => {
     expect(reported(await chapters(book(picture("燈塔")), { altCaptions: false }))).toBeUndefined();
   });
 
+  it("leaves out an alt text that Word or a camera wrote", async () => {
+    const alts = async (alt: string) =>
+      /alt="([^"]*)"/.exec((await chapters(book(picture(alt)))).chapters.map(({ html }) => html).join(""))![1];
+    for (const alt of ["一張含有 天空 的圖片\n\n自動產生的描述", "Sky\n\nAI-generated content may be incorrect.", "IMG_0012.JPG", "圖片 3"]) {
+      expect(await alts(alt)).toBe("");
+    }
+    for (const alt of ["渡口的早晨", "AI 生成的渡口"]) expect(await alts(alt)).toBe(alt);
+  });
+
+  it("counts the pictures without an alt text, a caption of Word's style standing in for one", async () => {
+    const count = async (...paragraphs: ParaSpec[]) =>
+      (await chapters(book(...paragraphs))).review.find((item) => item.code === "alt-text-missing");
+    expect(await count(picture(""), picture("IMG_0012.JPG", PNG_B), picture("渡口"))).toMatchObject({
+      level: "yellow",
+      message: expect.stringContaining("有 2 張"),
+    });
+    expect(await count(picture("渡口"), { runs: "燈塔", style: "Caption", image: { png: PNG_B } })).toBeUndefined();
+  });
+
   it("binds each alt text to its picture when chosen", async () => {
     const result = await chapters(book(picture("渡口2號"), picture("燈塔", PNG_B)), { altCaptions: true });
     expect(reported(result)).toBeUndefined();
@@ -918,7 +946,7 @@ describe("buildChapters frames", () => {
     expect(box).toContain("<ul><li>一項</li></ul>");
     expect(box).not.toContain("框外");
     expect(result.footnoteCount).toBe(1);
-    expect(result.review).toEqual([]);
+    expect(result.review.map((item) => item.code)).toEqual(["alt-text-missing"]);
   });
 
   it("keeps two frames in a row apart, and an empty one out", async () => {

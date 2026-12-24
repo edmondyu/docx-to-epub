@@ -18,7 +18,7 @@ import type {
   StructureLabel,
 } from "../types.js";
 import { BlockWrapper, boxOf, paraAlign, paragraphHtml, shadingBox } from "./blocks.js";
-import { captionAlts, hasCaptionStyle } from "./alt-captions.js";
+import { captionAlts, hasCaptionStyle, writtenAlt } from "./alt-captions.js";
 import { droppedBlankLines, type Spacing } from "./blank-lines.js";
 import { altCaptionHtml, groupFigures, isPicture, isTitleAbove, maybeCaption } from "./figures.js";
 import { Footnotes, loadFootnotes, type NoteUse } from "./footnotes.js";
@@ -203,6 +203,13 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
       review.push(reviewItem("underlinedHeading", text, { chapter: page.title, detail: `<${tag}> 內有 <u>` }));
     }
   }
+  if (builder.missingAlts) {
+    review.push({
+      level: "yellow",
+      code: "alt-text-missing",
+      message: `有 ${builder.missingAlts} 張圖片沒有替代文字，視障讀者會不知道圖片內容；可在 Word 的圖片「替代文字」補寫`,
+    });
+  }
   if (alts.length && opts.altCaptions === undefined) {
     review.push({
       level: "yellow",
@@ -215,6 +222,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     ["possible-caption", "緊接圖片的短段可能是圖說；如是，請在 Word 套用「圖說」樣式", builder.possibleCaptions],
     ["caption-in-picture-paragraph", "與圖片同段的文字已當作圖說；如是正文，請在 Word 另起一段", builder.takenCaptions],
     ["picture-among-text", "圖片與文字同段，請核對圖片的位置；圖片最好在 Word 獨立成段", builder.unsurePictures],
+    ["small-picture-moved", "句中的小圖已移到段落之後，句子可能缺字，請在 Word 改用文字或符號", builder.movedSigns],
   ];
   for (const [code, message, found] of listed) {
     if (!found.length) continue;
@@ -341,6 +349,10 @@ class ChapterBuilder {
   readonly takenCaptions: { paragraph: number; text: string }[] = [];
   /** Other text sharing a picture's paragraph, where Word may show the picture elsewhere. */
   readonly unsurePictures: { paragraph: number; text: string }[] = [];
+  /** Sentences that a small picture was moved out of. */
+  /** How many pictures are output without an alt text. */
+  missingAlts = 0;
+  readonly movedSigns: { paragraph: number; text: string }[] = [];
   private readonly formats: Map<string, ListLevel>;
 
   constructor(
@@ -612,8 +624,7 @@ class ChapterBuilder {
       this.noteRefs(p);
     if (!html) return;
     const breaks = [...new Set(layout?.places.filter((at) => typeof at === "number"))].sort((a, b) => a - b);
-    const beside = { start: !!layout?.places.includes("before"), end: !!layout?.places.includes("after") };
-    const pieces = layout ? cutAtBreaks(html, breaks, beside) : null;
+    const pieces = layout ? cutAtBreaks(html, breaks, layout.beside) : null;
     (pieces ?? [html]).forEach((piece, i) => {
       if (isKept) this.pendingKeep.push(piece);
       else this.addPending(piece, mark, stays);
@@ -621,6 +632,7 @@ class ChapterBuilder {
     });
     if (!pieces) breaks.forEach(addPictures);
     addPictures("after");
+    if (layout?.movesSign) this.movedSigns.push({ paragraph: index, text: excerpt(text) });
     if (takesCaption && CAPTION.test(html)) this.takenCaptions.push({ paragraph: index, text });
     else if (layout?.isUnsure || (breaks.length && !pieces)) this.unsurePictures.push({ paragraph: index, text: excerpt(text) });
   }
@@ -639,7 +651,8 @@ class ChapterBuilder {
         });
         continue;
       }
-      const text = description || caption;
+      const text = writtenAlt(description) || caption;
+      if (!text) this.missingAlts += 1;
       parts.push(imageHtml(this.images.add(data, path, text, { paragraph: index, relId }), classes, text));
       if (this.shownAlts.has(description)) parts.push(altCaptionHtml(this.spaced(description)));
     }

@@ -9,12 +9,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ### Added
 
 - Text after a picture in the same paragraph is set as its caption, up to 100 characters (`caption-in-picture-paragraph`).
-- `picture-among-text`, for pictures that share a paragraph with other text and may stand elsewhere in Word.
+- `picture-among-text`, for pictures that share a paragraph with other text and may stand elsewhere in Word,
+  and `small-picture-moved`, for a small one taken out of a sentence.
 
 ### Changed
 
 - A picture and the text of its paragraph keep Word's order, instead of the picture always coming first.
-- `symbol-font-char` says when a symbol is not output.
+- Alt texts that Word or a camera wrote are not output, and `alt-text-missing` counts the pictures without one.
+- A symbol that is not output is reported as `symbol-dropped`, no longer as `symbol-font-char`.
 
 ### Fixed
 

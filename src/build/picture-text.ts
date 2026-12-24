@@ -17,10 +17,14 @@ export type PicturePlace = "before" | "after" | number;
 export interface PictureText {
   /** One for each of the paragraph's pictures. */
   places: PicturePlace[];
+  /** Which ends of the text have a picture in the manuscript, one moved out of a sentence aside. */
+  beside: { start: boolean; end: boolean };
   /** Whether the text reads as the caption of the pictures before it. */
   isCaption: boolean;
   /** Whether Word may show the pictures elsewhere than they are output, for the author to check. */
   isUnsure: boolean;
+  /** Whether a small picture was moved out of a sentence, which may lack a word without it. */
+  movesSign: boolean;
 }
 
 /** The wp:inline or wp:anchor of a picture, or its VML shape. */
@@ -61,8 +65,11 @@ export function pictureText(p: Element, text: string): PictureText {
   const first = tokens.indexOf("text");
   const last = tokens.lastIndexOf("text");
   let isBetween = false;
+  let movesSign = false;
+  let picture = -1;
   const places = tokens.flatMap((token, at): PicturePlace[] => {
     if (token !== "picture") return [];
+    picture += 1;
     if (at < first) return ["before"];
     if (at > last) return ["after"];
     // Pictures side by side share the break before or after them.
@@ -72,7 +79,8 @@ export function pictureText(p: Element, text: string): PictureText {
     while (tokens[end] === "picture") end += 1;
     const split = tokens[start] === "break" ? start : tokens[end] === "break" ? end : -1;
     if (split >= 0) return [tokens.slice(0, split).filter((one) => one === "break").length];
-    isBetween = true;
+    if (isSmall(holders[picture]!) && !isFloating(holders[picture]!)) movesSign = true;
+    else isBetween = true;
     return ["after"];
   });
   const floats = holders.some(isFloating);
@@ -81,7 +89,8 @@ export function pictureText(p: Element, text: string): PictureText {
   const isCaption =
     leads && !floats && !holders.every(isSmall) && !isTitle(text) &&
     /[\p{L}\p{N}]/u.test(own) && Array.from(own).length <= CAPTION_MAX_CHARS;
-  return { places, isCaption, isUnsure: floats || isBetween || (places.includes("before") && !isCaption) };
+  const beside = { start: tokens.slice(0, Math.max(first, 0)).includes("picture"), end: tokens.slice(last + 1).includes("picture") };
+  return { places, beside, isCaption, isUnsure: floats || isBetween || (places.includes("before") && !isCaption), movesSign };
 }
 
 const LINE_BREAK = "<br/>";
@@ -99,7 +108,7 @@ function isWhole(html: string): boolean {
  * Cuts a rendered paragraph at some of its line breaks, given by number, or null where that would cut a link or ruby.
  * `beside` says which ends of the paragraph have a picture, whose own line break goes.
  */
-export function cutAtBreaks(html: string, breaks: number[], beside: { start: boolean; end: boolean }): string[] | null {
+export function cutAtBreaks(html: string, breaks: number[], beside: PictureText["beside"]): string[] | null {
   const [, open, inner] = /^(<p\b[^>]*>)(.*)<\/p>$/s.exec(html) ?? [];
   if (open === undefined) return null;
   const lines = inner!.split(LINE_BREAK);

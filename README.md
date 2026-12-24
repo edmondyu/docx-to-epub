@@ -202,10 +202,12 @@ const structure = [...labels.values()];
 | `possible-missed-heading` | yellow | A short bold and underlined body line may be a subheading |
 | `underlined-chapter-heading` | yellow | A level 1 or 2 heading is underlined |
 | `blank-lines-dropped` | yellow | Blank lines that stand out from the usual spacing, perhaps scene breaks, are not output; `detail` lists them |
+| `alt-text-missing` | yellow | How many pictures have no alt text, one that Word or a camera wrote not counted as any |
 | `alt-text-not-shown` | yellow | Pictures have alt texts that may be captions; see `options.altCaptions` |
 | `possible-caption` | yellow | Short lines right after a picture may be captions lacking Word's Caption style |
 | `caption-in-picture-paragraph` | yellow | Text after a picture in the same paragraph, of up to 100 characters less web addresses, was set as its caption |
 | `picture-among-text` | yellow | A picture shares its paragraph with other text, and Word may show it elsewhere than it is output |
+| `small-picture-moved` | yellow | A picture under 2 cm wide within a sentence was moved after the paragraph, so the sentence may lack a word |
 | `marker-unbalanced` | yellow | A block marker has no matching opening or closing marker, or closes another block |
 | `link-dropped` | yellow | Links to anything but a web or mail address, and those of headings and pictures, keep only their words |
 | `link-target-differs` | yellow | The words of a link are another address than the one it leads to, which is output |
@@ -213,7 +215,8 @@ const structure = [...labels.values()];
 | `guide-class-dropped` | yellow | A `[u:]` or `[gap:]` class that the style sheet lacks was ignored |
 | `footnote-only-paragraph` | yellow | A paragraph holds only footnote numbers |
 | `check-opening-quote` | yellow | A word-initial `‘` may be an apostrophe or an opening quote |
-| `symbol-font-char` | yellow | An Insert › Symbol character; output when it maps to Unicode, left out when it is a symbol font's private glyph |
+| `symbol-font-char` | yellow | An Insert › Symbol character that is output, to check |
+| `symbol-dropped` | yellow | An Insert › Symbol character left out, as it is a symbol font's private glyph |
 | `numbering-label-dropped` | yellow | Word's automatic numbering on a heading, or a list format other than bullets or `1.`, is not shown |
 | `frame-holds-chapter` | yellow | A table of one cell, set as a box, holds most of its chapter and may only lay the page out |
 | `structure-label-ignored` | yellow | A structure label with an unknown role, or on a table, picture-only or missing paragraph, was ignored |
@@ -233,7 +236,7 @@ Ruby annotations are left out on both sides.
 
 Content that is not ordinary Word text is outside the ledger, so the report covers it instead:
 `endnotes-present`, `equation-present` and `object-unsupported` are red,
-`symbol-font-char` and `numbering-label-dropped` are yellow.
+`symbol-font-char`, `symbol-dropped` and `numbering-label-dropped` are yellow.
 
 ## Word manuscript requirements
 
@@ -255,7 +258,7 @@ Content that is not ordinary Word text is outside the ledger, so the report cove
   A picture just before a chapter heading moves to that chapter's page (see `[keepimg]`).
 - Add footnotes with Word's footnote feature, text only. Endnotes are not supported (`endnotes-present`).
 - No charts, SmartArt, shapes or linked pictures (`object-unsupported`); use a picture.
-- No equations (`equation-present`). Insert › Symbol characters are reported (`symbol-font-char`):
+- No equations (`equation-present`). Insert › Symbol characters are reported (`symbol-font-char`, `symbol-dropped`):
   type characters directly where you can.
 - Numbered lists show as 1. 2. 3.; other formats are reported (`numbering-label-dropped`).
 - Accept or reject all tracked changes first. Deleted and moved-away text is not output.
@@ -299,7 +302,7 @@ Content that is not ordinary Word text is outside the ledger, so the report cove
   緊接章節標題之前的圖片，會移到該章的頁面（可用 `[keepimg]` 保留原位）。
 - 註腳請用 Word 的註腳功能，只放文字。不支援章節附註（尾註，`endnotes-present`）。
 - 請勿使用圖表、SmartArt、圖案或連結圖片（`object-unsupported`），請改用圖片。
-- 不支援方程式（`equation-present`）。「插入 › 符號」的字元會列入報告（`symbol-font-char`），
+- 不支援方程式（`equation-present`）。「插入 › 符號」的字元會列入報告（`symbol-font-char`、`symbol-dropped`），
   能直接輸入的字元請直接輸入。
 - 編號清單會顯示為 1. 2. 3.，其他格式會列入報告（`numbering-label-dropped`）。
 - 請先接受或拒絕所有追蹤修訂。已刪除及已移走的文字不會輸出。
