@@ -13,15 +13,19 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `planMerge` lists the tab names above each file's text in `tabNames`, and `keepTabNames` on a file keeps them.
 - `content-dropped` (red), and the finding `object-deleted`, where a line left out as chosen holds a picture, an object, an equation or a note.
 - `contents-page-strays` lists the lines within a typed list of contents that may be none of it, also given as `strays`.
+- `./rules`: `isEndMark`, which tells lines such as 第二部完, （全書完） and 待續; they no longer count as numbered chapters.
 
 ### Changed
 
+- `typed-notes-converted` also lists the chapters whose notes were left as typed.
 - When merging, 分頁 1 and the like go only where they are headings; in the body text they stay.
 
 ### Fixed
 
 - A typed list of contents ends before a sentence or another list, so that leaving it out takes no text along;
   `contents-page-unclear` says where that leaves too little to know the list by.
+  A sentence whose note's number could pass for a page, such as 他走了。16, ends it too; one with a space before the number is listed in `contents-page-strays`.
+- When merging, a file that opens with 目錄 and goes on with the text is no longer taken for an outline, and comes before the chapters.
 - `front-pages-kept` no longer lists the chapters of a book that has only second-level headings.
 
 ## [0.5.0] - 2026-12-24

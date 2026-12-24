@@ -157,6 +157,7 @@ The EPUB is written even when the report has a red item.
 | `chunkParagraphs(paragraphs, size = 400, overlap = 20)` | Overlapping batches |
 | `parseStructureResponse(raw, validIndexes)` | The usable labels of a reply; never throws |
 | `reviewChapterNumbers(paragraphs, headings)` | Checks 第 N 章 headings against their sequence: missed ones, odd levels, gaps, and sentences mistaken for headings |
+| `isEndMark(text)` | Tells a line that only says a part or the book ends, such as 第二部完 or 待續, which heads nothing |
 | `findUnnumberedHeadings(paragraphs, headings)` | Finds lines such as 番外 or 後記 that are not headings, for a person to confirm |
 | `dropSentenceHeadings(labels, paragraphs)` | The labels less headings given to plain sentences |
 
@@ -223,7 +224,7 @@ const structure = [...labels.values()];
 | `contents-title-left` | yellow | The line above a table of contents Word made, which is gone, stayed behind on its own; `options.dropContentsPages` leaves it out too |
 | `tab-name-kept` | yellow | The first line is the name of a Google Docs tab, exported as a heading; see `options.dropTabName` |
 | `tab-name-dropped` | green | That name was left out, as chosen |
-| `contents-page-strays` | yellow | Lines within that list have no page number and repeat no heading, so they may be none of it, but go with it when it is left out |
+| `contents-page-strays` | yellow | Lines within that list have no page number and repeat no heading, or may be sentences with their notes' numbers, so they may be none of it, but go with it when it is left out |
 | `contents-page-unclear` | yellow | A sentence stands so early in what looks like a list of contents that its extent is unsure, so all of it is kept |
 | `contents-page-partial` | yellow | Lines right after that list still look like entries, so it may not have been found, or left out, whole |
 | `front-pages-kept` | green | Page breaks before the first chapter each start a page, whatever `options.pageBreaks` is; `detail` lists what follows each |
@@ -294,6 +295,8 @@ Content that is not ordinary Word text is outside the ledger, so the report cove
   and a picture within a sentence comes after the paragraph (`caption-in-picture-paragraph`, `picture-among-text`).
   A picture just before a chapter heading moves to that chapter's page (see `[keepimg]`).
 - Add footnotes with Word's footnote feature, text only. Endnotes are not supported (`endnotes-present`).
+- In a list of contents typed by hand, a sentence with its note's number after a space (`It rained. 16`)
+  is taken for an entry with its page; `contents-page-strays` lists it, so that you can tell.
 - No charts, SmartArt, shapes or linked pictures (`object-unsupported`); use a picture.
 - No equations (`equation-present`). Insert › Symbol characters are reported (`symbol-font-char`, `symbol-dropped`):
   type characters directly where you can.
