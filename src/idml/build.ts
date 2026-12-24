@@ -82,7 +82,7 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   const report = mergeReport(check.report, book.report, tables, built.report, pictures.report, skippedItems(book.skipped), orderItems(book, pictures.images), leftOutItems(built.leftOut), finished);
   return {
     epub, report, outline: outlineOf(built.chapters), blankLines: built.blankLines, leftOut: built.leftOut,
-    counts: { pictures: pictures.images.size, skipped: book.skipped.length, notes: check.notes },
+    counts: { pictures: pictures.images.size, skipped: book.skipped.length + book.pictures.size - pictures.images.size, notes: check.notes },
   };
 }
 

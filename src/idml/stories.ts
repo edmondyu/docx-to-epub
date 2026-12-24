@@ -53,8 +53,10 @@ interface Draft extends StoryPara {
   boldChars: number;
   chars: number;
   properties: Properties;
-  /** Read after it, as anchored frames and tables are paragraphs of their own. */
+  /** Read after it, as anchored frames are paragraphs of their own. */
   after: StoryPara[];
+  /** Whether a table stands right before or after it, so that nothing in it is no blank line. */
+  isRest: boolean;
 }
 
 /** Where a walk stands: its paragraph, and the note its endnote's story is in. */
@@ -141,10 +143,14 @@ class StoryReader {
     cursor.cur = {
       story: cursor.story, inlines: [], styleName: this.styles.nameOf(id), size: null, bold: false, align: alignOf(properties),
       startsPage: cursor.startsPage || opensPage(properties.get("StartParagraph")), blanks: cursor.blanks, table: null,
-      sizes: new Map(), boldChars: 0, chars: 0, properties, after: [],
+      sizes: new Map(), boldChars: 0, chars: 0, properties, after: [], isRest: false,
     };
     cursor.startsPage = false;
     return cursor.cur;
+  }
+
+  private outOf({ note, out }: Cursor): StoryPara[] {
+    return note === null ? out : this.found.notes.get(note)!;
   }
 
   /** Ends the paragraph being read, and gives it to its note or its story. */
@@ -152,15 +158,15 @@ class StoryReader {
     const draft = cursor.cur;
     cursor.cur = null;
     if (!draft) return;
-    const { sizes, boldChars, chars, properties, after, ...para } = draft;
+    const { sizes, boldChars, chars, properties, after, isRest, ...para } = draft;
     para.size = [...sizes].sort((a, b) => b[1] - a[1])[0]?.[0] ?? sizeOf(properties);
     para.bold = chars > 0 ? boldChars * 2 > chars : isBold(properties);
     para.inlines = joined(para.inlines);
-    const out = cursor.note === null ? cursor.out : this.found.notes.get(cursor.note)!;
+    const out = this.outOf(cursor);
     if (hasContent(para)) {
       out.push(para);
       cursor.blanks = 0;
-    } else if (!after.length) cursor.blanks += 1;
+    } else if (!after.length && !isRest) cursor.blanks += 1;
     out.push(...after);
     if (after.length) cursor.blanks = 0;
   }
@@ -251,9 +257,8 @@ class StoryReader {
     });
   }
 
-  /** The rows of a table, each a paragraph with its cells in order. */
+  /** The rows of a table, each a paragraph with its cells in order, between the text before it and the text after it. */
   private table(node: Element, range: Element, cursor: Cursor): void {
-    const draft = this.open(range, cursor);
     const cells = childrenOf(node, "Cell").map((cell) => {
       const [column = 0, row = 0] = (cell.getAttribute("Name") ?? "").split(":").map(Number);
       const inner = this.cursor(cursor.story);
@@ -268,11 +273,16 @@ class StoryReader {
     const table = this.found.tables;
     const rows = new Map<number, StoryPara[]>();
     for (const { row, paragraphs } of cells.sort((a, b) => a.row - b.row || a.column - b.column)) rows.set(row, [...(rows.get(row) ?? []), ...paragraphs]);
+    this.open(range, cursor).isRest = true;
+    this.end(cursor);
+    const out = this.outOf(cursor);
     for (const paragraphs of rows.values()) {
       if (!paragraphs.length) continue;
       const inlines = paragraphs.flatMap((para, i): Inline[] => (i ? [{ kind: "gap" }, ...para.inlines] : para.inlines));
-      draft.after.push({ ...paragraphs[0]!, inlines, table, blanks: 0, startsPage: false, align: null });
+      out.push({ ...paragraphs[0]!, inlines, table, blanks: 0, startsPage: false, align: null });
     }
+    cursor.blanks = 0;
+    this.open(range, cursor).isRest = true;
   }
 
   /** An object anchored in the text: a picture stays in its place, and a frame's text follows the paragraph. */

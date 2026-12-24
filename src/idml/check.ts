@@ -88,6 +88,8 @@ async function readSource(idml: Uint8Array): Promise<Source> {
         if (!close) {
           const id = noteId(attributes);
           if (name === "Footnote") refs.push({ id, before: text });
+          // A table parts the text around it.
+          else end();
           open.push({ name, id, text, from: blocks.length });
           text = "";
         } else {

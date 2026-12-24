@@ -260,6 +260,17 @@ describe("a book from InDesign", () => {
     expect(made.built.report.filter(({ level, code }) => level === "red" && code !== "cover-missing")).toEqual([]);
   });
 
+  it("keeps a table between the text before it and after it in its paragraph", async () => {
+    const cell = (name: string, text: string): string => `<Cell Name="${name}"><ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/body"><CharacterStyleRange><Content>${text}</Content></CharacterStyleRange></ParagraphStyleRange></Cell>`;
+    const table = `<Table>${cell("0:0", "甲格")}${cell("1:0", "乙格")}${cell("0:1", "丙格")}</Table>`;
+    const body = para(LINES[0]!) + para(`<Content>表前的字</Content>${table}<Content>表後的字</Content>${note("表後的註")}`) + para(table) + para(LINES[1]!);
+    const made = await make(book({ body }), fakePdf(PRINT));
+    expect(made.read.infos.map(({ text }) => text)).toEqual([LINES[0], "表前的字", "甲格　乙格", "丙格", "表後的字", "甲格　乙格", "丙格", LINES[1]]);
+    expect(made.read.paragraphs.map(({ blanks }) => blanks)).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(made.codes).not.toContain("conservation-failed");
+    expect(made.codes).not.toContain("note-mismatch");
+  });
+
   it("puts the other name of a title after the one it goes with", async () => {
     const title = (text: string) => para(text, { style: "title", size: 20 });
     const contents = para("目錄") + ["Harbour／港口 1", "Forest／樹林 2", "Desert／沙漠 3"].map((line) => para(line)).join("");
