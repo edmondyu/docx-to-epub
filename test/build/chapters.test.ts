@@ -685,6 +685,24 @@ describe("buildChapters blank lines", () => {
     expect(item!.detail).toBe("〈第一章〉「天亮了。」之前空 2 行");
   });
 
+  it("goes by each chapter's own spacing", async () => {
+    const spaced = text(8).flatMap((p) => [p, blank]);
+    const [item] = await found(
+      ...spaced, blank, { runs: "天亮了。" },
+      { runs: "第二章", style: "Heading1" }, ...text(60), blank, { runs: "入夜了。" },
+    );
+    expect(item!.detail).toBe("〈第一章〉「天亮了。」之前空 2 行\n〈第二章〉「入夜了。」之前空 1 行");
+  });
+
+  it("does not list single blanks of a dense chapter in a book that often uses them", async () => {
+    const spaced = text(20).flatMap((p) => [p, blank]);
+    const items = await found(
+      ...spaced, blank, { runs: "天亮了。" },
+      { runs: "第二章", style: "Heading1" }, ...text(30), blank, { runs: "版權頁" },
+    );
+    expect(items[0]!.detail).toBe("〈第一章〉「天亮了。」之前空 2 行");
+  });
+
   it("ignores blanks by headings and pictures, at the end, and before the first heading", async () => {
     const paragraphs = [
       ...text(8), blank, { runs: "第二節", style: "Heading2" }, blank, ...text(2),
@@ -708,6 +726,14 @@ describe("buildChapters review list", () => {
     expect(items[0]!.message).toBe("待確認（疑似漏升小標題）");
     expect(items[0]!.detail).toContain("像標題");
     expect(result.chapters[0]!.html).toContain('<p><u><span class="bold">像標題</span>');
+  });
+
+  it("reports the same missed heading once, with how often it recurs", async () => {
+    const line = { runs: [{ text: "重點", bold: true, underline: true }] };
+    const result = await chapters([{ runs: "第一章", style: "Heading1" }, line, { runs: "正文" }, line, line]);
+    const items = result.review.filter((item) => item.code === "possible-missed-heading");
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ paragraph: 1, detail: "重點｜整段粗體＋底線，現為內文段落，共 3 處" });
   });
 
   it("reports an underlined chapter heading", async () => {

@@ -102,18 +102,21 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
 
   const colourUses: ColourUse[] = [...ctx.colours].map((colour) => ({ colour, place: "註腳" }));
   const spacings: Spacing[] = [];
+  let chapter = 0;
   let blanks: number | null = null;
   elements.forEach((p, index) => {
     ctx.colours.clear();
     const flow = inTable[index] ? "other" : builder.flowOf(p, labels.get(index));
     if (flow === "blank") blanks = blanks === null ? null : blanks + 1;
+    if (flow === "chapter") chapter += 1;
     // Tables are not supported in this version: analyze reports them red.
     if (inTable[index]) builder.closeLists();
     else {
       builder.paragraph(p, index, labels.get(index));
       if (flow === "body" && blanks !== null) {
         const { at = "" } = builder.placeOf(p, index, labels.get(index));
-        spacings.push({ blanks, paragraph: index, at });
+        // Title pages before the first chapter are spaced by eye.
+        if (chapter) spacings.push({ blanks, at, chapter });
       }
       for (const colour of ctx.colours) {
         colourUses.push({ colour, ...builder.placeOf(p, index, labels.get(index)) });
@@ -158,9 +161,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
       detail: builder.possibleCaptions.map(({ text }) => text).join("\n"),
     });
   }
-  const firstHeading = elements.findIndex((p, i) => !inTable[i] && builder.flowOf(p, labels.get(i)) === "heading");
-  // Title pages before the first heading are spaced by eye.
-  review.push(...droppedBlankLines(spacings.filter(({ paragraph }) => paragraph > firstHeading)));
+  review.push(...droppedBlankLines(spacings));
   if (colourUses.length) {
     review.push({
       level: "yellow",
@@ -212,6 +213,7 @@ class ChapterBuilder {
   /** Whether the first Heading 1 is still to come. */
   private frontMatter = true;
   private nextAnchor = 1;
+  private readonly missed = new Map<string, { item: ReportItem; count: number }>();
   /** Plain short lines right after a picture, which only the author can tell from body text. */
   readonly possibleCaptions: { paragraph: number; text: string }[] = [];
   private readonly formats: Map<string, ListLevel>;
@@ -259,13 +261,7 @@ class ChapterBuilder {
 
     const short = Array.from(text).length <= REVIEW_TEXT_MAX_CHARS;
     if (plain && !this.frontMatter && short && marker?.kind !== "line" && wholeParagraphBoldUnderlined(p)) {
-      this.review.push(
-        reviewItem("missedHeading", text, {
-          chapter: this.chapterName(),
-          paragraph: index,
-          detail: "整段粗體＋底線，現為內文段落",
-        }),
-      );
+      this.missedHeading(text, index);
     }
 
     if (images.length) {
@@ -353,11 +349,26 @@ class ChapterBuilder {
     return { place: "正文", at: `${chapter ? `〈${chapter}〉` : ""}${start || `第 ${index + 1} 段`}` };
   }
 
+  /** Reports a line that looks like a heading, once however often the same words recur. */
+  private missedHeading(text: string, index: number): void {
+    const detail = "整段粗體＋底線，現為內文段落";
+    const seen = this.missed.get(text);
+    if (seen) {
+      seen.count += 1;
+      seen.item.detail = `${text}｜${detail}，共 ${seen.count} 處`;
+      return;
+    }
+    const item = reviewItem("missedHeading", text, { chapter: this.chapterName(), paragraph: index, detail });
+    this.missed.set(text, { item, count: 1 });
+    this.review.push(item);
+  }
+
   /** What a paragraph is to the lines around it; a page break or a note makes an empty one no plain blank. */
-  flowOf(p: Element, label: StructureLabel["role"] | undefined): "heading" | "body" | "blank" | "other" {
+  flowOf(p: Element, label: StructureLabel["role"] | undefined): "chapter" | "body" | "blank" | "other" {
     const text = paragraphText(p).trim();
     const styleId = paraStyleId(p);
-    if (this.headingKind(styleId, label) !== null && text) return "heading";
+    const kind = this.headingKind(styleId, label);
+    if (kind !== null && text) return kind === 1 || (kind === 2 && this.opts.splitLevel === 2) ? "chapter" : "other";
     if (paragraphImages(p, this.pkg).length || hasPageBreak(p) || this.ctx.styles.pageBreakBefore(p)) return "other";
     if (!text) return [...contentElements(p)].some((element) => isW(element, "footnoteReference")) ? "other" : "blank";
     // A break the author typed needs no blank line.

@@ -3,18 +3,31 @@ import type { ReportItem } from "../types.js";
 /** Two body paragraphs in a row and the blank ones Word has between them. */
 export interface Spacing {
   blanks: number;
-  /** The second paragraph's index, and its place as an author would look it up. */
-  paragraph: number;
+  /** The second paragraph's place, as an author would look it up. */
   at: string;
+  /** Which chapter it is in, as each may be spaced its own way. */
+  chapter: number;
 }
 
+/** A gap this common in the book is a way of setting paragraphs, wherever it is found. */
+const HABIT_SHARE = 0.2;
+
+/** The gap at `share` of the way up from the smallest. */
+function gapAt(spacings: Spacing[], share: number): number {
+  const sorted = spacings.map(({ blanks }) => blanks).sort((a, b) => a - b);
+  return sorted[Math.floor((sorted.length - 1) * share)] ?? 0;
+}
 
 /** Reports blank lines that stand out from the manuscript's own spacing, as the EPUB drops them all. */
 export function droppedBlankLines(spacings: Spacing[]): ReportItem[] {
-  // The spacing of most paragraphs is how the manuscript sets them apart, not a break in the story.
-  const sorted = spacings.map(({ blanks }) => blanks).sort((a, b) => a - b);
-  const usual = sorted[Math.floor((sorted.length - 1) / 2)] ?? 0;
-  const found = spacings.filter(({ blanks }) => blanks > usual);
+  const chapters = new Map<number, Spacing[]>();
+  for (const spacing of spacings) {
+    chapters.set(spacing.chapter, [...(chapters.get(spacing.chapter) ?? []), spacing]);
+  }
+  const usualInBook = gapAt(spacings, 1 - HABIT_SHARE);
+  // The gap between most paragraphs of a chapter is how it is set, not a break in the story.
+  const usual = new Map([...chapters].map(([chapter, own]) => [chapter, Math.max(usualInBook, gapAt(own, 0.5))]));
+  const found = spacings.filter(({ blanks, chapter }) => blanks > usual.get(chapter)!);
   if (!found.length) return [];
   return [
     {
