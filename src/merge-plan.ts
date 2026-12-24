@@ -15,7 +15,8 @@ const BACK = /^(?:後記|后记|跋|結[語論]|结[语论]|尾聲|尾声|附錄
 const OUTLINE_NAME = /^(?:全書|全书)?(?:大綱|大纲|綱要|纲要)$/;
 /** A file so named may hold the book's text after its list of contents. */
 const CONTENTS_NAME = /^(?:目錄|目录|目次)$/;
-const SENTENCE = /[。！？!?][^\p{L}\p{N}]*$/u;
+/** A sentence, or one with its note's number, which after ！ or ？ may be a title's page instead. */
+const SENTENCE = /(?:[。！？!?][^\p{L}\p{N}]*|(?:。|\p{Script=Latin}\.)["'」』”’）)】》\]]*\s?(?:\[?\d{1,4}\]?)?)$/u;
 /** An outline has at least this many lines, more than half of them other files' titles. */
 const OUTLINE_MIN_LINES = 3;
 const OUTLINE_LINE_MAX = 60;
@@ -130,6 +131,9 @@ interface Entry extends Pick<PartTitle, "title" | "from" | "lines" | "tabTexts">
 
 const lettersOf = (text: string): string => text.replace(/[^\p{L}\p{N}]/gu, "");
 
+const isContents = ({ title, name }: Pick<Entry, "title" | "name">): boolean => [title, nameTitle(name)].some((one) => CONTENTS_NAME.test(one));
+const holdsText = ({ lines }: Pick<Entry, "lines">): boolean => lines.some((line) => SENTENCE.test(line.normalize("NFKC")));
+
 /** Whether most lines name another file's title, with its number or author, as in the outline of the book. */
 function isOutline(lines: string[], others: string[]): boolean {
   const titles = others.filter((title) => [...title].length >= OUTLINE_TITLE_MIN);
@@ -156,7 +160,7 @@ export async function planMerge(files: MergeFile[]): Promise<MergePlan> {
     const digits = NUMBER.exec(baseName(name))?.[1];
     const number = digits === undefined ? null : digits.split(".").map(Number);
     const words = [nameTitle(name), title];
-    const place = number ? 1 : words.some((word) => FRONT.test(word)) ? 0 : words.some((word) => BACK.test(word)) ? 3 : 2;
+    const place = number ? 1 : words.some((word) => FRONT.test(word) || CONTENTS_NAME.test(word)) ? 0 : words.some((word) => BACK.test(word)) ? 3 : 2;
     entries.push({ index, name, title, from, lines, tabTexts, number, place });
   }
   entries.sort(
@@ -183,9 +187,7 @@ export async function planMerge(files: MergeFile[]): Promise<MergePlan> {
       title: entry.title,
       titleFrom: entry.from,
       tabNames: entry.tabTexts,
-      isOutline:
-        [entry.title, nameTitle(entry.name)].some((name) => OUTLINE_NAME.test(name) || (CONTENTS_NAME.test(name) && !entry.lines.some((line) => SENTENCE.test(line)))) ||
-        isOutline(entry.lines, others),
+      isOutline: [entry.title, nameTitle(entry.name)].some((name) => OUTLINE_NAME.test(name)) || (isContents(entry) ? !holdsText(entry) : isOutline(entry.lines, others)),
       isUnplaced: entry.place === 2,
     };
   });

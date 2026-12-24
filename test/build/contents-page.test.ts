@@ -72,12 +72,15 @@ describe("findContentsPages", () => {
 
   it("keeps a sentence whose note's number could be the next page", () => {
     const list = ["目錄", "渡口\t3", "燈塔\t12", "歸舟\t15"];
-    for (const said of ["他走了。16", "「走吧！」18", "他走了。1", "他走了。¹", "他走了。①"]) {
+    for (const said of ["他走了。16", "「走吧！」18", "他走了。1", "他走了。¹", "他走了。①", "他走了。16、17", "He left.16"]) {
       const pages = findContentsPages([...list, said, "夜航20", TEXT].map((text) => line(text)));
       expect(pages.map(({ lines, isPartial }) => ({ lines, isPartial }))).toEqual([{ lines: list, isPartial: true }]);
     }
     const glued = ["目錄", "渡口3", "誰在敲門？ 012", "走吧！16", "燈塔20", "歸舟25"];
     expect(found(...glued, heading("走吧！"), TEXT)).toEqual([glued]);
+    const spaced = findContentsPages([...list, "他走了。 16", "He left. 17", "版本1.18", "誰在敲門？\t19", TEXT].map((text) => line(text)));
+    expect(spaced).toMatchObject([{ strays: [4, 5], isPartial: false }]);
+    expect(spaced[0]!.lines).toHaveLength(8);
   });
 
   it("takes dots that lead to no page for no sentence", () => {

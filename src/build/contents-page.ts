@@ -16,7 +16,9 @@ const PAGES_BETWEEN_MAX = 200;
 /** A sentence's end, whatever marks or note number stand after it. */
 const SENTENCE_END = /[。！？!?…⋯.][^\p{L}\p{N}]*(?:[([]\d+[)\]])?$/u;
 /** A sentence's end with a number right after it, which is its note's sooner than a page. */
-const NOTED_END = /[。！？!?]["'」』”’）)】》\]]*[1-9]\d{0,3}$/u;
+const NOTED_END = /(?:[。！？!?]|\p{Script=Latin}\.)["'」』”’）)】》\]]*[1-9]\d{0,3}(?:[、,–~-][1-9]\d{0,3})*$/u;
+/** With a space between, it may be either: lists of contents have been typed so. */
+const SPACED_END = /(?:[。！？!?]|\p{Script=Latin}\.)["'」』”’）)】》\]]*\s\d{1,4}$/u;
 /** Dots that led to a page number, longer than an ellipsis. */
 const LEADERS = /(?:[…⋯]{3,}|[.．·]{7,})\s*$/u;
 /** Lines such as a part's name may stand among the entries. */
@@ -64,7 +66,9 @@ export function findContentsPages(lines: ContentsLine[], missed: number[] = []):
       // Pages only go up, unlike a year or a count that a line happens to end in.
       const glued = Number(GLUED_PAGE.exec(text)?.[1] ?? 0);
       const hasPage = isEntry || (glued > 0 && glued >= lastPage && glued < lastPage + PAGES_BETWEEN_MAX);
-      if (!isEntry && NOTED_END.test(text.normalize("NFKC")) && !repeatsTitle(keyOf(text.normalize("NFKC").replace(/\d+$/, "")))) {
+      const plain = text.normalize("NFKC");
+      const isOwnTitle = isEntry || repeatsTitle(keyOf(plain.replace(/[\d、,–~-]+$/, "")));
+      if (NOTED_END.test(plain) && !isOwnTitle) {
         isCut = true;
         break;
       }
@@ -73,7 +77,7 @@ export function findContentsPages(lines: ContentsLine[], missed: number[] = []):
       const key = keyOf(glued && hasPage ? text.replace(/\d+$/, "") : text);
       if (hasPage || repeatsTitle(key)) {
         seen.add(key);
-        within.push(...strays);
+        within.push(...strays, ...(SPACED_END.test(plain) && !isOwnTitle ? [at] : []));
         strays = [];
         end = at;
         continue;
@@ -139,7 +143,7 @@ export function contentsItems(found: ContentsPage[], isDropped: boolean | undefi
   const strays: ReportItem[] = pages.filter((page) => page.strays.length).map((page) => ({
     level: "yellow",
     code: "contents-page-strays",
-    message: isDropped ? "目錄中間有些行沒有頁碼，也不重複章名，已隨目錄刪去，請核對是否屬於目錄" : "目錄中間有些行沒有頁碼，也不重複章名，選擇刪去時會一併刪去，請核對是否屬於目錄",
+    message: isDropped ? "目錄中間有些行沒有頁碼、不重複章名，或似是帶註號的句子，已隨目錄刪去，請核對是否屬於目錄" : "目錄中間有些行沒有頁碼、不重複章名，或似是帶註號的句子，選擇刪去時會一併刪去，請核對是否屬於目錄",
     paragraph: page.strays[0]!,
     detail: page.strays.map((at) => page.lines[page.paragraphs.indexOf(at)]!.replace(/\s+/g, " ")).join("\n"),
   }));
