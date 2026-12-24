@@ -431,6 +431,11 @@ describe("a table over two pages", () => {
     expect(await problemOf([...own, ["丁", "通菜", "一斤"]], "以上是記錄。")).toMatchObject({ problem: "differs", pictures: [], differences: [{ row: 5, word: "", pdf: "丁通菜一斤" }] });
     expect(await problemOf([...own, ["", "61", "4,300"]], "以上是記錄。")).toMatchObject({ problem: "differs", pictures: [] });
     expect(await problemOf([["甲", "乙", "丙"], ...own], "以上是記錄。")).toMatchObject({ problem: "differs", pictures: [] });
+    // One that begins as a number would, that is a row again, or whose characters stand somewhere in the text.
+    for (const more of [["12", "34", "56"], ["丁", "", "8"], ["丁", "7", ""], ["", "7", "8"], own.at(-1)!]) {
+      expect(await problemOf([...own, more], "以上是一九年的7塊地，共8種，見1234567頁。")).toMatchObject({ problem: "differs", pictures: [] });
+      expect(await problemOf([more, ...own], "以上是記錄。")).toMatchObject({ problem: "differs", pictures: [] });
+    }
     // The manuscript's own line, though set in the table's columns.
     const signed = tableOn([["記錄", "春日", "園丁"]], { ...AT, at: [40, 100 + own.length * 24], isRuled: false });
     const page = together(line("春天的園地。", 60), tableOn(own, { ...AT, at: [40, 100], isRuled: false }), signed);
