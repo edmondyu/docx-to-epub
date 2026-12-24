@@ -140,7 +140,7 @@ The EPUB is written even when the report has a red item.
 | `toStructureContents(paragraphs, headings?)` | A batch's model input: the manuscript's styled headings, then its prompt lines |
 | `chunkParagraphs(paragraphs, size = 400, overlap = 20)` | Overlapping batches |
 | `parseStructureResponse(raw, validIndexes)` | The usable labels of a reply; never throws |
-| `reviewChapterNumbers(paragraphs, headings)` | Checks 第 N 章 headings against their sequence: missed ones, odd levels and gaps |
+| `reviewChapterNumbers(paragraphs, headings)` | Checks 第 N 章 headings against their sequence: missed ones, odd levels, gaps, and sentences mistaken for headings |
 | `dropSentenceHeadings(labels, paragraphs)` | The labels less headings given to plain sentences |
 
 Batches overlap, so **you must merge their labels; the last label of an index wins**:
@@ -194,7 +194,7 @@ const structure = [...labels.values()];
 | `hidden-text-removed` | yellow | Word hidden text was removed |
 | `hidden-toc-page-numbers-removed` | yellow | Web-hidden text, such as contents page numbers, was removed |
 | `hidden-paragraph-mark-kept` | yellow | A paragraph with a hidden mark has visible content and was kept |
-| `headings-inconsistent` | yellow | No Heading 1 nor several Heading 2, or some lines look like titles without a heading style |
+| `headings-inconsistent` | yellow | No Heading 1 nor several Heading 2, some lines look like titles without a heading style, or a long text has fewer than three headings |
 | `no-headings` | yellow | No chapter heading at all, so the book is a single chapter |
 | `only-second-level-headings` | yellow | Heading 2 but no Heading 1 at split level 1, so the book is a single chapter |
 | `possible-missed-heading` | yellow | A short bold and underlined body line may be a subheading |

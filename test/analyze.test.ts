@@ -103,6 +103,21 @@ describe("analyze", () => {
     expect((await run({ paragraphs: [section, { runs: "內文" }, blank], styles })).headingsConsistent).toBe(false);
   });
 
+  it("is inconsistent when a lone Heading 1 leaves the numbered chapters unstyled", async () => {
+    const chapters = Array.from({ length: 5 }, (_, i) => [{ runs: `渡口紀事──第${i + 1}章──題${i + 1}` }, { runs: "內文" }]);
+    const result = await run({ paragraphs: [{ runs: "第一集", style: "Heading1" }, ...chapters.flat()] });
+    expect(result.headingsConsistent).toBe(false);
+    const item = result.report.find(({ code }) => code === "headings-inconsistent");
+    expect(item).toMatchObject({ paragraph: 1, detail: "有 5 段寫法像章名，但沒有標題樣式" });
+  });
+
+  it("is inconsistent when a long text has almost no heading", async () => {
+    const long = Array.from({ length: 40 }, () => ({ runs: "雨下了整夜。".repeat(150) }));
+    const title = { runs: "渡口", style: "Heading1" };
+    expect((await run({ paragraphs: [title, ...long] })).headingsConsistent).toBe(false);
+    expect((await run({ paragraphs: [title, ...long, title, title] })).headingsConsistent).toBe(true);
+  });
+
   it("counts a title after a break-only paragraph as starting a page", async () => {
     const title = { ...fakeTitle("第一章"), pageBreakBefore: false };
     const result = await run({

@@ -10,13 +10,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 - `./rules`: `toStructureContents`, which lists the manuscript's styled headings before a batch,
   and `dropSentenceHeadings`, which drops heading labels given to plain sentences.
-- `./rules`: `reviewChapterNumbers`, which finds missed 第 N 章 headings, odd levels and gaps in the numbering.
+- `./rules`: `reviewChapterNumbers`, which finds missed 第 N 章 headings, odd levels and gaps in the numbering,
+  also behind a repeated book or volume name, and sentences taken for headings in a numbered book.
 - `only-second-level-headings`, reported in place of `no-headings` when the manuscript styles its chapters as Heading 2.
 - An example of a styled novel whose body has short one-line paragraphs.
 
 ### Changed
 
 - `STRUCTURE_PROMPT` now carries the examples, and says that short body sentences are not headings.
+- `headings-inconsistent` also covers a manuscript whose numbered chapters are mostly unstyled,
+  and a long one with fewer than three headings.
 - Several Heading 2s without a Heading 1 count as consistent headings.
 - `inline-colour-dropped` names the headings and paragraphs that use each colour.
 

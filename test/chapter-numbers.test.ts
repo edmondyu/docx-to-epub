@@ -48,7 +48,7 @@ describe("chapterNumber", () => {
 describe("reviewChapterNumbers", () => {
   it("fills a hole with the paragraph that carries the number", () => {
     const paragraphs = manuscript(["第一章", TEXT, "第二章", TEXT, "第三章", TEXT]);
-    expect(reviewChapterNumbers(paragraphs, h(0, 4))).toEqual({ added: h(2), relevelled: [], gaps: [] });
+    expect(reviewChapterNumbers(paragraphs, h(0, 4))).toEqual({ added: h(2), relevelled: [], gaps: [], doubtful: [] });
   });
 
   it("reports a hole nothing fills, inventing nothing", () => {
@@ -57,6 +57,7 @@ describe("reviewChapterNumbers", () => {
       added: [],
       relevelled: [],
       gaps: [{ after: 0, before: 3, unit: "章", missing: [2, 3] }],
+      doubtful: [],
     });
   });
 
@@ -72,7 +73,7 @@ describe("reviewChapterNumbers", () => {
 
   it("takes numbering that starts again as a new volume", () => {
     const paragraphs = manuscript(["第一章", TEXT, "第二章", TEXT, "第一章", TEXT, "第二章", TEXT]);
-    expect(reviewChapterNumbers(paragraphs, h(0, 2, 4, 6))).toEqual({ added: [], relevelled: [], gaps: [] });
+    expect(reviewChapterNumbers(paragraphs, h(0, 2, 4, 6))).toEqual({ added: [], relevelled: [], gaps: [], doubtful: [] });
   });
 
   it("gives numbered headings the level most of their unit have", () => {
@@ -93,5 +94,61 @@ describe("reviewChapterNumbers", () => {
     const paragraphs = manuscript(["第一章", TEXT, "第二章", TEXT, "第三章", TEXT]);
     paragraphs[2]!.inTable = true;
     expect(reviewChapterNumbers(paragraphs, h(0, 4)).gaps).toHaveLength(1);
+  });
+
+  const book = (n: number, title: (n: number) => string): string[] =>
+    Array.from({ length: n }, (_, i) => [title(i + 1), TEXT]).flat();
+  const prefixed = (n: number): string => `渡口紀事──第${"一二三四五六七八九十"[n - 1]}章──題${n}`;
+
+  it("fills, levels and flags numbers behind a repeated prefix", () => {
+    const texts = book(8, prefixed);
+    texts.splice(10, 2);
+    const headings: HeadingLevel[] = [
+      { index: 0, level: 1 }, { index: 2, level: 1 }, { index: 6, level: 2 }, { index: 8, level: 1 },
+      { index: 10, level: 1 }, { index: 12, level: 1 },
+    ];
+    expect(reviewChapterNumbers(manuscript(texts), headings)).toEqual({
+      added: h(4),
+      relevelled: h(6),
+      gaps: [{ after: 8, before: 10, unit: "章", missing: [6] }],
+      doubtful: [],
+    });
+  });
+
+  it("does not take a prefix seen once or twice for a title", () => {
+    const texts = ["第一章", TEXT, "他寫道：第二章", TEXT, "他寫道：第三章", TEXT, "第四章", TEXT];
+    expect(reviewChapterNumbers(manuscript(texts), h(0, 6)).added).toEqual([]);
+  });
+
+  it("finds a whole unstyled sequence, prefixed, bracketed or plain", () => {
+    const titles = [prefixed, (n: number) => `《第${n}回》`, (n: number) => `第${n}章　題${n}`];
+    for (const title of titles) {
+      expect(reviewChapterNumbers(manuscript(["第一集", ...book(5, title)]), h(0)).added).toEqual(h(1, 3, 5, 7, 9));
+    }
+  });
+
+  it("puts chapters under volumes when there are several", () => {
+    const paragraphs = manuscript(["第一卷", ...book(3, (n) => `第${n}章`), "第二卷", ...book(3, (n) => `第${n}章`)]);
+    const levels = reviewChapterNumbers(paragraphs, h(0, 7)).added.map(({ level }) => level);
+    expect(levels).toEqual([2, 2, 2, 2, 2, 2]);
+  });
+
+  it("needs three lines, in order, to make a sequence", () => {
+    expect(reviewChapterNumbers(manuscript(book(2, (n) => `第${n}章`)), []).added).toEqual([]);
+    expect(reviewChapterNumbers(manuscript(["第九章", TEXT, "第五章", TEXT, "第二章", TEXT]), []).added).toEqual([]);
+  });
+
+  it("takes 《題目》 lines for titles only in a book without other headings", () => {
+    const texts = book(3, (n) => `《題${n}》`);
+    expect(reviewChapterNumbers(manuscript(texts), []).added).toEqual(h(0, 2, 4));
+    expect(reviewChapterNumbers(manuscript([...texts, "甲", "乙", "丙"]), h(6, 7, 8)).added).toEqual([]);
+    expect(reviewChapterNumbers(manuscript(["《甲》", "《乙》", "《丙》", TEXT]), []).added).toEqual([]);
+  });
+
+  it("doubts sentences among headings only where chapters are numbered", () => {
+    const paragraphs = manuscript([...book(10, prefixed), "你終於來了。", TEXT, "後記", TEXT]);
+    paragraphs[20]!.bold = true;
+    expect(reviewChapterNumbers(paragraphs, h(0, 2, 20, 22)).doubtful).toEqual([20]);
+    expect(reviewChapterNumbers(manuscript(["你終於來了。", TEXT]), h(0)).doubtful).toEqual([]);
   });
 });

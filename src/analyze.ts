@@ -20,6 +20,7 @@ import {
   wAttr,
   wChild,
 } from "./docx/xml.js";
+import { reviewChapterNumbers, type HeadingLevel } from "./rules/chapter-numbers.js";
 import type {
   AnalyzeResult,
   DocxPackage,
@@ -30,6 +31,10 @@ import type {
 } from "./types.js";
 
 const TITLE_MAX_CHARS = 40;
+/** Fewer headings than this over more text than this is a book whose chapters are not styled. */
+const HEADINGS_MIN = 3;
+const LONG_TEXT_CHARS = 30_000;
+const MISSED_MIN = 3;
 
 const paragraphsOf = (root: Element): Element[] => Array.from(root.getElementsByTagNameNS(W, "p"));
 
@@ -244,13 +249,18 @@ export function analyzePackage(pkg: DocxPackage): AnalyzeResult {
   // Several Heading 2s with no Heading 1 are chapters styled one level down, while a lone one says little.
   const hasChapters =
     outline.some((entry) => entry.level === 1) || outline.filter((entry) => entry.level === 2).length > 1;
-  const headingsConsistent = hasChapters && suspects.length === 0;
+  const known = outline.map(({ index, level }) => ({ index, level }) as HeadingLevel);
+  const missed = reviewChapterNumbers(paragraphs, known).added.filter(({ level }) => level === 1);
+  const chars = paragraphs.reduce((sum, { text }) => sum + text.trim().length, 0);
+  const isTooFew = outline.filter(({ level }) => level <= 2).length < HEADINGS_MIN && chars > LONG_TEXT_CHARS;
+  const headingsConsistent = hasChapters && suspects.length === 0 && missed.length < MISSED_MIN && !isTooFew;
   if (!headingsConsistent) {
     report.push({
       level: "yellow",
       code: "headings-inconsistent",
       message: "章節標題樣式不齊全，請確認目錄",
-      paragraph: suspects[0]?.index,
+      paragraph: suspects[0]?.index ?? missed[0]?.index,
+      detail: missed.length >= MISSED_MIN ? `有 ${missed.length} 段寫法像章名，但沒有標題樣式` : undefined,
     });
   }
 

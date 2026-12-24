@@ -26,6 +26,8 @@ export interface ChapterNumberReview {
   relevelled: HeadingLevel[];
   /** Holes that no paragraph fills. */
   gaps: ChapterGap[];
+  /** Unstyled headings that read as sentences, in a book whose chapters are numbered. */
+  doubtful: number[];
 }
 
 const DIGITS: Record<string, number> = {
@@ -72,12 +74,57 @@ export function chapterNumber(text: string): ChapterNumber | null {
   return n === null ? null : { unit: match[2]!, n };
 }
 
+// 「書名──第五章──題目」 or 《第五回》: the counter stands between separators or brackets.
+const SEPARATORS = "\\s─—–―－\\-~～：:｜|·・•／/";
+const PREFIXED = new RegExp(
+  `^([^。！？!?，；]{0,30}?(?:[${SEPARATORS}]|[《〈【\\[（(「『]))` +
+    `(第\\s*[0-9０-９〇零一二兩两三四五六七八九十廿卅百千]+\\s*[章回節节卷部篇話话幕集])(?=$|[${SEPARATORS}》〉】\\]）)」』])(.*)$`,
+  "su",
+);
+const PREFIXED_MAX_CHARS = 60;
+const REPEATS_MIN = 3;
+
+/** The line's opening and number when the number stands behind a book or volume name, or in brackets. */
+function prefixedNumber(text: string): (ChapterNumber & { prefix: string }) | null {
+  const line = text.trim();
+  const match = PREFIXED.exec(line);
+  if (!match || Array.from(line).length > PREFIXED_MAX_CHARS) return null;
+  if (CONTENTS_ENTRY.test(line) || SENTENCE_END.test(match[3]!)) return null;
+  const number = chapterNumber(match[2]!);
+  return number && { ...number, prefix: match[1]!.replace(/\s+/g, "") };
+}
+
+/** Each paragraph's number; one behind a prefix counts only when several numbers share that prefix. */
+function readNumbers(paragraphs: ParaInfo[]): (ChapterNumber | null)[] {
+  const prefixed = paragraphs.map((p) => (p.inTable ? null : prefixedNumber(p.text)));
+  const shared = new Map<string, Set<number>>();
+  const keyOf = ({ prefix, unit }: { prefix: string; unit: string }): string => `${prefix}\n${unit}`;
+  for (const number of prefixed) {
+    if (number) shared.set(keyOf(number), (shared.get(keyOf(number)) ?? new Set()).add(number.n));
+  }
+  return paragraphs.map((p, i) => {
+    if (p.inTable) return null;
+    const number = prefixed[i];
+    if (number && shared.get(keyOf(number))!.size >= REPEATS_MIN) return { unit: number.unit, n: number.n };
+    return chapterNumber(p.text);
+  });
+}
+
+/** How deep each counter usually sits, volumes above chapters above sections. */
+const RANKS: Record<string, number> = { 章: 1, 回: 1, 話: 1, 话: 1, 節: 2, 节: 2 };
+const rankOf = (unit: string): number => RANKS[unit] ?? 0;
+
+const BRACKETED_TITLE = /^(?:《[^《》]+》|【[^【】]+】)$/u;
+const SPOKEN_END = /[。！？!?…⋯，；]["'」』”’）)]*$/u;
+/** This many numbered headings show how the book words its titles. */
+const NUMBERED_BOOK_MIN = 10;
+
 const looks = (p: ParaInfo): string => [p.fontSizePt, p.bold, p.centered].join("|");
 
 /** Checks numbered headings against their own sequence; it only ever points at paragraphs that exist. */
 export function reviewChapterNumbers(paragraphs: ParaInfo[], headings: HeadingLevel[]): ChapterNumberReview {
-  const review: ChapterNumberReview = { added: [], relevelled: [], gaps: [] };
-  const numbers = paragraphs.map((p) => (p.inTable ? null : chapterNumber(p.text)));
+  const review: ChapterNumberReview = { added: [], relevelled: [], gaps: [], doubtful: [] };
+  const numbers = readNumbers(paragraphs);
   const positions = new Map(paragraphs.map((p, position) => [p.index, position]));
   const isHeading = new Set(headings.map(({ index }) => index));
 
@@ -97,8 +144,36 @@ export function reviewChapterNumbers(paragraphs: ParaInfo[], headings: HeadingLe
     })
     .sort((a, b) => a.position - b.position);
 
-  for (const unit of new Set(numbered.map((heading) => heading.unit))) {
-    const run = numbered.filter((heading) => heading.unit === unit);
+  /** A counter's lines in counting order, restarts included; one out of order is a mention in the text. */
+  const sequence = (unit: string): number[] => {
+    const found: number[] = [];
+    let last = 0;
+    numbers.forEach((number, at) => {
+      if (number?.unit !== unit || (isListed(at) && !isHeading.has(paragraphs[at]!.index))) return;
+      const follows = !found.length || number.n === 1 || (number.n > last && number.n <= last + REPEATS_MIN);
+      if (!follows || (found.length && number.n === last)) return;
+      found.push(at);
+      last = number.n;
+    });
+    return found;
+  };
+
+  const parents: { rank: number; level: number }[] = [];
+  const units = [...new Set(numbers.flatMap((number) => (number ? [number.unit] : [])))];
+  for (const unit of units.sort((a, b) => rankOf(a) - rankOf(b))) {
+    let run = numbered.filter((heading) => heading.unit === unit);
+    if (run.length < 2) {
+      // With no more than one heading to go by, the lines themselves have to make a sequence.
+      const lines = sequence(unit);
+      if (lines.length < REPEATS_MIN) continue;
+      const parent = parents.filter(({ rank }) => rank < rankOf(unit)).at(-1);
+      const level = run[0]?.level ?? (Math.min(3, (parent?.level ?? 0) + 1) as HeadingLevel["level"]);
+      run = lines.map((position) => ({ index: paragraphs[position]!.index, level, position, ...numbers[position]! }));
+      for (const { index } of run) {
+        if (!isHeading.has(index)) review.added.push({ index, level });
+        isHeading.add(index);
+      }
+    }
     const tally = new Map<HeadingLevel["level"], number>();
     for (const { level } of run) tally.set(level, (tally.get(level) ?? 0) + 1);
     const [[level, count]] = [...tally].sort((a, b) => b[1] - a[1]) as [[HeadingLevel["level"], number]];
@@ -121,8 +196,7 @@ export function reviewChapterNumbers(paragraphs: ParaInfo[], headings: HeadingLe
       review.added.push({ index: paragraphs[position]!.index, level });
     };
 
-    // Needs a sequence to go by, so one numbered line never pulls in others.
-    if (run.length < 2) continue;
+    parents.push({ rank: rankOf(unit), level });
     run.forEach((heading, i) => {
       const next = run[i + 1];
       const previous = run[i - 1];
@@ -159,6 +233,28 @@ export function reviewChapterNumbers(paragraphs: ParaInfo[], headings: HeadingLe
       }
       if (missing.length) review.gaps.push({ after: heading.index, before: next.index, unit, missing });
     });
+  }
+
+  // 《題目》 alone on a line, time and again, titles the pieces of a book that numbers nothing.
+  const isTitle = paragraphs.map((p) => !p.inTable && p.text.length <= TITLE_MAX_CHARS && BRACKETED_TITLE.test(p.text.trim()));
+  const titles = paragraphs.filter((_, at) => {
+    let next = at + 1;
+    while (paragraphs[next] && !paragraphs[next]!.text.trim()) next += 1;
+    return isTitle[at] && !isTitle[next] && next < paragraphs.length;
+  });
+  const others = headings.filter(({ index }) => !titles.some((p) => p.index === index)).length;
+  if (!numbered.length && !review.added.length && titles.length >= REPEATS_MIN && others < REPEATS_MIN) {
+    const level = headings.find(({ index }) => titles.some((p) => p.index === index))?.level ?? 1;
+    for (const { index } of titles) if (!isHeading.has(index)) review.added.push({ index, level });
+  }
+
+  const numberedCount = numbered.length + review.added.length;
+  for (const { index } of numberedCount >= NUMBERED_BOOK_MIN ? headings : []) {
+    const position = positions.get(index);
+    const para = position === undefined ? undefined : paragraphs[position]!;
+    if (para && para.headingLevel === 0 && !numbers[position!] && SPOKEN_END.test(para.text.trim())) {
+      review.doubtful.push(index);
+    }
   }
   review.added.sort((a, b) => a.index - b.index);
   return review;
