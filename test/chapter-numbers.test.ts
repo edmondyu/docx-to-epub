@@ -160,3 +160,17 @@ describe("reviewChapterNumbers", () => {
     expect(reviewChapterNumbers(volumes, h(0, 7)).doubtful).toEqual([]);
   });
 });
+
+describe("reviewChapterNumbers at its edges", () => {
+  it("ends on numbers no book counts to", () => {
+    const paragraphs = manuscript(["第9007199254740992章", TEXT, "第9007199254740994章", TEXT]);
+    expect(reviewChapterNumbers(paragraphs, h(0, 2))).toEqual({ added: [], relevelled: [], gaps: [], doubtful: [] });
+    expect(chapterNumber("第9999章")).toEqual({ unit: "章", n: 9999 });
+  });
+
+  it("finds the lost first chapters of a later volume, no further back than the heading before", () => {
+    const texts = ["第一章 甲", "第二章 乙", "第三章 丙", "第一章 丁", "第二章 戊", "第三章 己"].flatMap((title) => [title, TEXT]);
+    expect(reviewChapterNumbers(manuscript(texts), h(0, 2, 4, 8, 10)).added).toEqual([{ index: 6, level: 1 }]);
+    expect(reviewChapterNumbers(manuscript(texts), h(0, 2, 4, 10)).added).toEqual([{ index: 6, level: 1 }, { index: 8, level: 1 }]);
+  });
+});

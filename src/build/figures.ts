@@ -17,6 +17,8 @@ export const altCaptionHtml = (text: string): string => `<p class="caption" data
 export const isPicture = (part: string | undefined): boolean => part !== undefined && IMG_P.test(part.trim());
 
 const isCaption = (part: string | undefined): boolean => part !== undefined && CAPTION.test(part.trim());
+/** Whether a part is a caption that names the table pictured after it. */
+export const isTitleAbove = (part: string | undefined): boolean => isCaption(part) && TITLE_ABOVE.test(bare(part!));
 const bare = (part: string): string => stripTags(part).trim();
 
 /** plate-cap keeps the picture short enough to share a page with its caption. */
@@ -30,15 +32,15 @@ const figure = (...parts: string[]): string[] => ["<div class=\"figure\">", ...p
 /** Puts every picture and its captions in one box that no page break splits, as the Python does. */
 export function groupFigures(pages: Page[]): void {
   for (const page of pages) {
-    // A page of pictures only is already kept together.
-    if (page.pageClass !== "main") continue;
     const { parts } = page;
+    // A page of pictures only has nothing to bind.
+    if (page.pageClass === "photo" && !parts.some(isCaption)) continue;
     const end = (at: number, test: (part: string | undefined) => boolean): number => {
       while (test(parts[at])) at += 1;
       return at;
     };
     const leadsPicture = (at: number): boolean =>
-      isCaption(parts[at]) && TITLE_ABOVE.test(bare(parts[at]!)) && isPicture(parts[end(at, isCaption)]);
+      isTitleAbove(parts[at]) && isPicture(parts[end(at, isCaption)]);
     const captionsEnd = (at: number): number => {
       while (isCaption(parts[at]) && !leadsPicture(at)) at += 1;
       return at;

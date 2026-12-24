@@ -10,7 +10,7 @@ export interface ListItemInfo {
   level: number;
   numId: string;
   /** How its list counts, null when numbering.xml does not define it. */
-  def: Pick<ListLevel, "start" | "abstractId" | "restarts"> | null;
+  def: Pick<ListLevel, "start" | "abstractId" | "isOwn" | "restartedBy"> | null;
 }
 
 export function paraListInfo(p: Element, formats: Map<string, ListLevel>, styles: StyleResolver): ListItemInfo | null {
@@ -33,8 +33,9 @@ const opening = (kind: ListKind, n: number): string => {
 export class ListBuilder {
   /** The open lists, outermost first, each with the Word level and list it was opened for. */
   private readonly open: (ListItemInfo & { n: number })[] = [];
-  /** The last number given at each level of each definition, over the whole document as Word counts. */
-  private readonly counters = new Map<string, number[]>();
+  /** The last number given at each level of each definition or list that counts apart, and when, as Word counts. */
+  private readonly counters = new Map<string, { n: number; at: number }>();
+  private items = 0;
   private readonly started = new Set<string>();
 
   get isEmpty(): boolean {
@@ -43,17 +44,20 @@ export class ListBuilder {
 
   /** The number Word shows for the item, which counts on across other paragraphs and lists. */
   private count({ def, level, numId }: ListItemInfo): { n: number; isFirst: boolean } {
-    const key = def?.abstractId ?? `num ${numId}`;
-    const counters = this.counters.get(key) ?? [];
-    this.counters.set(key, counters);
-    const list = `${numId}:${level}`;
+    const own = `num ${numId}`;
+    const shared = def && !def.isOwn ? `abstract ${def.abstractId}` : own;
+    const list = `${own}:${level}`;
     const isFirst = !this.started.has(list);
-    const isFresh = counters[level] === undefined || (def?.restarts === true && isFirst);
     this.started.add(list);
-    const n = isFresh ? (def?.start ?? 1) : counters[level]! + 1;
-    counters[level] = n;
-    // Deeper levels start over under a new item.
-    counters.length = level + 1;
+    const last = this.counters.get(`${shared}:${level}`);
+    // An item of a level above, since the last one here, starts the level over.
+    const isRestarted = Array.from({ length: def?.restartedBy ?? level }, (_, above) =>
+      this.counters.get(`${shared}:${above}`)?.at ?? 0,
+    ).some((at) => last !== undefined && at > last.at);
+    const n = last && !isRestarted ? last.n + 1 : (def?.start ?? 1);
+    this.items += 1;
+    // Under the list's own name too, for its levels that count apart below a shared one.
+    for (const key of new Set([shared, own])) this.counters.set(`${key}:${level}`, { n, at: this.items });
     return { n, isFirst };
   }
 
@@ -69,7 +73,7 @@ export class ListBuilder {
     const follows =
       top?.level === item.level &&
       top.kind === item.kind &&
-      (top.numId === item.numId || (item.kind === "ol" && isFirst && n === top.n + 1));
+      (item.kind === "ol" ? n === top.n + 1 && (top.numId === item.numId || isFirst) : top.numId === item.numId);
     if (follows) {
       parts.push("</li>");
       top.n = n;

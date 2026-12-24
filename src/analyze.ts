@@ -251,7 +251,7 @@ export function analyzePackage(pkg: DocxPackage): AnalyzeResult {
   const hasChapters =
     outline.some((entry) => entry.level === 1) || outline.filter((entry) => entry.level === 2).length > 1;
   const known = outline.map(({ index, level }) => ({ index, level }) as HeadingLevel);
-  const missed = reviewChapterNumbers(paragraphs, known).added.filter(({ level }) => level === 1);
+  const missed = reviewChapterNumbers(paragraphs, known).added.filter(({ level }) => level <= 2);
   const chars = paragraphs.reduce((sum, { text }) => sum + text.trim().length, 0);
   const isTooFew = outline.filter(({ level }) => level <= 2).length < HEADINGS_MIN && chars > LONG_TEXT_CHARS;
   const headingsConsistent = hasChapters && suspects.length === 0 && missed.length < MISSED_MIN && !isTooFew;

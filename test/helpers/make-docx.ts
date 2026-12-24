@@ -60,7 +60,7 @@ export interface DocSpec {
   paragraphs: (ParaSpec | { table: string[][]; sdt?: boolean } | { raw: string })[];
   styles?: StyleSpec[];
   /** Every level of a list gets `fmt` and `lvlText`, `%1.` when not given. */
-  numbering?: { numId: number; fmt: string; lvlText?: string; start?: number; abstractId?: number; startOverride?: number }[];
+  numbering?: { numId: number; fmt: string; lvlText?: string; start?: number; lvlRestart?: number; abstractId?: number; startOverride?: number }[];
   /** Endnote texts, ids from 1, referenced with raw w:endnoteReference runs. */
   endnotes?: string[];
   docDefaultsVanish?: boolean;
@@ -256,11 +256,11 @@ function stylesXml(spec: DocSpec): string {
 function numberingXml(numbering: NonNullable<DocSpec["numbering"]>): string {
   const abstracts = numbering
     .filter(({ abstractId }) => abstractId === undefined)
-    .map(({ numId, fmt, lvlText, start }) => {
+    .map(({ numId, fmt, lvlText, start, lvlRestart }) => {
       const levels = Array.from(
         { length: 9 },
         (_, ilvl) =>
-          `<w:lvl w:ilvl="${ilvl}">${start === undefined ? "" : val("start", start)}${val("numFmt", fmt)}${val("lvlText", lvlText ?? `%${ilvl + 1}.`)}</w:lvl>`,
+          `<w:lvl w:ilvl="${ilvl}">${start === undefined ? "" : val("start", start)}${val("numFmt", fmt)}${lvlRestart === undefined ? "" : val("lvlRestart", lvlRestart)}${val("lvlText", lvlText ?? `%${ilvl + 1}.`)}</w:lvl>`,
       ).join("");
       return `<w:abstractNum w:abstractNumId="${numId}">${levels}</w:abstractNum>`;
     })

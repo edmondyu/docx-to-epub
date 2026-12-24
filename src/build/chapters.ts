@@ -18,7 +18,7 @@ import type {
 import { BlockWrapper, paraAlign, paragraphHtml, shadingBox } from "./blocks.js";
 import { captionAlts, hasCaptionStyle } from "./alt-captions.js";
 import { droppedBlankLines, type Spacing } from "./blank-lines.js";
-import { altCaptionHtml, groupFigures, isPicture, maybeCaption } from "./figures.js";
+import { altCaptionHtml, groupFigures, isPicture, isTitleAbove, maybeCaption } from "./figures.js";
 import { Footnotes, loadFootnotes, type NoteUse } from "./footnotes.js";
 import { ImageStore, imageHtml, paragraphImages, type ParagraphImage } from "./images.js";
 import { ListBuilder, paraListInfo, type ListItemInfo } from "./lists.js";
@@ -466,7 +466,9 @@ class ChapterBuilder {
     const isCaption =
       (!marker && hasCaptionStyle(p, this.ctx.styles)) || (marker?.kind === "prefix" && marker.prefix === "cap");
     // A picture among text belongs to that text, while one alone or with its caption may open the next chapter.
-    const stays = rest !== "" && !isCaption;
+    // One under its table's title stays with that title, and so do more pictures of the same table.
+    const isUnderTitle = this.pending.every((item) => item.stays) && isTitleAbove(this.cur?.parts.at(-1));
+    const stays = (rest !== "" && !isCaption) || isUnderTitle;
     // Unlike the Python, body text never stands in for the alt text, which only the author can give; a caption may.
     const pictures = this.imageParts(images, index, classes, isCaption ? rest : "");
     if (isKept) this.pendingKeep.push(...pictures);

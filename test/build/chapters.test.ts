@@ -615,6 +615,35 @@ describe("buildChapters list numbers", () => {
     });
     expect(flat(result)).not.toContain("start=");
   });
+
+  it("counts a deeper level on where Word is told not to start it over", async () => {
+    const result = await chapters({
+      paragraphs: [item("一", 1), item("子", 1, 1), item("二", 1), item("丑", 1, 1)],
+      numbering: [{ numId: 1, fmt: "decimal", lvlRestart: 0 }],
+    });
+    expect(flat(result)).toBe('<ol><li>一<ol><li>子</li></ol></li><li>二<ol start="2"><li>丑</li></ol></li></ol>');
+  });
+
+  it("leaves a list's count alone when another of its definition starts over, deeper levels included", async () => {
+    const result = await chapters({
+      paragraphs: [
+        item("一", 1), item("二", 1), item("子", 1, 1), item("甲", 2), item("寅", 2, 1), item("丑", 1, 1), item("三", 1),
+      ],
+      numbering: [{ numId: 1, fmt: "decimal" }, { numId: 2, fmt: "decimal", abstractId: 1, startOverride: 1 }],
+    });
+    const html = flat(result);
+    expect(html).toContain("<ol><li>甲<ol><li>寅</li></ol>");
+    expect(html).toContain('<ol start="2"><li>丑');
+    expect(html).toContain('<ol start="3"><li>三');
+  });
+
+  it("opens a new list where a list's own numbers do not run on", async () => {
+    const result = await chapters({
+      paragraphs: [item("一", 1), item("二", 2), item("又二", 1)],
+      numbering: [1, 2].map((n) => ({ numId: n, fmt: "decimal", start: n })),
+    });
+    expect(flat(result)).toBe('<ol><li>一</li><li>二</li></ol><ol start="2"><li>又二</li></ol>');
+  });
 });
 
 describe("buildChapters figures", () => {
@@ -663,6 +692,36 @@ describe("buildChapters figures", () => {
   it("binds a table title to the picture under it", async () => {
     const html = flat(await body({ runs: "表 1　船期", style: "Caption" }, picture(PNG_A)));
     expect(html).toContain(`<div class="figure"><p class="caption">表 1　船期</p>${IMG(1)}</div>`);
+  });
+});
+
+describe("buildChapters captions at chapter ends", () => {
+  const styles = [{ id: "Caption", name: "caption" }];
+  const plate: ParaSpec = { runs: "", image: { png: PNG_A } };
+
+  it("keeps the pictures of a table with the title above them, not in the next chapter", async () => {
+    const { chapters: list } = await chapters({
+      paragraphs: [
+        { runs: "第一章", style: "Heading1" }, { runs: "正文" }, { runs: "表 1　船期", style: "Caption" }, plate, plate,
+        { runs: "第二章", style: "Heading1" }, { runs: "正文" },
+      ],
+      styles,
+    });
+    expect(list[0]!.html.match(/<img/g)).toHaveLength(2);
+    expect(list[0]!.html.replace(/\n/g, "")).toContain('<div class="figure"><p class="caption">表 1　船期</p>');
+    expect(list[1]!.html).not.toContain("<img");
+  });
+
+  it("binds the caption on a page that holds only a picture", async () => {
+    const { chapters: list } = await chapters({
+      paragraphs: [
+        { runs: "第一章", style: "Heading1" }, { runs: "正文" }, { runs: "[newpage]" }, plate, { runs: "渡口", style: "Caption" },
+        { runs: "[newpage]" }, { runs: "正文" },
+      ],
+      styles,
+    });
+    const page = list.find(({ pageClass }) => pageClass === "photo")!;
+    expect(page.html).toMatch(/<div class="figure">\n?<p[^>]*><img class="[^"]*plate-cap/);
   });
 });
 

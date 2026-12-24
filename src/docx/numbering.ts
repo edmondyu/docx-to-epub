@@ -16,8 +16,10 @@ export interface ListLevel {
   start: number;
   /** The definition behind the list; lists sharing one count on from each other. */
   abstractId: string;
-  /** Whether the list starts over although it shares its definition. */
-  restarts: boolean;
+  /** Whether the list restarts this level or one above it, and so counts apart from others of its definition. */
+  isOwn: boolean;
+  /** The levels, counted from the outermost, whose items start this one over: all above it unless set, none at 0. */
+  restartedBy: number;
 }
 
 const numberOr = (value: string | null, fallback: number): number =>
@@ -35,7 +37,10 @@ export function listFormats(numbering: Document | null): Map<string, ListLevel> 
         const text = wAttr(wChild(lvl, "lvlText"), "val") ?? "";
         const start = numberOr(wAttr(wChild(lvl, "start"), "val"), 1);
         const ordered = format !== "bullet" && format !== "none";
-        return [wAttr(lvl, "ilvl"), { ordered, format, text, start }] as const;
+        const ilvl = wAttr(lvl, "ilvl");
+        const above = numberOr(ilvl, 0);
+        const restartedBy = Math.min(above, numberOr(wAttr(wChild(lvl, "lvlRestart"), "val"), above));
+        return [ilvl, { ordered, format, text, start, restartedBy }] as const;
       }),
     ]),
   );
@@ -48,13 +53,14 @@ export function listFormats(numbering: Document | null): Map<string, ListLevel> 
         wAttr(wChild(override, "startOverride"), "val"),
       ]),
     );
+    const restarted = [...overrides].flatMap(([ilvl, start]) => (start === null ? [] : [Number(ilvl)]));
     for (const [ilvl, level] of abstracts.get(abstractId) ?? []) {
       const override = overrides.get(ilvl) ?? null;
       formats.set(levelKey(wAttr(num, "numId"), ilvl), {
         ...level,
         start: numberOr(override, level.start),
         abstractId,
-        restarts: override !== null,
+        isOwn: restarted.some((level) => level <= Number(ilvl)),
       });
     }
   }

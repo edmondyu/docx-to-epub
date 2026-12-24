@@ -111,6 +111,13 @@ describe("analyze", () => {
     expect(item).toMatchObject({ paragraph: 1, detail: "有 5 段寫法像章名，但沒有標題樣式" });
   });
 
+  it("is inconsistent when chapters under styled volumes are unstyled", async () => {
+    const chapters = [1, 2, 3, 4].flatMap((n) => [{ runs: `第${n}章 題${n}` }, { runs: "內文" }]);
+    const volume = (runs: string) => ({ runs, style: "Heading1" });
+    const result = await run({ paragraphs: [volume("第一部"), ...chapters.slice(0, 4), volume("第二部"), ...chapters.slice(4)] });
+    expect(result.headingsConsistent).toBe(false);
+  });
+
   it("is inconsistent when a long text has almost no heading", async () => {
     const long = Array.from({ length: 40 }, () => ({ runs: "雨下了整夜。".repeat(150) }));
     const title = { runs: "渡口", style: "Heading1" };

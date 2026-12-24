@@ -38,6 +38,8 @@ const SHORT_TENS: Record<string, string> = { 廿: "二十", 卅: "三十" };
 
 const HEADING = /^第\s*([0-9０-９〇零一二兩两三四五六七八九十廿卅百千]+)\s*([章回節节卷部篇話话幕集])(.*)$/su;
 const TITLE_MAX_CHARS = 40;
+/** No book counts this far, and a number past it would make its gap endless. */
+const NUMBER_MAX = 9999;
 // A contents entry ends in its page number, after a tab, dots or a run of spaces.
 const CONTENTS_ENTRY = /(?:\t|[.．·…⋯]{2,}|\s{2,})\s*[0-9０-９]+\s*$/u;
 const SENTENCE_END = /[。，；]["'」』”’）)]*$/u;
@@ -71,7 +73,7 @@ export function chapterNumber(text: string): ChapterNumber | null {
   // 「第三章裡提過⋯⋯。」 runs straight on, while a title follows a space or mark, or stands alone.
   if (SENTENCE_END.test(rest)) return null;
   const n = parseChineseNumber(match[1]!);
-  return n === null ? null : { unit: match[2]!, n };
+  return n === null || n > NUMBER_MAX ? null : { unit: match[2]!, n };
 }
 
 // 「書名──第五章──題目」 or 《第五回》: the counter stands between separators or brackets.
@@ -182,15 +184,15 @@ export function reviewChapterNumbers(paragraphs: ParaInfo[], headings: HeadingLe
       for (const heading of run) if (heading.level !== level) review.relevelled.push({ index: heading.index, level });
     }
 
+    const candidates = new Map<number, number[]>();
+    numbers.forEach((number, at) => {
+      if (number?.unit !== unit || isHeading.has(paragraphs[at]!.index) || isListed(at)) return;
+      candidates.set(number.n, [...(candidates.get(number.n) ?? []), at]);
+    });
     const styles = new Set(run.map(({ position }) => looks(paragraphs[position]!)));
     /** The best unlabelled paragraph numbered `n` between two positions, both excluded. */
     const find = (n: number, from: number, to: number): number | null => {
-      const found: number[] = [];
-      for (let at = from + 1; at < to; at++) {
-        const number = numbers[at];
-        if (number?.unit !== unit || number.n !== n || isHeading.has(paragraphs[at]!.index) || isListed(at)) continue;
-        found.push(at);
-      }
+      const found = (candidates.get(n) ?? []).filter((at) => at > from && at < to);
       return found.find((at) => styles.has(looks(paragraphs[at]!))) ?? found[0] ?? null;
     };
     const add = (position: number): void => {
@@ -201,10 +203,11 @@ export function reviewChapterNumbers(paragraphs: ParaInfo[], headings: HeadingLe
     run.forEach((heading, i) => {
       const next = run[i + 1];
       const previous = run[i - 1];
-      if (!previous) {
+      // The first of the book, or of a volume that counts from 1 again, may have lost those before it.
+      if (!previous || heading.n <= previous.n) {
         let to = heading.position;
         for (let n = heading.n - 1; n >= 1; n--) {
-          const at = find(n, -1, to);
+          const at = find(n, previous?.position ?? -1, to);
           if (at === null) break;
           add(at);
           to = at;
