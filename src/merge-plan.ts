@@ -5,7 +5,7 @@ import { bodyParagraphs, docxBody, prepareBody } from "./docx/body.js";
 import { frameOf } from "./docx/frames.js";
 import { openDocx } from "./docx/package.js";
 import { StyleResolver, styleHeadingKind } from "./docx/styles.js";
-import { M, W, ancestor, contentElements, isNs, isW, paraStyleId } from "./docx/xml.js";
+import { W, ancestor, contentElements, isW, paraStyleId } from "./docx/xml.js";
 import type { MergeFile, MergePart, MergePlan } from "./types.js";
 
 const TITLE_MAX_CHARS = 40;
@@ -22,20 +22,11 @@ const OUTLINE_TITLE_MIN = 3;
 
 const PICTURES = ["drawing", "pict", "object"];
 
-/** Whether a paragraph without text holds note references and no picture. */
-function isNoteOnly(p: Element): boolean {
-  const elements = [...contentElements(p)];
-  return (
-    elements.some((element) => isW(element, "footnoteReference") || isW(element, "endnoteReference")) &&
-    !elements.some((element) => PICTURES.some((name) => isNs(element, W, name)))
-  );
-}
+const holdsPicture = (p: Element): boolean =>
+  [...contentElements(p)].some((element) => PICTURES.some((name) => isW(element, name)));
 
-/** Whether a paragraph without text holds nothing else either. */
-const isBlank = (p: Element): boolean =>
-  !isNoteOnly(p) &&
-  !PICTURES.some((name) => p.getElementsByTagNameNS(W, name).length) &&
-  !p.getElementsByTagNameNS(M, "oMath").length;
+const holdsNote = (p: Element): boolean =>
+  [...contentElements(p)].some((element) => isW(element, "footnoteReference") || isW(element, "endnoteReference"));
 
 export interface PartTitle {
   title: string;
@@ -46,8 +37,8 @@ export interface PartTitle {
   tabNames: Element[];
   /** Paragraphs above the title that hold only note references, which would join the chapter before. */
   notes: Element[];
-  /** Empty paragraphs above the title, which would part it from a picture there. */
-  blanks: Element[];
+  /** The other paragraphs above it without text or picture, which would part it from a picture there. */
+  textless: Element[];
   /** The first paragraph the file's chapter has, its title or a picture above that; null when the title is the file name. */
   first: Element | null;
   /** The visible text of each paragraph below the tab names, blank ones left out. */
@@ -86,13 +77,14 @@ export function partTitle(body: Element, styles: StyleResolver, name: string): P
   if (first && !ancestor(first.p, "tbl") && !parseMarker(first.text).marker) {
     const kind = styleHeadingKind(styles, paraStyleId(first.p));
     const above = paragraphs.slice(0, paragraphs.indexOf(first)).filter(({ text }) => !text).map(({ p }) => p);
-    const opening = above.find((p) => !isNoteOnly(p) && !isBlank(p)) ?? first.p;
+    const opening = above.find(holdsPicture) ?? first.p;
+    const others = above.filter((p) => !holdsPicture(p));
     const found = {
       title: first.text,
       paragraph: original.get(first.p)!,
       tabNames,
-      notes: above.filter(isNoteOnly).map((p) => original.get(p)!),
-      blanks: above.filter(isBlank).map((p) => original.get(p)!),
+      notes: others.filter(holdsNote).map((p) => original.get(p)!),
+      textless: others.filter((p) => !holdsNote(p)).map((p) => original.get(p)!),
       first: original.get(opening)!,
       lines,
     };
@@ -100,7 +92,7 @@ export function partTitle(body: Element, styles: StyleResolver, name: string): P
     // Words in a box are a quotation or a note sooner than a title.
     if (!frameOf(first.p) && [...first.text].length <= TITLE_MAX_CHARS && !/[。，；]$/.test(first.text)) return { ...found, from: "text" };
   }
-  return { title: nameTitle(name), from: "name", paragraph: null, tabNames, notes: [], blanks: [], first: null, lines };
+  return { title: nameTitle(name), from: "name", paragraph: null, tabNames, notes: [], textless: [], first: null, lines };
 }
 
 const compareNumbers = (a: number[], b: number[]): number => {

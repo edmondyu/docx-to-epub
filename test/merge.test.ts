@@ -186,6 +186,25 @@ describe("mergeDocx", () => {
     expect(second!.html).toMatch(/<img[^>]*>.*<h1>乙篇/s);
   });
 
+  it("keeps a symbol above a title, to be reported, in its own chapter", async () => {
+    const symbol = '<w:r><w:sym w:font="Wingdings" w:char="F04A"/></w:r>';
+    const docx = await mergeDocx([
+      await file("1.docx", ["甲篇", "甲文。"]),
+      await file("2.docx", { paragraphs: [{ runs: "", image: { png: PNG_B } }, { runs: "", raw: symbol }, { runs: "乙篇" }, { runs: "乙文。" }] }),
+    ]);
+    expect((await analyze(docx)).report.map((item) => item.code)).toContain("symbol-font-char");
+    const { chapters } = buildChapters(await openDocx(docx), { bookTitle: "試", splitLevel: 1, navLevel: 1 });
+    expect(chapters.map((chapter) => chapter.html.includes("<img"))).toEqual([false, true]);
+  });
+
+  it("drops the section settings within a file, whose headers are not carried over", async () => {
+    const section = '<w:p><w:pPr><w:sectPr><w:headerReference w:type="default" r:id="rId_styles"/></w:sectPr></w:pPr><w:r><w:t>甲文。</w:t></w:r></w:p>';
+    const docx = await mergeDocx([await file("1.docx", { paragraphs: [{ runs: "甲篇" }, { raw: section }] })]);
+    const xml = await (await JSZip.loadAsync(docx)).file("word/document.xml")!.async("string");
+    expect(xml).toContain("甲文。");
+    expect(xml).not.toMatch(/sectPr|headerReference/);
+  });
+
   it("opens a chapter for a file that starts with a marker or a Title of outline level 1", async () => {
     const chapters = await chaptersOf(
       await file("1 甲.docx", ["甲篇", "甲文。"]),

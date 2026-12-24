@@ -3,7 +3,7 @@ import { XMLSerializer, type Document, type Element } from "@xmldom/xmldom";
 import { FILE_START, docxBody } from "./docx/body.js";
 import { readMain, readRels, readXml, targetOfType, type Relationship } from "./docx/package.js";
 import { StyleResolver, styleHeadingKind } from "./docx/styles.js";
-import { R, W, childElements, isW, paraStyleId, parseXml, wAttr, wChild } from "./docx/xml.js";
+import { R, W, childElements, paraStyleId, parseXml, wAttr, wChild } from "./docx/xml.js";
 import { partTitle } from "./merge-plan.js";
 import { escapeHtml } from "./text/html.js";
 import type { MergeFile } from "./types.js";
@@ -302,11 +302,11 @@ export async function mergeDocx(files: MergeFile[]): Promise<Uint8Array> {
     const own = { styles: await part("styles"), footnotes: await part("footnotes"), endnotes: await part("endnotes") };
 
     const resolver = new StyleResolver(own.styles);
-    const { title, paragraph, tabNames, notes, blanks, first } = partTitle(body, resolver, name);
+    const { title, paragraph, tabNames, notes, textless, first } = partTitle(body, resolver, name);
     for (const tabName of tabNames) tabName.parentNode!.removeChild(tabName);
-    // At the start of the book the builder reads them as the front matter's page breaks.
-    for (const blank of index ? blanks : []) blank.parentNode!.removeChild(blank);
-    for (const note of [...notes].reverse()) paragraph!.parentNode!.insertBefore(note, paragraph!.nextSibling);
+    // Nothing is taken out, as a symbol or hidden text there is still to be reported.
+    // At the start of the book the textless ones stay, where the builder reads the front matter's page breaks.
+    for (const p of [...notes, ...(index ? textless : [])].reverse()) paragraph!.parentNode!.insertBefore(p, paragraph!.nextSibling);
     const roots = [body, own.footnotes?.documentElement, own.endnotes?.documentElement].filter((root) => !!root) as Element[];
     numbering.merge(await part("numbering"), own.styles?.documentElement ? [...roots, own.styles.documentElement] : roots);
     const isStyled = paragraph !== null && styleHeadingKind(resolver, paraStyleId(paragraph)) === 1;
@@ -334,9 +334,8 @@ export async function mergeDocx(files: MergeFile[]): Promise<Uint8Array> {
     footnotes.merge(own.footnotes, body);
     endnotes.merge(own.endnotes, body);
 
-    // The section settings at the end of a file would stand amid the book.
-    const section = childElements(body).filter((element) => isW(element, "sectPr"));
-    for (const element of section) body.removeChild(element);
+    // The section settings of a file would stand amid the book, and name headers and footers that are not carried over.
+    for (const section of all(body, "sectPr")) section.parentNode!.removeChild(section);
     if (!merged) merged = { document, body };
     else for (const element of childElements(body)) merged.body.appendChild(merged.document.importNode(element, true));
   }
