@@ -224,6 +224,7 @@ const structure = [...labels.values()];
 | `tab-name-kept` | yellow | The first line is the name of a Google Docs tab, exported as a heading; see `options.dropTabName` |
 | `tab-name-dropped` | green | That name was left out, as chosen |
 | `contents-page-strays` | yellow | Lines within that list have no page number and repeat no heading, so they may be none of it, but go with it when it is left out |
+| `contents-page-unclear` | yellow | A sentence stands so early in what looks like a list of contents that its extent is unsure, so all of it is kept |
 | `contents-page-partial` | yellow | Lines right after that list still look like entries, so it may not have been found, or left out, whole |
 | `front-pages-kept` | green | Page breaks before the first chapter each start a page, whatever `options.pageBreaks` is; `detail` lists what follows each |
 | `page-breaks-kept` | yellow | Page breaks within chapters start a new page; `detail` lists what follows each |

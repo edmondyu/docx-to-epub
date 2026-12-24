@@ -180,6 +180,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   let blanks: number | null = null;
   builder.endsSection = sectionEnds(body);
   const flows = elements.map((p, index) => (inTable[index] ? "other" : builder.flowOf(p, labels.get(index))));
+  const missedContents: number[] = [];
   const typedContents = findContentsPages(
     elements.map((p, i) => {
       const text = paragraphText(p).trim();
@@ -189,6 +190,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
         isOther: inTable[i]! || paragraphImages(p, pkg).length > 0 || hasNoteReference(p) || parseMarker(text).marker !== null,
       };
     }),
+    missedContents,
   );
   const leftTitles = elements.flatMap((p, i) => (isLeftTitle(p) && !builder.isHeading(p, labels.get(i)) ? [i] : []));
   const contentsPages = [
@@ -202,7 +204,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   const tabName = hasTabName ? paragraphText(elements[opening]!).trim() : null;
   if (hasTabName && opts.dropTabName) dropped.add(opening);
   if (tabName !== null && opts.dropTabName !== false) review.push(tabNameItem(tabName, opening, opts.dropTabName));
-  review.push(...contentsItems(contentsPages, opts.dropContentsPages));
+  review.push(...contentsItems(contentsPages, opts.dropContentsPages, missedContents));
   for (const index of dropped) flows[index] = "other";
   builder.leftTitles = new Set(leftTitles);
   builder.isBeforeChapters = flows.includes("chapter");

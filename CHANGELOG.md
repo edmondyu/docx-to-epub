@@ -20,7 +20,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- A typed list of contents ends before a sentence or another list, so that leaving it out takes no text along.
+- A typed list of contents ends before a sentence or another list, so that leaving it out takes no text along;
+  `contents-page-unclear` says where that leaves too little to know the list by.
 - `front-pages-kept` no longer lists the chapters of a book that has only second-level headings.
 
 ## [0.5.0] - 2026-12-24
