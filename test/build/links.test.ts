@@ -112,6 +112,7 @@ describe("links", () => {
     const pairs = [
       ["https://example.com/Guide", "https://example.com/guide"],
       ["https://example.com/a%2Fb", "https://example.com/a/b"],
+      ["https://example.com/a%252Fb", "https://example.com/a%2Fb"],
       ["https://example.com/search?q=done!", "https://example.com/search?q=done!"],
       ["HTTPS://Example.com/x/", "https://example.com/x"],
       ["https://example.com/書", "https://example.com/%E6%9B%B8"],
@@ -122,7 +123,7 @@ describe("links", () => {
       Object.fromEntries(pairs.map(([, target], i) => [`r${i}`, target!])),
     );
     expect(differs?.split("\n").map((line) => line.split(" → ")[0])).toEqual([
-      "正文：https://example.com/Guide", "正文：https://example.com/a%2Fb",
+      "正文：https://example.com/Guide", "正文：https://example.com/a%2Fb", "正文：https://example.com/a%252Fb",
     ]);
   });
 
@@ -130,7 +131,18 @@ describe("links", () => {
     const targets = { a: "https://example.com/new" };
     const side = await paragraph(link("a", run("https://example.com/old")) + link("a", run(" read more")), targets);
     expect(side.differs).toBe("正文：https://example.com/old → https://example.com/new");
+    const more = link("a", run("https://example.com/new")) + link("a", run("詳情"));
+    expect((await paragraph(more, targets)).differs).toBeUndefined();
     expect((await paragraph(link("a", run("https://exam")) + link("a", run("ple.com/new")), targets)).differs).toBeUndefined();
+  });
+
+  it("links the words between a field's marks when all share a run", async () => {
+    const mark = (type: string) => `<w:fldChar w:fldCharType="${type}"/>`;
+    const words = (text: string) => `<w:t>${text}</w:t>`;
+    const { html } = await paragraph(
+      `<w:r>${mark("begin")}<w:instrText>HYPERLINK "https://example.com/"</w:instrText>${mark("separate")}${words("甲")}${mark("end")}${words("乙")}</w:r>`,
+    );
+    expect(html).toBe('<p>見<a href="https://example.com/">甲</a>乙</p>');
   });
 
   it("skips the argument of a field's format switch", async () => {

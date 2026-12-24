@@ -17,15 +17,12 @@ interface Inline {
   node: Element;
   /** The properties of the run that holds the node. */
   rPr: Element | null;
-  run: Element | null;
 }
 
 /** The text and reference elements of a paragraph, in document order. */
 function* inlineContent(root: Element): Generator<Inline> {
   // One frame per open element: the next child to visit, and the properties of the run around it.
-  const frames: { next: Element["firstChild"]; rPr: Element | null; run: Element | null }[] = [
-    { next: root.firstChild, rPr: null, run: null },
-  ];
+  const frames: { next: Element["firstChild"]; rPr: Element | null }[] = [{ next: root.firstChild, rPr: null }];
   while (frames.length) {
     const frame = frames.at(-1)!;
     const child = frame.next;
@@ -38,9 +35,8 @@ function* inlineContent(root: Element): Generator<Inline> {
     const node = child as Element;
     const name = node.namespaceURI === W ? node.localName! : "";
     if (PROPERTIES.has(name) || isOutsideContent(node)) continue;
-    if (LEAVES.has(name)) yield { node, rPr: frame.rPr, run: frame.run };
-    else if (name === "r") frames.push({ next: node.firstChild, rPr: wChild(node, "rPr"), run: node });
-    else frames.push({ ...frame, next: node.firstChild });
+    if (LEAVES.has(name)) yield { node, rPr: frame.rPr };
+    else frames.push({ next: node.firstChild, rPr: name === "r" ? wChild(node, "rPr") : frame.rPr });
   }
 }
 
@@ -149,7 +145,9 @@ function linkHtml(html: string, labels: string[], link: Link, ctx: RunContext): 
     if (href === null || !isOwn) ctx.linkIssues.push({ kind: "dropped", shown, target });
     return html;
   }
-  const others = isOwn ? [] : isAddress(shown) ? [shown] : labels.filter((label) => isAddress(label) && !isOwnAddress(label, target));
+  const addresses = labels.filter(isAddress);
+  const candidates = addresses.length ? addresses : [shown].filter(isAddress);
+  const others = isOwn ? [] : candidates.filter((label) => !isOwnAddress(label, target));
   for (const other of others) ctx.linkIssues.push({ kind: "differs", shown: other.trim(), target });
   const [, before, words, after] = /^(\s*)(.*?)(\s*)$/s.exec(html)!;
   return `${before}<a href="${escapeHtml(href)}">${words}</a>${after}`;
@@ -168,9 +166,9 @@ function inlineHtml(root: Element, ctx: RunContext, state: { prev: string }): st
     labels = [];
     link = undefined;
   };
-  for (const { node, rPr, run } of inlineContent(root)) {
+  for (const { node, rPr } of inlineContent(root)) {
     // A note reference is a link itself, which cannot stand in another.
-    const own = run && node.localName !== "footnoteReference" ? ctx.links.get(run) : undefined;
+    const own = node.localName === "footnoteReference" ? undefined : ctx.links.get(node);
     if (own?.target !== link?.target) endLink();
     if (own && own !== link) labels.push("");
     link = own;

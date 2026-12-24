@@ -1,5 +1,5 @@
 import type { Element } from "@xmldom/xmldom";
-import { R, W, contentElements, isW, wAttr, wText } from "../docx/xml.js";
+import { R, contentElements, isW, wAttr } from "../docx/xml.js";
 import { trimUrl } from "../text/autolink.js";
 import type { Link, LinkIssue } from "../types.js";
 
@@ -38,21 +38,21 @@ function fieldLink(instruction: string): Link | null {
 }
 
 /**
- * The link of each run of a paragraph that Word links to an address outside the document,
+ * The link of each element of a paragraph's content that Word links to an address outside the document,
  * by a w:hyperlink or a HYPERLINK field. A link within the document, as in a table of contents, is none.
  */
 export function collectLinks(p: Element, rels: ReadonlyMap<string, string>, links: Map<Element, Link>): void {
-  const linkRuns = (root: Element, link: Link | null): void => {
-    if (link) for (const run of Array.from(root.getElementsByTagNameNS(W, "r"))) links.set(run, link);
+  const linkAll = (root: Element, link: Link | null): void => {
+    if (link) for (const element of Array.from(root.getElementsByTagName("*"))) links.set(element, link);
   };
   // One entry per open field. A field left open ends with its paragraph, lest it link the rest of the book.
   const fields: { instruction: string; link: Link | null; isResult: boolean }[] = [];
   for (const element of contentElements(p)) {
     if (isW(element, "hyperlink")) {
       const id = element.getAttributeNS(R, "id");
-      if (id) linkRuns(element, linkTo(rels.get(id) ?? "", wAttr(element, "anchor")));
+      if (id) linkAll(element, linkTo(rels.get(id) ?? "", wAttr(element, "anchor")));
     } else if (isW(element, "fldSimple")) {
-      linkRuns(element, fieldLink(wAttr(element, "instr") ?? ""));
+      linkAll(element, fieldLink(wAttr(element, "instr") ?? ""));
     } else if (isW(element, "instrText")) {
       const field = fields.at(-1);
       if (field && !field.isResult) field.instruction += element.textContent ?? "";
@@ -65,7 +65,8 @@ export function collectLinks(p: Element, rels: ReadonlyMap<string, string>, link
         field.isResult = true;
         field.link = fieldLink(field.instruction);
       }
-    } else if (isW(element, "r") && !links.has(element)) {
+    } else if (!links.has(element)) {
+      // Each element by itself, as a field may begin or end within a run.
       const link = fields.filter((field) => field.link).at(-1)?.link;
       if (link) links.set(element, link);
     }
@@ -86,11 +87,12 @@ function comparable(address: string): string {
   if (MAIL.test(address.split("?")[0]!)) return address.replace(/^mailto:/i, "").split("?")[0]!.toLowerCase();
   if (!URL.canParse(address)) return address;
   const { href } = new URL(address);
-  try {
-    return decodeURI(href).replace(/\/$/, "");
-  } catch {
-    return href.replace(/\/$/, "");
-  }
+  return href
+    .replace(/%[0-9a-f]{2}/gi, (escape) => {
+      const char = String.fromCharCode(parseInt(escape.slice(1), 16));
+      return /[\w.~-]/.test(char) ? char : escape.toUpperCase();
+    })
+    .replace(/\/$/, "");
 }
 
 /** Whether a link's words are the very address it leads to, with or without the punctuation of the sentence. */
@@ -103,10 +105,9 @@ export function isOwnAddress(shown: string, target: string): boolean {
 
 /** The links of a paragraph that lead from a picture alone, which stays while its link goes. */
 export function pictureLinks(p: Element, links: ReadonlyMap<Element, Link>): LinkIssue[] {
-  const runs = [...contentElements(p)].filter((element) => links.has(element));
-  const worded = new Set(runs.filter((run) => wText(run).trim()).map((run) => links.get(run)!));
-  const holdsPicture = (run: Element): boolean =>
-    ["drawing", "pict", "object"].some((name) => run.getElementsByTagNameNS(W, name).length);
-  const pictured = new Set(runs.filter(holdsPicture).map((run) => links.get(run)!));
+  const linked = [...contentElements(p)].filter((element) => links.has(element));
+  const of = (elements: Element[]): Set<Link> => new Set(elements.map((element) => links.get(element)!));
+  const worded = of(linked.filter((element) => isW(element, "t") && element.textContent?.trim()));
+  const pictured = of(linked.filter((element) => ["drawing", "pict", "object"].some((name) => isW(element, name))));
   return [...pictured].filter((link) => !worded.has(link)).map(({ target }) => ({ kind: "dropped", shown: "圖片", target }));
 }

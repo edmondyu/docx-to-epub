@@ -93,7 +93,7 @@ export interface RunContext {
   footnotes: FootnoteCollector;
   /** Inline colours as RRGGBB, which are not output, for `inline-colour-dropped`. */
   colours: Set<string>;
-  /** The link of each run that has one. */
+  /** The link of each element of the text that has one. */
   links: Map<Element, Link>;
   /** Whether links are left out, as in a heading, which the table of contents repeats. */
   plainLinks?: boolean;
