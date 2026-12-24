@@ -723,3 +723,11 @@ u {
   padding-inline-start: 10em;
   padding-block-start: 0;
 }
+
+/* 章內換頁：放在分頁後的第一個元素上。
+ * 次序不可倒轉：以分欄排版的閱讀器只認 -webkit-column-break-before，而 Google Play 會剔除有前綴的一行；
+ * 其後再加 break-before: page 會令分欄的換頁失效。 */
+.nextpage {
+  page-break-before: always;
+  -webkit-column-break-before: always;
+}

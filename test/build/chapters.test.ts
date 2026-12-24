@@ -120,7 +120,7 @@ describe("buildChapters splitting", () => {
     expect(result.review).toContainEqual(expect.objectContaining({ level: "yellow", code: "no-headings" }));
   });
 
-  it("splits front matter at a page break but not the body", async () => {
+  it("splits front matter at a page break, and keeps a chapter in one file", async () => {
     const { chapters: list } = await chapters([
       { runs: "書名頁" },
       { runs: "獻詞", pageBreakBefore: true },
@@ -134,7 +134,7 @@ describe("buildChapters splitting", () => {
       ["第一章", true, false],
     ]);
     expect(list[1]!.html).toBe("<p>獻詞</p>");
-    expect(list[2]!.html).toContain("<p>仍在第一章</p>");
+    expect(list[2]!.html).toContain("<p class=\"nextpage\">仍在第一章</p>");
   });
 
   it("splits front matter at a page-break-before property, its own or its style's, unless switched off", async () => {
@@ -789,7 +789,7 @@ describe("buildChapters figures", () => {
     const all = [{ runs: "第一章", style: "Heading1" }, ...paragraphs];
     const none = await chapters({ paragraphs: all }, { captions: [] });
     expect(codes(none)).not.toContain("possible-caption");
-    expect(none.possibleCaptions).toEqual([{ paragraph: 2, text: "圖三：渡口" }, { paragraph: 4, text: "燈塔" }]);
+    expect(none.possibleCaptions).toEqual([{ paragraph: 2, text: "圖三：渡口", isTaken: false }, { paragraph: 4, text: "燈塔", isTaken: false }]);
     const chosen = await chapters({ paragraphs: all }, { captions: [2, 5] });
     expect(flat(chosen)).toContain('<p class="caption">圖三：渡口</p></div>');
     expect(flat(chosen)).toContain("<p>燈塔</p><p>正文</p>");
@@ -812,11 +812,23 @@ describe("buildChapters figures", () => {
     expect(codes(await chapters({ paragraphs: [...contents, ...paragraphs] }, { dropContentsPages: true }))).toContain("possible-caption");
   });
 
+  it("leaves the text beside a picture as text where the author says so", async () => {
+    const paragraphs = [{ runs: "第一章", style: "Heading1" }, { runs: "正文" }, { runs: "渡口的早晨", image: { png: PNG_A, first: true } }, { runs: "正文" }];
+    const taken = await chapters({ paragraphs });
+    expect(taken.possibleCaptions).toEqual([{ paragraph: 2, text: "渡口的早晨", isTaken: true }]);
+    expect(taken.review.map(({ code }) => code)).toContain("caption-in-picture-paragraph");
+    expect(flat(taken)).toContain('<p class="caption">渡口的早晨</p>');
+    const plain = await chapters({ paragraphs }, { notCaptions: [2] });
+    expect(plain.possibleCaptions).toEqual(taken.possibleCaptions);
+    expect(flat(plain)).toContain("<p>渡口的早晨</p>");
+    expect(plain.review.map(({ code }) => code)).not.toContain("caption-in-picture-paragraph");
+  });
+
   it("offers the line after a picture whose alt text is shown", async () => {
     const paragraphs = [{ runs: "第一章", style: "Heading1" }, { runs: "正文" }, { runs: "", image: { png: PNG_A, alt: "渡口的早晨" } }, { runs: "攝於冬天" }];
     const result = await chapters({ paragraphs }, { altCaptions: true });
     expect(flat(result)).toContain("渡口的早晨");
-    expect(result.possibleCaptions).toEqual([{ paragraph: 3, text: "攝於冬天" }]);
+    expect(result.possibleCaptions).toEqual([{ paragraph: 3, text: "攝於冬天", isTaken: false }]);
   });
 
   it("offers no line of a poem", async () => {

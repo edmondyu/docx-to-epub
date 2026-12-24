@@ -103,6 +103,8 @@ export async function buildWith(input: BuildInput, processor: ImageProcessor): P
     stripTitleMarks: options.stripTitleMarks,
     dropContentsPages: options.dropContentsPages,
     typedNotes: options.typedNotes,
+    pageBreaks: options.pageBreaks,
+    notCaptions: options.notCaptions,
     pangu: options.pangu === false ? undefined : { ...PANGU, ...(options.pangu === true ? {} : options.pangu) },
   });
   const { chapters } = built;
@@ -133,6 +135,6 @@ export async function buildWith(input: BuildInput, processor: ImageProcessor): P
     await validateEpub(epub),
     conservationItems(conservation),
   );
-  const { blankLines, possibleCaptions, contentsPages, typedNotes, markedTitles } = built;
-  return { epub, report, conservation, outline: outlineOf(chapters), blankLines, possibleCaptions, contentsPages, typedNotes, markedTitles };
+  const { blankLines, possibleCaptions, contentsPages, pageBreaks, typedNotes, markedTitles } = built;
+  return { epub, report, conservation, outline: outlineOf(chapters), blankLines, possibleCaptions, contentsPages, pageBreaks, typedNotes, markedTitles };
 }

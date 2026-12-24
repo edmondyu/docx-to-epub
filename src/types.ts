@@ -180,6 +180,21 @@ export interface BlankLines {
   at: string;
 }
 
+/** What becomes of the page breaks within chapters: a new page, a line of asterisks, or nothing. */
+export type PageBreakMode = "keep" | "star" | "drop";
+
+/** A page break within a chapter. */
+export interface PageBreak {
+  /** The `ParaInfo.index` of the paragraph it is in or next to. */
+  paragraph: number;
+  /** The chapter's title, "" when it has none. */
+  chapter: string;
+  /** The start of what follows it. */
+  text: string;
+  /** False within a paragraph or a box, which it would cut in two; the text then reads on. */
+  isPlaced: boolean;
+}
+
 /** One note an author typed. */
 export interface TypedNote {
   n: number;
@@ -227,6 +242,8 @@ export interface PossibleCaption {
   /** Its `ParaInfo.index`. */
   paragraph: number;
   text: string;
+  /** Whether it is set as a caption unless `options.notCaptions` has it, as it shares the picture's paragraph. */
+  isTaken: boolean;
 }
 
 export interface ChaptersResult {
@@ -237,6 +254,7 @@ export interface ChaptersResult {
   blankLines: BlankLines[];
   possibleCaptions: PossibleCaption[];
   contentsPages: ContentsPage[];
+  pageBreaks: PageBreak[];
   typedNotes: TypedNotes[];
   /** The chapter titles in 《》 or 〈〉, when most are. */
   markedTitles: string[];
@@ -353,6 +371,8 @@ export interface BuildOptions {
   sceneBreaks?: number[];
   /** The lines, by `PossibleCaption.paragraph`, set as captions of the pictures before them; when not given none are, and the report says so. */
   captions?: number[];
+  /** Those `possibleCaptions` with `isTaken`, by `paragraph`, that are plain text after all. */
+  notCaptions?: number[];
   /** Takes the 《》 or 〈〉 off chapter titles that stand in them; when not given they stay, and the report says so. */
   stripTitleMarks?: boolean;
   /** Leaves out the manuscript's own list of contents; when not given it stays, and the report says so. */
@@ -362,6 +382,8 @@ export interface BuildOptions {
    * When not given none are, and the report says so.
    */
   typedNotes?: number[];
+  /** The page breaks within chapters; kept when not given, and the report lists them. */
+  pageBreaks?: PageBreakMode;
   /** Bare URLs in the body made links, on when not given. */
   autolink?: boolean;
 }
@@ -395,6 +417,8 @@ export interface BuildResult {
   possibleCaptions: PossibleCaption[];
   /** The lists of contents `options.dropContentsPages` is about, listed whether left out or not. */
   contentsPages: ContentsPage[];
+  /** The page breaks within chapters, whatever `options.pageBreaks` makes of them. */
+  pageBreaks: PageBreak[];
   /** The typed notes `options.typedNotes` chooses from, listed whether chosen or not. */
   typedNotes: TypedNotes[];
   /** The chapter titles `options.stripTitleMarks` is about, empty unless most stand in 《》 or 〈〉. */

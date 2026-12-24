@@ -10,6 +10,7 @@ import { panguSpace } from "../text/pangu.js";
 import { numberedLineBreaks } from "../text/numbered-lines.js";
 import { SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
 import { contentsItems, findContentsPages } from "./contents-page.js";
+import { pageBreakAt, pageBreakItems, placePageBreaks, trimPageBreaks } from "./page-breaks.js";
 import { dropStart, isPlain, letters, placeReferences } from "./note-text.js";
 import { findTypedNotes, typedNotesItems } from "./typed-notes.js";
 import { markedTitles, stripTitleMarks, withoutTitleMarks } from "../text/title-marks.js";
@@ -22,6 +23,8 @@ import type {
   PanguOptions,
   ReportItem,
   RunContext,
+  PageBreak,
+  PageBreakMode,
   StructureLabel,
   TypedNotes,
   PossibleCaption,
@@ -58,6 +61,9 @@ export interface ChaptersOptions {
   stripTitleMarks?: boolean;
   /** Whether the manuscript's own list of contents is left out. */
   dropContentsPages?: boolean;
+  pageBreaks?: PageBreakMode;
+  /** The captions taken from picture paragraphs that are plain text after all. */
+  notCaptions?: number[];
   /** The typed notes made footnotes; reported when not given. */
   typedNotes?: number[];
 }
@@ -168,6 +174,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   const sceneBreaks = new Set(opts.sceneBreaks);
   let chapter = 0;
   let blanks: number | null = null;
+  builder.endsSection = sectionEnds(body);
   const flows = elements.map((p, index) => (inTable[index] ? "other" : builder.flowOf(p, labels.get(index))));
   const contentsPages = findContentsPages(
     elements.map((p, i) => {
@@ -195,7 +202,6 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   review.push(...typedNotesItems(typedNotes, opts.typedNotes));
   const marked = markedTitles(elements.flatMap((p, i) => (flows[i] === "chapter" ? [titleText(paragraphText(p).trim())] : [])));
   builder.stripsMarks = opts.stripTitleMarks === true && marked.length > 0;
-  builder.endsSection = sectionEnds(body);
   // A frame that holds a chapter's title lays the page out, so it is no box.
   const layouts = new Set(elements.flatMap((p, i) => (flows[i] === "chapter" ? [frameOf(p)?.id] : [])));
   const frames = elements.map(frameOf).map((frame) => (frame && !layouts.has(frame.id) ? frame : null));
@@ -210,7 +216,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     if (flow === "chapter") chapter += 1;
     // Tables are not supported in this version: analyze reports them red.
     if (inTable[index]) builder.closeLists();
-    else if (dropped.has(index)) builder.leaveOut();
+    else if (dropped.has(index)) builder.leaveOut(p, index);
     else {
       builder.breakNext = flow === "body" && !!blanks && sceneBreaks.has(index);
       builder.paragraph(p, index, labels.get(index), frames[index]!, long);
@@ -249,6 +255,9 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   if (!builder.explicitHide) hideDividerHeadings(pages);
   classifyPages(pages, opts.bookTitle);
   groupFigures(pages);
+  const pageBreaks = [...pages.flatMap((page) => placePageBreaks(page, opts.pageBreaks ?? "keep", ADDED_BREAK)), ...builder.innerBreaks]
+    .sort((a, b) => a.paragraph - b.paragraph);
+  review.push(...pageBreakItems(pageBreaks, opts.pageBreaks));
 
   for (const page of pages) {
     for (const { tag, text } of underlinedHeadings(page.parts.join("\n"))) {
@@ -271,8 +280,8 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     });
   }
   const listed: [string, string, { paragraph: number; text: string }[]][] = [
-    ["possible-caption", "緊接圖片的短段可能是圖說；如是，請選擇設為圖說，或在 Word 套用「圖說」樣式", opts.captions ? [] : builder.possibleCaptions],
-    ["caption-in-picture-paragraph", "與圖片同段的文字已當作圖說；如是正文，請在 Word 另起一段", builder.takenCaptions],
+    ["possible-caption", "緊接圖片的短段可能是圖說；如是，請選擇設為圖說，或在 Word 套用「圖說」樣式", opts.captions ? [] : builder.possibleCaptions.filter(({ isTaken }) => !isTaken)],
+    ["caption-in-picture-paragraph", "與圖片同段的文字已當作圖說；如是正文，請取消，或在 Word 另起一段", opts.notCaptions ? [] : builder.possibleCaptions.filter(({ isTaken }) => isTaken)],
     ["picture-among-text", "圖片與文字同段，請核對圖片的位置；圖片最好在 Word 獨立成段", builder.unsurePictures],
     ["possible-scene-break", "單獨成段的數字、破折號或底線，可能是小節編號、場景分隔或填寫的空位，已照原樣輸出，請確認", builder.possibleBreaks],
     ["numbered-lines-split", "以換行分開的編號，已逐行分段，號碼照原樣保留；如想要編號清單，請在 Word 套用編號", builder.numberedLines],
@@ -320,6 +329,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     blankLines,
     possibleCaptions: builder.possibleCaptions,
     contentsPages,
+    pageBreaks,
     typedNotes,
     markedTitles: marked,
   };
@@ -418,14 +428,14 @@ class ChapterBuilder {
   private readonly missed = new Map<string, { item: ReportItem; count: number }>();
   /** Plain short lines right after a picture, which only the author can tell from body text. */
   readonly possibleCaptions: PossibleCaption[] = [];
-  /** Text sharing a picture's paragraph that was set as its caption. */
-  readonly takenCaptions: { paragraph: number; text: string }[] = [];
   /** Other text sharing a picture's paragraph, where Word may show the picture elsewhere. */
   readonly unsurePictures: { paragraph: number; text: string }[] = [];
   /** How many pictures are output without an alt text. */
   missingAlts = 0;
   /** Sentences that a small picture was moved out of. */
   readonly movedSigns: { paragraph: number; text: string }[] = [];
+  /** The page breaks in the middle of a paragraph. */
+  readonly innerBreaks: PageBreak[] = [];
   /** Chapters that took the pictures right above their titles. */
   readonly movedPictures: { paragraph: number; text: string }[] = [];
   /** Paragraphs whose numbered lines were set as paragraphs. */
@@ -450,7 +460,23 @@ class ChapterBuilder {
     this.formats = listFormats(pkg.numbering);
   }
 
+  /** Sets a paragraph, with the new pages Word starts around it. */
   paragraph(p: Element, index: number, label: StructureLabel["role"] | undefined, frame: Frame | null, longFrames: Set<string>): void {
+    const isFront = this.frontMatter;
+    const before = this.ctx.styles.pageBreakBefore(p) || this.hasBreak(p, "before");
+    const after = this.endsSection.has(p) || this.hasBreak(p, "after");
+    if (before) this.markBreak(index);
+    this.setParagraph(p, index, label, frame, longFrames);
+    if (isFront && this.frontMatter) {
+      // A picture that opens the book goes on to the first chapter.
+      if (after && !this.pending.length) this.endPage();
+    } else if (after) this.markBreak(index);
+    if (!this.frontMatter && !before && !after && paragraphText(p).trim() && hasPageBreak(p)) {
+      this.innerBreaks.push({ paragraph: index, chapter: this.chapterName() ?? "", text: excerpt(paragraphText(p).trim().replace(/\s+/g, " ")), isPlaced: false });
+    }
+  }
+
+  private setParagraph(p: Element, index: number, label: StructureLabel["role"] | undefined, frame: Frame | null, longFrames: Set<string>): void {
     // A picture at the end of one file belongs to it, not to the chapter the next file opens.
     if (startsFile(p)) this.flushPending();
     const styleId = paraStyleId(p);
@@ -510,7 +536,7 @@ class ChapterBuilder {
       const staying = text || hasNoteReference(p) || this.isBeforeChapters ? 0 : picturesBeforeBreak(p, (element) => pictureRelId(element) !== null);
       if (staying) {
         this.addImages(p, images.slice(0, staying), index, text, marker, rest);
-        this.flushPending();
+        this.markBreak(index);
       }
       this.addImages(p, images.slice(staying), index, text, marker, rest);
       if (flushes) this.flushPending();
@@ -584,7 +610,7 @@ class ChapterBuilder {
     // Lines of a title page are no captions of its pictures, and those of a poem stay in it.
     const canCaption = !marker && !caption && !this.isBeforeChapters && this.wrapper.current !== "poem";
     if (canCaption && this.followsPicture() && maybeCaption(text)) {
-      this.possibleCaptions.push({ paragraph: index, text });
+      this.possibleCaptions.push({ paragraph: index, text, isTaken: false });
       caption = this.opts.captions?.includes(index) ?? false;
     }
     const whole = paragraphHtml(p, this.ctx, this.wrapper.current, { text, marker, caption });
@@ -635,13 +661,21 @@ class ChapterBuilder {
     return hasBreak(p, place, (element) => pictureRelId(element) !== null);
   }
 
+  /** Marks a page break in the running chapter; what is before it stays there. */
+  private markBreak(index: number): void {
+    if (!this.cur || this.frontMatter) return;
+    this.flushPending();
+    this.closeLists();
+    this.cur.parts.push(pageBreakAt(index));
+  }
+
   /** What a paragraph is to the lines around it; a page break or a note makes an empty one no plain blank. */
   flowOf(p: Element, label: StructureLabel["role"] | undefined): "chapter" | "body" | "blank" | "other" {
     const text = paragraphText(p).trim();
     const styleId = paraStyleId(p);
     const kind = this.headingKind(styleId, label);
     if (kind !== null && text) return kind === 1 || (kind === 2 && this.opts.splitLevel === 2) ? "chapter" : "other";
-    if (paragraphImages(p, this.pkg).length || hasPageBreak(p) || this.ctx.styles.pageBreakBefore(p)) return "other";
+    if (paragraphImages(p, this.pkg).length || hasPageBreak(p) || this.ctx.styles.pageBreakBefore(p) || this.endsSection.has(p)) return "other";
     if (!text) return hasNoteReference(p) ? "other" : "blank";
     // A break the author typed needs no blank line.
     if (parseMarker(text).marker || !/[\p{L}\p{N}]/u.test(text)) return "other";
@@ -700,9 +734,10 @@ class ChapterBuilder {
   }
 
   /** Passes over a paragraph; in the front matter what follows it still opens a page, as it did in Word. */
-  leaveOut(): void {
+  leaveOut(p: Element, index: number): void {
     this.closeLists();
     if (this.frontMatter) this.endPage();
+    else if (hasPageBreak(p) || this.ctx.styles.pageBreakBefore(p) || this.endsSection.has(p)) this.markBreak(index);
   }
 
   /** Applies a line or block marker that outputs nothing itself, returning whether it was one. */
@@ -796,7 +831,8 @@ class ChapterBuilder {
     // A marker or Word's Caption style says what the text is, and the pictures come first.
     const layout = text && !marker && !isCaption ? pictureText(p, text) : null;
     // A picture whose own alt text is shown has its caption.
-    const takesCaption = layout?.isCaption === true && !images.some(({ description }) => this.shownAlts.has(description));
+    const isTaken = layout?.isCaption === true && !images.some(({ description }) => this.shownAlts.has(description));
+    const takesCaption = isTaken && !this.opts.notCaptions?.includes(index);
     addPictures("before");
     // Unlike the Python, which keeps it only as the alt, the text also stays visible.
     const mark = this.footnotes.mark;
@@ -815,7 +851,7 @@ class ChapterBuilder {
     if (!pieces) breaks.forEach(addPictures);
     addPictures("after");
     if (layout?.movesSign) this.movedSigns.push({ paragraph: index, text: excerpt(text) });
-    if (takesCaption && CAPTION.test(html)) this.takenCaptions.push({ paragraph: index, text });
+    if (isTaken && (!takesCaption || CAPTION.test(html))) this.possibleCaptions.push({ paragraph: index, text, isTaken });
     else if (layout?.isUnsure || (breaks.length && !pieces)) this.unsurePictures.push({ paragraph: index, text: excerpt(text) });
   }
 
@@ -948,6 +984,7 @@ class ChapterBuilder {
 
   private endChapter(): void {
     if (!this.cur) return;
+    this.cur.parts = trimPageBreaks(this.cur.parts);
     this.footnotes.flush(chapterFile(this.pages.length), this.cur.parts);
     this.pages.push(this.cur);
     this.cur = null;
