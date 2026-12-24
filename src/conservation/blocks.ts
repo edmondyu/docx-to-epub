@@ -22,6 +22,8 @@ export interface Block {
   holdsMore?: boolean;
   /** The `ParaInfo.index` of a source paragraph. */
   paragraph?: number;
+  /** The `ParaInfo.index` of the paragraphs that refer to a source note. */
+  referredBy?: number[];
 }
 
 export interface Blocks {
@@ -159,9 +161,12 @@ export async function docxBlocks(docx: Uint8Array): Promise<SourceBlocks> {
   const objects = new Map<number, string>();
   const numbered = new Set<number>();
   const refs: string[] = [];
+  const referredBy = new Map<string, number[]>();
   const para = (p: Element, tag: string): void => {
+    const before = refs.length;
     const text = paragraphText(p, refs);
     const paragraph = indexOf.get(p);
+    for (const id of refs.slice(before)) if (paragraph !== undefined) referredBy.set(id, [...(referredBy.get(id) ?? []), paragraph]);
     const hasMore = holdsMore(p);
     if (paragraph !== undefined && paraNumbering(p, styles)) numbered.add(paragraph);
     if (hasMore && paragraph !== undefined) objects.set(paragraph, text);
@@ -188,7 +193,7 @@ export async function docxBlocks(docx: Uint8Array): Promise<SourceBlocks> {
     if (!note) continue;
     for (const p of childElements(note).filter((child) => isW(child, "p"))) {
       const b = block("", "note", paragraphText(p, []));
-      if (b) notes.push(b);
+      if (b) notes.push({ ...b, referredBy: referredBy.get(id) });
     }
   }
   return { body: blocks, notes, objects, numbered };

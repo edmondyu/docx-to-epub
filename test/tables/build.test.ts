@@ -1,5 +1,6 @@
 import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
+import { checkConservation } from "../../src/index.js";
 import { build } from "../../src/node.js";
 import { captureTables } from "../../src/tables/capture.js";
 import type { BuildInput } from "../../src/types.js";
@@ -30,10 +31,76 @@ const NUMBERED = '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>';
 
 describe("a table in a book", () => {
   it("is red without a PDF, with what to do about it", async () => {
-    const { report, tables, codes } = await make(around({ table: ROWS }));
-    expect(codes).toEqual(expect.arrayContaining(["table-present", "conservation-failed"]));
+    const { report, tables, codes, conservation } = await make(around({ table: ROWS }));
+    expect(codes).toEqual(["table-present"]);
+    expect(conservation).toMatchObject({ ok: false, ledger: { deleted: 16 }, besidesTables: { ok: true, ledger: { deleted: 0, added: 0 } } });
     expect(report.find(({ code }) => code === "table-present")).toMatchObject({ level: "red", paragraph: 2, detail: "表 1「地塊 作物 收成 甲 黃瓜 三斤 乙 番」" });
     expect(tables).toEqual([{ number: 1, paragraph: 2, opening: "地塊 作物 收成 甲 黃瓜 三斤 乙 番", rows: 3, columns: 3, rowsProblem: null, isShaded: false, shownAs: null }]);
+  });
+
+  it("is all that is red without a PDF, its notes too, unless other text is lost", async () => {
+    const noted = `<w:tc><w:p><w:r><w:t>黃瓜</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p></w:tc>`;
+    // Two of its cells refer to the note.
+    const spec = around(table(row(cell("甲"), noted), row(cell("乙"), noted)));
+    spec.paragraphs.push({ runs: "另有一註。", footnotes: [{ afterRun: 0, text: "本地品種。" }] });
+    // The note belongs to the text too.
+    expect((await make(spec)).codes).toEqual(["table-present"]);
+    const own = await JSZip.loadAsync(await makeDocx(spec));
+    const xml = await own.file("word/document.xml")!.async("string");
+    const last = xml.lastIndexOf("<w:footnoteReference");
+    own.file("word/document.xml", xml.slice(0, last) + xml.slice(xml.indexOf("/>", last) + 2));
+    const alone = await build({ docx: await own.generateAsync({ type: "uint8array" }), meta: { title: "園地", author: "某人" } });
+    expect(alone.report.map(({ code }) => code)).toContain("table-present");
+    expect(alone.report.map(({ code }) => code)).not.toContain("conservation-failed");
+
+    const docx = await makeDocx(around({ table: ROWS }));
+    const { epub } = await build({ docx, meta: { title: "園地", author: "某人" } });
+    const zip = await JSZip.loadAsync(epub);
+    const [page] = zip.file(/Text\/.*\.xhtml$/).filter(({ name }) => !/nav|cover/.test(name));
+    zip.file(page!.name, (await page!.async("string")).replace("以上是記錄。", "以上是"));
+    const short = await zip.generateAsync({ type: "uint8array" });
+    // 記錄。 is lost besides the table, though the table alone is left aside.
+    expect(await checkConservation(docx, short, { missingTables: [[2, 3, 4, 5, 6, 7, 8, 9, 10]] })).toMatchObject({ ok: false, besidesTables: { ok: false, ledger: { deleted: 3, added: 0 } } });
+  });
+
+  it("says （圖） for a cell of pictures alone, on the page of its row, and takes no more of them for the table's", async () => {
+    const drawn = '<w:tc><w:p><w:r><w:drawing><a:blip xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"/></w:drawing></w:r></w:p></w:tc>';
+    const rows = Array.from({ length: 23 }, (_, i) => [`地${i + 1}`, "", "三斤"]);
+    const at = { widths: [100, 110, 110] };
+    const pages = [tableOn([["地塊", "相片", "收成"], ...rows.slice(0, 11)], { ...at, at: [40, 212] }), tableOn(rows.slice(11), { ...at, at: [40, 60] })];
+    const inWord = rows.map(([name, , crop], i) => row(cell(name!), i === 1 || i === 20 ? drawn : cell(""), cell(crop!)));
+    const docx = await makeDocx(around(table(row(cell("地塊"), cell("相片"), cell("收成")), ...inWord)));
+    const { pictures: _, ...source } = makePdf(pages);
+    const capture = await captureTables(docx, source);
+    const { pictures } = capture.tables[0]!;
+    expect(pictures.map(({ alt }) => alt.split("\n").filter((own) => own.includes("圖")))).toEqual([["地2｜（圖）｜三斤"], ["地21｜（圖）｜三斤"]]);
+    const okOf = async () => (await build({ docx, meta: { title: "園地", author: "某人" }, tables: capture })).conservation.ok;
+    expect(await okOf()).toBe(true);
+    pictures[1]!.alt = pictures[1]!.alt.replace("地22｜", "地22｜（圖）｜");
+    expect(await okOf()).toBe(false);
+  });
+
+  it("finds a text that reads as the word for a picture, after several cells of pictures", async () => {
+    const drawn = '<w:tc><w:p><w:r><w:drawing><a:blip xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"/></w:drawing></w:r></w:p></w:tc>';
+    const docx = await makeDocx(around(table(row(cell("甲"), cell("乙"), cell("丙"), cell("丁"), cell("戊")), row(drawn, drawn, drawn, drawn, cell("圖")))));
+    const { pictures: _, ...source } = makePdf([tableOn([["甲", "乙", "丙", "丁", "戊"], ["", "", "", "", "圖"]], { at: [40, 100], widths: [60, 60, 60, 60, 60] })]);
+    const capture = await captureTables(docx, source);
+    expect(capture.tables[0]!.pictures[0]!.alt).toBe("甲｜乙｜丙｜丁｜戊\n（圖）｜（圖）｜（圖）｜（圖）｜圖");
+    expect((await build({ docx, meta: { title: "園地", author: "某人" }, tables: capture })).conservation.ok).toBe(true);
+  });
+
+  it("puts a row of pictures alone after the end of a row that goes over the page", async () => {
+    const drawn = '<w:tc><w:p><w:r><w:drawing><a:blip xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"/></w:drawing></w:r></w:p></w:tc>';
+    const [above, below] = [Array.from({ length: 22 }, (_, i) => `上段${i + 1}`), Array.from({ length: 22 }, (_, i) => `下段${i + 1}`)];
+    const long = `<w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr>${[...above, ...below].map((text) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`).join("")}</w:tc>`;
+    const docx = await makeDocx(around(table(row(cell("欄一"), cell("欄二")), row(long), row(drawn, drawn), row(cell("末行"), cell("二格")))));
+    const pages = [tableOn([["欄一", "欄二"], ...above.map((text) => [text, ""])], { at: [40, 60], widths: [160, 160], rowHeight: 20 }), tableOn([...below.map((text) => [text, ""]), ["", ""], ["末行", "二格"]], { at: [40, 60], widths: [160, 160], rowHeight: 20 })];
+    const { pictures: _, ...source } = makePdf(pages);
+    const capture = await captureTables(docx, source);
+    const { problem, pictures } = capture.tables[0]!;
+    expect(problem).toBeNull();
+    expect(pictures.map(({ alt }) => alt.includes("（圖）｜（圖）"))).toEqual([false, true]);
+    expect((await build({ docx, meta: { title: "園地", author: "某人" }, tables: capture })).conservation.ok).toBe(true);
   });
 
   it("stands in its place as a picture, stored as drawn, with its words as the alt text", async () => {
@@ -52,7 +119,10 @@ describe("a table in a book", () => {
     const capture = await captureTables(docx, makePdf([PAGE]));
     capture.tables[0]!.pictures[0]!.alt = capture.tables[0]!.pictures[0]!.alt.replace("四斤", "五斤");
     const { report } = await build({ docx, meta: { title: "園地", author: "某人" }, tables: capture });
-    expect(report.map(({ code }) => code)).toContain("conservation-failed");
+    const item = report.find(({ code }) => code === "conservation-failed")!;
+    expect(item.level).toBe("red");
+    // Where to look, and never whole paragraphs.
+    expect(item.detail).toMatch(/^刪 16 字，增 0 字\ntext-deleted /);
   });
 
   it("fails the conservation check where an alt text says more than the table, other than its numbers", async () => {

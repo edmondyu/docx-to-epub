@@ -454,7 +454,7 @@ describe("a table over two pages", () => {
 
   it("tells notes that begin alike, and takes one of several paragraphs whole", async () => {
     const run = (text: string): string => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
-    const footnotes = ["參見前文甲。", "參見前文乙。", { raw: run("這條註有兩段，") + run("這是第二段。") }].map((text) => ({ afterRun: 0, text }));
+    const footnotes = ["參見前文甲。", "參見前文乙。", { raw: run("這條註有兩段，") + run("這是第二段。") }, { raw: run("種法如下：") + ["浸種。", "鬆土。", "1990年的記錄。"].map((text) => run(text).replace("<w:p>", '<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>')).join("") }].map((text) => ({ afterRun: 0, text }));
     const spec: DocSpec = { paragraphs: [{ runs: "春天的園地。", footnotes }, { table: [HEAD, ...rows(1, 7)] }, { runs: "以上是記錄。" }] };
     const problemOf = async (...foot: string[]) => {
       const [first, second] = [[HEAD, ...rows(1, 4)], rows(4, 7)].map((part, i) => tableOn(part, { ...AT, at: [40, i ? 100 : 280], isRuled: false }));
@@ -462,6 +462,8 @@ describe("a table over two pages", () => {
     };
     expect(await problemOf("1參見前文", "甲。", "2參見前文", "乙。")).toBeNull();
     expect(await problemOf("3這條註有兩段，", "這是第二段。")).toBeNull();
+    expect(await problemOf("4種法如下：", "1.浸種。", "2.鬆土。", "3.1990年的記錄。")).toBeNull();
+    expect(await problemOf("4種法如下：", "1.浸種。", "2.播種。", "3.1990年的記錄。")).toBe("differs");
     expect(await problemOf("2參見前文", "丙。")).toBe("differs");
     expect(await problemOf("3這條註有兩段，")).toBe("differs");
   });

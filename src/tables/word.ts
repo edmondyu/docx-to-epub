@@ -50,6 +50,9 @@ export const LABEL = /^(?:[(（〔[]?(?:\d+|[ivxlcdm]{1,9}(?![a-zA-Z])|[IVXLCDM]
 export const LABEL_MAX = 12;
 export const isLabel = (text: string): boolean => LABEL.exec(text)?.[0] === text;
 
+/** Said in an alt text for a cell that holds pictures alone. */
+export const PICTURE_CELL = "（圖）";
+
 export interface WordCell {
   row: number;
   /** The first grid column the cell covers. */
@@ -59,6 +62,8 @@ export interface WordCell {
   /** How many rows the cell covers, and how many grid columns. */
   rows: number;
   cols: number;
+  /** Whether it holds pictures and no text. */
+  isPicture: boolean;
 }
 
 export interface WordTable {
@@ -127,7 +132,7 @@ function readCells(table: Element, styles: StyleResolver): WordCell[] {
       if (above) above.rows = row - above.row + 1;
       else {
         const raw = wChildren(tc, "p").map((p) => paragraphRaw(p, styles)).filter((text) => text.trim()).join(" ");
-        const cell = { row, col, raw, rows: 1, cols };
+        const cell = { row, col, raw, rows: 1, cols, isPicture: hasPicture(tc) && !clean(raw) };
         cells.push(cell);
         if (merge) merged.set(col, cell);
         else merged.delete(col);
@@ -137,6 +142,8 @@ function readCells(table: Element, styles: StyleResolver): WordCell[] {
   });
   return cells;
 }
+
+export const countPictureCells = (table: Element, styles: StyleResolver): number => readCells(table, styles).filter(({ isPicture }) => isPicture).length;
 
 function countHeaderRows(table: Element): number {
   const rows = wChildren(table, "tr");

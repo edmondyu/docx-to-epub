@@ -2,11 +2,12 @@ import type { ConservationFinding, ConservationOptions, ConservationResult, Line
 import { docxBlocks, epubBlocks, norm, normalOf, type Block, type BookBlocks, type SourceBlocks } from "./blocks.js";
 import { charLedger, compare } from "./compare.js";
 import { parseChineseNumber } from "../rules/chapter-numbers.js";
-import { LABEL, LABEL_MAX } from "../tables/word.js";
+import { LABEL, LABEL_MAX, PICTURE_CELL } from "../tables/word.js";
 import { withoutTitleMarks } from "../text/title-marks.js";
 
 const DEFAULT_MIN_RUN = 8;
 const WHERE_MAX_CHARS = 20;
+const PICTURE = norm(PICTURE_CELL);
 
 /**
  * Proves the EPUB adds no text the docx did not give and deletes none it did,
@@ -25,7 +26,6 @@ export async function checkConservation(
   const src = [...withoutTables(moved.body, source, book, opts.tables ?? []), ...source.notes, ...moved.notes];
   const out = [...book.body, ...book.notes];
   restoreTitleMarks(out, opts.strippedTitles ?? []);
-  const ledger = charLedger(src, out);
   // Words the author let go take nothing else with them, whatever the builder took the line for.
   const chosen = [
     ...(opts.droppedPages ?? []).flatMap(({ paragraphs }) => paragraphs ?? []),
@@ -35,10 +35,19 @@ export async function checkConservation(
     ...gone.filter(({ holdsMore }) => holdsMore).map(({ text }) => text),
     ...[...new Set(chosen)].flatMap((paragraph) => source.objects.get(paragraph) ?? []),
   ].map((text): ConservationFinding => ({ kind: "object-deleted", text: normalOf(text), where: Array.from(text).slice(0, WHERE_MAX_CHARS).join("") }));
-  const findings = [...lost, ...compare(src, out, opts.minRun ?? DEFAULT_MIN_RUN)];
-  // Unlike the Python, whose verdict is the ledger alone, a scrambled run fails too; a move does not.
-  const ok = !ledger.deleted && !ledger.added && findings.every((f) => f.kind === "text-moved");
-  return { ok, ledger, findings };
+  const judge = (blocks: Block[]): Omit<ConservationResult, "besidesTables"> => {
+    const ledger = charLedger(blocks, out);
+    const findings = [...lost, ...compare(blocks, out, opts.minRun ?? DEFAULT_MIN_RUN)];
+    // Unlike the Python, whose verdict is the ledger alone, a scrambled run fails too; a move does not.
+    return { ok: !ledger.deleted && !ledger.added && findings.every((f) => f.kind === "text-moved"), ledger, findings };
+  };
+  const whole = judge(src);
+  const missing = new Set((opts.missingTables ?? []).flat());
+  if (whole.ok || !missing.size) return whole;
+  // A note that other text refers to as well is in the EPUB all the same.
+  const isMissing = ({ paragraph, referredBy }: Block): boolean =>
+    referredBy ? referredBy.every((one) => missing.has(one)) : paragraph !== undefined && missing.has(paragraph);
+  return { ...whole, besidesTables: judge(src.filter((block) => !isMissing(block))) };
 }
 
 /**
@@ -94,18 +103,24 @@ function moveNotes(blocks: Block[], moves: TypedNotes[]): { body: Block[]; notes
 
 /**
  * Whether a text says all the paragraphs, in order and with nothing between
- * but the bars between cells and one number or bullet before each paragraph that Word numbers.
+ * but the bars between cells, one number or bullet before each paragraph that Word numbers,
+ * and a word for each of the cells that hold `pictures` alone.
  */
-function saysAll(said: string, paragraphs: number[], textOf: (paragraph: number) => string, numbered: Set<number>): boolean {
+function saysAll(said: string, paragraphs: number[], textOf: (paragraph: number) => string, numbered: Set<number>, pictures = 0): boolean {
   let at = 0;
   let numbers = 0;
+  let pictureCells = pictures;
   const isFilled = (to: number): boolean => {
     let between = said.slice(at, to);
-    for (; between; between = between.slice(LABEL.exec(between)![0].length)) {
-      between = between.replace(/^\|+/, "");
-      if (!between) break;
+    while ((between = between.replace(/^\|+/, ""))) {
+      if (pictureCells && between.startsWith(PICTURE)) {
+        pictureCells -= 1;
+        between = between.slice(PICTURE.length);
+        continue;
+      }
       if (!numbers || !LABEL.test(between)) return false;
       numbers -= 1;
+      between = between.slice(LABEL.exec(between)![0].length);
     }
     return true;
   };
@@ -115,10 +130,10 @@ function saysAll(said: string, paragraphs: number[], textOf: (paragraph: number)
     if (!text) continue;
     // The text may begin as its number does, as in 1. 1990.
     let found = said.indexOf(text, at);
-    const before = numbers;
+    const [before, picturesBefore] = [numbers, pictureCells];
     while (found >= 0 && !isFilled(found)) {
-      numbers = before;
-      found = found - at < LABEL_MAX * before ? said.indexOf(text, found + 1) : -1;
+      [numbers, pictureCells] = [before, picturesBefore];
+      found = found - at < LABEL_MAX * before + (PICTURE.length + 1) * picturesBefore + 1 ? said.indexOf(text, found + 1) : -1;
     }
     if (found < 0) return false;
     at = found + text.length;
@@ -146,14 +161,14 @@ function withoutTables(blocks: Block[], { numbered }: SourceBlocks, book: BookBl
   const gone = new Set<number>();
   const byParagraph = new Map(blocks.map((block) => [block.paragraph, block]));
   const textOf = (paragraph: number): string => norm(byParagraph.get(paragraph)?.text ?? "");
-  for (const { number, paragraphs, shownAs, names, repeatedLines } of tables) {
+  for (const { number, paragraphs, shownAs, names, repeatedLines, pictureCells } of tables) {
     if (shownAs === "rows") {
       const said = [...(book.names.get(String(number)) ?? [])];
       for (const name of names) if (said.some((one) => saysAll(one, name, textOf, numbered))) for (const paragraph of name) gone.add(paragraph);
       continue;
     }
     const alt = altsJoined(book.alts.get(String(number)) ?? [], repeatedLines);
-    if (alt !== null && saysAll(norm(alt), paragraphs, textOf, numbered)) for (const paragraph of paragraphs) gone.add(paragraph);
+    if (alt !== null && saysAll(norm(alt), paragraphs, textOf, numbered, pictureCells)) for (const paragraph of paragraphs) gone.add(paragraph);
   }
   return blocks.filter(({ paragraph }) => paragraph === undefined || !gone.has(paragraph));
 }
