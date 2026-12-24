@@ -34,6 +34,8 @@ export function structureLabels(
       labels.set(index, role);
       continue;
     }
+    // Such a paragraph heads nothing anyway, so there is nothing for the author to look at.
+    if (role === "body" && p && !labels.has(index)) continue;
     review.push({
       level: "yellow",
       code: "structure-label-ignored",

@@ -70,6 +70,10 @@ describe("structure labels", () => {
     expect(ignored(result)).toEqual([]);
   });
 
+  it("says nothing of a body label on a table or picture", async () => {
+    expect(ignored(await chapters(spec, [{ index: 2, role: "body" }, { index: 3, role: "body" }]))).toEqual([]);
+  });
+
   it.each<[string, StructureLabel, number | undefined]>([
     ["an unknown role", { index: 1, role: "h4" as StructureLabel["role"] }, 1],
     ["a table paragraph", { index: 2, role: "h1" }, 2],
