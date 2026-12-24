@@ -35,22 +35,44 @@ export function findUnnumberedHeadings(paragraphs: ParaInfo[], headings: Heading
   const isListed = (line: ParaInfo | undefined): boolean =>
     line !== undefined && !isHeading.has(line.index) && (opensPart(line.text.trim()) || chapterNumber(line.text) !== null);
   const texts = new Map(paragraphs.map(({ index, text }) => [index, text.trim()]));
-  const numbered = headings
-    .flatMap(({ index }) => {
-      const number = chapterNumber(texts.get(index) ?? "");
-      return number ? [{ index, ...number }] : [];
-    })
-    .sort((a, b) => a.index - b.index);
+  const ordered = [...headings]
+    .sort((a, b) => a.index - b.index)
+    .map((heading) => ({ ...heading, number: chapterNumber(texts.get(heading.index) ?? "") }));
+  const numbered = ordered.flatMap(({ number, ...heading }) => (number ? [{ ...heading, ...number }] : []));
+
+  /** The level of the numbered chapters or volumes that go on around a line, null where none do. */
+  const levelAround = (index: number): HeadingLevel["level"] | null => {
+    let above = Infinity;
+    for (const next of numbered.filter((heading) => heading.index > index)) {
+      // Only what stands above the ones already looked at holds the line too.
+      if (next.level >= above) continue;
+      above = next.level;
+      const previous = numbered.filter((heading) => heading.index < index && heading.unit === next.unit && heading.level === next.level).at(-1);
+      // Numbers that start again, or a heading above them, begin a new volume.
+      const isSplit = ordered.some((h) => previous && h.index > previous.index && h.index < next.index && h.level < next.level);
+      if (previous && next.n > previous.n && !isSplit) return next.level;
+    }
+    return null;
+  };
+  const below = (above: number): HeadingLevel["level"] => Math.min(above + 1, 3) as HeadingLevel["level"];
+  const levelOf = (text: string, index: number): HeadingLevel["level"] => {
+    const around = levelAround(index);
+    const isOpener = OPENER.test(text);
+    if (around !== null) return isOpener || CLOSER.test(text) ? below(around) : around;
+    const previous = numbered.filter((heading) => heading.index < index).at(-1);
+    if (!isOpener || !previous) return level;
+    const next = numbered.find((heading) => heading.index > index);
+    if (!next) return below(previous.level);
+    // Between a volume and its first chapter, it is one of the volume's chapters.
+    return next.level > previous.level ? next.level : level;
+  };
+
   return lines.flatMap((line, at) => {
     const text = line.text.trim();
     if (line.inTable || isHeading.has(line.index) || !opensPart(text) || isListed(lines[at - 1]) || isListed(lines[at + 1])) return [];
-    const previous = numbered.filter(({ index }) => index < line.index).at(-1);
-    const next = numbered.find(({ index }) => index > line.index);
     // Ahead of the chapters, a heading's own words are its entry in a list of contents.
-    if (!previous && headings.some(({ index }) => index > line.index && texts.get(index) === text)) return [];
-    // Numbers that start again, or another counter, begin a new volume.
-    const goesOn = previous && next && next.unit === previous.unit && next.n > previous.n;
-    const isWithin = (OPENER.test(text) && previous && (goesOn || !next)) || (CLOSER.test(text) && goesOn);
-    return [{ index: line.index, level: isWithin ? (Math.min(level + 1, 3) as HeadingLevel["level"]) : level }];
+    const isAhead = !numbered.some(({ index }) => index < line.index);
+    if (isAhead && headings.some(({ index }) => index > line.index && texts.get(index) === text)) return [];
+    return [{ index: line.index, level: levelOf(text, line.index) }];
   });
 }
