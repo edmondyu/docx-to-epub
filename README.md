@@ -202,6 +202,7 @@ const structure = [...labels.values()];
 | `possible-missed-heading` | yellow | A short bold and underlined body line may be a subheading |
 | `underlined-chapter-heading` | yellow | A level 1 or 2 heading is underlined |
 | `blank-lines-dropped` | yellow | Blank lines that stand out from the usual spacing, perhaps scene breaks, are not output; `detail` lists them |
+| `alt-text-missing` | yellow | How many pictures have no alt text, one that Word or a camera wrote not counted as any |
 | `alt-text-not-shown` | yellow | Pictures have alt texts that may be captions; see `options.altCaptions` |
 | `possible-caption` | yellow | Short lines right after a picture may be captions lacking Word's Caption style |
 | `caption-in-picture-paragraph` | yellow | Text after a picture in the same paragraph, of up to 100 characters less web addresses, was set as its caption |

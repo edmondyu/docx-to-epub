@@ -203,6 +203,13 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
       review.push(reviewItem("underlinedHeading", text, { chapter: page.title, detail: `<${tag}> 內有 <u>` }));
     }
   }
+  if (builder.missingAlts) {
+    review.push({
+      level: "yellow",
+      code: "alt-text-missing",
+      message: `有 ${builder.missingAlts} 張圖片沒有替代文字，視障讀者會不知道圖片內容；可在 Word 的圖片「替代文字」補寫`,
+    });
+  }
   if (alts.length && opts.altCaptions === undefined) {
     review.push({
       level: "yellow",
@@ -343,6 +350,8 @@ class ChapterBuilder {
   /** Other text sharing a picture's paragraph, where Word may show the picture elsewhere. */
   readonly unsurePictures: { paragraph: number; text: string }[] = [];
   /** Sentences that a small picture was moved out of. */
+  /** How many pictures are output without an alt text. */
+  missingAlts = 0;
   readonly movedSigns: { paragraph: number; text: string }[] = [];
   private readonly formats: Map<string, ListLevel>;
 
@@ -644,6 +653,7 @@ class ChapterBuilder {
         continue;
       }
       const text = writtenAlt(description) || caption;
+      if (!text) this.missingAlts += 1;
       parts.push(imageHtml(this.images.add(data, path, text, { paragraph: index, relId }), classes, text));
       if (this.shownAlts.has(description)) parts.push(altCaptionHtml(this.spaced(description)));
     }

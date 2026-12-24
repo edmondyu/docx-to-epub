@@ -860,6 +860,16 @@ describe("buildChapters alt texts as captions", () => {
     for (const alt of ["渡口的早晨", "AI 生成的渡口"]) expect(await alts(alt)).toBe(alt);
   });
 
+  it("counts the pictures without an alt text, a caption of Word's style standing in for one", async () => {
+    const count = async (...paragraphs: ParaSpec[]) =>
+      (await chapters(book(...paragraphs))).review.find((item) => item.code === "alt-text-missing");
+    expect(await count(picture(""), picture("IMG_0012.JPG", PNG_B), picture("渡口"))).toMatchObject({
+      level: "yellow",
+      message: expect.stringContaining("有 2 張"),
+    });
+    expect(await count(picture("渡口"), { runs: "燈塔", style: "Caption", image: { png: PNG_B } })).toBeUndefined();
+  });
+
   it("binds each alt text to its picture when chosen", async () => {
     const result = await chapters(book(picture("渡口2號"), picture("燈塔", PNG_B)), { altCaptions: true });
     expect(reported(result)).toBeUndefined();
@@ -935,7 +945,7 @@ describe("buildChapters frames", () => {
     expect(box).toContain("<ul><li>一項</li></ul>");
     expect(box).not.toContain("框外");
     expect(result.footnoteCount).toBe(1);
-    expect(result.review).toEqual([]);
+    expect(result.review.map((item) => item.code)).toEqual(["alt-text-missing"]);
   });
 
   it("keeps two frames in a row apart, and an empty one out", async () => {
