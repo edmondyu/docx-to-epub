@@ -1,10 +1,11 @@
 import type { Element } from "@xmldom/xmldom";
+import { parseMarker } from "./build/markers.js";
 import { paragraphText } from "./build/runs.js";
 import { bodyParagraphs, docxBody, prepareBody } from "./docx/body.js";
 import { frameOf } from "./docx/frames.js";
 import { openDocx } from "./docx/package.js";
 import { StyleResolver, styleHeadingKind } from "./docx/styles.js";
-import { W, ancestor, contentElements, isNs, isW, paraStyleId } from "./docx/xml.js";
+import { M, W, ancestor, contentElements, isNs, isW, paraStyleId } from "./docx/xml.js";
 import type { MergeFile, MergePart, MergePlan } from "./types.js";
 
 const TITLE_MAX_CHARS = 40;
@@ -30,6 +31,12 @@ function isNoteOnly(p: Element): boolean {
   );
 }
 
+/** Whether a paragraph without text holds nothing else either. */
+const isBlank = (p: Element): boolean =>
+  !isNoteOnly(p) &&
+  !PICTURES.some((name) => p.getElementsByTagNameNS(W, name).length) &&
+  !p.getElementsByTagNameNS(M, "oMath").length;
+
 export interface PartTitle {
   title: string;
   from: MergePart["titleFrom"];
@@ -39,6 +46,8 @@ export interface PartTitle {
   tabNames: Element[];
   /** Paragraphs above the title that hold only note references, which would join the chapter before. */
   notes: Element[];
+  /** Empty paragraphs above the title, which would part it from a picture there. */
+  blanks: Element[];
   /** The first paragraph the file's chapter has, its title or a picture above that; null when the title is the file name. */
   first: Element | null;
   /** The visible text of each paragraph below the tab names, blank ones left out. */
@@ -73,15 +82,17 @@ export function partTitle(body: Element, styles: StyleResolver, name: string): P
   const tabNames = shown.slice(0, shown.length - own.length).map(({ p }) => original.get(p)!);
   const lines = own.map(({ text }) => text);
   const first = own[0];
-  if (first && !ancestor(first.p, "tbl")) {
+  // A marker is an instruction to the builder, which opens no chapter.
+  if (first && !ancestor(first.p, "tbl") && !parseMarker(first.text).marker) {
     const kind = styleHeadingKind(styles, paraStyleId(first.p));
     const above = paragraphs.slice(0, paragraphs.indexOf(first)).filter(({ text }) => !text).map(({ p }) => p);
-    const opening = above.find((p) => !isNoteOnly(p)) ?? first.p;
+    const opening = above.find((p) => !isNoteOnly(p) && !isBlank(p)) ?? first.p;
     const found = {
       title: first.text,
       paragraph: original.get(first.p)!,
       tabNames,
       notes: above.filter(isNoteOnly).map((p) => original.get(p)!),
+      blanks: above.filter(isBlank).map((p) => original.get(p)!),
       first: original.get(opening)!,
       lines,
     };
@@ -89,7 +100,7 @@ export function partTitle(body: Element, styles: StyleResolver, name: string): P
     // Words in a box are a quotation or a note sooner than a title.
     if (!frameOf(first.p) && [...first.text].length <= TITLE_MAX_CHARS && !/[。，；]$/.test(first.text)) return { ...found, from: "text" };
   }
-  return { title: nameTitle(name), from: "name", paragraph: null, tabNames, notes: [], first: null, lines };
+  return { title: nameTitle(name), from: "name", paragraph: null, tabNames, notes: [], blanks: [], first: null, lines };
 }
 
 const compareNumbers = (a: number[], b: number[]): number => {

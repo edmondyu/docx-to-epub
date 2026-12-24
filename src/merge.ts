@@ -2,7 +2,7 @@ import JSZip from "jszip";
 import { XMLSerializer, type Document, type Element } from "@xmldom/xmldom";
 import { FILE_START, docxBody } from "./docx/body.js";
 import { readMain, readRels, readXml, targetOfType, type Relationship } from "./docx/package.js";
-import { StyleResolver } from "./docx/styles.js";
+import { StyleResolver, styleHeadingKind } from "./docx/styles.js";
 import { R, W, childElements, isW, paraStyleId, parseXml, wAttr, wChild } from "./docx/xml.js";
 import { partTitle } from "./merge-plan.js";
 import { escapeHtml } from "./text/html.js";
@@ -29,6 +29,19 @@ function firstChildNamed(parent: Element, name: string): Element {
 
 const setParaStyle = (p: Element, styleId: string): void =>
   setVal(firstChildNamed(firstChildNamed(p, "pPr"), "pStyle"), styleId);
+
+/** Sets on each run what hides it by the paragraph's style, which is about to change. */
+function keepHidden(p: Element, styles: StyleResolver): void {
+  for (const run of all(p, "r")) {
+    for (const name of ["vanish", "webHidden"] as const) {
+      const rPr = wChild(run, "rPr");
+      if (!wChild(rPr, name) && styles.toggle(rPr, paraStyleId(p), name)) firstChildNamed(firstChildNamed(run, "rPr"), name);
+    }
+  }
+}
+
+/** The subtype of each picture's media type that is not its extension. */
+const SUBTYPES: Record<string, string> = { jpg: "jpeg", tif: "tiff", svg: "svg+xml", emf: "x-emf", wmf: "x-wmf" };
 
 /** The styles of every file. One that differs from another of its id gets an id of its own. */
 class StyleMerger {
@@ -256,7 +269,7 @@ class RelationshipMerger {
   /** The content type of each kind of picture. */
   get defaults(): string {
     return [...this.extensions]
-      .map((extension) => `<Default Extension="${extension}" ContentType="image/${extension.replace("jpg", "jpeg")}"/>`)
+      .map((extension) => `<Default Extension="${extension}" ContentType="image/${SUBTYPES[extension] ?? extension}"/>`)
       .join("");
   }
 
@@ -288,12 +301,16 @@ export async function mergeDocx(files: MergeFile[]): Promise<Uint8Array> {
     const part = (type: string): Promise<Document | null> => readXml(zip, targetOfType(rels, type));
     const own = { styles: await part("styles"), footnotes: await part("footnotes"), endnotes: await part("endnotes") };
 
-    const { title, from, paragraph, tabNames, notes, first } = partTitle(body, new StyleResolver(own.styles), name);
+    const resolver = new StyleResolver(own.styles);
+    const { title, paragraph, tabNames, notes, blanks, first } = partTitle(body, resolver, name);
     for (const tabName of tabNames) tabName.parentNode!.removeChild(tabName);
+    // At the start of the book the builder reads them as the front matter's page breaks.
+    for (const blank of index ? blanks : []) blank.parentNode!.removeChild(blank);
     for (const note of [...notes].reverse()) paragraph!.parentNode!.insertBefore(note, paragraph!.nextSibling);
     const roots = [body, own.footnotes?.documentElement, own.endnotes?.documentElement].filter((root) => !!root) as Element[];
     numbering.merge(await part("numbering"), own.styles?.documentElement ? [...roots, own.styles.documentElement] : roots);
-    const isStyled = from === "heading" && new StyleResolver(own.styles).headingLevel(paraStyleId(paragraph!)) === 1;
+    const isStyled = paragraph !== null && styleHeadingKind(resolver, paraStyleId(paragraph)) === 1;
+    if (paragraph && !isStyled) keepHidden(paragraph, resolver);
     styles.merge(own.styles, roots);
     if (!paragraph) {
       const heading = document.createElementNS(W, "w:p");

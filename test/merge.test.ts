@@ -177,6 +177,47 @@ describe("mergeDocx", () => {
     expect(second!.html.indexOf("image_002")).toBeLessThan(second!.html.indexOf("<h1"));
   });
 
+  it("keeps a picture above a title with it across an empty line", async () => {
+    const [first, second] = await chaptersOf(
+      await file("1.docx", ["甲篇", "甲文。"]),
+      await file("2.docx", { paragraphs: [{ runs: "", image: { png: PNG_B } }, { runs: "" }, { runs: "乙篇" }, { runs: "乙文。" }] }),
+    );
+    expect(first!.html).not.toContain("<img");
+    expect(second!.html).toMatch(/<img[^>]*>.*<h1>乙篇/s);
+  });
+
+  it("opens a chapter for a file that starts with a marker or a Title of outline level 1", async () => {
+    const chapters = await chaptersOf(
+      await file("1 甲.docx", ["甲篇", "甲文。"]),
+      await file("2 乙.docx", ["[box]", "題", "乙文。", "[/box]"]),
+      await file("3 丙.docx", { styles: [{ id: "Title", name: "Title", outlineLvl: 0 }], paragraphs: [{ runs: "丙篇", style: "Title" }, { runs: "丙文。" }] }),
+    );
+    expect(chapters.map((chapter) => chapter.title)).toEqual(["甲篇", "乙", "丙篇"]);
+    expect(chapters[1]!.html).toMatch(/<div class="box">.*題.*乙文。/s);
+  });
+
+  it("keeps hidden what the style of a title hides", async () => {
+    const [, second] = await chaptersOf(
+      await file("1.docx", ["甲篇", "甲文。"]),
+      await file("2.docx", {
+        styles: [{ id: "Secret", name: "Secret", vanish: true }],
+        paragraphs: [{ runs: [{ text: "藏" }, { text: "乙篇", vanish: false }], style: "Secret" }, { runs: "乙文。" }],
+      }),
+    );
+    expect(second!.title).toBe("乙篇");
+  });
+
+  it("names the media type of an SVG picture", async () => {
+    const one = await file("1.docx", { paragraphs: [{ runs: "甲篇" }, { runs: "", image: { png: PNG_A } }] });
+    const data = await rewritten(one.data, async (zip) => {
+      const path = "word/_rels/document.xml.rels";
+      zip.file(path, (await zip.file(path)!.async("string")).replace("image1.png", "image1.svg"));
+      zip.file("word/media/image1.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
+    });
+    const types = (await JSZip.loadAsync(await mergeDocx([{ name: "1.docx", data }]))).file("[Content_Types].xml")!;
+    expect(await types.async("string")).toContain('Extension="svg" ContentType="image/svg+xml"');
+  });
+
   it("keeps apart pictures whose relationship ids differ only by a sign", async () => {
     const one = await file("1.docx", { paragraphs: [{ runs: "甲篇" }, { runs: "", image: { png: PNG_A } }, { runs: "", image: { png: PNG_B } }] });
     const data = await rewritten(one.data, async (zip) => {
