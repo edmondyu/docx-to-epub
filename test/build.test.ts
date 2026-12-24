@@ -273,7 +273,7 @@ describe("build text passes", () => {
   it("takes the marks off titles without upsetting the checks", async () => {
     const spec = doc(["《甲》", "第二章《乙》", "《丙》"].flatMap((title) => [h1(title), { runs: "《丁》" }, { runs: "正文的一段。" }]));
     const result = await run(spec, { options: { stripTitleMarks: true } });
-    expect(result.outline.map(({ title }) => title)).toEqual(["甲", "第二章乙", "丙"]);
+    expect(result.outline.map(({ title }) => title)).toEqual(["甲", "第二章　乙", "丙"]);
     expect(result.markedTitles).toHaveLength(3);
     expect(result.conservation.ok).toBe(true);
     expect(codes(result.report)).not.toContain("titles-in-marks");

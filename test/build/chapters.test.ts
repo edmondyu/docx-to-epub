@@ -1277,6 +1277,12 @@ describe("buildChapters titles in 《》", () => {
     expect(asks(await chapters(book(...MARKED), { stripTitleMarks: false }))).toBeUndefined();
   });
 
+  it("reads a chapter number set with spaces, and sets the title off from it", async () => {
+    const { chapters: list } = await chapters(book("第 1 章《甲》", "第 2 章 〈乙〉", "第３章　《丙》"), { stripTitleMarks: true });
+    expect(list.map(({ title }) => title)).toEqual(["第 1 章　甲", "第 2 章 乙", "第３章　丙"]);
+    expect(list[0]!.html).toMatch(/^<h1>第 1 章　甲<\/h1>/);
+  });
+
   it("trims the spaces that stood within the marks", async () => {
     const { chapters: list } = await chapters(book("〈 You can die 〉", "《乙　》", "《丙》"), { stripTitleMarks: true });
     expect(list.map(({ title }) => title)).toEqual(["You can die", "乙", "丙"]);

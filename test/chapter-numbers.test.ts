@@ -194,6 +194,22 @@ describe("findUnnumberedHeadings", () => {
     expect(levels(volumes, 0, 2, 8, 10)).toEqual([[4, 1], [6, 1], [12, 1]]);
   });
 
+  it("goes by the chapters around it, whatever sections or volumes the book has", () => {
+    const levels = (...lines: [string, (1 | 2 | 3)?][]) => {
+      const texts = lines.flatMap(([text]) => [text, TEXT]);
+      const headings = lines.flatMap(([, level], i) => (level ? [{ index: i * 2, level }] : []));
+      return findUnnumberedHeadings(manuscript(texts), headings).map(({ index, level }) => [texts[index], level]);
+    };
+    expect(levels(["第一章", 1], ["前言"], ["第一節", 2], ["第二節", 2], ["後記"], ["第二章", 1], ["前言"], ["第一節", 2], ["後記"]))
+      .toEqual([["前言", 2], ["後記", 2], ["前言", 2], ["後記", 1]]);
+    expect(levels(["前言"], ["第一卷", 1], ["第一章", 2], ["後記"], ["番外"], ["第二章", 2], ["後記"], ["第二卷", 1], ["楔子"], ["第三章", 2], ["後記"]))
+      .toEqual([["前言", 1], ["後記", 3], ["番外", 2], ["後記", 2], ["楔子", 2], ["後記", 1]]);
+    expect(levels(["上卷", 1], ["楔子"], ["第一章", 2], ["後記"], ["下卷", 1], ["楔子"], ["第二章", 2]))
+      .toEqual([["楔子", 2], ["後記", 1], ["楔子", 2]]);
+    expect(levels(["上卷", 1], ["第一章", 2], ["第二章", 2], ["下卷", 1], ["楔子"])).toEqual([["楔子", 2]]);
+    expect(levels(["第一章", 1], ["第一回", 1], ["後記"], ["第二章", 1])).toEqual([["後記", 1]]);
+  });
+
   it("leaves entries of a list of contents, and 外傳 about another work", () => {
     expect(found(["後記\t123", TEXT, "後記", TEXT, "第一章", TEXT, "第二章", TEXT, "後記", TEXT], 4, 6, 8)).toEqual([]);
     expect(found(["第一章", TEXT, "第二章", TEXT, "外傳《渡口》：雨夜", TEXT, "外傳：雨夜", TEXT], 0, 2)).toEqual([6]);

@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- `findUnnumberedHeadings` goes by the chapters around a line, whatever sections or volumes the book also has.
+- `options.stripTitleMarks` also takes the marks off 「第 1 章《…》」, whose number is set with spaces, and sets a title off from its number.
+
 ## [0.3.0] - 2026-12-24
 
 ### Added
