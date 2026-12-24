@@ -98,6 +98,7 @@ export async function buildWith(input: BuildInput, processor: ImageProcessor): P
     navLevel: Math.max(options.navLevel ?? splitLevel, splitLevel) as 1 | 2 | 3 | 4,
     structure: input.structure,
     altCaptions: options.altCaptions,
+    sceneBreaks: options.sceneBreaks,
     pangu: options.pangu === false ? undefined : { ...PANGU, ...(options.pangu === true ? {} : options.pangu) },
   });
   const { chapters } = built;
@@ -124,5 +125,5 @@ export async function buildWith(input: BuildInput, processor: ImageProcessor): P
     await validateEpub(epub),
     conservationItems(conservation),
   );
-  return { epub, report, conservation, outline: outlineOf(chapters) };
+  return { epub, report, conservation, outline: outlineOf(chapters), blankLines: built.blankLines };
 }

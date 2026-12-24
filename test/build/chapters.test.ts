@@ -1191,3 +1191,58 @@ describe("buildChapters for the build pipeline", () => {
     expect(list[0]!.html).toContain("中文ABC");
   });
 });
+
+describe("buildChapters scene breaks", () => {
+  const STAR = '<p class="star">＊　＊　＊</p>';
+  const h1 = { runs: "第一章", style: "Heading1" };
+  const T = (text: string): ParaSpec => ({ runs: text });
+  const built = (paragraphs: ParaSpec[], opts: Opts = {}) => chapters({ paragraphs: [h1, ...paragraphs] }, opts);
+
+  it.each(["***", "＊＊＊", "* * *", "﹡ ﹡ ﹡", "＊　＊　＊", "*****", "---", "===", "～～～"])("sets %s as the one scene break", async (line) => {
+    expect(flat(await built([T("甲文。"), T(line), T("乙文。")]))).toBe(`<h1>第一章</h1><p>甲文。</p>${STAR}<p>乙文。</p>`);
+  });
+
+  it.each(["❖", "◆◆◆", "※　※　※"])("centres the ornament %s as it is", async (line) => {
+    expect(flat(await built([T("甲文。"), T(line)]))).toContain(`<p class="star">${line}</p>`);
+  });
+
+  it.each(["…………", "……", "⋯⋯", "「……」", "——", "*", "**", "3"])("leaves %s in the text", async (line) => {
+    expect(flat(await built([T("甲文。"), T(line)]))).toContain(`<p>${line}</p>`);
+  });
+
+  it("asks about a number or a dash on its own line, not about a silence", async () => {
+    const { review } = await built([T("一"), T("甲文。"), T("……"), T("１２"), T("乙文。"), T("——"), T("3年")]);
+    expect(review.filter((item) => item.code === "possible-scene-break")).toEqual([
+      expect.objectContaining({ level: "yellow", paragraph: 1, detail: "一\n１２\n——" }),
+    ]);
+  });
+
+  it("keeps a note on a scene break's line", async () => {
+    const result = await built([T("甲文。"), { runs: "***", footnotes: [{ afterRun: 0, text: "註文" }] }]);
+    expect(flat(result)).toContain("<p>***<sup>");
+  });
+
+  describe("for blank lines", () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => T(`第${i}段的文字。`));
+    const manuscript = [...many(6), T(""), T("過了一夜。"), ...many(6), T(""), T(""), T("又過了一夜。"), ...many(3), T("")];
+
+    it("lists them, and leaves them out until told", async () => {
+      const result = await built(manuscript);
+      expect(result.blankLines).toEqual([
+        { paragraph: 8, blanks: 1, at: "〈第一章〉「過了一夜。」" },
+        { paragraph: 17, blanks: 2, at: "〈第一章〉「又過了一夜。」" },
+      ]);
+      expect(result.review.map((item) => item.code)).toContain("blank-lines-dropped");
+      expect(flat(result)).not.toContain("star");
+    });
+
+    it("sets a break where chosen only, and asks no more", async () => {
+      const result = await built(manuscript, { sceneBreaks: [17, 3, 999] });
+      expect(flat(result).match(/class="star"/g)).toHaveLength(1);
+      expect(flat(result)).toContain('<p class="star" data-source="break">＊　＊　＊</p><p>又過了一夜。</p>');
+      expect(result.blankLines).toHaveLength(2);
+      expect(result.review.map((item) => item.code)).not.toContain("blank-lines-dropped");
+      expect(flat(await built(manuscript, { sceneBreaks: [] }))).not.toContain("star");
+    });
+  });
+});

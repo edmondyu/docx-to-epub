@@ -419,6 +419,7 @@ div.poem { padding: 0 0 1.2em 0; }
 
 /* E8. 置中分隔符號與下款（build_epub 按對齊輸出 .star／.date）。 */
 p.star { text-indent: 0; text-align: center; padding: 1em 0; }
+.vrtl p.star { padding: 0 1em; }
 p.date { text-indent: 0; padding: 1em 0 0 0; text-align: right; }
 
 

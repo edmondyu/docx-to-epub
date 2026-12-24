@@ -3,6 +3,7 @@ import type { Element, Node } from "@xmldom/xmldom";
 import { prepareParts } from "../docx/body.js";
 import { openDocx, resolvePath } from "../docx/package.js";
 import { StyleResolver } from "../docx/styles.js";
+import { isSceneBreak } from "../text/separators.js";
 import { MC, REMOVED_REVISIONS, W, childElements, isNs, isW, parseXml, symChar, wAttr } from "../docx/xml.js";
 
 // Both sides are read by walks of their own, never through the builder,
@@ -56,7 +57,8 @@ export function norm(s: string): string {
 }
 
 const block = (where: string, tag: string, raw: string): Block | null => {
-  const n = norm(raw);
+  // Scene breaks are all set as one.
+  const n = isSceneBreak(raw) ? "***" : norm(raw);
   return n ? { where, tag, text: raw.replace(/\s+/g, " ").trim(), n } : null;
 };
 
@@ -205,8 +207,8 @@ class PageWalker {
    */
   private skipped(element: Element, inNote: boolean): boolean {
     if (SKIP_TAGS.has(element.localName!) || isNoteref(element)) return true;
-    // A picture's alt text shown as its caption, which the docx side does not count as text.
-    if (element.getAttribute("data-source") === "alt") return true;
+    // A picture's alt text shown as its caption, or a scene break for blank lines, neither text on the docx side.
+    if (["alt", "break"].includes(element.getAttribute("data-source") ?? "")) return true;
     const href = element.getAttribute("href") ?? "";
     return inNote && element.localName === "a" && href.startsWith("#") && this.noterefIds.has(href.slice(1));
   }
