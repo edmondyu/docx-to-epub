@@ -115,7 +115,7 @@ await writeFile("book.epub", epub);
 ### Tables
 
 Tables are cut as pictures out of a PDF saved from the same manuscript, which looks just as its author set it.
-The package brings no PDF reader: open the PDF yourself, for example with [pdf.js](https://mozilla.github.io/pdf.js/), and hand its pages over.
+The package brings no PDF reader: open the PDF yourself, for example with [pdf.js](https://mozilla.github.io/pdf.js/), and hand its pages over. It is tested with `pdfjs-dist` 5.4.624, which is best pinned: 6.5 joins small figures to the text beside them, so that a table with H₂O in it is refused.
 
 ```ts
 import { build, captureTables, pdfPictures } from "@likecoin/docx-to-epub";
@@ -149,6 +149,10 @@ const result = await build({ docx, meta, tables });
 A table is cut only where the PDF has the same text, laid out as a table; its picture's alt text says all of it.
 One that goes over pages is joined again, or set as several pictures where it is too tall.
 `pictures` may be left out, but then every table with pictures in it is reported `table-pictures-fewer`, for its author to check that none is missing.
+In a table without lines, another picture right beside it may be counted in place of one that is missing.
+In a table that goes over pages, only a page number, a header or footer that other pages have too, and notes in smaller text may stand between its parts.
+So it is refused where a header has both a year and a page number apart, where only that page has the header, or where the notes are as large as the table's text.
+A row more than the manuscript has at either end of a table without lines may go unnoticed; the picture then leaves it out.
 A table not cut is reported `table-not-captured`, with why and what to do.
 Without a PDF, or in its place, `options.tablesAsRows` sets a table of two or three columns as lines of text:
 
@@ -277,11 +281,11 @@ const structure = [...labels.values()];
 | `possible-missed-heading` | yellow | A short bold and underlined body line may be a subheading |
 | `underlined-chapter-heading` | yellow | A level 1 or 2 heading is underlined |
 | `contents-page-kept` | yellow | The manuscript has a list of contents of its own, whose page numbers mean nothing in an EPUB; `detail` lists it |
-| `contents-page-dropped` | green | That list was left out, as chosen |
+| `contents-page-dropped` | green | That list was left out, as chosen; `detail` has every line of it |
 | `contents-title-left` | yellow | The line above a table of contents Word made, which is gone, stayed behind on its own; `options.dropContentsPages` leaves it out too |
 | `tab-name-kept` | yellow | The first line is the name of a Google Docs tab, exported as a heading; see `options.dropTabName` |
 | `tab-name-dropped` | green | That name was left out, as chosen |
-| `contents-page-strays` | yellow | Lines within that list have no page number and repeat no heading, or may be sentences with their notes' numbers, so they may be none of it, but go with it when it is left out |
+| `contents-page-strays` | yellow | Lines within that list repeat no heading and have no page number, or only a number at the end that may be something else, so they may be none of it, but go with it when it is left out; numbers are not named where most of the list is typed so |
 | `contents-page-unclear` | yellow | A sentence stands so early in what looks like a list of contents that its extent is unsure, so all of it is kept |
 | `contents-page-partial` | yellow | Lines right after that list still look like entries, so it may not have been found, or left out, whole |
 | `front-pages-kept` | green | Page breaks before the first chapter each start a page, whatever `options.pageBreaks` is; `detail` lists what follows each |
