@@ -67,8 +67,8 @@ export interface WordTable {
   /** The `ParaInfo.index` of all its paragraphs. */
   paragraphs: number[];
   cells: WordCell[];
-  /** Whether it holds pictures, and whether its first or last row has nothing else. */
-  pictures: { isAny: boolean; isFirstRow: boolean; isLastRow: boolean };
+  /** Whether it holds pictures or shapes, how many picture files it shows, and whether its first or last row has nothing else. */
+  pictures: { isAny: boolean; count: number; isFirstRow: boolean; isLastRow: boolean };
   /** How many rows at the top Word repeats on each page, at least one. */
   headerRows: number;
 }
@@ -146,12 +146,15 @@ function countHeaderRows(table: Element): number {
 }
 
 const PICTURES = new Set(["drawing", "pict", "object"]);
-const hasPicture = (element: Element): boolean => [...contentElements(element)].some((one) => one.namespaceURI === W && PICTURES.has(one.localName!));
+const picturesOf = (element: Element): Element[] => [...contentElements(element)].filter((one) => one.namespaceURI === W && PICTURES.has(one.localName!));
+const hasPicture = (element: Element): boolean => picturesOf(element).length > 0;
+/** Whether it shows a file, unlike a line or a shape. */
+const hasFile = (picture: Element): boolean => [...contentElements(picture)].some(({ localName }) => localName === "blip" || localName === "imagedata");
 
 function picturesIn(table: Element, cells: WordCell[]): WordTable["pictures"] {
   const rows = wChildren(table, "tr");
   const isOnlyPictures = (at: number): boolean => hasPicture(rows[at]!) && !cells.some(({ row, raw }) => row === at && clean(raw));
-  return { isAny: hasPicture(table), isFirstRow: isOnlyPictures(0), isLastRow: isOnlyPictures(rows.length - 1) };
+  return { isAny: hasPicture(table), count: picturesOf(table).filter(hasFile).length, isFirstRow: isOnlyPictures(0), isLastRow: isOnlyPictures(rows.length - 1) };
 }
 
 const holds = (table: Element, p: Element): boolean => {

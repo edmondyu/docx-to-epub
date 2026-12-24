@@ -16,6 +16,8 @@ export interface TablePart {
   /** Where the header row the PDF repeats ends and the rows after it begin; null when it repeats none. */
   afterHeader: [number, number] | null;
   isHeaderOnly: boolean;
+  /** What stands in the cut besides text and lines, counted only for a table with pictures. */
+  pictures: { found: number; fills: number };
   /** Other text within the cut, ink cut through, or a picture that may be the table's left out; empty when the cut is clean. */
   faults: ("other-text" | "cut-ink" | "picture-out")[];
 }
@@ -72,6 +74,77 @@ function patchesOf(isInk: (x: number, y: number) => boolean, width: number, top:
     }
   }
   return patches;
+}
+
+/** Lines this long, in points, are the table's rather than a drawing's. */
+const LINE_MIN = 12;
+/** Ink this close, in points, is of one picture. */
+const PICTURE_GAP = 3;
+const SPECK_MAX = 1.5;
+
+/** The pictures in a cut, by its ink: neither text nor lines, nor, counted apart, one colour that fills a cell. */
+function countPictures({ data, width: W, scale }: Raster & { scale: number }, isInk: (x: number, y: number) => boolean, crop: Box, chars: Box[]): TablePart["pictures"] {
+  const [x0, y0, x1, y1] = [Math.ceil(crop[0]), Math.ceil(crop[1]), Math.floor(crop[2]), Math.floor(crop[3])];
+  const [w, h] = [x1 - x0, y1 - y0];
+  if (w <= 0 || h <= 0) return { found: 0, fills: 0 };
+  const isIn = (x: number, y: number): boolean => x >= x0 && x < x1 && y >= y0 && y < y1;
+  const ink = new Uint8Array(w * h);
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) if (isInk(x0 + x, y0 + y)) ink[y * w + x] = 1;
+  /** How long the unbroken ink through each pixel is, across or down. */
+  const runs = (length: number, count: number, at: (i: number, n: number) => number): Uint16Array => {
+    const own = new Uint16Array(w * h);
+    for (let n = 0; n < count; n += 1) {
+      for (let i = 0; i < length; ) {
+        let end = i;
+        while (end < length && ink[at(end, n)]) end += 1;
+        for (let j = i; j < end; j += 1) own[at(j, n)] = end - i;
+        i = end + 1;
+      }
+    }
+    return own;
+  };
+  const across = runs(w, h, (i, n) => n * w + i);
+  const down = runs(h, w, (i, n) => i * w + n);
+  const rest = new Uint8Array(w * h);
+  for (let i = 0; i < rest.length; i += 1) {
+    const isLine = (across[i]! >= LINE_MIN * scale && down[i]! <= LINE_MAX * scale) || (down[i]! >= LINE_MIN * scale && across[i]! <= LINE_MAX * scale);
+    if (ink[i] && !isLine) rest[i] = 1;
+  }
+  for (const [left, top, right, bottom] of chars) {
+    for (let y = Math.max(y0, Math.floor(top)); y < Math.min(y1, Math.ceil(bottom)); y += 1) {
+      for (let x = Math.max(x0, Math.floor(left)); x < Math.min(x1, Math.ceil(right)); x += 1) rest[(y - y0) * w + x - x0] = 0;
+    }
+  }
+  const isRest = (x: number, y: number): boolean => isIn(x, y) && rest[(y - y0) * w + x - x0] === 1;
+  let boxes = patchesOf(isRest, W, y0, y1).map(({ box }) => box).filter((box) => Math.min(box[2] - box[0], box[3] - box[1]) > SPECK_MAX * scale);
+  const gap = PICTURE_GAP * scale;
+  for (let count = -1; count !== boxes.length; ) {
+    count = boxes.length;
+    boxes = boxes.reduce<Box[]>((all, box) => {
+      const near = all.findIndex((one) => one[0] - gap < box[2] && one[2] + gap > box[0] && one[1] - gap < box[3] && one[3] + gap > box[1]);
+      if (near < 0) return [...all, box];
+      const one = all[near]!;
+      all[near] = [Math.min(one[0], box[0]), Math.min(one[1], box[1]), Math.max(one[2], box[2]), Math.max(one[3], box[3])];
+      return all;
+    }, []);
+  }
+  const isFill = (box: Box): boolean => {
+    const shades = new Map<number, number>();
+    let count = 0;
+    for (let y = box[1]; y < box[3]; y += 1) {
+      for (let x = box[0]; x < box[2]; x += 1) {
+        if (!isRest(x, y)) continue;
+        const at = (y * W + x) * 4;
+        const shade = ((data[at]! >> 3) << 10) | ((data[at + 1]! >> 3) << 5) | (data[at + 2]! >> 3);
+        shades.set(shade, (shades.get(shade) ?? 0) + 1);
+        count += 1;
+      }
+    }
+    return Math.max(...shades.values()) > count * 0.9 && count > (box[2] - box[0]) * (box[3] - box[1]) * 0.4;
+  };
+  const large = boxes.filter((box) => Math.min(box[2] - box[0], box[3] - box[1]) > PICTURE_MIN * scale);
+  const fills = large.filter(isFill).length;
+  return { found: large.length - fills, fills };
 }
 
 /**
@@ -168,11 +241,16 @@ export async function cropTable(
     const isCutDown = (x: number): boolean => x > 0 && x < W && range(cy0, cy1).some((y) => isInk(x - 1, y) && isInk(x, y));
     if (isCutAcross(cy0) || isCutAcross(cy1) || isCutDown(cx0) || isCutDown(cx1)) faults.push("cut-ink");
 
+    // Marks may stand a little out of a character's box.
+    const charBoxes = range(start, end).map((i) => pdf.chars[i]!).map(({ x0, y0, x1, y1, size }) => [x0 - size * 0.15, y0 - size * 0.25, x1 + size * 0.15, y1 + size * 0.25].map((value) => value * scale) as Box);
+    const found = pictures.count ? countPictures({ data, width: W, height: H, scale }, isInk, crop.map((value) => value * scale) as Box, charBoxes) : { found: 0, fills: 0 };
+
     const header = hit.extras.find(({ kind, from }) => kind === "header" && pageOf(from) === page);
     const cellsHere = cellChars.filter((i) => pageOf(i) === page);
     parts.push({
       page,
       pageArea: width * height,
+      pictures: found,
       crop,
       tight: table.map((value) => value / scale) as Box,
       size: Math.min(...(here.some((i) => readable.has(i)) ? here.filter((i) => readable.has(i)) : here).map((i) => pdf.chars[i]!.size)),

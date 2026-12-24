@@ -129,6 +129,28 @@ describe("captureTables", () => {
     expect((await tableOf(below, page())).problem).toBe("not-clean");
   });
 
+  it("counts a table's pictures in the PDF, and stops where it has none", async () => {
+    const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
+    const picture = `<w:p><w:r><w:drawing><a:blip xmlns:a="${A}"/></w:drawing></w:r></w:p>`;
+    const cell = (inner: string): string => `<w:tc>${inner}</w:tc>`;
+    const text = (own: string): string => `<w:p><w:r><w:t>${own}</w:t></w:r></w:p>`;
+    const doc: DocSpec = { paragraphs: [{ raw: `<w:tbl><w:tr>${cell(text("甲地"))}${cell(picture)}</w:tr><w:tr>${cell(text("乙地"))}${cell(picture)}</w:tr></w:tbl>` }] };
+    /** Two greys, unlike the fill of a cell. */
+    const drawn = (y: number): PageSpec["boxes"] => [{ box: [200, y, 230, y + 40], grey: 90 }, { box: [230, y, 260, y + 40], grey: 170 }];
+    for (const isRuled of [true, false]) {
+      const page = (...boxes: NonNullable<PageSpec["boxes"]>): PageSpec => {
+        const own = tableOn([["甲地", ""], ["乙地", ""]], { at: [40, 100], widths: [130, 130], rowHeight: 60, isRuled });
+        return { ...own, boxes: [...(own.boxes ?? []), ...boxes] };
+      };
+      const tableOf = async (own: PageSpec) => (await capture(doc, [own])).tables[0]!;
+      expect(await tableOf(page(...drawn(110)!, ...drawn(170)!))).toMatchObject({ problem: null, picturesInWord: 2, picturesFound: 2 });
+      expect(await tableOf(page(...drawn(110)!))).toMatchObject({ problem: null, picturesInWord: 2, picturesFound: 1 });
+      expect(await tableOf(page())).toMatchObject({ problem: "no-picture", pictures: [], picturesFound: 0 });
+      // One colour may be a cell's fill as well as a picture.
+      expect(await tableOf(page({ box: [180, 105, 290, 155], grey: 200 }))).toMatchObject({ problem: null, picturesFound: 0 });
+    }
+  });
+
   it("draws no page larger than a browser can, however narrow the table", async () => {
     const pdf = makePdf([tableOn([["甲", "三"], ["乙", "四"]], { at: [40, 100], widths: [30, 30] })]);
     const { tables } = await captureTables(await makeDocx(docOf([["甲", "三"], ["乙", "四"]])), pdf);

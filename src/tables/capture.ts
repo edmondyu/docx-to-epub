@@ -25,6 +25,8 @@ export type TableProblem =
   | "differs"
   /** The table cannot be cut from what is around it. */
   | "not-clean"
+  /** The PDF has none of its pictures. */
+  | "no-picture"
   /** The text would come out too small to read on a phone. */
   | "too-small";
 
@@ -47,6 +49,9 @@ export interface CapturedTable {
   isSmall: boolean;
   /** Whether a merged cell goes on to the next page, where the PDF draws a line through it. */
   isCellSplit: boolean;
+  /** How many pictures it has in the manuscript, and about how many the PDF shows there, null where it was not found. */
+  picturesInWord: number;
+  picturesFound: number | null;
 }
 
 export interface TableCapture {
@@ -152,6 +157,8 @@ export async function captureTables(docx: Uint8Array | ArrayBuffer, source: PdfS
       phoneSize: null,
       isSmall: false,
       isCellSplit: false,
+      picturesInWord: table.pictures.count,
+      picturesFound: null,
     };
     tables.push(found);
     if ("problem" in location) {
@@ -170,7 +177,11 @@ export async function captureTables(docx: Uint8Array | ArrayBuffer, source: PdfS
     found.phoneSize = Math.min(...groups.map(phoneSize));
     found.isSmall = found.phoneSize < SMALL;
     found.isCellSplit = isCellSplit(pdf, hit);
-    if (parts.some(({ faults }) => faults.length)) found.problem = "not-clean";
+    found.picturesFound = parts.reduce((sum, { pictures }) => sum + pictures.found, 0);
+    // A cell in one colour may be a picture.
+    const hasNone = found.picturesInWord > 0 && !found.picturesFound && parts.every(({ pictures }) => !pictures.fills);
+    if (hasNone) found.problem = "no-picture";
+    else if (parts.some(({ faults }) => faults.length)) found.problem = "not-clean";
     else if (found.phoneSize < TOO_SMALL) found.problem = "too-small";
     else {
       // The pages of a header left out for its repeat go with the picture after it.

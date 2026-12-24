@@ -243,6 +243,7 @@ const structure = [...labels.values()];
 | `table-not-captured` | red | A table that could not be cut out of the PDF; the message says why and what to do, `detail` the pages and the words that differ |
 | `tables-pictured` | green | The tables set as pictures, cut out of the PDF |
 | `table-text-small` | yellow | Tables whose text comes out small on a phone |
+| `table-pictures-fewer` | yellow | Tables with more pictures in the manuscript than were found in the PDF |
 | `table-cell-split` | yellow | Tables with a merged cell that goes over a page, where the picture has a line too many |
 | `table-notes` | yellow | Tables with footnotes, whose numbers are listed after the picture |
 | `tables-as-rows` | yellow | The tables set as lines of text, as chosen |
