@@ -5,7 +5,7 @@ const MARKED_MIN = 3;
 
 /** A chapter title without the 《》 or 〈〉 around the whole of it, a number before them aside; others as they are. */
 export const withoutTitleMarks = (title: string): string =>
-  title.trim().replace(MARKED, (_, number: string, double?: string, single?: string) => number + (double ?? single));
+  title.trim().replace(MARKED, (_, number: string, double?: string, single?: string) => number + (double ?? single)!.trim());
 
 /** The chapter titles that stand in 《》 or 〈〉, none unless most of the book's do. */
 export function markedTitles(titles: string[]): string[] {

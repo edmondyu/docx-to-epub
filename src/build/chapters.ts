@@ -477,7 +477,7 @@ class ChapterBuilder {
       this.release(this.pending.splice(0));
       // Rendered only now, so its note references land in the chapter it opens.
       this.cur.parts.push(
-        headingHtml(`h${kind}`, title === text ? this.headingInner(p, text) : this.headingInner(p, text).replace(/[《〈]/, "").replace(/[》〉](?!.*[》〉])/s, ""), align),
+        headingHtml(`h${kind}`, title === text ? this.headingInner(p, text) : this.headingInner(p, text).replace(/[《〈]\s*/, "").replace(/\s*[》〉](?!.*[》〉])/s, ""), align),
         ...this.headingPictures(headingImages, index),
       );
       return;
