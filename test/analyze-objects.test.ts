@@ -144,19 +144,18 @@ describe("analyze: endnotes, equations and symbols", () => {
     expect(found).toEqual([expect.objectContaining({ level: "red", paragraph: 1 })]);
   });
 
-  it("reports a symbol-font character yellow, naming font and code", async () => {
+  it("reports a symbol-font character that is not output yellow, naming font and code", async () => {
     const raw = '<w:r><w:sym w:font="Wingdings" w:char="F04A"/></w:r>';
-    const found = await items({ paragraphs: [{ runs: "甲", raw }] }, "symbol-font-char");
+    const found = await items({ paragraphs: [{ runs: "甲", raw }] }, "symbol-dropped");
     expect(found).toEqual([expect.objectContaining({ level: "yellow", paragraph: 0, detail: "Wingdings F04A" })]);
     expect(found[0]!.message).toContain("不會輸出");
   });
 
   it("tells a symbol that is output from one that is not", async () => {
     const sym = (char: string) => `<w:r><w:sym w:font="Segoe UI Symbol" w:char="${char}"/></w:r>`;
-    const found = await items({ paragraphs: [{ runs: "甲", raw: sym("2605") + sym("F04A") }] }, "symbol-font-char");
-    expect(found.map(({ detail, message }) => [detail, message.includes("不會輸出")])).toEqual([
-      ["Segoe UI Symbol F04A", true],
-      ["Segoe UI Symbol 2605", false],
-    ]);
+    const spec = { paragraphs: [{ runs: "甲", raw: sym("2605") + sym("F04A") }] };
+    // Codes of their own, as a report keeps one item of a code for each paragraph.
+    expect((await items(spec, "symbol-dropped")).map(({ detail }) => detail)).toEqual(["Segoe UI Symbol F04A"]);
+    expect((await items(spec, "symbol-font-char")).map(({ detail }) => detail)).toEqual(["Segoe UI Symbol 2605"]);
   });
 });
