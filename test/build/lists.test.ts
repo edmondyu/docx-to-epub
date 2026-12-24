@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Element } from "@xmldom/xmldom";
-import { ListBuilder, paraListInfo } from "../../src/build/lists.js";
+import { ListBuilder, itemLabels, paraListInfo } from "../../src/build/lists.js";
 import { listFormats } from "../../src/docx/numbering.js";
 import { runsHtml } from "../../src/build/runs.js";
+import { StyleResolver } from "../../src/docx/styles.js";
 import { parseXml } from "../../src/docx/xml.js";
 import { load } from "../helpers/run-context.js";
 import type { ParaSpec, StyleSpec } from "../helpers/make-docx.js";
@@ -42,6 +43,36 @@ function listChildren(body: string): string[] {
     ),
   );
 }
+
+/** Levels as `<w:lvl>` markup, and lists as [numId, startOverride by level]. */
+function labelsOf(levels: string[], nums: [number, Record<number, number>?][], items: [level: number, numId: number][]): (string | null)[] {
+  const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+  const numbering = parseXml(
+    `<w:numbering xmlns:w="${W}"><w:abstractNum w:abstractNumId="0">${levels.join("")}</w:abstractNum>` +
+      nums.map(([id, starts = {}]) => `<w:num w:numId="${id}"><w:abstractNumId w:val="0"/>${Object.entries(starts).map(([level, n]) => `<w:lvlOverride w:ilvl="${level}"><w:startOverride w:val="${n}"/></w:lvlOverride>`).join("")}</w:num>`).join("") +
+      "</w:numbering>",
+  ).ownerDocument!;
+  const body = parseXml(`<w:body xmlns:w="${W}">${items.map(([level, id]) => `<w:p><w:pPr><w:numPr><w:ilvl w:val="${level}"/><w:numId w:val="${id}"/></w:numPr></w:pPr></w:p>`).join("")}</w:body>`);
+  const elements = Array.from(body.getElementsByTagNameNS(W, "p"));
+  const labels = itemLabels(elements, listFormats(numbering), new StyleResolver(null));
+  return elements.map((p) => labels.get(p)!);
+}
+
+const lvl = (level: number, fmt: string, text: string): string => `<w:lvl w:ilvl="${level}"><w:start w:val="1"/><w:numFmt w:val="${fmt}"/><w:lvlText w:val="${text}"/></w:lvl>`;
+
+describe("itemLabels", () => {
+  it("starts a level over after a bulleted item above it", () => {
+    const levels = [lvl(0, "bullet", "•"), lvl(1, "decimal", "%2.")];
+    expect(labelsOf(levels, [[1]], [[0, 1], [1, 1], [1, 1], [0, 1], [1, 1]])).toEqual(["•", "1.", "2.", "•", "1."]);
+  });
+
+  it("names the parent's number where only the level below restarts", () => {
+    const levels = [lvl(0, "decimal", "%1."), lvl(1, "decimal", "%1.%2.")];
+    expect(labelsOf(levels, [[1, { 1: 1 }]], [[0, 1], [1, 1], [0, 1], [1, 1]])).toEqual(["1.", "1.1.", "2.", "2.1."]);
+    // The parent of the second list's item is one of the first list's.
+    expect(labelsOf(levels, [[1], [2, { 1: 1 }]], [[0, 1], [0, 1], [1, 2]])).toEqual(["1.", "2.", "2.1."]);
+  });
+});
 
 describe("ListBuilder", () => {
   it("nests two levels and reads decimal as ordered", async () => {

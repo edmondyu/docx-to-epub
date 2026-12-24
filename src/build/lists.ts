@@ -43,6 +43,11 @@ export class ListBuilder {
     return this.open.length === 0;
   }
 
+  /** The number Word is at in a level of a list, the start where it has given none. */
+  numberAt(numId: string, level: number, def: ListLevel): number {
+    return this.counters.get(`${def.isOwn ? `num ${numId}` : `abstract ${def.abstractId}`}:${level}`)?.n ?? def.start;
+  }
+
   /** The number Word shows for the item, which counts on across other paragraphs and lists. */
   count({ def, level, numId }: ListItemInfo): { n: number; isFirst: boolean } {
     const own = `num ${numId}`;
@@ -102,23 +107,20 @@ export class ListBuilder {
 /** The number or bullet Word shows before each numbered paragraph, null where its format is not one we know. */
 export function itemLabels(elements: Element[], formats: Map<string, ListLevel>, styles: StyleResolver): Map<Element, string | null> {
   const lists = new ListBuilder();
-  /** The last number at each level of each list. */
-  const last = new Map<string, Map<number, number>>();
   const labels = new Map<Element, string | null>();
   for (const p of elements) {
     const item = paraListInfo(p, formats, styles);
     if (!item) continue;
+    // One with a bullet or no marker counts too, as it starts the levels below over.
+    lists.count(item);
     if (item.kind !== "ol") {
       labels.set(p, item.kind === "ul" ? "•" : "");
       continue;
     }
-    const own = item.def && !item.def.isOwn ? `abstract ${item.def.abstractId}` : item.numId;
-    const numbers = last.get(own) ?? new Map<number, number>();
-    last.set(own, numbers.set(item.level, lists.count(item).n));
     let isKnown = true;
     const text = formats.get(levelKey(item.numId, String(item.level)))!.text.replace(/%(\d)/g, (_, digit: string) => {
       const above = formats.get(levelKey(item.numId, String(Number(digit) - 1)));
-      const shown = above ? numberText(numbers.get(Number(digit) - 1) ?? above.start, above.format) : null;
+      const shown = above ? numberText(lists.numberAt(item.numId, Number(digit) - 1, above), above.format) : null;
       if (shown === null) isKnown = false;
       return shown ?? "";
     });
