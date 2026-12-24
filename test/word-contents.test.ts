@@ -97,3 +97,11 @@ it("leaves out marks of direction, but in text that needs them", async () => {
   expect(text).toContain("\u200e45 \u{1e900}");
   expect(conservation).toMatchObject({ ok: true });
 });
+
+it("keeps a line 目錄 above a table of contents that only an unread branch has", async () => {
+  const unread = `<w:r><mc:AlternateContent><mc:Choice Requires="wps"/><mc:Fallback><w:p><w:fldSimple w:instr="TOC \\o"><w:r><w:t>舊目錄</w:t></w:r></w:fldSimple></w:p></mc:Fallback></mc:AlternateContent></w:r>`;
+  const { epub } = await build({ docx: await makeDocx({ paragraphs: [{ runs: "目錄" }, raw(unread), ...BOOK] }), meta: { title: "書", author: "某" } });
+  const zip = await JSZip.loadAsync(epub);
+  const pages = await Promise.all(Object.keys(zip.files).filter((name) => /Text\/chapter.*xhtml$/.test(name)).map((name) => zip.file(name)!.async("string")));
+  expect(pages.join("")).toMatch(/<p[^>]*>目錄<\/p>/);
+});

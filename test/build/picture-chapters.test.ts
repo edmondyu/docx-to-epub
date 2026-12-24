@@ -8,6 +8,10 @@ const h1 = (runs: string, more: Partial<ParaSpec> = {}): ParaSpec => ({ runs, st
 const picture = (raw = ""): ParaSpec => ({ runs: "", image: { png: PNG }, raw });
 const section = (type?: string) => ({ raw: `<w:p><w:pPr><w:sectPr>${type ? `<w:type w:val="${type}"/>` : ""}</w:sectPr></w:pPr></w:p>` });
 
+/** The first picture of the document again. */
+const DRAWING = '<w:r><w:drawing><wp:inline><a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed="rIdImage1"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
+const CHANGED = `<w:p><w:pPr><w:sectPr><w:sectPrChange w:id="9" w:author="x"><w:sectPr><w:type w:val="continuous"/></w:sectPr></w:sectPrChange></w:sectPr></w:pPr>${DRAWING}</w:p>`;
+
 /** Which chapters have a picture, and whether one was moved to the chapter after it. */
 async function places(...between: DocSpec["paragraphs"]) {
   const { chapters, review } = await buildBook({
@@ -28,6 +32,8 @@ describe("a picture at the end of a chapter", () => {
     ["a title set to start a page", [picture(), h1("燈塔", { breakBeforeProp: true })]],
     ["a title whose style starts a page", [picture(), { runs: "燈塔", style: "Paged" }]],
     ["a section that ends after it", [picture(), section(), h1("燈塔")]],
+    ["a break after its marker", [{ runs: "[newpage]", image: { png: PNG }, raw: BREAK }, h1("燈塔")]],
+    ["a section that was continuous before a tracked change", [picture(), { runs: "正文" }, { raw: CHANGED }, h1("燈塔")]],
     ["two pictures and a break", [picture(), picture(BREAK), h1("燈塔")]],
   ])("stays there, by %s", async (_, between) => expect(await places(...between)).toEqual(["渡口", false]));
 
@@ -35,6 +41,16 @@ describe("a picture at the end of a chapter", () => {
     expect(await places(picture(), h1("燈塔"))).toEqual(["燈塔", true]);
     expect(await places(picture('<w:r><w:lastRenderedPageBreak/></w:r>'), h1("燈塔"))).toEqual(["燈塔", true]);
     expect(await places(picture(BREAK), picture(), h1("燈塔"))).toEqual(["渡口,燈塔", true]);
+  });
+
+  it("goes on alone when a break stands between two in a paragraph", async () => {
+    expect(await places({ runs: "", image: { png: PNG, first: true }, raw: `${BREAK}${DRAWING}` }, h1("燈塔"))).toEqual(["渡口,燈塔", true]);
+  });
+
+  it("stays in a chapter split at Heading 2", async () => {
+    const h2 = (runs: string): ParaSpec => ({ runs, style: "Heading2" });
+    const { chapters } = await buildBook([h2("渡口"), { runs: "正文" }, picture(BREAK), h2("燈塔"), { runs: "正文" }], { splitLevel: 2 });
+    expect(chapters.map(({ title, html }) => [title, html.includes("<img")])).toEqual([["渡口", true], ["燈塔", false]]);
   });
 
   it("goes with the first chapter when it opens the book, break or not", async () => {

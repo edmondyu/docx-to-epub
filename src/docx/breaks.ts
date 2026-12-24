@@ -3,7 +3,8 @@ import { W, contentElements, isPageBreak, leafText, wAttr, wChild } from "./xml.
 
 /** The paragraphs that end a section after which Word starts a new page: the next section's w:type says so, by default. */
 export function sectionEnds(body: Element): Set<Element> {
-  const sections = Array.from(body.getElementsByTagNameNS(W, "sectPr"));
+  // A w:sectPrChange holds what the section was before a tracked change.
+  const sections = Array.from(body.getElementsByTagNameNS(W, "sectPr")).filter((section) => section.parentNode?.localName !== "sectPrChange");
   return new Set(
     sections.slice(0, -1).flatMap((section, i) => {
       const type = wAttr(wChild(sections[i + 1]!, "type"), "val");
@@ -21,4 +22,15 @@ export function hasBreak(p: Element, place: BreakPlace, isShown: (element: Eleme
     isPageBreak(element) ? ["break"] : isShown(element) || leafText(element)?.trim() ? ["shown"] : [],
   );
   return (place === "before" ? marks[0] : marks.at(-1)) === "break";
+}
+
+/** How many of a paragraph's pictures stand before its last page break, 0 when it has none between them. */
+export function picturesBeforeBreak(p: Element, isPicture: (element: Element) => boolean): number {
+  let pictures = 0;
+  let before = 0;
+  for (const element of contentElements(p)) {
+    if (isPicture(element)) pictures += 1;
+    else if (isPageBreak(element)) before = pictures;
+  }
+  return before < pictures ? before : 0;
 }

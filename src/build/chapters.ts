@@ -1,6 +1,6 @@
 import type { Element } from "@xmldom/xmldom";
 import { bodyParagraphs, prepareParts, startsFile } from "../docx/body.js";
-import { hasBreak, sectionEnds, type BreakPlace } from "../docx/breaks.js";
+import { hasBreak, picturesBeforeBreak, sectionEnds, type BreakPlace } from "../docx/breaks.js";
 import { frameOf, type Frame } from "../docx/frames.js";
 import { listFormats, type ListLevel } from "../docx/numbering.js";
 import { StyleResolver, styleHeadingKind, type HeadingKind } from "../docx/styles.js";
@@ -478,19 +478,26 @@ class ChapterBuilder {
     }
 
     if (images.length) {
+      const closesPage = this.endsSection.has(p) || this.hasBreak(p, "after");
+      // Inside a frame nothing waits for the next chapter.
+      const flushes = this.frame !== null || (closesPage && !this.isBeforeChapters);
       // A line or block marker sharing the picture's paragraph acts as if on its own line before it.
       if (marker && marker.kind !== "prefix") {
         this.flushPending();
         if (this.directive(marker)) {
           this.addImages(p, images, index, "", null, "");
-          if (this.frame !== null) this.flushPending();
+          if (flushes) this.flushPending();
           return;
         }
       }
-      this.addImages(p, images, index, text, marker, rest);
-      const closesPage = this.endsSection.has(p) || this.hasBreak(p, "after");
-      // Inside a frame nothing waits for the next chapter.
-      if (this.frame !== null || (closesPage && !this.isBeforeChapters)) this.flushPending();
+      // Only the pictures after a page break may go on to the next chapter.
+      const staying = text || hasNoteReference(p) || this.isBeforeChapters ? 0 : picturesBeforeBreak(p, (element) => pictureRelId(element) !== null);
+      if (staying) {
+        this.addImages(p, images.slice(0, staying), index, text, marker, rest);
+        this.flushPending();
+      }
+      this.addImages(p, images.slice(staying), index, text, marker, rest);
+      if (flushes) this.flushPending();
       return;
     }
     if (this.directive(marker)) {
@@ -508,7 +515,7 @@ class ChapterBuilder {
       this.pending = this.pending.filter((item) => !item.stays);
       if (!this.isBeforeChapters && this.pending.some(({ html }) => isPicture(html))) this.movedPictures.push({ paragraph: index, text: titleText(text) });
       this.release(staying);
-      if (kind === 1) this.frontMatter = false;
+      this.frontMatter = false;
       this.isBeforeChapters = false;
       this.closeBlock();
       if (this.cur) this.cur.parts.push(...this.pendingKeep.splice(0));

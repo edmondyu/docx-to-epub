@@ -65,8 +65,8 @@ export function findUnnumberedHeadings(paragraphs: ParaInfo[], headings: Heading
     const nearest = ordered.filter((heading) => heading.index < index).at(-1);
     if (!next) {
       // A section numbered 第一節 is no more than the end of the chapter around it.
-      const holder = nearest?.number?.unit === "節"
-        ? ordered.filter((heading) => heading.index < nearest.index && heading.level < nearest.level).at(-1) ?? nearest
+      const holder = /^[節节]$/.test(nearest?.number?.unit ?? "")
+        ? ordered.filter((heading) => heading.index < nearest!.index && heading.level < nearest!.level).at(-1) ?? nearest
         : nearest;
       return holder ? below(holder.level) : level;
     }
