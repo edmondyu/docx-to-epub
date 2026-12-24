@@ -463,12 +463,12 @@ class ChapterBuilder {
     const classes = guideClasses(utility ? (marker.classes ?? []) : [], this.ctx);
     const isKept = this.keepNext;
     this.keepNext = false;
-    // The paragraph's text less any marker is the alt, as in the Python, else Word's own alt text.
-    const pictures = this.imageParts(images, index, classes, rest);
     const isCaption =
       (!marker && hasCaptionStyle(p, this.ctx.styles)) || (marker?.kind === "prefix" && marker.prefix === "cap");
     // A picture among text belongs to that text, while one alone or with its caption may open the next chapter.
     const stays = rest !== "" && !isCaption;
+    // Unlike the Python, body text never stands in for the alt text, which only the author can give; a caption may.
+    const pictures = this.imageParts(images, index, classes, isCaption ? rest : "");
     if (isKept) this.pendingKeep.push(...pictures);
     else this.pending.push(...pictures.map((html) => ({ html, notes: [], stays })));
     // Unlike the Python, which keeps it only as the alt, the text also stays visible after the picture.
@@ -482,8 +482,8 @@ class ChapterBuilder {
     else this.addPending(html, mark, stays);
   }
 
-  /** The pictures' markup, each missing file reported red; `alt` falls back to Word's own alt text. */
-  private imageParts(images: ParagraphImage[], index: number, classes: string[], alt: string): string[] {
+  /** The pictures' markup, each missing file reported red; `caption` is the alt of one without its own. */
+  private imageParts(images: ParagraphImage[], index: number, classes: string[], caption: string): string[] {
     const parts: string[] = [];
     for (const { relId, path, data, description } of images) {
       if (!data || path === undefined) {
@@ -496,7 +496,7 @@ class ChapterBuilder {
         });
         continue;
       }
-      const text = alt || description;
+      const text = description || caption;
       parts.push(imageHtml(this.images.add(data, path, text, { paragraph: index, relId }), classes, text));
       if (this.shownAlts.has(description)) parts.push(altCaptionHtml(this.spaced(description)));
     }

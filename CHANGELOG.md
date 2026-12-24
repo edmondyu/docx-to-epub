@@ -28,6 +28,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Numbered lists keep Word's numbers through `start`, so `list-numbering-continued` is gone.
 - No space at a 破折號 or after a …… by default; `options.pangu` turns it back on.
 - A picture among text stays in its chapter with that text, instead of moving to the next.
+- A picture's alt text is only what Word stores on it, no longer the text sharing its paragraph.
 - Borders of `nil` or `none` no longer make a grey box.
 - `inline-colour-dropped` names the headings and paragraphs that use each colour, and leaves out links.
 

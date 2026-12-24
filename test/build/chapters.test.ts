@@ -245,11 +245,11 @@ describe("buildChapters images", () => {
     ]);
     expect(result.chapters[0]!.html).toBe(
       "<h1>第一章</h1>\n" +
-        '<p class="align-center"><img class="fit" src="../Images/image_001.png" alt="圖說"/></p>\n' +
+        '<p class="align-center"><img class="fit" src="../Images/image_001.png" alt="描述"/></p>\n' +
         '<p><span class="bold">圖說</span></p>\n' +
         "<p>正文</p>",
     );
-    expect(result.images[0]!.alt).toBe("圖說");
+    expect(result.images[0]!.alt).toBe("描述");
     expect(result.review.map((item) => item.code)).not.toContain("image-text-as-alt");
   });
 
@@ -259,7 +259,7 @@ describe("buildChapters images", () => {
       { runs: "段末附圖。", image: { png: PNG_A }, footnotes: [{ afterRun: 0, text: "圖註" }] },
       { runs: "第二章", style: "Heading1" },
     ]);
-    expect(list[0]!.html).toContain('image_001.png" alt="段末附圖。"/></p>\n<p>段末附圖。<sup>');
+    expect(list[0]!.html).toContain('image_001.png" alt=""/></p>\n<p>段末附圖。<sup>');
     expect(list[0]!.html).toContain('id="note_1"');
     expect(list[1]!.html).toBe("<h1>第二章</h1>");
   });
@@ -367,7 +367,7 @@ describe("buildChapters images", () => {
       { runs: "正文" },
     ]);
     expect(list[0]!.html).toContain(
-      '<img class="fit width-050per" src="../Images/image_001.png" alt="圖"/></p>\n<p>圖</p>',
+      '<img class="fit width-050per" src="../Images/image_001.png" alt=""/></p>\n<p>圖</p>',
     );
   });
 
@@ -692,6 +692,18 @@ describe("buildChapters alt texts as captions", () => {
     const html = flat(result);
     expect(html.match(/<div class="figure">/g)).toHaveLength(2);
     expect(html).toContain('<p class="caption" data-source="alt">渡口2號</p></div><div class="figure">');
+  });
+
+  it("gives each picture of a paragraph its own caption, beside the paragraph's text", async () => {
+    const blip = '<w:r><w:drawing><wp:inline><wp:docPr id="9" name="x" descr="燈塔"/><a:graphic><a:graphicData uri="u"><a:blip r:embed="RID"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
+    const spec = book({ runs: "遊記正文。", image: { png: PNG_A, alt: "渡口" } });
+    const pkg = await openDocx(await makeDocx(spec));
+    const rel = [...pkg.rels].find(([, path]) => /media/.test(path))![0];
+    spec.paragraphs[1] = { runs: "遊記正文。", image: { png: PNG_A, alt: "渡口" }, raw: blip.replace("RID", rel) };
+    const html = flat(await chapters(spec, { altCaptions: true }));
+    expect(html.match(/<img [^>]*alt="[^"]*"/g)!.map((img) => /alt="([^"]*)"/.exec(img)![1])).toEqual(["渡口", "燈塔"]);
+    expect(html.match(/<div class="figure">/g)).toHaveLength(2);
+    expect(html).toMatch(/渡口<\/p><\/div><div class="figure">.*燈塔<\/p><\/div><p>遊記正文。<\/p>/);
   });
 
   it.each(["一張含有 天空 的圖片\n自動產生的描述", "A picture containing sky", "Description automatically generated", "IMG_0012.JPG", "DSC 0042", "圖片 3", "https://a.hk/x.png?y", ""])(

@@ -245,7 +245,7 @@ Content that is not ordinary Word text is outside the ledger, so the report cove
 
 - No tables and no text boxes in this version.
 - Place pictures "In line with text", in a paragraph of their own.
-  Use JPEG or PNG. Text in the same paragraph becomes the picture's alt text and also stays visible.
+  Use JPEG or PNG. Text in the same paragraph stays, after the picture.
   A picture just before a chapter heading moves to that chapter's page (see `[keepimg]`).
 - Add footnotes with Word's footnote feature, text only. Endnotes are not supported (`endnotes-present`).
 - No charts, SmartArt, shapes or linked pictures (`object-unsupported`); use a picture.
@@ -330,7 +330,7 @@ These change the output, on purpose:
   and a list never straddles the edge of a block.
 - `[gap] text` keeps its text.
 - The EPUB has no `font.css`: the template's sheet only pointed Thai text at a font it never defined.
-- The text of a picture's paragraph is also output as a paragraph, not only as alt text.
+- The text of a picture's paragraph is output as a paragraph, never as the picture's alt text.
   A marker in that paragraph is left out of both; a line or block marker applies as if on its own line before the picture.
 - Page and column breaks produce no `<br/>`.
 - Front matter is also split at a paragraph set to start on a new page, by itself or by its style,
