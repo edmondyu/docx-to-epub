@@ -134,6 +134,10 @@ function isOnOtherPages(pdf: PdfRead, line: PdfChar[]): boolean {
   });
 }
 
+/** Whether a line is numbers standing in more than one column, unlike a page's own number. */
+const hasNumbersApart = (line: PdfChar[], held: number): boolean =>
+  held > 1 && !wordsOf(line) && line.some((char, i) => i > 0 && char.x0 - line[i - 1]!.x1 > char.size);
+
 /** Text this much smaller than the table's is a note at the page's foot. */
 const NOTE_SIZE = 0.95;
 /** A header or footer stands at least this far from the table, by the size of its text. */
@@ -149,9 +153,11 @@ function rowBetween(pdf: PdfRead, before: number, after: number, columns: Column
   const foot = linesIn(pdf, before, pages[above.page - 1]!.end);
   const head = linesIn(pdf, pages[below.page - 1]!.start, after);
   const isRow = (line: PdfChar[], gap: number): boolean => {
-    if (!wordsOf(line).replace(/[^\p{L}\p{N}]/gu, "") || line[0]!.size < Math.min(above.size, below.size) * NOTE_SIZE || isOnOtherPages(pdf, line)) return false;
+    if (line[0]!.size < Math.min(above.size, below.size) * NOTE_SIZE) return false;
     const held = [...columns].filter(([, [left, right]]) => line.some(({ x0, x1 }) => x1 > left && x0 < right));
     const isHeld = line.every(({ x0, x1 }) => held.some(([, [left, right]]) => x0 > left - line[0]!.size && x1 < right + line[0]!.size));
+    if (hasNumbersApart(line, held.length)) return isHeld;
+    if (!wordsOf(line).replace(/[^\p{L}\p{N}]/gu, "") || isOnOtherPages(pdf, line)) return false;
     return (held.length > 1 && isHeld) || gap < line[0]!.size * MARGIN_GAP;
   };
   const textOf = (line: PdfChar[]): string => line.map(({ c }) => c).join("");

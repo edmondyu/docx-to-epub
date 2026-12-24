@@ -382,6 +382,20 @@ describe("a table over two pages", () => {
     expect(await problemOf(none, added(76))).toMatchObject({ problem: "differs", pictures: [], differences: [{ word: "", pdf: "丁通菜一斤" }] });
     expect(await problemOf(added(476), none)).toMatchObject({ problem: "differs", pictures: [], differences: [{ word: "", pdf: "丁通菜一斤" }] });
     expect(await problemOf(none, line("丁", 92, 46))).toMatchObject({ problem: "differs", pictures: [] });
+    // Numbers in two columns are a row's, though a page's own number has no words either.
+    const numbers = (y: number): PageSpec => tableOn([["", "9", "8"]], { ...AT, at: [40, y], isRuled: false });
+    expect(await problemOf(none, numbers(76))).toMatchObject({ problem: "differs", pictures: [], differences: [{ word: "", pdf: "98" }] });
+    expect(await problemOf(numbers(476), none)).toMatchObject({ problem: "differs", pictures: [] });
+    expect(await problemOf(line("12 / 34", 540, 150), none)).toMatchObject({ problem: null });
+  });
+
+  it("never takes two rare characters for one, however many the PDF has", async () => {
+    const rare = (i: number): string => String.fromCodePoint(0x20000 + i);
+    const many = Array.from({ length: 1030 }, (_, i) => rare(i)).join("");
+    const page = (own: string): PageSpec => together({ texts: [{ x: 1, y: 20, text: many, size: 0.3 }] }, tableOn([["甲", own], ["乙", "番茄"]], AT));
+    const problemOf = async (inWord: string, inPdf: string) => (await capture(docOf([["甲", inWord], ["乙", "番茄"]]), [page(inPdf)])).tables[0]!.problem;
+    expect(await problemOf(`${rare(5)}瓜`, `${rare(5)}瓜`)).toBeNull();
+    expect(await problemOf(`${rare(2000)}瓜`, `${rare(2001)}瓜`)).not.toBeNull();
   });
 
   it("keeps a header alone at a page's foot with the rows after it, however tall", async () => {

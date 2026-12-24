@@ -53,7 +53,7 @@ const holdsObject = (element: Element): boolean =>
 export function planRows(table: Element, styles: StyleResolver, labels: Map<Element, string | null>): RowsPlan | RowsProblem {
   const trs = wChildren(table, "tr");
   const columns = columnCount(table);
-  if (has(table, ["gridSpan", "vMerge", "hMerge"])) return "merged-cells";
+  if (has(table, ["gridSpan", "vMerge", "hMerge", "gridBefore", "gridAfter"])) return "merged-cells";
   if (has(table, ["tbl"])) return "nested-table";
   if (holdsObject(table)) return "picture";
   if (trs.length < 2 || columns < 2 || columns > 3 || trs.some((tr) => cellsOf(tr).length !== columns)) return "columns";

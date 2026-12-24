@@ -66,21 +66,22 @@ export interface PdfRead {
 
 const UNITS_FROM = 0xdc00;
 const UNITS_MAX = 0x400;
+/** Past that, for a character of the PDF and for one looked for in it, which so never agree. */
+const [UNREAD, UNKNOWN] = ["\ufffe", "\uffff"];
 
 /** Gives each character beyond the basic plane a unit of its own: half of a pair, which no text has alone. */
-function unitsOf(): Pick<PdfRead, "unit" | "shown"> {
+function unitsOf(): Pick<PdfRead, "unit" | "shown"> & { read: PdfRead["unit"] } {
   const given = new Map<string, string>();
-  const unit = (c: string): string => {
+  const unitOr = (none: string) => (c: string): string => {
     if (c.length === 1) return c;
-    const own = given.get(c) ?? (given.size < UNITS_MAX ? String.fromCharCode(UNITS_FROM + given.size) : "\ufffc");
-    given.set(c, own);
-    return own;
+    if (!given.has(c) && given.size < UNITS_MAX) given.set(c, String.fromCharCode(UNITS_FROM + given.size));
+    return given.get(c) ?? none;
   };
   const shown = (units: string): string => {
     const characters = new Map([...given].map(([c, own]) => [own, c]));
     return units.split("").map((own) => characters.get(own) ?? own).join("");
   };
-  return { unit, shown };
+  return { read: unitOr(UNREAD), unit: unitOr(UNKNOWN), shown };
 }
 
 type Point = [x: number, y: number];
@@ -101,7 +102,7 @@ export const DESCENT = 0.14;
 const LATIN_WIDTH = 0.55;
 
 export async function readPdf(source: PdfSource): Promise<PdfRead> {
-  const units = unitsOf();
+  const { read, ...units } = unitsOf();
   const chars: PdfChar[] = [];
   const pages: PdfRead["pages"] = [];
   for (let number = 1; number <= source.numPages; number += 1) {
@@ -131,5 +132,5 @@ export async function readPdf(source: PdfSource): Promise<PdfRead> {
     const [p, q] = [place([corners[0], corners[1]]), place([corners[2], corners[3]])];
     pages.push({ start, end: chars.length, width: Math.abs(p[0] - q[0]), height: Math.abs(p[1] - q[1]), place });
   }
-  return { chars, pages, ...units, text: chars.map(({ c }) => units.unit(c)).join("") };
+  return { chars, pages, ...units, text: chars.map(({ c }) => read(c)).join("") };
 }
