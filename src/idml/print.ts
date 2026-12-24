@@ -1,4 +1,4 @@
-import type { PdfSource } from "../tables/pdf.js";
+import type { PdfSource, PdfText } from "../tables/pdf.js";
 import type { ReportItem } from "../types.js";
 import type { IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
@@ -11,7 +11,7 @@ export const lettersOf = (text: string): string => text.normalize("NFKC").replac
 export interface PrintedPage {
   /** The letters printed on it, in the order the PDF has them. */
   letters: string;
-  /** For each unit of `letters`, where its run of text starts, from the top left of the trimmed page. */
+  /** For each unit of `letters`, where it stands from the top left of the trimmed page, its run shared out evenly. */
   x: number[];
   y: number[];
   /** The page of the PDF, counted from 1. */
@@ -36,6 +36,14 @@ export function usualSize(pages: LayoutPage[]): { width: number; height: number 
   return [...counts.values()].sort((a, b) => b.count - a.count)[0]!.page;
 }
 
+/** How far a run of text goes across and down its page; pdf.js gives one set vertically its length as its height. */
+function lengthOf({ transform, width, height = 0, dir }: PdfText): [across: number, down: number] {
+  const [a, b, c, d] = transform as [number, number, number, number];
+  const [x, y, length] = dir === "ttb" ? [-c, -d, height] : [a, b, width];
+  const unit = Math.hypot(x, y) || 1;
+  return [(x / unit) * length, (-y / unit) * length];
+}
+
 /** The pages of the PDF, its spreads halved in the order they are read. */
 export async function readPrint(source: PdfSource, size: { width: number; height: number }, isRightToLeft: boolean, onPage?: (done: number) => void): Promise<PrintedPage[]> {
   const printed: PrintedPage[] = [];
@@ -50,17 +58,19 @@ export async function readPrint(source: PdfSource, size: { width: number; height
     if (isRightToLeft) halves.reverse();
     const pages = halves.map((at): PrintedPage => ({ letters: "", x: [], y: [], number, left: at, top }));
     const texts: string[][] = pages.map(() => []);
-    for (const { str, transform } of items) {
-      const letters = lettersOf(str);
+    for (const item of items) {
+      const { transform } = item;
+      const letters = lettersOf(item.str);
       if (!letters) continue;
+      const [across, down] = lengthOf(item);
       const x = transform[4]! - x0;
       const y = y1 - transform[5]! - top;
       const at = halves.findIndex((half) => x >= half - MARGIN && x <= half + size.width + MARGIN);
       if (at < 0 || y < -MARGIN || y > size.height + MARGIN) continue;
       texts[at]!.push(letters);
       for (let i = 0; i < letters.length; i += 1) {
-        pages[at]!.x.push(x - halves[at]!);
-        pages[at]!.y.push(y);
+        pages[at]!.x.push(x - halves[at]! + (across * i) / letters.length);
+        pages[at]!.y.push(y + (down * i) / letters.length);
       }
     }
     pages.forEach((page, i) => { page.letters = texts[i]!.join(""); });

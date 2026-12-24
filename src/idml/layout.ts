@@ -32,6 +32,13 @@ function outline(shape: Element): [number, number][] {
   });
 }
 
+/** What tells one drawn shape from another: its size and how many corners it has. */
+export function shapeOf(item: Element): { width: number; height: number; corners: number } {
+  const points = outline(item);
+  const { x0, y0, x1, y1 } = boxAround(points.length ? points : [[0, 0]], matrixOf(item));
+  return { width: Math.round(x1 - x0), height: Math.round(y1 - y0), corners: points.length };
+}
+
 export const FRAMES: ReadonlySet<string> = new Set(["TextFrame", "EndnoteTextFrame"]);
 const SHAPES = new Set(["Rectangle", "Oval", "Polygon", "GraphicLine", "Button", "MultiStateObject"]);
 const PLACED = new Set(["Image", "PDF", "EPS", "ImportedPage", "WMF", "PICT", "SVG"]);
@@ -98,7 +105,7 @@ function readSpread(spread: Element, layout: Layout, threads: Map<string, { fram
   const boxes = childrenOf(spread, "Page").map((page): Box => {
     const [top = 0, left = 0, bottom = 0, right = 0] = (page.getAttribute("GeometricBounds") ?? "").split(" ").map(Number);
     const box = boxAround([[left, top], [right, bottom]], times(matrixOf(page), own));
-    layout.pages.push({ name: page.getAttribute("Name") ?? "", width: box.x1 - box.x0, height: box.y1 - box.y0 });
+    layout.pages.push({ name: page.getAttribute("Name") ?? "", left: box.x0, top: box.y0, width: box.x1 - box.x0, height: box.y1 - box.y0 });
     return box;
   });
   const isShown = spread.getAttribute("SpreadHidden") !== "true";

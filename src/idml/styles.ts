@@ -57,7 +57,7 @@ export const sizeOf = (properties: Properties): number | null => Number(properti
 
 const EMPTY: Properties = new Map();
 
-/** What a run sets over its paragraph's style: a heading's own bold is the style sheet's job. */
+/** How a run is set, by its paragraph's style, its own style and itself. */
 export function marksOf(paragraph: Properties, run: Properties, own: Properties, link: string | null): { marks: Marks; whole: Properties } {
   const whole = new Map([...paragraph, ...(run.get("Name")?.startsWith("$ID/") ? EMPTY : run), ...own]);
   const position = whole.get("Position") ?? "";
@@ -65,8 +65,8 @@ export function marksOf(paragraph: Properties, run: Properties, own: Properties,
   return {
     whole,
     marks: {
-      bold: isBold(whole) && !isBold(paragraph),
-      italic: isItalic(whole) && !isItalic(paragraph),
+      bold: isBold(whole),
+      italic: isItalic(whole),
       underline: whole.get("Underline") === "true" && link === null,
       strike: whole.get("StrikeThru") === "true",
       dots: kenten !== "None",

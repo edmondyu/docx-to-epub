@@ -7,7 +7,7 @@ import { chapterFile } from "../epub/chapter.js";
 import { panguSpace } from "../text/pangu.js";
 import { SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
 import type { BlankLines, Chapter, FontClass, ImageRef, PanguOptions, ReportItem, StructureLabel } from "../types.js";
-import { isNumber } from "./headings.js";
+import { SECOND_NAME, isNumber, joinedTitle } from "./headings.js";
 import { inlinesHtml, type InlineContext } from "./inline.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
@@ -61,6 +61,7 @@ class Builder {
   private readonly levels: (Level | 0)[];
   private readonly footnotes: Footnotes;
   private readonly dominantFont: FontClass;
+  private readonly isBoldUsual: boolean;
   private readonly splitLevel: 1 | 2;
   private readonly navLevel: Level;
   private anchors = 0;
@@ -82,7 +83,10 @@ class Builder {
     this.levels = book.infos.map(({ headingLevel }) => headingLevel);
     for (const { index, role } of labels) if (index in this.levels) this.levels[index] = role === "body" ? 0 : (Number(role[1]) as Level);
     this.dominantFont = dominantFont(book.paragraphs);
-    this.footnotes = new Footnotes(new Map([...book.notes].map(([id, paragraphs]) => [id, this.note(paragraphs)])));
+    this.isBoldUsual = isMostlyBold(book.paragraphs);
+    // The notes of a list of contents that goes are not numbered.
+    const gone = new Set(opts.keepContents ? [] : [...book.contents].flatMap((index) => notesOf(book.paragraphs[index]!)));
+    this.footnotes = new Footnotes(new Map([...book.notes].filter(([id]) => !gone.has(id)).map(([id, paragraphs]) => [id, this.note(paragraphs)])));
   }
 
   build(): IdmlChapters {
@@ -147,8 +151,11 @@ class Builder {
   }
 
   private leave(reason: LeftOut["reason"], para: BookPara): void {
-    const text = textOf(para).trim();
-    if (text) this.leftOut.push({ reason, text, page: this.book.layout.pages[para.page]!.name });
+    const notes = notesOf(para).flatMap((id) => this.book.notes.get(id) ?? []);
+    for (const one of [para, ...notes]) {
+      const text = textOf(one).trim();
+      if (text) this.leftOut.push({ reason, text, page: this.book.layout.pages[para.page]!.name });
+    }
   }
 
   /** Joins the two paragraphs of one title, as a chapter's number and its name. */
@@ -162,7 +169,9 @@ class Builder {
       const own = [index!];
       const next = this.book.joined.get(index!) ?? (isNumber(titleOf(paragraphs[index!]!)) ? order.slice(at + 1, at + 1 + NUMBER_REACH).find(([one]) => this.levels[one!])?.[0] : undefined);
       if (level && next !== undefined && this.levels[next] === level && paragraphs[next]!.page - paragraphs[index!]!.page <= 1 && !isNumber(titleOf(paragraphs[next]!))) {
-        own.push(next);
+        // A name such as ／德國 comes after the one it is set over.
+        if (SECOND_NAME.test(titleOf(paragraphs[index!]!))) own.unshift(next);
+        else own.push(next);
         taken.add(next);
       }
       out.push(own);
@@ -170,18 +179,25 @@ class Builder {
     return out;
   }
 
-  /** The drawings that part scenes: the same shape over and over, alone on its line. */
+  /** The drawings that part scenes: the same small shape over and over, alone on its line. */
   private ornaments(): Set<BookPara> {
-    const alone = this.book.paragraphs.filter((para) => !para.isPlaced && !textOf(para).trim() && para.inlines.some(({ kind }) => kind === "graphic") && !para.inlines.some(({ kind }) => kind === "note"));
-    return new Set(alone.length >= ORNAMENT_USES ? alone : []);
+    const alike = new Map<string, BookPara[]>();
+    for (const para of this.book.paragraphs) {
+      const { inlines } = para;
+      const shapes = inlines.flatMap((one) => (one.kind === "graphic" ? [one.ornament] : []));
+      if (para.isPlaced || !shapes.length || shapes.includes(null) || textOf(para).trim() || inlines.some(({ kind }) => kind === "note")) continue;
+      const key = shapes.join();
+      alike.set(key, [...(alike.get(key) ?? []), para]);
+    }
+    return new Set([...alike.values()].filter((same) => same.length >= ORNAMENT_USES).flat());
   }
 
   private context(isHeading = false): InlineContext {
-    return { dominantFont: this.dominantFont, pangu: this.opts.pangu, note: (id) => this.footnotes.ref(id), isHeading };
+    return { dominantFont: this.dominantFont, isBoldUsual: this.isBoldUsual, pangu: this.opts.pangu, note: (id) => this.footnotes.ref(id), isHeading };
   }
 
   private note(paragraphs: StoryPara[]): string[] {
-    const ctx: InlineContext = { dominantFont: this.dominantFont, pangu: this.opts.pangu, note: () => "" };
+    const ctx: InlineContext = { dominantFont: this.dominantFont, isBoldUsual: this.isBoldUsual, pangu: this.opts.pangu, note: () => "" };
     return paragraphs.map(({ inlines }, i) => inlinesHtml(i ? inlines : this.withoutNumber(inlines), ctx).replaceAll("<br/>", " ")).filter(Boolean);
   }
 
@@ -205,7 +221,7 @@ class Builder {
   }
 
   private heading(paragraphs: BookPara[], level: Level): void {
-    const title = this.spaced(paragraphs.map(titleOf).join("\u3000"));
+    const title = this.spaced(joinedTitle(paragraphs.map(titleOf)));
     let id = "";
     if (level <= this.splitLevel) {
       const eyebrow = this.eyebrow(paragraphs[0]!);
@@ -219,7 +235,7 @@ class Builder {
     }
     for (const para of paragraphs) this.noteSigns(para, true);
     const align = paragraphs[0]!.align;
-    const inner = paragraphs.map(({ inlines }) => inlinesHtml(inlines, this.context(true))).join("\u3000");
+    const inner = paragraphs.map(({ inlines }) => inlinesHtml(inlines, this.context(true))).reduce((title, part, i) => title + (SECOND_NAME.test(titleOf(paragraphs[i]!)) ? "" : "\u3000") + part);
     this.push(`<h${level}${id}${align ? ` class="${align}"` : ""}>${inner}</h${level}>`);
   }
 
@@ -281,6 +297,14 @@ class Builder {
 
 /** One or two asterisks alone on a line part scenes in print, where Word's rules ask for three. */
 const SINGLE_MARK = /^[*＊✽❋●○◯•‧]{1,2}$/;
+
+const notesOf = ({ inlines }: StoryPara): string[] => inlines.flatMap((one) => (one.kind === "note" ? [one.id] : []));
+
+function isMostlyBold(paragraphs: StoryPara[]): boolean {
+  let bold = 0;
+  for (const { inlines } of paragraphs) for (const one of inlines) if (one.kind === "text") bold += one.marks.bold ? one.text.length : -one.text.length;
+  return bold > 0;
+}
 
 /** The font most of the text is set in. */
 function dominantFont(paragraphs: StoryPara[]): FontClass {

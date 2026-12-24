@@ -1,6 +1,6 @@
 import JSZip from "jszip";
 import { charLedger } from "../conservation/compare.js";
-import { epubBlocks, norm, type Block } from "../conservation/blocks.js";
+import { epubBlocks, norm, normalOf, type Block } from "../conservation/blocks.js";
 import { stripTags, unescapeHtml } from "../text/html.js";
 import type { ReportItem } from "../types.js";
 import type { LeftOut } from "./types.js";
@@ -105,7 +105,22 @@ async function readNotes(epub: Uint8Array): Promise<NoteUse[]> {
   return refs.map(({ n, before }) => ({ before, text: bodies.get(n) ?? "" }));
 }
 
-const asBlock = (text: string): Block => ({ where: "", tag: "", text, n: norm(text) });
+const asBlock = (text: string): Block => ({ where: "", tag: "", text, n: normalOf(text) });
+const WAYS = 500;
+
+/** A paragraph less the words hidden within it, in every way they may have stood there. */
+function without(text: string, hidden: string[]): string[] {
+  const own = hidden.filter((piece) => piece && text.includes(piece));
+  let ways = new Set([text]);
+  for (const piece of own) {
+    const next = new Set(ways);
+    for (const way of ways) for (let at = way.indexOf(piece); at >= 0 && next.size < WAYS; at = way.indexOf(piece, at + 1)) next.add(way.slice(0, at) + way.slice(at + piece.length));
+    ways = next;
+  }
+  ways.delete(text);
+  return [...ways];
+}
+
 const EXCERPT = 40;
 const LISTED = 20;
 
@@ -119,7 +134,9 @@ export async function checkIdml(idml: Uint8Array, epub: Uint8Array, leftOut: Lef
 
   const all = [...written, ...out].map(({ n }) => n).join("");
   // A number typed at the head of a note is named on its own in `leftOut`.
-  const lost = source.blocks.filter((text) => !all.includes(norm(text)) && !all.includes(norm(text).replace(/^\p{N}+[\p{P}\p{S}]*/u, "")));
+  const isThere = (n: string): boolean => all.includes(n) || all.includes(n.replace(/^\p{N}+[\p{P}\p{S}]*/u, ""));
+  const hidden = leftOut.filter(({ reason }) => reason === "hidden").map(({ text }) => norm(text));
+  const lost = source.blocks.filter((text) => !isThere(normalOf(text)) && !without(normalOf(text), hidden).some(isThere));
   if (ledger.deleted || ledger.added || lost.length) {
     report.push({
       level: "red", code: "conservation-failed", message: "EPUB 與 INDD 的文字不一致，請檢查",
@@ -134,8 +151,8 @@ export async function checkIdml(idml: Uint8Array, epub: Uint8Array, leftOut: Lef
     return at < 0;
   });
   // A story that is left out takes its notes along.
-  const outside = leftOut.map(({ text }) => norm(text));
-  const real = wrong.filter(({ before, text }) => !outside.some((one) => one.includes(before)) || !outside.some((one) => one.includes(text)));
+  const outside = leftOut.map(({ text }) => norm(text)).join("");
+  const real = wrong.filter(({ before, text }) => !outside.includes(before) || !outside.includes(text));
   if (real.length || left.length) {
     report.push({
       level: "red", code: "note-mismatch", message: `有 ${real.length + left.length} 個註號與註釋內容對不上，請檢查`,

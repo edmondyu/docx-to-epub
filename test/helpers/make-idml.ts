@@ -22,6 +22,8 @@ export interface BookSpec {
   items: ItemSpec[];
   masterStories?: string[];
   styles?: string;
+  /** More for the map of the book. */
+  map?: string;
   layers?: { id: string; isVisible: boolean }[];
 }
 
@@ -37,7 +39,7 @@ export const note = (text: string): string => `<Footnote><ParagraphStyleRange Ap
 const path = ([x0, y0, x1, y1]: ItemSpec["box"]): string =>
   `<Properties><PathGeometry><GeometryPathType><PathPointArray>${[[x0, y0], [x0, y1], [x1, y1], [x1, y0]].map(([x, y]) => `<PathPointType Anchor="${x} ${y}"/>`).join("")}</PathPointArray></GeometryPathType></PathGeometry></Properties>`;
 
-export async function makeIdml({ pages, stories, items, masterStories = [], styles = "", layers = [] }: BookSpec): Promise<Uint8Array> {
+export async function makeIdml({ pages, stories, items, masterStories = [], styles = "", layers = [], map = "" }: BookSpec): Promise<Uint8Array> {
   const zip = new JSZip();
   const spread = (page: number): string => {
     const own = items.map((item, i) => ({ ...item, id: item.id ?? `i${i}` })).filter((item) => item.page === page);
@@ -52,7 +54,7 @@ export async function makeIdml({ pages, stories, items, masterStories = [], styl
   const numbers = Array.from({ length: pages }, (_, i) => i);
   zip.file(
     "designmap.xml",
-    `<Document>${layers.map(({ id, isVisible }) => `<Layer Self="${id}" Visible="${isVisible}"/>`).join("")}<MasterSpread src="MasterSpreads/m.xml"/>${numbers.map((i) => `<Spread src="Spreads/${i}.xml"/>`).join("")}</Document>`,
+    `<Document>${map}${layers.map(({ id, isVisible }) => `<Layer Self="${id}" Visible="${isVisible}"/>`).join("")}<MasterSpread src="MasterSpreads/m.xml"/>${numbers.map((i) => `<Spread src="Spreads/${i}.xml"/>`).join("")}</Document>`,
   );
   zip.file("Resources/Styles.xml", `<Styles><ParagraphStyle Self="ParagraphStyle/body" Name="body" PointSize="10"/>${styles}</Styles>`);
   zip.file("Resources/Preferences.xml", "<Preferences/>");

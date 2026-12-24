@@ -6,7 +6,7 @@ import { readIdml, type IdmlBook } from "../../src/idml/read.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
 import type { PdfSource } from "../../src/tables/pdf.js";
 import type { StructureLabel } from "../../src/types.js";
-import { fakePdf, makeIdml, note, para, run, type BookSpec } from "../helpers/make-idml.js";
+import { PAGE, fakePdf, makeIdml, note, para, run, type BookSpec } from "../helpers/make-idml.js";
 
 const LINES = ["晨霧籠罩山谷，牧人趕着羊群走過木橋。", "村口的老榕樹下，孩子圍坐聽故事。", "黃昏時分，遠處傳來悠長的鐘聲。", "夜裡下起細雨，屋簷滴滴答答作響。"];
 const meta = { title: "測試書", author: "作者" } as Parameters<typeof buildIdmlWith>[0]["meta"];
@@ -148,6 +148,86 @@ describe("a book from InDesign", () => {
     expect(codes).not.toContain("pages-unsure");
   });
 
+  it("reads the pages of a PDF stored turned as they are read", async () => {
+    const plain = fakePdf(PRINT, { images: { 1: [{ box: [100, 200, 300, 400], size: [900, 900] }] } });
+    const { width: w, height: h } = PAGE;
+    // Stored turned by 90 degrees: a point read at (x, down) is kept at (down, x).
+    const turned: PdfSource = {
+      ...plain,
+      page: async (number) => {
+        const { items } = await plain.page(number);
+        return { view: [0, 0, h, w], rotate: 90, items: items.map((one) => ({ ...one, transform: [0, 10, -10, 0, h - one.transform[5]!, one.transform[4]!] })) };
+      },
+      pictures: async (number) => {
+        const found = await plain.pictures!(number);
+        return { ...found, images: found.images.map(([x0, y0, x1, y1]) => [h - y1!, x0!, h - y0!, x1!]) };
+      },
+    };
+    expect(w).toBeLessThan(h);
+    const made = await make(book({ items: [{ page: 0, box: [100, 200, 300, 400], file: "a.jpg", id: "one" }] }), turned);
+    expect(made.read.paragraphs.map(({ page }) => page)).toEqual([0, 0, 0, 0, 1, 1, 2, 2]);
+    expect(made.built.counts).toMatchObject({ pictures: 1, skipped: 0 });
+    expect(made.codes).toEqual(["cover-missing"]);
+  });
+
+  it("finds the same words again where they are printed again", async () => {
+    const same = "孩子圍坐聽故事";
+    const body = [para(LINES[0]!), para(same), para(same), para(LINES[3]!)].join("");
+    const { read } = await make(book({ body }), fakePdf([[[40, 80, LINES[0]!], [40, 110, same]], [[40, 80, same]], [[40, 80, LINES[3]!]]]));
+    expect(read.paragraphs.map(({ page }) => page)).toEqual([0, 0, 1, 2]);
+  });
+
+  it("sees text that starts beside a picture and runs over it", async () => {
+    const print = PRINT.map((lines) => [...lines]);
+    print[0]!.push([60, 300, "這一行由圖外伸入圖內的文字"]);
+    const made = await make(book({ items: [{ page: 0, box: [100, 200, 300, 400], file: "a.jpg" }] }), fakePdf(print));
+    expect(made.built.counts).toMatchObject({ pictures: 0, skipped: 1 });
+  });
+
+  it("goes by the coarser way of a picture for its resolution", async () => {
+    const made = await make(book({ items: [{ page: 0, box: [100, 200, 300, 400], file: "a.jpg" }] }), fakePdf(PRINT, { images: { 1: [{ box: [100, 200, 300, 400], size: [2000, 100] }] } }));
+    expect(item(made, "picture-low-resolution")).toMatchObject({ pages: [1] });
+  });
+
+  it("takes only a small shape said over and over for a scene break", async () => {
+    const drawn = (id: string, file: string, size: number): string =>
+      `<Rectangle Self="${id}"><Properties><PathGeometry><GeometryPathType><PathPointArray>${[[0, 0], [0, size], [size, size], [size, 0]].map(([x, y]) => `<PathPointType Anchor="${x} ${y}"/>`).join("")}</PathPointArray></GeometryPathType></PathGeometry></Properties><Image><Link LinkResourceURI="file:/x/${file}"/></Image></Rectangle>`;
+    const body = (files: string[], size: number): string => LINES.flatMap((line, i) => [para(line), ...(files[i] ? [para(drawn(`g${i}`, files[i], size))] : [])]).join("");
+    const stars = async (files: string[], size: number) => {
+      const made = await make(book({ body: body(files, size) }), fakePdf(PRINT));
+      return [made.html.join("").match(/class="star"/g)?.length ?? 0, made.codes.includes("picture-in-text")];
+    };
+    expect(await stars(["star.ai", "star.ai", "star.ai"], 20)).toEqual([3, false]);
+    expect(await stars(["a.jpg", "b.jpg", "c.jpg"], 20)).toEqual([0, true]);
+    expect(await stars(["a.jpg", "a.jpg", "a.jpg"], 200)).toEqual([0, true]);
+  });
+
+  it("keeps bold and italic that come from a paragraph's style, unless all text is bold", async () => {
+    const styles = `<ParagraphStyle Self="ParagraphStyle/quote" Name="quote" FontStyle="Italic"/><ParagraphStyle Self="ParagraphStyle/heavy" Name="heavy" FontStyle="Bold"/>`;
+    const made = await make(book({ styles, body: para(LINES[0]!) + para(LINES[1]!) + para(LINES[2]!, { style: "quote" }) + para("重點一句話說完。", { style: "heavy" }) }), fakePdf(PRINT));
+    expect(made.html.join("")).toContain(`<p><span class="italic">${LINES[2]}</span></p>`);
+    expect(made.html.join("")).toContain(`<p><span class="bold">重點一句話說完。</span></p>`);
+    const all = await make(book({ styles, body: LINES.map((line) => para(line, { style: "heavy" })).join("") }), fakePdf(PRINT));
+    expect(all.html.join("")).not.toContain("bold\"");
+  });
+
+  it("takes the notes of a story that is left out along with it", async () => {
+    const outside = para(`<Content>頁外的字句</Content>${note("頁外的註")}`);
+    const made = await make(book({ stories: { outside }, items: [{ page: 0, box: [900, 0, 1000, 100], story: "outside" }] }), fakePdf(PRINT));
+    expect(item(made, "left-out-pasteboard")).toMatchObject({ detail: "頁外的字句\n頁外的註" });
+    expect(made.built.report.filter(({ level, code }) => level === "red" && code !== "cover-missing")).toEqual([]);
+  });
+
+  it("puts the other name of a title after the one it goes with", async () => {
+    const title = (text: string) => para(text, { style: "title", size: 20 });
+    const contents = para("目錄") + ["Harbour／港口 1", "Forest／樹林 2", "Desert／沙漠 3"].map((line) => para(line)).join("");
+    const body = [title("／港口"), title("Harbour"), para(LINES[0]!), title("Forest"), title("／樹林"), para(LINES[2]!), title("Desert"), title("／沙漠"), para(LINES[3]!)].join("");
+    const spec = book({ body, pages: 4, stories: { contents }, items: [{ page: 3, box: [40, 60, 360, 540], story: "contents" }] });
+    const { built, codes } = await make(spec, fakePdf([...PRINT, [[40, 80, "目錄"]]]));
+    expect(built.outline.map(({ title: one }) => one)).toEqual(["Harbour／港口", "Forest／樹林", "Desert／沙漠"]);
+    expect(codes).not.toContain("conservation-failed");
+  });
+
   it("says so when the PDF is of another book", async () => {
     const made = await make(book(), fakePdf([[[40, 80, "全然不同的另一本書，沒有一句相同的說話，也沒有同一個人物。"]], [], []]));
     expect(item(made, "pdf-differs")).toMatchObject({ level: "red" });
@@ -170,6 +250,15 @@ describe("checkIdml", () => {
     expect(await codes(await change(built.epub, (html) => html.replace("牧人趕着", "")))).toContain("conservation-failed");
     expect(await codes(await change(built.epub, (html) => html.replace("牧人", "牧人牧人")))).toContain("conservation-failed");
     expect(await codes(await change(built.epub, (html) => html.replace("甲註", "丙").replace("乙註", "甲註").replace("丙", "乙註")))).toEqual(["note-mismatch"]);
+  });
+
+  it("allows for typed scene breaks and for words hidden within a paragraph", async () => {
+    const condition = `<Condition Self="off" Visible="false"/>`;
+    const line = `<Content>晨霧籠罩</Content>${run("藏起", 'AppliedConditions="off"')}${run("山谷", "")}`;
+    const made = await make(book({ body: para(line) + para("----") + para(LINES[1]!), map: condition }), fakePdf(PRINT));
+    expect(made.html.join("")).toContain("晨霧籠罩山谷");
+    expect(item(made, "left-out-hidden")).toMatchObject({ detail: "藏起" });
+    expect(made.codes).not.toContain("conservation-failed");
   });
 
   it("does not take the reader's word for what the file holds", async () => {

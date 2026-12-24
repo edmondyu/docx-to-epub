@@ -9,6 +9,7 @@ import { checkIdml } from "./check.js";
 import { skippedItems } from "./pictures.js";
 import type { IdmlBook } from "./read.js";
 import type { LeftOut } from "./types.js";
+import { uprightPdf } from "./upright.js";
 
 export interface IdmlBuildInput {
   /** What `readIdml` made of the files. */
@@ -68,7 +69,8 @@ function leftOutItems(leftOut: LeftOut[]): ReportItem[] {
 
 /** Builds the EPUB of a book read by `readIdml`, with its report. */
 export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProcessor): Promise<IdmlBuildResult> {
-  const { book, pdf, options = {} } = input;
+  const { book, options = {} } = input;
+  const pdf = uprightPdf(input.pdf);
   const meta = fixMeta(input.meta);
   const pictures = await capturePictures(book, pdf, processor, input.onPicture);
   const built = buildIdmlChapters(book, meta.title, input.structure ?? [], pictures.images, { ...options, pangu: options.pangu === false ? undefined : PANGU });

@@ -28,8 +28,8 @@ export type Inline =
   | { kind: "break" }
   /** Where the text refers to a note, by the note's id. */
   | { kind: "note"; id: string }
-  /** A picture anchored in the text, by its `Graphic.id`. */
-  | { kind: "graphic"; id: string }
+  /** A picture anchored in the text, by its `Graphic.id`; `ornament` is alike for the same small shape or file. */
+  | { kind: "graphic"; id: string; ornament: string | null }
   /** The end of a table's cell or of a paragraph within one, which keeps its words apart from the next. */
   | { kind: "gap" };
 
@@ -81,6 +81,9 @@ export interface Graphic {
 
 export interface LayoutPage {
   name: string;
+  /** Where its top left stands in the file, by which the pages of a spread are laid out. */
+  left: number;
+  top: number;
   width: number;
   height: number;
 }

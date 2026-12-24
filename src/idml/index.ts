@@ -6,6 +6,7 @@ export { readIdml } from "./read.js";
 export type { BookPara, IdmlBook, ReadInput } from "./read.js";
 export type { IdmlBuildInput, IdmlBuildResult } from "./build.js";
 export type { IdmlOptions } from "./chapters.js";
+export { joinedTitle } from "./headings.js";
 export { IdmlError } from "./package.js";
 export type { SkippedPicture } from "./pictures.js";
 export type { LeftOut } from "./types.js";

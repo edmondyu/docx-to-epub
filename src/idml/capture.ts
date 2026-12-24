@@ -85,6 +85,13 @@ export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor:
   return { images, report };
 }
 
+/** The fewer of an image's pixels to the point across and down; it may lie turned on the page, which its shape tells. */
+function density([across, down]: number[], width: number, height: number): number {
+  const ways = [[across! / width, down! / height], [down! / width, across! / height]];
+  const unevenness = ([a, b]: number[]): number => Math.abs(Math.log(a! / b!));
+  return Math.min(...ways.sort((a, b) => unevenness(a) - unevenness(b))[0]!);
+}
+
 /** The pixels to the point of the largest picture the PDF has there, null for a drawing or when not known. */
 async function resolution(pdf: PdfSource, page: { number: number; left: number; top: number }, { box }: Graphic): Promise<number | null> {
   const [found, { view }] = [await pdf.pictures?.(page.number), await pdf.page(page.number)];
@@ -95,7 +102,7 @@ async function resolution(pdf: PdfSource, page: { number: number; left: number; 
     if (!size) return;
     const own = { x0: x0! - view[0]! - page.left, y0: view[3]! - y1! - page.top, x1: x1! - view[0]! - page.left, y1: view[3]! - y0! - page.top };
     const share = overlap(own, box);
-    if (share > 0 && (!best || share > best.share)) best = { share, scale: size[0]! / (x1! - x0!) };
+    if (share > 0 && (!best || share > best.share)) best = { share, scale: density(size, x1! - x0!, y1! - y0!) };
   });
   return (best as { scale: number } | null)?.scale ?? null;
 }

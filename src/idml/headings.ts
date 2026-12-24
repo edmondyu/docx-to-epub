@@ -187,3 +187,10 @@ export function suggestTitles(infos: ParaInfo[], pages: string[]): Titles {
   });
   return { contents, joined };
 }
+
+/** The other name of a title set on two lines, as ／德國 beside Germany. */
+export const SECOND_NAME = /^\s*[／/]/;
+
+/** The words of a title set in several paragraphs, as the book has them. */
+export const joinedTitle = (parts: string[]): string =>
+  [...parts].sort((a, b) => Number(SECOND_NAME.test(a)) - Number(SECOND_NAME.test(b))).reduce((title, part) => title + (SECOND_NAME.test(part) ? "" : "\u3000") + part);

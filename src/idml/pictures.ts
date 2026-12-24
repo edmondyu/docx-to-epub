@@ -97,8 +97,11 @@ export async function strayPictures({ layout, print, offset, pdf, paragraphs }: 
         const [left, top] = [view[0]! + printed.left, view[3]! - printed.top];
         return { x0: Math.max(0, x0! - left), y0: Math.max(0, top - y1!), x1: Math.min(page.width, x1! - left), y1: Math.min(page.height, top - y0!) };
       };
-      const known = layout.graphics.filter((graphic) => graphic.page === at - offset || graphic.pages.includes(at - offset));
-      const isStray = (box: Box): boolean => area(box) > 0 && !known.some((graphic) => graphic.pages.length > 1 || overlap(graphic.box, box) > 0.5 * area(box));
+      const known = layout.graphics.filter(({ pages: own }) => own.includes(at - offset)).map(({ box: { x0, y0, x1, y1 }, page: main }): Box => {
+        const [across, down] = [layout.pages[main]!.left - page.left, layout.pages[main]!.top - page.top];
+        return { x0: x0 + across, y0: y0 + down, x1: x1 + across, y1: y1 + down };
+      });
+      const isStray = (box: Box): boolean => area(box) > 0 && !known.some((one) => overlap(one, box) > 0.5 * area(box));
       const whole = page.width * page.height;
       const stray = images.map(onPage).filter((box) => area(box) > NOTICED * whole && Math.min(box.x1 - box.x0, box.y1 - box.y0) > STRIP && isStray(box));
       for (const box of stray) {

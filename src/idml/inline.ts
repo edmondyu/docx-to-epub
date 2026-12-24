@@ -5,6 +5,8 @@ import type { Inline, Marks } from "./types.js";
 
 export interface InlineContext {
   dominantFont: FontClass;
+  /** Whether the running text itself is set in a bold font, which then says nothing. */
+  isBoldUsual: boolean;
   pangu?: PanguOptions;
   note(id: string): string;
   /** Whether links are left out, as in a heading, which the table of contents repeats. */
@@ -19,7 +21,7 @@ function wrapped(html: string, marks: Marks, ctx: InlineContext): string {
   let out = html;
   if (marks.position) out = marks.position === "super" ? `<sup>${out}</sup>` : `<sub>${out}</sub>`;
   if (marks.italic) out = span("italic", out);
-  if (marks.bold && !ctx.isHeading) out = span("bold", out);
+  if (marks.bold && !ctx.isBoldUsual && !ctx.isHeading) out = span("bold", out);
   if (marks.underline && !ctx.isHeading) out = `<u>${out}</u>`;
   if (marks.strike) out = span("line-through", out);
   if (marks.dots) out = span("emphasis-dot", out);

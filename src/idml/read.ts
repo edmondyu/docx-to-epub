@@ -6,6 +6,7 @@ import { readLayout, type Layout } from "./layout.js";
 import { openIdml } from "./package.js";
 import { compareWithPrint, findPlace, lettersOf, matchPages, readPrint, usualSize, type PageMatch, type Place, type PrintedPage } from "./print.js";
 import { readStories, textOf } from "./stories.js";
+import { uprightPdf } from "./upright.js";
 import { IdmlStyles } from "./styles.js";
 import type { Box, Graphic, LeftOut, StoryPara, TextFrame } from "./types.js";
 
@@ -81,7 +82,8 @@ interface Placed {
   paragraphs: BookPara[];
 }
 
-export async function readIdml({ idml, pdf, onPage }: ReadInput): Promise<IdmlBook> {
+export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promise<IdmlBook> {
+  const pdf = uprightPdf(source);
   const pkg = await openIdml(idml);
   const layout = readLayout(pkg);
   const stories = readStories(pkg, new IdmlStyles(pkg.styles), layout);
@@ -98,6 +100,13 @@ export async function readIdml({ idml, pdf, onPage }: ReadInput): Promise<IdmlBo
     for (const para of paragraphs) {
       const text = textOf(para).trim();
       if (text) leftOut.push({ reason, text, page: page === null ? null : layout.pages[page]!.name });
+      // Its notes go along.
+      for (const one of para.inlines) {
+        const own = one.kind === "note" ? stories.notes.get(one.id) : undefined;
+        if (one.kind !== "note" || !own) continue;
+        stories.notes.delete(one.id);
+        leave(reason, own, page);
+      }
     }
   };
   for (const text of stories.hidden) leftOut.push({ reason: "hidden", text, page: null });
@@ -184,8 +193,10 @@ function placeFlow(paragraphs: StoryPara[], frames: TextFrame[], print: PrintedP
   let at: Place = { page: Math.max(0, frames[0]!.page + offset), at: 0 };
   const out = paragraphs.map((para) => {
     const place = findPlace(print, textOf(para), at, undefined, (page) => pages.has(page));
-    if (place) at = place;
-    return withPlace(para, at.page - offset, place, false);
+    const page = (place ?? at).page;
+    // Past half of it, so that the same words said again right after are found where they are printed again.
+    if (place) at = { page, at: place.at + Math.ceil(lettersOf(textOf(para)).length / 2) };
+    return withPlace(para, page - offset, place, false);
   });
   // A title not found goes with what follows it.
   for (let i = out.length - 2; i >= 0; i -= 1) {
@@ -198,7 +209,7 @@ function placeFlow(paragraphs: StoryPara[], frames: TextFrame[], print: PrintedP
 
 const PLAIN = { styleName: "", size: null, bold: false, align: null, startsPage: false, blanks: 0, table: null };
 
-const pictureOf = ({ id, page }: Graphic): BookPara => withPlace({ ...PLAIN, story: `picture-${id}`, inlines: [{ kind: "graphic", id }] }, page, null, true);
+const pictureOf = ({ id, page }: Graphic): BookPara => withPlace({ ...PLAIN, story: `picture-${id}`, inlines: [{ kind: "graphic", id, ornament: null }] }, page, null, true);
 
 /** Finds a paragraph where its frame is printed, which tells apart words said more than once on the page. */
 function placeInBox(para: StoryPara, frames: TextFrame[], print: PrintedPage[], offset: number): Place | null {

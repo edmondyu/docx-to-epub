@@ -1,6 +1,6 @@
 import type { Element } from "@xmldom/xmldom";
 import { childElements, parseXml } from "../docx/xml.js";
-import { FRAMES, isItem, placedFile, type Layout } from "./layout.js";
+import { FRAMES, isItem, placedFile, shapeOf, type Layout } from "./layout.js";
 import { child, childrenOf, propertiesOf, type IdmlPackage } from "./package.js";
 import { alignOf, isBold, marksOf, opensPage, paragraphStyle, sizeOf, type IdmlStyles } from "./styles.js";
 import type { Inline, Marks, StoryPara } from "./types.js";
@@ -26,6 +26,8 @@ export interface Stories {
 }
 
 type Properties = Map<string, string>;
+/** No drawing that parts scenes is higher than this, in points. */
+const ORNAMENT_HEIGHT = 40;
 const NONE: Properties = new Map();
 
 /** Marks where InDesign counts a note or stands for an anchored object, which no reader sees. */
@@ -290,7 +292,8 @@ class StoryReader {
     const file = placedFile(node);
     if (file !== null || node.localName === "Polygon") {
       this.found.graphics.set(id, { file: file ?? "", story: cursor.story });
-      draft.inlines.push({ kind: "graphic", id });
+      const { width, height, corners } = shapeOf(node);
+      draft.inlines.push({ kind: "graphic", id, ornament: height <= ORNAMENT_HEIGHT ? [file, width, height, corners].join("|") : null });
     }
     for (const inner of childElements(node)) if (isItem(inner)) this.item(inner, range, cursor);
   }
