@@ -164,6 +164,8 @@ export interface Chapter {
 
 /** A list of contents within the manuscript, which the EPUB's own table of contents makes needless. */
 export interface ContentsPage {
+  /** Whether lines right after it still look like entries, so that it may go on. */
+  isPartial: boolean;
   /** The `ParaInfo.index` of its lines, its title first. */
   paragraphs: number[];
   lines: string[];

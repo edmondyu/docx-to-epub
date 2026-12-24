@@ -10,7 +10,7 @@ const POSITION_LABEL = /^[㐀-鿿豈-﫿]{1,3}｜/;
 const CAPTION_MAX_CHARS = 40;
 
 /** In CJK characters, two of others taking the room of one. */
-const widthOf = (text: string): number => Array.from(text).reduce((sum, char) => sum + (/[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef\u{20000}-\u{3ffff}]/u.test(char) ? 1 : 0.5), 0);
+export const widthOf = (text: string): number => Array.from(text).reduce((sum, char) => sum + (/[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef\u{20000}-\u{3ffff}]/u.test(char) ? 1 : 0.5), 0);
 
 /** Whether a line right after a picture may be its 圖說: short, and not ending as a sentence does. */
 export const maybeCaption = (text: string): boolean =>
