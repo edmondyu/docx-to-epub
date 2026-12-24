@@ -58,13 +58,16 @@ export async function openDocx(
     if (file) media.set(target, await file.async("uint8array"));
   }
 
+  const footnotes = targetOfType(rels, "footnotes");
+  const byId = (list: Relationship[]): Map<string, string> => new Map(list.map((rel) => [rel.id, rel.target]));
   return {
     document,
     styles: await readXml(zip, targetOfType(rels, "styles")),
     numbering: await readXml(zip, targetOfType(rels, "numbering")),
-    footnotes: await readXml(zip, targetOfType(rels, "footnotes")),
+    footnotes: await readXml(zip, footnotes),
     endnotes: await readXml(zip, targetOfType(rels, "endnotes")),
-    rels: new Map(rels.map((rel) => [rel.id, rel.target])),
+    rels: byId(rels),
+    footnoteRels: byId(footnotes === undefined ? [] : await readRels(zip, footnotes)),
     media,
   };
 }

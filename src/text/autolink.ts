@@ -7,7 +7,7 @@ const LINK_BLOCK = /^<(\/?)(h[1-6]|a)\b/i;
 const count = (text: string, c: string): number => text.split(c).length - 1;
 
 /** The address without the sentence punctuation and unbalanced closing brackets after it. */
-function trimUrl(match: string): string {
+export function trimUrl(match: string): string {
   let url = match;
   while (url) {
     // Unlike the Python, which peels its ; alone, a final &amp; is left whole outside the link.
