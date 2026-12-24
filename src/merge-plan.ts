@@ -117,7 +117,9 @@ export async function planMerge(files: MergeFile[]): Promise<MergePlan> {
   const entries: Entry[] = [];
   for (const [index, { name, data }] of files.entries()) {
     if (/^[~.]/.test(name.replace(/^.*[/\\]/, ""))) continue;
-    const pkg = await openDocx(data, { media: false });
+    const pkg = await openDocx(data, { media: false }).catch((error: Error) => {
+      throw new Error(`${name}: ${error.message}`, { cause: error });
+    });
     const { title, from, lines } = partTitle(docxBody(pkg), new StyleResolver(pkg.styles), name);
     const digits = NUMBER.exec(baseName(name))?.[1];
     const number = digits === undefined ? null : digits.split(".").map(Number);

@@ -52,6 +52,10 @@ describe("planMerge", () => {
     ]);
   });
 
+  it("names the file it cannot read", async () => {
+    await expect(planMerge([{ name: "壞檔.docx", data: new Uint8Array([1, 2]) }])).rejects.toThrow("壞檔.docx: ");
+  });
+
   it("takes the title from the first paragraph, or else the file name", async () => {
     const { parts } = await planMerge([
       await file("1.docx", { paragraphs: [{ runs: "分頁 1", style: "Heading1" }, { runs: "舊城", style: "Title" }, { runs: "正文" }] }),
