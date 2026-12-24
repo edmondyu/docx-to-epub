@@ -37,7 +37,24 @@ function tightened(picture: Raster): Raster {
       y1 = y + 1;
     }
   }
-  return x1 > x0 ? cropped(picture, { x0, y0, x1, y1 }) : picture;
+  if (x1 <= x0) return picture;
+  // A code to scan needs the white around it.
+  const margin = isBlackOnWhite(picture) ? Math.round(Math.max(x1 - x0, y1 - y0) * QUIET) : 0;
+  return cropped(picture, { x0: Math.max(0, x0 - margin), y0: Math.max(0, y0 - margin), x1: Math.min(width, x1 + margin), y1: Math.min(height, y1 + margin) });
+}
+
+/** The white kept around a picture in black on white, to its longer side. */
+const QUIET = 0.1;
+
+/** Whether it is all black and white with much of both, as a QR code or a bar code. */
+function isBlackOnWhite({ data }: Raster): boolean {
+  let [black, white] = [0, 0];
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i]! < 70 && data[i + 1]! < 70 && data[i + 2]! < 70) black += 1;
+    else if (data[i]! > 225 && data[i + 1]! > 225 && data[i + 2]! > 225) white += 1;
+  }
+  const all = data.length / 4;
+  return black > all * 0.2 && white > all * 0.2 && black + white > all * 0.8;
 }
 
 /** Whether nothing but one colour is there. */

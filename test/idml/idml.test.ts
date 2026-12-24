@@ -1,12 +1,13 @@
 import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import { buildIdmlWith, type IdmlBuildResult } from "../../src/idml/build.js";
+import { capturePictures } from "../../src/idml/capture.js";
 import { checkIdml } from "../../src/idml/check.js";
 import { readIdml, type IdmlBook } from "../../src/idml/read.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
 import type { PdfSource } from "../../src/tables/pdf.js";
 import type { StructureLabel } from "../../src/types.js";
-import { PAGE, fakePdf, makeIdml, note, para, run, type BookSpec } from "../helpers/make-idml.js";
+import { PAGE, fakePdf, makeIdml, note, para, run, type BookSpec, type ItemSpec } from "../helpers/make-idml.js";
 
 const LINES = ["晨霧籠罩山谷，牧人趕着羊群走過木橋。", "村口的老榕樹下，孩子圍坐聽故事。", "黃昏時分，遠處傳來悠長的鐘聲。", "夜裡下起細雨，屋簷滴滴答答作響。"];
 const meta = { title: "測試書", author: "作者" } as Parameters<typeof buildIdmlWith>[0]["meta"];
@@ -269,6 +270,60 @@ describe("a book from InDesign", () => {
     expect(made.read.paragraphs.map(({ blanks }) => blanks)).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
     expect(made.codes).not.toContain("conservation-failed");
     expect(made.codes).not.toContain("note-mismatch");
+  });
+
+  it("parts the labels down the side of a glossary from the first line under each", async () => {
+    const entry = (label: string, text: string): string => para(`<Content>${label}</Content><Content>\t</Content><Content>${text}<?ACE 8?>譯名</Content>`);
+    const body = entry("1.1", "alpha") + entry("", "beta") + entry("1.2", "gamma") + entry("", "delta") + entry("第二章", "epsilon") + entry("", "zeta");
+    const made = await make(book({ body: para(LINES[0]!) + body }), fakePdf(PRINT));
+    expect(made.read.infos.map(({ text }) => text)).toEqual([LINES[0], "1.1", "alpha\u3000譯名", "beta\u3000譯名", "1.2", "gamma\u3000譯名", "delta\u3000譯名", "第二章", "epsilon\u3000譯名", "zeta\u3000譯名"]);
+    expect(made.codes).not.toContain("conservation-failed");
+    // One alone may be anything, and a numbered list keeps its numbers.
+    const one = await make(book({ body: entry("第一章", "alpha") + entry("", "beta") }), fakePdf(PRINT));
+    expect(item(one, "label-with-text")).toMatchObject({ level: "yellow", detail: "PDF 第 1 頁：第一章 alpha\u3000譯名", pages: [1] });
+    const list = await make(book({ body: ["1.", "2.", "3."].map((n) => entry(n, "alpha") + entry("", "beta")).join("") }), fakePdf(PRINT));
+    expect(list.read.infos).toHaveLength(6);
+    expect(list.codes).not.toContain("label-with-text");
+  });
+
+  it("keeps small print at a page's edge that says a title once, and drops it where others stand alike", async () => {
+    const title = "山谷的早晨故事";
+    const small = para(title, { size: 5 });
+    const at = (page: number, story: string): ItemSpec => ({ page, box: [40, 20, 200, 30], story });
+    const head = para(title, { size: 20 });
+    const once = await make(book({ body: head + LINES.map((line) => para(line)).join(""), stories: { small }, items: [at(2, "small")] }), fakePdf(PRINT));
+    const said = ({ html }: { html: string[] }): number => html.join("").split(`<p>${title}</p>`).length - 1;
+    expect(said(once)).toBe(2);
+    const twice = await make(book({ body: head + LINES.map((line) => para(line)).join(""), stories: { small, again: small }, items: [at(1, "again"), at(2, "small")] }), fakePdf(PRINT));
+    expect(item(twice, "left-out-running-head")).toBeDefined();
+    expect(said(twice)).toBe(1);
+  });
+
+  it("finds a title listed on a line with another, under the name of the book and again in translation", async () => {
+    const contents = para("目次") + para("解 說／甲（作家） 推薦序／乙（導演）") + ["山谷 1", "鐘聲 2", "細雨 3"].map((line) => para(line)).join("");
+    const title = (text: string): string => para(text, { style: "title", size: 20 });
+    const body = title("《谷の朝》解說") + para(LINES[0]!) + title("《山谷的早晨》解說") + para(LINES[1]!) + title("山谷") + para(LINES[2]!) + title("鐘聲") + para(LINES[3]!);
+    const spec = book({ body, pages: 4, stories: { contents }, items: [{ page: 3, box: [40, 60, 360, 540], story: "contents" }] });
+    const { read } = await make(spec, fakePdf([...PRINT, [[40, 80, "目次"]]]));
+    expect(read.infos.filter(({ headingLevel }) => headingLevel).map(({ text, headingLevel }) => [text, headingLevel])).toEqual([["《谷の朝》解說", 1], ["《山谷的早晨》解說", 2], ["山谷", 1], ["鐘聲", 1]]);
+  });
+
+  it("leaves the white around a code to scan", async () => {
+    const width = 100;
+    const code = (isBlack: (x: number, y: number) => boolean): PdfSource => ({
+      ...fakePdf(PRINT),
+      render: (_, scale) => {
+        const raster = { width: Math.ceil(PAGE.width * scale), height: Math.ceil(PAGE.height * scale), data: new Uint8ClampedArray(Math.ceil(PAGE.width * scale) * Math.ceil(PAGE.height * scale) * 4).fill(255) };
+        for (let y = 0; y < 80 * scale; y += 1) for (let x = 0; x < 80 * scale; x += 1) if (isBlack(Math.floor(x / scale / 8), Math.floor(y / scale / 8))) raster.data.set([0, 0, 0, 255], ((Math.floor(210 * scale) + y) * raster.width + Math.floor(110 * scale) + x) * 4);
+        return Promise.resolve(raster);
+      },
+    });
+    const read = await readIdml({ idml: await makeIdml(book({ items: [{ page: 0, box: [100, 200, 100 + width, 200 + width], file: "code.ai", id: "code" }] })), pdf: code((x, y) => (x + y) % 2 === 0) });
+    const sizes: number[] = [];
+    const processor = { toSrgbJpeg: (png: Uint8Array) => { sizes.push(new DataView(png.buffer, png.byteOffset).getUint32(16)); return Promise.resolve({ data: png }); } } as never;
+    await capturePictures(read, code((x, y) => (x + y) % 2 === 0), processor);
+    const full = Math.min(6, 1600 / width) * width;
+    expect(sizes[0]! / full).toBeGreaterThan(0.93);
   });
 
   it("puts the other name of a title after the one it goes with", async () => {

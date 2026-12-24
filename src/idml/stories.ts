@@ -122,7 +122,7 @@ class StoryReader {
     const cursor = this.cursor(id);
     this.ranges(root, cursor);
     this.end(cursor);
-    return cursor.out;
+    return labelsApart(cursor.out);
   }
 
   private cursor(story: string): Cursor {
@@ -235,7 +235,10 @@ class StoryReader {
   private text(node: Element, range: Element, run: Properties, link: string | null, cursor: Cursor): void {
     // The instructions within stand for a page or note number, which are not text of the book.
     let text = "";
-    for (const part of Array.from(node.childNodes)) if (part.nodeType === 3 || part.nodeType === 4) text += part.nodeValue ?? "";
+    for (const part of Array.from(node.childNodes)) {
+      if (part.nodeType === 3 || part.nodeType === 4) text += part.nodeValue ?? "";
+      else if (part.nodeType === 7 && part.nodeName === "ACE" && part.nodeValue?.trim() === RIGHT_TAB) text += "\u3000";
+    }
     this.write(text, range, run, link, cursor);
   }
 
@@ -243,6 +246,7 @@ class StoryReader {
     const text = cleaned(raw);
     if (!text) return;
     const draft = this.open(range, cursor);
+    if (draft.tab === undefined && raw.includes("\t")) draft.tab = textOf(draft).length + cleaned(raw.slice(0, raw.indexOf("\t"))).length;
     const { marks, whole } = marksOf(draft.properties, this.styles.of(run.get("AppliedCharacterStyle") ?? ""), run, link);
     text.split(/[\u2028\n]/).forEach((line, i) => {
       if (i) draft.inlines.push({ kind: "break" });
@@ -323,4 +327,54 @@ function joined(inlines: Inline[]): Inline[] {
     else out.push(one);
   }
   return out;
+}
+
+/** The special character that sets what follows it at the right edge. */
+const RIGHT_TAB = "8";
+const LABEL_CHARS = 12;
+/** Mostly the number of a rule or an item of a form. */
+const SECTION_NUMBER = /^\s*\d+(?:[.．]\d+)+\s*$/;
+/** Lines of a style that make a column of labels, and those under them. */
+const LABELS = 3;
+/** The number or bullet of a list, as (1) or a., which belongs with its text. */
+const LIST_MARK = /^[\p{P}\p{S}\s]*[\p{L}\p{N}]{0,2}[\p{P}\p{S}\s]*$/u;
+
+/**
+ * Makes paragraphs of the labels in a column beside the text, as the chapters down the side of a glossary:
+ * a label and a tab before the first line under it, and a tab alone before the others.
+ */
+function labelsApart(paragraphs: StoryPara[]): StoryPara[] {
+  const styles = new Map<string, { labelled: Set<StoryPara>; under: number; folios: number }>();
+  for (const para of paragraphs) {
+    const own = styles.get(para.styleName) ?? { labelled: new Set<StoryPara>(), under: 0, folios: 0 };
+    styles.set(para.styleName, own);
+    if (para.tab === undefined || para.table !== null) continue;
+    const text = textOf(para);
+    const label = text.slice(0, para.tab).trim();
+    if (/\d\s*$/.test(text)) own.folios += 1;
+    if (!label) own.under += 1;
+    else if (label.length <= LABEL_CHARS && !LIST_MARK.test(label) && text.slice(para.tab).trim()) own.labelled.add(para);
+  }
+  return paragraphs.flatMap((para) => {
+    const { labelled, under, folios } = styles.get(para.styleName)!;
+    // Lines that end in page numbers are a list of contents.
+    if (!labelled.has(para) || !under || folios * 2 > labelled.size + under) return [para];
+    if (labelled.size < LABELS || under < Math.max(LABELS, labelled.size)) return [{ ...para, isLabelUnsure: !SECTION_NUMBER.test(textOf(para).slice(0, para.tab)) }];
+    const [label, rest] = splitAt(para.inlines, para.tab!);
+    return [{ ...para, inlines: label }, { ...para, inlines: rest, startsPage: false, blanks: 0 }];
+  });
+}
+
+function splitAt(inlines: Inline[], at: number): [Inline[], Inline[]] {
+  const [before, after]: [Inline[], Inline[]] = [[], []];
+  let left = at;
+  for (const one of inlines) {
+    const { length } = textOf({ inlines: [one] });
+    if (one.kind === "text" && left > 0 && length > left) {
+      before.push({ ...one, text: one.text.slice(0, left) });
+      after.push({ ...one, text: one.text.slice(left) });
+    } else (left > 0 ? before : after).push(one);
+    left -= length;
+  }
+  return [before, after];
 }

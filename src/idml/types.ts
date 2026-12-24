@@ -34,6 +34,10 @@ export type Inline =
   | { kind: "gap" };
 
 export interface StoryPara {
+  /** Where in its text the first tab stands, which may set a label apart in a column of its own. */
+  tab?: number;
+  /** Whether it may begin with such a label, but too few lines around it do to tell. */
+  isLabelUnsure?: boolean;
   story: string;
   inlines: Inline[];
   styleName: string;

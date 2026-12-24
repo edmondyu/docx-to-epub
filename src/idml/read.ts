@@ -144,7 +144,7 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
   const { contents, joined } = suggestTitles(infos, paragraphs.map(({ page }) => layout.pages[page]!.name));
   const book = { paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical };
   const drawn = await strayPictures({ layout, print, offset: match.offset, pdf, paragraphs });
-  const report = [...drawn, ...readItems(stories.unread, paragraphs, stories.notes), ...compareWithPrint(book)];
+  const report = [...drawn, ...readItems(stories.unread, paragraphs, stories.notes, contents, (page) => print[page + match.offset]?.number ?? null), ...compareWithPrint(book)];
   return { data: idml, ...book, infos, contents, joined, pictures: new Map(single.map((one) => [one.id, one])), skipped, tables: stories.tables, emptyTables: stories.emptyTables, report };
 }
 
@@ -153,7 +153,7 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
   const sizes = new Map<number, number>();
   for (const { size, inlines } of stories.flatMap(({ paragraphs }) => paragraphs)) if (size) sizes.set(size, (sizes.get(size) ?? 0) + textOf({ inlines }).length);
   const body = [...sizes].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
-  // What a master page prints, or is printed larger elsewhere, such as the chapter's title.
+  // What is printed larger elsewhere, such as the chapter's title.
   const said = new Map<string, number>();
   for (const [id, paragraphs] of all) {
     for (const para of paragraphs) {
@@ -163,6 +163,7 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
     }
   }
   const found = new Map<string, { id: string; page: number }[]>();
+  const small: { id: string; text: string; page: number; box: Box; size: number; isMaster: boolean }[] = [];
   const heads = new Set<string>();
   for (const { id, paragraphs, own } of stories) {
     const text = lettersOf(paragraphs.map(textOf).join(""));
@@ -173,8 +174,15 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
     const isAtEdge = y < height * EDGE || y > height * (1 - EDGE) || x < width * EDGE || x > width * (1 - EDGE);
     if (!isAtEdge || paragraphs.some(({ inlines }) => inlines.some(({ kind }) => kind === "note" || kind === "graphic"))) continue;
     const size = Math.max(0, ...paragraphs.map((para) => para.size ?? 0));
-    if (text !== "" && (text === lettersOf(name) || (size < body * SMALL_PRINT && (said.get(text) ?? 0) > size))) heads.add(id);
+    if (text !== "" && text === lettersOf(name)) heads.add(id);
+    else if (text !== "" && size < body * SMALL_PRINT && (said.get(text) ?? 0) > size) small.push({ id, text, page, box, size, isMaster: said.get(text) === Infinity });
     found.set(text, [...(found.get(text) ?? []), { id, page }]);
+  }
+  // Once in the book it may as well be the title on the imprint page, unless others stand where it does.
+  for (const { id, text, box, size, isMaster } of small) {
+    const isTwice = new Set(small.filter((one) => one.text === text).map(({ page }) => page)).size > 1;
+    const alike = small.filter((one) => one.size === size && Math.abs(one.box.y0 - box.y0) <= TOUCH && Math.abs(one.box.y1 - box.y1) <= TOUCH);
+    if (isMaster || isTwice || new Set(alike.map(({ page }) => page)).size >= RUNNING_HEAD_PAGES) heads.add(id);
   }
   for (const same of found.values()) {
     if (new Set(same.map(({ page }) => page)).size >= RUNNING_HEAD_PAGES) for (const { id } of same) heads.add(id);
@@ -383,12 +391,20 @@ function infosOf(paragraphs: BookPara[]): ParaInfo[] {
   }));
 }
 
-function readItems(unread: Set<string>, paragraphs: BookPara[], notes: Map<string, StoryPara[]>): ReportItem[] {
+function readItems(unread: Set<string>, paragraphs: BookPara[], notes: Map<string, StoryPara[]>, contents: Set<number>, numberOf: (page: number) => number | null): ReportItem[] {
   const items: ReportItem[] = [];
   if (unread.size) {
     items.push({ level: "yellow", code: "idml-unread", message: "INDD 內有未支援的內容，沒有輸出，請核對", detail: [...unread].join(", ") });
   }
   const missing = paragraphs.flatMap(({ inlines }) => inlines.flatMap((one) => (one.kind === "note" && !notes.get(one.id)?.length ? [one.id] : [])));
+  const labels = paragraphs.filter(({ isLabelUnsure }, index) => isLabelUnsure && !contents.has(index));
+  if (labels.length) {
+    items.push({
+      level: "yellow", code: "label-with-text", message: `有 ${labels.length} 段用定位點把標籤和內文分開，EPUB 沒有分段，請核對`,
+      detail: labels.map((para) => `PDF 第 ${numberOf(para.page) ?? "?"} 頁：${textOf(para).trim().slice(0, 40)}`).join("\n"),
+      pages: [...new Set(labels.flatMap(({ page }) => numberOf(page) ?? []))].sort((a, b) => a - b),
+    });
+  }
   if (missing.length) items.push({ level: "red", code: "note-without-text", message: `有 ${missing.length} 個註號找不到註釋內容` });
   const used = new Set([...paragraphs, ...[...notes.values()].flat()].flatMap(({ inlines }) => inlines.flatMap((one) => (one.kind === "note" ? [one.id] : []))));
   const loose = [...notes].filter(([id, body]) => !used.has(id) && body.length);

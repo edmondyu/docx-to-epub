@@ -48,7 +48,11 @@ const withoutFolio = (line: string): string => line.replace(/[\s.．·…⋯｜|
 const withoutAuthor = (line: string): string => line.replace(/\s*[／/][^／/]*$/, "");
 
 const isTitleLike = ({ text }: ParaInfo): boolean => text.length <= TITLE_CHARS && !SENTENCE.test(text);
-const isMatter = ({ text }: ParaInfo): boolean => opensPart(text.replace(BRACKETS, "").replace(/\s+/g, " "));
+/** A title without the name of the book it is about, as 《山谷》解說. */
+const withoutBook = (text: string): string => text.replace(/^\s*《[^》]+》\s*(?=\S)/, "");
+const isMatter = ({ text }: ParaInfo): boolean => opensPart(withoutBook(text).replace(BRACKETS, "").replace(/\s+/g, " "));
+/** Two entries on one line, as 解說／甲（作家） 推薦序／乙. */
+const entriesIn = (line: string): string[] => line.split(/(?<=[）)])\s+(?=[^\s／/]{1,8}[／/])/);
 const BULLET = /^[•·‧●○◆◇■□▪▶►※*＊-]/;
 
 /** Finds the printed list of contents: its paragraphs, and the letters of its entries with the level of each. */
@@ -69,7 +73,7 @@ export function printedContents(infos: ParaInfo[], pages: string[]): { paragraph
       const listed = run.slice(0, run.map((at) => /\d\s*$/.test(infos[at]!.text)).lastIndexOf(true) + 1);
       for (const at of listed) {
         paragraphs.add(at);
-        for (const text of infos[at]!.text.split("\n")) lines.push({ text, size: infos[at]!.fontSizePt ?? 0 });
+        for (const text of infos[at]!.text.split("\n").flatMap(entriesIn)) lines.push({ text, size: infos[at]!.fontSizePt ?? 0 });
       }
       run = [];
     }
@@ -123,8 +127,8 @@ export function suggestTitles(infos: ParaInfo[], pages: string[]): Titles {
   const texts = infos.map(({ text }) => (text.length <= TITLE_CHARS * 2 ? text : ""));
   infos.forEach((_, at) => {
     if (!isOpen(at) || !lettersOf(texts[at]!)) return;
-    const key = keyOf(texts[at]!);
-    if (entries.has(key)) found.set(key, [...(found.get(key) ?? []), at]);
+    const key = [texts[at]!, withoutBook(texts[at]!)].map(keyOf).find((one) => entries.has(one));
+    if (key !== undefined) found.set(key, [...(found.get(key) ?? []), at]);
     for (let next = at + 1; next <= at + NUMBER_REACH && next < infos.length; next += 1) {
       const both = keyOf(`${texts[at]} ${texts[next]}`);
       if (!isOpen(next) || !lettersOf(texts[next]!) || !entries.has(both) || joined.has(at)) continue;
@@ -139,13 +143,23 @@ export function suggestTitles(infos: ParaInfo[], pages: string[]): Titles {
   const places = [...found].map(([key, own]) => {
     const isExact = (at: number): number => Number(lettersOf(texts[at]!) === entries.get(key)!.letters);
     const at = own.sort((a, b) => isExact(b) - isExact(a) || sizeAt(b) - sizeAt(a) || a - b)[0]!;
-    return { at, own: [at, ...(keyOf(texts[at]!) === key ? [] : [joined.get(at)!])], ...entries.get(key)! };
+    return { at, own: [at, ...(keyOf(texts[at]!) === key || keyOf(withoutBook(texts[at]!)) === key ? [] : [joined.get(at)!])], ...entries.get(key)! };
   });
   let isUnder = false;
   for (const { own, level, isSmall } of places.sort((a, b) => a.at - b.at)) {
     if (level === 1 && !isSmall && !isMatter(infos[own[0]!]!)) isUnder = true;
     for (const at of own) {
       set(at, isSmall && isUnder ? 2 : level);
+      isListed.add(at);
+    }
+  }
+  // The same title of the book in another language heads a translation of what is listed.
+  for (const [key, own] of found) {
+    const first = own.find((at) => isListed.has(at));
+    if (first === undefined || withoutBook(texts[first]!) === texts[first]) continue;
+    for (const at of own) {
+      if (isListed.has(at) || withoutBook(texts[at]!) === texts[at] || keyOf(withoutBook(texts[at]!)) !== key || sizeAt(at) < sizeAt(first)) continue;
+      set(at, Math.min(3, infos[first]!.headingLevel + 1) as Level);
       isListed.add(at);
     }
   }
@@ -171,7 +185,7 @@ export function suggestTitles(infos: ParaInfo[], pages: string[]): Titles {
     const numbers = lines.map(({ text }) => numberOf(text));
     if (named) for (const at of open) set(at, Number(named[1] ?? named[2]) as Level);
     else if (listed.length >= own.length * 0.8) for (const at of open.filter((one) => isTitleLike(infos[one]!))) set(at, usual(listed.map((one) => infos[one]!.headingLevel as Level)));
-    else if (listed.length * 2 >= own.length) for (const at of open.filter((one) => isTitleLike(infos[one]!))) set(at, below);
+    else if (listed.length > 1 && listed.length * 2 >= own.length) for (const at of open.filter((one) => isTitleLike(infos[one]!))) set(at, below);
     else if (own.length < ALIKE || numbers.every((n) => n !== null)) continue;
     else if (hasTitles && first.bold && bodyBold !== "true" && (first.fontSizePt ?? 0) >= body && open.length === own.length) for (const at of open.filter((one) => !BULLET.test(infos[one]!.text))) set(at, below);
     else if (!hasTitles && (first.fontSizePt ?? 0) >= body * LARGER) for (const at of open) set(at, 1);
