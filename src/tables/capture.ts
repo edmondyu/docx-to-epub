@@ -74,9 +74,12 @@ const plain = (raw: string): string => raw.replaceAll(NUMBER, "").replaceAll(NOT
 function altOf(pdf: PdfRead, hit: TableHit, cells: WordCell[], pages: Set<number>, headerRows: number): Pick<TablePicture, "alt" | "repeatedLines"> {
   const rows = new Map<number, string[]>();
   const spanOf = new Map(hit.spans.map((span) => [span.cell, span]));
-  // A cell of pictures alone has nothing to be found by, so it goes with the text of its row, or else of the row before.
-  const starts = hit.spans.flatMap(({ cell, at }) => at.filter((i) => i >= 0).slice(0, 1).map((i) => ({ row: cell.row, page: pdf.chars[i]!.page })));
-  const pageOf = (row: number): number | undefined => (starts.find((one) => one.row === row) ?? starts.filter((one) => one.row < row).at(-1) ?? starts[0])?.page;
+  // A cell of pictures alone has nothing to be found by, so it goes with the text of its row, or else of the end of the row before.
+  const placed = hit.spans.flatMap(({ cell, at }) => at.filter((i) => i >= 0).map((i) => ({ row: cell.row, page: pdf.chars[i]!.page })));
+  const pageOf = (row: number): number | undefined => {
+    const before = placed.filter((one) => one.row < row);
+    return (placed.find((one) => one.row === row) ?? before.filter((one) => one.row === before.at(-1)!.row).sort((a, b) => a.page - b.page).at(-1) ?? placed[0])?.page;
+  };
   for (const cell of cells) {
     const span = spanOf.get(cell);
     if (!span) {

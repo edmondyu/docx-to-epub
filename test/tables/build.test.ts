@@ -80,6 +80,29 @@ describe("a table in a book", () => {
     expect(await okOf()).toBe(false);
   });
 
+  it("finds a text that reads as the word for a picture, after several cells of pictures", async () => {
+    const drawn = '<w:tc><w:p><w:r><w:drawing><a:blip xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"/></w:drawing></w:r></w:p></w:tc>';
+    const docx = await makeDocx(around(table(row(cell("甲"), cell("乙"), cell("丙"), cell("丁"), cell("戊")), row(drawn, drawn, drawn, drawn, cell("圖")))));
+    const { pictures: _, ...source } = makePdf([tableOn([["甲", "乙", "丙", "丁", "戊"], ["", "", "", "", "圖"]], { at: [40, 100], widths: [60, 60, 60, 60, 60] })]);
+    const capture = await captureTables(docx, source);
+    expect(capture.tables[0]!.pictures[0]!.alt).toBe("甲｜乙｜丙｜丁｜戊\n（圖）｜（圖）｜（圖）｜（圖）｜圖");
+    expect((await build({ docx, meta: { title: "園地", author: "某人" }, tables: capture })).conservation.ok).toBe(true);
+  });
+
+  it("puts a row of pictures alone after the end of a row that goes over the page", async () => {
+    const drawn = '<w:tc><w:p><w:r><w:drawing><a:blip xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"/></w:drawing></w:r></w:p></w:tc>';
+    const [above, below] = [Array.from({ length: 22 }, (_, i) => `上段${i + 1}`), Array.from({ length: 22 }, (_, i) => `下段${i + 1}`)];
+    const long = `<w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr>${[...above, ...below].map((text) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`).join("")}</w:tc>`;
+    const docx = await makeDocx(around(table(row(cell("欄一"), cell("欄二")), row(long), row(drawn, drawn), row(cell("末行"), cell("二格")))));
+    const pages = [tableOn([["欄一", "欄二"], ...above.map((text) => [text, ""])], { at: [40, 60], widths: [160, 160], rowHeight: 20 }), tableOn([...below.map((text) => [text, ""]), ["", ""], ["末行", "二格"]], { at: [40, 60], widths: [160, 160], rowHeight: 20 })];
+    const { pictures: _, ...source } = makePdf(pages);
+    const capture = await captureTables(docx, source);
+    const { problem, pictures } = capture.tables[0]!;
+    expect(problem).toBeNull();
+    expect(pictures.map(({ alt }) => alt.includes("（圖）｜（圖）"))).toEqual([false, true]);
+    expect((await build({ docx, meta: { title: "園地", author: "某人" }, tables: capture })).conservation.ok).toBe(true);
+  });
+
   it("stands in its place as a picture, stored as drawn, with its words as the alt text", async () => {
     const { html, zip, codes, conservation, tables, report } = await make(around({ table: ROWS }), {}, [PAGE]);
     expect(codes).toEqual([]);

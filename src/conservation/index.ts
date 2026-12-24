@@ -133,7 +133,7 @@ function saysAll(said: string, paragraphs: number[], textOf: (paragraph: number)
     const [before, picturesBefore] = [numbers, pictureCells];
     while (found >= 0 && !isFilled(found)) {
       [numbers, pictureCells] = [before, picturesBefore];
-      found = found - at < LABEL_MAX * before + PICTURE.length * picturesBefore ? said.indexOf(text, found + 1) : -1;
+      found = found - at < LABEL_MAX * before + (PICTURE.length + 1) * picturesBefore + 1 ? said.indexOf(text, found + 1) : -1;
     }
     if (found < 0) return false;
     at = found + text.length;
