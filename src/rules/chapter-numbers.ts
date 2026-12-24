@@ -50,8 +50,10 @@ const SENTENCE_END = /[。，；]["'」』”’）)]*$/u;
 
 const END_WORDS = "(?:未?完待[續续]|待[續续]|[劇剧][終终]|完[結结]?|[終终]|the\\s*end|to\\s*be\\s*continued|fin)";
 const WHOLE = "(?:全[書书文篇劇剧]|[本正][書书文篇]|[上中下][部卷冊册集篇])";
+const PARTS = "[部卷冊册篇集季輯辑]";
+const NAMED = `(?:後記|后记|番外篇?(?:\\s*${NUMERALS})?)`;
 const END_MARK = new RegExp(
-  `^(?:《[^《》]{1,30}》)?(?:${WHOLE}?${END_WORDS}|第\\s*${NUMERALS}\\s*(?:[部卷冊册篇集季輯辑]\\s*|[章回節节話话幕])${END_WORDS})$`,
+  `^(?:《[^《》]{1,30}》)?(?:${WHOLE}?${END_WORDS}|第\\s*${NUMERALS}\\s*(?:${PARTS}\\s*|[章回節节話话幕])${END_WORDS}|(?:${PARTS}\\s*${NUMERALS}|${NAMED})\\s*${END_WORDS})$`,
   "iu",
 );
 /** 完 and 終 on their own may be the title of the last chapter, but not in brackets or between marks. */

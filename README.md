@@ -295,6 +295,8 @@ Content that is not ordinary Word text is outside the ledger, so the report cove
   and a picture within a sentence comes after the paragraph (`caption-in-picture-paragraph`, `picture-among-text`).
   A picture just before a chapter heading moves to that chapter's page (see `[keepimg]`).
 - Add footnotes with Word's footnote feature, text only. Endnotes are not supported (`endnotes-present`).
+- In a list of contents typed by hand, a sentence that ends in a full stop with a number right after it (`It rained.16`)
+  is taken for an entry with its page; `contents-page-kept` lists the lines before you choose to leave them out.
 - No charts, SmartArt, shapes or linked pictures (`object-unsupported`); use a picture.
 - No equations (`equation-present`). Insert › Symbol characters are reported (`symbol-font-char`, `symbol-dropped`):
   type characters directly where you can.
