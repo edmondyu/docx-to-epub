@@ -104,7 +104,7 @@ function moveNotes(blocks: Block[], moves: TypedNotes[]): { body: Block[]; notes
 /**
  * Whether a text says all the paragraphs, in order and with nothing between
  * but the bars between cells, one number or bullet before each paragraph that Word numbers,
- * and a word for each of the cells that hold `pictures` alone.
+ * and a word for each of the cells that hold `pictures` alone, no more and no fewer.
  */
 function saysAll(said: string, paragraphs: number[], textOf: (paragraph: number) => string, numbered: Set<number>, pictures = 0): boolean {
   let at = 0;
@@ -139,7 +139,7 @@ function saysAll(said: string, paragraphs: number[], textOf: (paragraph: number)
     at = found + text.length;
     numbers = 0;
   }
-  return isFilled(said.length);
+  return isFilled(said.length) && !pictureCells;
 }
 
 /** The alt texts of a table's pictures as one, less the lines that repeat the first picture's; null where they do not. */

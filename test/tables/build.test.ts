@@ -80,6 +80,30 @@ describe("a table in a book", () => {
     expect(await okOf()).toBe(false);
   });
 
+  it("does not take a text that says （圖） for a cell of pictures", async () => {
+    const drawn = '<w:tc><w:p><w:r><w:drawing><a:blip xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"/></w:drawing></w:r></w:p></w:tc>';
+    const rows = [row(cell("甲"), cell("乙")), row(drawn, cell("（圖）")), row(cell("丙"), cell("丁"))];
+    const pdf = (...texts: string[][]) => {
+      const { pictures: _, ...source } = makePdf([tableOn(texts, { at: [40, 100], widths: [100, 100] })]);
+      return source;
+    };
+    const texts = [["甲", "乙"], ["", "（圖）"], ["丙", "丁"]];
+    const docx = await makeDocx(around(table(...rows)));
+    const tables = await captureTables(docx, pdf(...texts));
+    const isKept = async () => (await build({ docx, meta: { title: "園地", author: "某人" }, tables })).conservation.ok;
+    const [picture] = tables.tables[0]!.pictures;
+    expect(picture!.alt).toBe("甲｜乙\n（圖）｜（圖）\n丙｜丁");
+    expect(await isKept()).toBe(true);
+    picture!.alt = "甲｜乙\n（圖）\n丙｜丁";
+    expect(await isKept()).toBe(false);
+
+    // The PDF lacks that text, in a row, among the names of columns, or as a row of its own.
+    const without = async (own: string[], ...shown: string[][]) => (await captureTables(await makeDocx(around(table(...own))), pdf(...shown))).tables[0]!.problem;
+    expect(await without(rows, texts[0]!, ["", ""], texts[2]!)).not.toBeNull();
+    expect(await without([row(cell("甲"), cell("（圖）")), rows[2]!], ["甲", ""], texts[2]!)).not.toBeNull();
+    expect(await without([rows[0]!, row(cell("（圖）"), cell("（圖）")), rows[2]!], texts[0]!, texts[2]!)).not.toBeNull();
+  });
+
   it("finds a text that reads as the word for a picture, after several cells of pictures", async () => {
     const drawn = '<w:tc><w:p><w:r><w:drawing><a:blip xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"/></w:drawing></w:r></w:p></w:tc>';
     const docx = await makeDocx(around(table(row(cell("甲"), cell("乙"), cell("丙"), cell("丁"), cell("戊")), row(drawn, drawn, drawn, drawn, cell("圖")))));

@@ -6,6 +6,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- The alt text of a table's picture fails the check when it lacks （圖） for a cell of pictures alone, so that a text of the same words cannot stand in for it.
+
 ## [0.6.1] - 2026-12-24
 
 ### Changed
