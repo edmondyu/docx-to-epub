@@ -4,6 +4,7 @@ export interface RunSpec {
   text: string;
   bold?: boolean;
   italic?: boolean;
+  em?: string;
   underline?: boolean;
   strike?: boolean;
   dstrike?: boolean;
@@ -141,6 +142,7 @@ function runXml(run: RunSpec): string {
     run.color !== undefined && val("color", run.color),
     run.sizePt !== undefined && val("sz", run.sizePt * 2),
     run.underline && val("u", "single"),
+    run.em && val("em", run.em),
     run.vertAlign && val("vertAlign", run.vertAlign),
   ]
     .filter(Boolean)

@@ -4,7 +4,13 @@ import { unwrapFrames } from "./frames.js";
 import { stripHidden } from "./hidden.js";
 import { unwrapSdt } from "./sdt.js";
 import type { StyleResolver } from "./styles.js";
-import { W, ancestor, inOutsideContent, wChild } from "./xml.js";
+import { W, ancestor, childElements, inOutsideContent, isW, wAttr, wChild } from "./xml.js";
+
+/** The name, less its number, of the bookmark mergeDocx puts in the first paragraph of each file. */
+export const FILE_START = "_MergedFile";
+
+export const startsFile = (p: Element): boolean =>
+  childElements(p).some((child) => isW(child, "bookmarkStart") && !!wAttr(child, "name")?.startsWith(FILE_START));
 
 export function docxBody(pkg: Pick<DocxPackage, "document">): Element {
   const body = wChild(pkg.document.documentElement, "body");
@@ -19,13 +25,19 @@ export function docxBody(pkg: Pick<DocxPackage, "document">): Element {
 export function prepareParts(pkg: DocxPackage, styles: StyleResolver): { body: Element; noteRoot: Element | null } {
   const body = docxBody(pkg);
   const noteRoot = pkg.footnotes?.documentElement ?? null;
-  for (const root of [body, noteRoot]) {
-    if (!root) continue;
-    unwrapSdt(root);
-    if (root === body) unwrapFrames(body, styles);
-    stripHidden(root, styles);
+  prepareBody(body, styles);
+  if (noteRoot) {
+    unwrapSdt(noteRoot);
+    stripHidden(noteRoot, styles);
   }
   return { body, noteRoot };
+}
+
+/** The body alone, as prepareParts leaves it. */
+export function prepareBody(body: Element, styles: StyleResolver): void {
+  unwrapSdt(body);
+  unwrapFrames(body, styles);
+  stripHidden(body, styles);
 }
 
 /**

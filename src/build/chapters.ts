@@ -1,5 +1,5 @@
 import type { Element } from "@xmldom/xmldom";
-import { bodyParagraphs, prepareParts } from "../docx/body.js";
+import { bodyParagraphs, prepareParts, startsFile } from "../docx/body.js";
 import { frameOf, type Frame } from "../docx/frames.js";
 import { listFormats, type ListLevel } from "../docx/numbering.js";
 import { StyleResolver, styleHeadingKind, type HeadingKind } from "../docx/styles.js";
@@ -313,6 +313,8 @@ class ChapterBuilder {
   }
 
   paragraph(p: Element, index: number, label: StructureLabel["role"] | undefined, frame: Frame | null, longFrames: Set<string>): void {
+    // A picture at the end of one file belongs to it, not to the chapter the next file opens.
+    if (startsFile(p)) this.flushPending();
     const styleId = paraStyleId(p);
     const kind = this.headingKind(styleId, label);
     const text = paragraphText(p).trim();

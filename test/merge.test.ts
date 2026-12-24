@@ -1,10 +1,12 @@
+import JSZip from "jszip";
 import sharp from "sharp";
 import { beforeAll, describe, expect, it } from "vitest";
 import { analyze } from "../src/analyze.js";
 import { mergeDocx } from "../src/merge.js";
 import { planMerge } from "../src/merge-plan.js";
+import { buildChapters } from "../src/build/chapters.js";
 import { build } from "../src/node.js";
-import { openDocx } from "../src/docx/package.js";
+import { openDocx, readRels } from "../src/docx/package.js";
 import { makeDocx, type DocSpec } from "./helpers/make-docx.js";
 import type { MergeFile } from "../src/types.js";
 
@@ -23,6 +25,15 @@ const file = async (name: string, spec: DocSpec | string[]): Promise<MergeFile> 
 });
 const planned = async (...names: string[]) =>
   planMerge(await Promise.all(names.map((name, i) => file(name, [`篇名${"甲乙丙丁戊己庚辛"[i]}`, "正文。"]))));
+/** The chapters the EPUB has of the joined files. */
+const chaptersOf = async (...files: MergeFile[]) =>
+  buildChapters(await openDocx(await mergeDocx(files)), { bookTitle: "試", splitLevel: 1, navLevel: 1 }).chapters;
+/** The docx with one of its parts changed. */
+const rewritten = async (data: Uint8Array | ArrayBuffer, edit: (zip: JSZip) => Promise<void>): Promise<Uint8Array> => {
+  const zip = await JSZip.loadAsync(data);
+  await edit(zip);
+  return zip.generateAsync({ type: "uint8array" });
+};
 const merged = async (...files: MergeFile[]) => analyze(await mergeDocx(files));
 
 describe("planMerge", () => {
@@ -66,6 +77,27 @@ describe("planMerge", () => {
     expect(parts.map(({ title, titleFrom }) => [title, titleFrom])).toEqual([
       ["舊城", "heading"], ["１．晨霧", "text"], ["夜航", "name"], ["4", "name"],
     ]);
+  });
+
+  it("reads a title as the builder will, without web-hidden text or ruby annotations", async () => {
+    const ruby = "<w:r><w:ruby><w:rubyPr/><w:rt><w:r><w:t>かんじ</w:t></w:r></w:rt><w:rubyBase><w:r><w:t>漢字</w:t></w:r></w:rubyBase></w:ruby></w:r>";
+    const files = [
+      await file("1.docx", { paragraphs: [{ runs: [{ text: "網頁不顯示", webHidden: true }] }, { runs: "晨霧" }, { runs: "正文。" }] }),
+      await file("2.docx", { paragraphs: [{ runs: "", raw: ruby }, { runs: "正文。" }] }),
+    ];
+    expect((await planMerge(files)).parts.map((part) => part.title)).toEqual(["晨霧", "漢字"]);
+    expect((await chaptersOf(...files)).map((chapter) => chapter.title)).toEqual(["晨霧", "漢字"]);
+  });
+
+  it("takes a heading out of a single-cell table, but not the first words of a box", async () => {
+    const files = [
+      await file("1 甲.docx", { paragraphs: [{ frame: [{ runs: "渡口", style: "Heading1" }], borders: "nil" }, { runs: "正文。" }] }),
+      await file("2 乙.docx", { paragraphs: [{ frame: [{ runs: "山不來就我" }] }, { runs: "正文。" }] }),
+      await file("3 丙.docx", { paragraphs: [{ frame: [{ runs: "舊城" }], borders: "nil" }, { runs: "正文。" }] }),
+    ];
+    const titles = ["渡口", "乙", "舊城"];
+    expect((await planMerge(files)).parts.map((part) => part.title)).toEqual(titles);
+    expect((await chaptersOf(...files)).map((chapter) => chapter.title)).toEqual(titles);
   });
 
   it("knows an outline, whose lines name the other files", async () => {
@@ -127,6 +159,61 @@ describe("mergeDocx", () => {
     const lists = Array.from(document.getElementsByTagName("w:numId"), (element) => element.getAttribute("w:val"));
     expect(lists[0]).toBe(lists[1]);
     expect(lists[2]).not.toBe(lists[0]);
+  });
+
+  it("keeps the notes above a title and the pictures at the end with their own file", async () => {
+    const [first, second] = await chaptersOf(
+      await file("1.docx", { paragraphs: [{ runs: "甲篇" }, { runs: "甲文。" }, { runs: "", image: { png: PNG_A } }] }),
+      await file("2.docx", {
+        paragraphs: [
+          { runs: "", footnotes: [{ afterRun: 0, text: "乙註。" }] }, { runs: "", image: { png: PNG_B } }, { runs: "乙篇" }, { runs: "乙文。" },
+        ],
+      }),
+    );
+    expect(first!.html).toContain("image_001");
+    expect(first!.html).not.toMatch(/乙註|image_002/);
+    expect(second!.html).toContain("乙註");
+    expect(second!.html.indexOf("image_002")).toBeGreaterThan(-1);
+    expect(second!.html.indexOf("image_002")).toBeLessThan(second!.html.indexOf("<h1"));
+  });
+
+  it("keeps apart pictures whose relationship ids differ only by a sign", async () => {
+    const one = await file("1.docx", { paragraphs: [{ runs: "甲篇" }, { runs: "", image: { png: PNG_A } }, { runs: "", image: { png: PNG_B } }] });
+    const data = await rewritten(one.data, async (zip) => {
+      for (const path of ["word/document.xml", "word/_rels/document.xml.rels"]) {
+        zip.file(path, (await zip.file(path)!.async("string")).replaceAll("rIdImage2", "rIdImage-1"));
+      }
+    });
+    expect([...(await openDocx(await mergeDocx([{ name: "1.docx", data }]))).media.values()]).toEqual([PNG_A, PNG_B]);
+  });
+
+  it("carries the links and pictures of the notes", async () => {
+    const one = async (name: string, png: Uint8Array): Promise<MergeFile> => {
+      const { data } = await file(name, {
+        paragraphs: [
+          { runs: "篇名" },
+          { runs: "文。", footnotes: [{ afterRun: 0, text: { raw: '<w:p><w:hyperlink r:id="rId1"><w:r><w:t>連結</w:t></w:r></w:hyperlink><w:r><w:drawing><a:blip r:embed="rId2"/></w:drawing></w:r></w:p>' } }] },
+        ],
+      });
+      const rel = (id: string, type: string, target: string) =>
+        `<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${type}" Target="${target}"`;
+      return {
+        name,
+        data: await rewritten(data, async (zip) => {
+          zip.file("word/media/note.png", png);
+          zip.file(
+            "word/_rels/footnotes.xml.rels",
+            `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rel("rId1", "hyperlink", `https://example.com/${name}`)} TargetMode="External"/>${rel("rId2", "image", "media/note.png")}/></Relationships>`,
+          );
+        }),
+      };
+    };
+    const zip = await JSZip.loadAsync(await mergeDocx([await one("1.docx", PNG_A), await one("2.docx", PNG_B)]));
+    const notes = await zip.file("word/footnotes.xml")!.async("string");
+    const rels = new Map((await readRels(zip, "word/footnotes.xml")).map((rel) => [rel.id, rel.target]));
+    const used = (name: string) => [...notes.matchAll(new RegExp(`r:${name}="([^"]+)"`, "g"))].map(([, id]) => rels.get(id!)!);
+    expect(used("id")).toEqual(["https://example.com/1.docx", "https://example.com/2.docx"]);
+    expect(await Promise.all(used("embed").map((path) => zip.file(path)!.async("uint8array")))).toEqual([PNG_A, PNG_B]);
   });
 
   it("still reports what a file holds that the EPUB cannot", async () => {

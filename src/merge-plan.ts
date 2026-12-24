@@ -1,8 +1,10 @@
 import type { Element } from "@xmldom/xmldom";
-import { bodyParagraphs, docxBody } from "./docx/body.js";
+import { paragraphText } from "./build/runs.js";
+import { bodyParagraphs, docxBody, prepareBody } from "./docx/body.js";
+import { frameOf } from "./docx/frames.js";
 import { openDocx } from "./docx/package.js";
 import { StyleResolver, styleHeadingKind } from "./docx/styles.js";
-import { ancestor, contentElements, isW, leafText, paraStyleId, wChild } from "./docx/xml.js";
+import { W, ancestor, contentElements, isNs, isW, paraStyleId } from "./docx/xml.js";
 import type { MergeFile, MergePart, MergePlan } from "./types.js";
 
 const TITLE_MAX_CHARS = 40;
@@ -17,15 +19,15 @@ const OUTLINE_LINE_MAX = 60;
 /** A title shorter than this turns up in any text. */
 const OUTLINE_TITLE_MIN = 3;
 
-/** The text a reader sees in a paragraph, without its hidden runs. */
-function visibleText(p: Element, styles: StyleResolver): string {
-  const styleId = paraStyleId(p);
-  let text = "";
-  for (const run of contentElements(p)) {
-    if (!isW(run, "r") || styles.toggle(wChild(run, "rPr"), styleId, "vanish")) continue;
-    for (let child = run.firstChild; child; child = child.nextSibling) text += leafText(child) ?? (isW(child, "br") ? " " : "");
-  }
-  return text.replace(/\s+/g, " ").trim();
+const PICTURES = ["drawing", "pict", "object"];
+
+/** Whether a paragraph without text holds note references and no picture. */
+function isNoteOnly(p: Element): boolean {
+  const elements = [...contentElements(p)];
+  return (
+    elements.some((element) => isW(element, "footnoteReference") || isW(element, "endnoteReference")) &&
+    !elements.some((element) => PICTURES.some((name) => isNs(element, W, name)))
+  );
 }
 
 export interface PartTitle {
@@ -35,6 +37,10 @@ export interface PartTitle {
   paragraph: Element | null;
   /** Google Docs' tab names above it, which are no part of the text. */
   tabNames: Element[];
+  /** Paragraphs above the title that hold only note references, which would join the chapter before. */
+  notes: Element[];
+  /** The first paragraph the file's chapter has, its title or a picture above that; null when the title is the file name. */
+  first: Element | null;
   /** The visible text of each paragraph below the tab names, blank ones left out. */
   lines: string[];
 }
@@ -53,23 +59,37 @@ function nameTitle(name: string): string {
 /**
  * The chapter title of one file: its first paragraph when that is a heading or short enough to be one,
  * else the file name, so that no text ever joins the chapter of the file before.
+ * It is read from a copy prepared as the builder prepares the body, so both see the same text; `body` stays as it is.
  */
 export function partTitle(body: Element, styles: StyleResolver, name: string): PartTitle {
-  const shown = bodyParagraphs(body)
-    .map((p) => ({ p, text: visibleText(p, styles) }))
-    .filter(({ text }) => text);
+  const copy = body.cloneNode(true) as Element;
+  const originals = Array.from(body.getElementsByTagNameNS(W, "p"));
+  const original = new Map(Array.from(copy.getElementsByTagNameNS(W, "p"), (p, i) => [p, originals[i]!]));
+  prepareBody(copy, styles);
+  const paragraphs = bodyParagraphs(copy).map((p) => ({ p, text: paragraphText(p).replace(/\s+/g, " ").trim() }));
+  const shown = paragraphs.filter(({ text }) => text);
   const start = shown.findIndex(({ text }) => !TAB_NAME.test(text));
   const own = start < 0 ? [] : shown.slice(start);
-  const tabNames = shown.slice(0, shown.length - own.length).map(({ p }) => p);
+  const tabNames = shown.slice(0, shown.length - own.length).map(({ p }) => original.get(p)!);
   const lines = own.map(({ text }) => text);
   const first = own[0];
   if (first && !ancestor(first.p, "tbl")) {
     const kind = styleHeadingKind(styles, paraStyleId(first.p));
-    const found = { title: first.text, paragraph: first.p, tabNames, lines };
+    const above = paragraphs.slice(0, paragraphs.indexOf(first)).filter(({ text }) => !text).map(({ p }) => p);
+    const opening = above.find((p) => !isNoteOnly(p)) ?? first.p;
+    const found = {
+      title: first.text,
+      paragraph: original.get(first.p)!,
+      tabNames,
+      notes: above.filter(isNoteOnly).map((p) => original.get(p)!),
+      first: original.get(opening)!,
+      lines,
+    };
     if (kind === 1 || kind === "title") return { ...found, from: "heading" };
-    if ([...first.text].length <= TITLE_MAX_CHARS && !/[。，；]$/.test(first.text)) return { ...found, from: "text" };
+    // Words in a box are a quotation or a note sooner than a title.
+    if (!frameOf(first.p) && [...first.text].length <= TITLE_MAX_CHARS && !/[。，；]$/.test(first.text)) return { ...found, from: "text" };
   }
-  return { title: nameTitle(name), from: "name", paragraph: null, tabNames, lines };
+  return { title: nameTitle(name), from: "name", paragraph: null, tabNames, notes: [], first: null, lines };
 }
 
 const compareNumbers = (a: number[], b: number[]): number => {

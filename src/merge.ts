@@ -1,7 +1,7 @@
 import JSZip from "jszip";
 import { XMLSerializer, type Document, type Element } from "@xmldom/xmldom";
-import { docxBody } from "./docx/body.js";
-import { readMain, readXml, targetOfType, type Relationship } from "./docx/package.js";
+import { FILE_START, docxBody } from "./docx/body.js";
+import { readMain, readRels, readXml, targetOfType, type Relationship } from "./docx/package.js";
 import { StyleResolver } from "./docx/styles.js";
 import { R, W, childElements, isW, paraStyleId, parseXml, wAttr, wChild } from "./docx/xml.js";
 import { partTitle } from "./merge-plan.js";
@@ -199,9 +199,9 @@ class NoteMerger {
 }
 
 /** Gives the relationships the ids `rename` makes, and the attributes that name them too. */
-function renameRels(body: Element, rels: Relationship[], rename: (id: string) => string): void {
+function renameRels(root: Element, rels: Relationship[], rename: (id: string) => string): void {
   const known = new Set(rels.map((rel) => rel.id));
-  for (const element of Array.from(body.getElementsByTagName("*"))) {
+  for (const element of Array.from(root.getElementsByTagName("*"))) {
     for (const attribute of Array.from(element.attributes)) {
       if (attribute.namespaceURI === R && known.has(attribute.value)) {
         element.setAttributeNS(R, attribute.name, rename(attribute.value));
@@ -209,6 +209,63 @@ function renameRels(body: Element, rels: Relationship[], rename: (id: string) =>
     }
   }
 }
+
+/** Marks a paragraph as the first of its file, for the builder, with a bookmark Word shows nobody. */
+function markFileStart(p: Element, index: number): void {
+  const after = wChild(p, "pPr")?.nextSibling ?? (wChild(p, "pPr") ? null : p.firstChild);
+  for (const name of ["bookmarkStart", "bookmarkEnd"]) {
+    const element = p.ownerDocument!.createElementNS(W, `w:${name}`);
+    // High enough to be clear of the files' own bookmarks.
+    setVal(element, String(900_000 + index), "id");
+    if (name === "bookmarkStart") setVal(element, `${FILE_START}${index}`, "name");
+    p.insertBefore(element, after);
+  }
+}
+
+/** The relationships of each part of the merged document. */
+class RelationshipMerger {
+  private readonly parts = new Map<string, string[]>();
+  private readonly extensions = new Set<string>();
+  private pictures = 0;
+
+  constructor(private readonly out: JSZip) {}
+
+  add(part: string, id: string, type: string, target: string, external = false): void {
+    const mode = external ? " TargetMode=\"External\"" : "";
+    const list = this.parts.get(part) ?? [];
+    this.parts.set(part, list);
+    list.push(`<Relationship Id="${escapeHtml(id)}" Type="${escapeHtml(type)}" Target="${escapeHtml(target)}"${mode}/>`);
+  }
+
+  /** Takes over the links and pictures of `root`, a part of the file `zip`, before it joins `part`. */
+  async merge(part: string, root: Element, rels: Relationship[], zip: JSZip, prefix: string): Promise<void> {
+    const rename = (id: string): string => `${prefix}-${id}`;
+    renameRels(root, rels, rename);
+    for (const { id, type, target, external } of rels) {
+      if (external) this.add(part, rename(id), type, target, true);
+      const file = !external && type.endsWith("/image") ? zip.file(target) : null;
+      if (!file) continue;
+      const extension = /\.(\w+)$/.exec(target)?.[1]?.toLowerCase() ?? "";
+      const path = `media/image${++this.pictures}${extension && `.${extension}`}`;
+      if (extension) this.extensions.add(extension);
+      this.out.file(`word/${path}`, await file.async("uint8array"));
+      this.add(part, rename(id), type, path);
+    }
+  }
+
+  /** The content type of each kind of picture. */
+  get defaults(): string {
+    return [...this.extensions]
+      .map((extension) => `<Default Extension="${extension}" ContentType="image/${extension.replace("jpg", "jpeg")}"/>`)
+      .join("");
+  }
+
+  write(): void {
+    for (const [part, list] of this.parts) this.out.file(`word/_rels/${part}.xml.rels`, relsXml(list.join("")));
+  }
+}
+
+const relsXml = (content: string): string => `<Relationships xmlns="${PACKAGE_RELS}">${content}</Relationships>`;
 
 /**
  * Joins the files, in the order given, into one Word document with each file a chapter of its own.
@@ -221,12 +278,7 @@ export async function mergeDocx(files: MergeFile[]): Promise<Uint8Array> {
   const numbering = new NumberingMerger();
   const footnotes = new NoteMerger("footnote");
   const endnotes = new NoteMerger("endnote");
-  const relationships: string[] = [];
-  const extensions = new Set<string>();
-  const relate = (id: string, type: string, target: string, external = false): void => {
-    const mode = external ? " TargetMode=\"External\"" : "";
-    relationships.push(`<Relationship Id="${escapeHtml(id)}" Type="${escapeHtml(type)}" Target="${escapeHtml(target)}"${mode}/>`);
-  };
+  const relationships = new RelationshipMerger(out);
   let merged: { document: Document; body: Element } | null = null;
 
   for (const [index, { name, data }] of files.entries()) {
@@ -236,8 +288,9 @@ export async function mergeDocx(files: MergeFile[]): Promise<Uint8Array> {
     const part = (type: string): Promise<Document | null> => readXml(zip, targetOfType(rels, type));
     const own = { styles: await part("styles"), footnotes: await part("footnotes"), endnotes: await part("endnotes") };
 
-    const { title, from, paragraph, tabNames } = partTitle(body, new StyleResolver(own.styles), name);
+    const { title, from, paragraph, tabNames, notes, first } = partTitle(body, new StyleResolver(own.styles), name);
     for (const tabName of tabNames) tabName.parentNode!.removeChild(tabName);
+    for (const note of [...notes].reverse()) paragraph!.parentNode!.insertBefore(note, paragraph!.nextSibling);
     const roots = [body, own.footnotes?.documentElement, own.endnotes?.documentElement].filter((root) => !!root) as Element[];
     numbering.merge(await part("numbering"), own.styles?.documentElement ? [...roots, own.styles.documentElement] : roots);
     const isStyled = from === "heading" && new StyleResolver(own.styles).headingLevel(paraStyleId(paragraph!)) === 1;
@@ -249,23 +302,20 @@ export async function mergeDocx(files: MergeFile[]): Promise<Uint8Array> {
       heading.appendChild(document.createElementNS(W, "w:r")).appendChild(text);
       body.insertBefore(heading, body.firstChild);
       setParaStyle(heading, TITLE_STYLE);
+      markFileStart(heading, index);
     } else if (!isStyled) {
       setParaStyle(paragraph, TITLE_STYLE);
     }
+    if (first) markFileStart(first, index);
+
+    await relationships.merge("document", body, rels, zip, `f${index + 1}`);
+    for (const kind of ["footnotes", "endnotes"] as const) {
+      const root = own[kind]?.documentElement;
+      const path = targetOfType(rels, kind);
+      if (root && path) await relationships.merge(kind, root, await readRels(zip, path), zip, `f${index + 1}`);
+    }
     footnotes.merge(own.footnotes, body);
     endnotes.merge(own.endnotes, body);
-
-    const rename = (id: string): string => `f${index + 1}-${id}`;
-    renameRels(body, rels, rename);
-    for (const { id, type, target, external } of rels) {
-      if (external) relate(rename(id), type, target, true);
-      const file = !external && type.endsWith("/image") ? zip.file(target) : null;
-      if (!file) continue;
-      const path = `media/${index + 1}-${id.replace(/\W/g, "")}${/\.\w+$/.exec(target)?.[0] ?? ""}`;
-      extensions.add(path.split(".")[1] ?? "");
-      out.file(`word/${path}`, await file.async("uint8array"));
-      relate(rename(id), type, path);
-    }
 
     // The section settings at the end of a file would stand amid the book.
     const section = childElements(body).filter((element) => isW(element, "sectPr"));
@@ -278,7 +328,7 @@ export async function mergeDocx(files: MergeFile[]): Promise<Uint8Array> {
   const addPart = (name: string, contentType: string, part: Document): void => {
     out.file(`word/${name}.xml`, serialize(part));
     overrides.push(`<Override PartName="/word/${name}.xml" ContentType="${WML}.${contentType}+xml"/>`);
-    if (name !== "document") relate(`rId-${name}`, `${R}/${name}`, `${name}.xml`);
+    if (name !== "document") relationships.add("document", `rId-${name}`, `${R}/${name}`, `${name}.xml`);
   };
   addPart("document", "document.main", merged!.document);
   addPart("styles", "styles", styles.part);
@@ -286,17 +336,13 @@ export async function mergeDocx(files: MergeFile[]): Promise<Uint8Array> {
   if (!footnotes.isEmpty) addPart("footnotes", "footnotes", footnotes.part);
   if (!endnotes.isEmpty) addPart("endnotes", "endnotes", endnotes.part);
 
-  const relsXml = (content: string): string => `<Relationships xmlns="${PACKAGE_RELS}">${content}</Relationships>`;
-  const defaults = [...extensions]
-    .filter(Boolean)
-    .map((extension) => `<Default Extension="${extension}" ContentType="image/${extension.toLowerCase().replace("jpg", "jpeg")}"/>`);
   out.file(
     "[Content_Types].xml",
     `<Types xmlns="${CONTENT_TYPES}">` +
       "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>" +
-      `<Default Extension="xml" ContentType="application/xml"/>${defaults.join("")}${overrides.join("")}</Types>`,
+      `<Default Extension="xml" ContentType="application/xml"/>${relationships.defaults}${overrides.join("")}</Types>`,
   );
   out.file("_rels/.rels", relsXml(`<Relationship Id="rId1" Type="${R}/officeDocument" Target="word/document.xml"/>`));
-  out.file("word/_rels/document.xml.rels", relsXml(relationships.join("")));
+  relationships.write();
   return out.generateAsync({ type: "uint8array" });
 }
