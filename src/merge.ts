@@ -256,14 +256,19 @@ class BookmarkMerger {
   merge(roots: Element[]): void {
     const names = new Map<string, string>();
     const ids = new Map<string, string>();
-    for (const start of roots.flatMap((root) => all(root, "bookmarkStart"))) {
+    const starts = roots.flatMap((root) => all(root, "bookmarkStart"));
+    const own = new Set(starts.map((start) => wAttr(start, "name")));
+    for (const start of starts) {
       const id = String(++this.count);
       ids.set(wAttr(start, "id") ?? "", id);
       setVal(start, id, "id");
-      const name = wAttr(start, "name") ?? "";
+      let name = wAttr(start, "name") ?? "";
       if (this.taken.has(name)) {
-        names.set(name, `_Merged${id}`);
-        setVal(start, `_Merged${id}`, "name");
+        let free = `_Merged${id}`;
+        for (let n = 2; this.taken.has(free) || own.has(free); n++) free = `_Merged${id}_${n}`;
+        names.set(name, free);
+        setVal(start, free, "name");
+        name = free;
       }
       this.taken.add(name);
     }
