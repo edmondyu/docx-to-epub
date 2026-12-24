@@ -1,5 +1,6 @@
 import type { Element } from "@xmldom/xmldom";
 import { bodyParagraphs, prepareParts, startsFile } from "../docx/body.js";
+import { hasBreak, sectionEnds, type BreakPlace } from "../docx/breaks.js";
 import { frameOf, type Frame } from "../docx/frames.js";
 import { listFormats, type ListLevel } from "../docx/numbering.js";
 import { StyleResolver, styleHeadingKind, type HeadingKind } from "../docx/styles.js";
@@ -25,9 +26,9 @@ import type {
 import { BlockWrapper, boxOf, paraAlign, paragraphHtml, shadingBox } from "./blocks.js";
 import { captionAlts, hasCaptionStyle, writtenAlt } from "./alt-captions.js";
 import { droppedBlankLines, unusualBlankLines, type Spacing } from "./blank-lines.js";
-import { altCaptionHtml, groupFigures, isPicture, isTitleAbove, maybeCaption } from "./figures.js";
+import { isAltCaption, altCaptionHtml, groupFigures, isPicture, isTitleAbove, maybeCaption } from "./figures.js";
 import { Footnotes, loadFootnotes, type NoteUse } from "./footnotes.js";
-import { ImageStore, imageHtml, paragraphImages, type ParagraphImage } from "./images.js";
+import { ImageStore, imageHtml, paragraphImages, pictureRelId, type ParagraphImage } from "./images.js";
 import { collectLinks, pictureLinks } from "./links.js";
 import { ListBuilder, paraListInfo, type ListItemInfo } from "./lists.js";
 import { BLOCK_CLASS, guideClasses, parseMarker } from "./markers.js";
@@ -179,6 +180,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   builder.isBeforeChapters = flows.includes("chapter");
   const marked = markedTitles(elements.flatMap((p, i) => (flows[i] === "chapter" ? [titleText(paragraphText(p).trim())] : [])));
   builder.stripsMarks = opts.stripTitleMarks === true && marked.length > 0;
+  builder.endsSection = sectionEnds(body);
   // A frame that holds a chapter's title lays the page out, so it is no box.
   const layouts = new Set(elements.flatMap((p, i) => (flows[i] === "chapter" ? [frameOf(p)?.id] : [])));
   const frames = elements.map(frameOf).map((frame) => (frame && !layouts.has(frame.id) ? frame : null));
@@ -259,6 +261,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     ["picture-among-text", "圖片與文字同段，請核對圖片的位置；圖片最好在 Word 獨立成段", builder.unsurePictures],
     ["possible-scene-break", "單獨成段的數字、破折號或底線，可能是小節編號、場景分隔或填寫的空位，已照原樣輸出，請確認", builder.possibleBreaks],
     ["numbered-lines-split", "以換行分開的編號，已逐行分段，號碼照原樣保留；如想要編號清單，請在 Word 套用編號", builder.numberedLines],
+    ["picture-before-title", "章名之前的圖片已放在該章開頭；如屬於上一章，請在 Word 於圖片之後加分頁", builder.movedPictures],
     ["small-picture-moved", "句中的小圖已移到段落之後，句子可能缺字，請在 Word 改用文字或符號", builder.movedSigns],
   ];
   for (const [code, message, found] of listed) {
@@ -393,6 +396,8 @@ class ChapterBuilder {
   private frontMatter = true;
   /** Whether the first chapter, at whatever level the book is split, is still to come. */
   isBeforeChapters = false;
+  /** The paragraphs with a new page after them, as their section ends there. */
+  endsSection = new Set<Element>();
   private nextAnchor = 1;
   private readonly missed = new Map<string, { item: ReportItem; count: number }>();
   /** Plain short lines right after a picture, which only the author can tell from body text. */
@@ -405,6 +410,8 @@ class ChapterBuilder {
   missingAlts = 0;
   /** Sentences that a small picture was moved out of. */
   readonly movedSigns: { paragraph: number; text: string }[] = [];
+  /** Chapters that took the pictures right above their titles. */
+  readonly movedPictures: { paragraph: number; text: string }[] = [];
   /** Paragraphs whose numbered lines were set as paragraphs. */
   readonly numberedLines: { paragraph: number; text: string }[] = [];
   /** Lines of only a number, a 破折號 or an underline. */
@@ -450,8 +457,10 @@ class ChapterBuilder {
     const isEmpty = !text && !found.length && !hasNoteReference(p);
     this.enterFrame(isEmpty ? null : frame, frame, longFrames);
 
+    const opensPage = this.ctx.styles.pageBreakBefore(p) || this.hasBreak(p, "before");
     const startsChapter = kind === 1 || (kind === 2 && this.opts.splitLevel >= 2);
-    if (!images.length && !startsChapter) this.flushPending();
+    // A page break parts a picture from the chapter after it, but for those that open the book.
+    if ((!images.length && !startsChapter) || (opensPage && !this.isBeforeChapters)) this.flushPending();
 
     const isBlockMarker = marker?.kind === "open" || marker?.kind === "close";
     const isHideTitle = marker?.kind === "line" && marker.line === "hide-title";
@@ -479,8 +488,9 @@ class ChapterBuilder {
         }
       }
       this.addImages(p, images, index, text, marker, rest);
+      const closesPage = this.endsSection.has(p) || this.hasBreak(p, "after");
       // Inside a frame nothing waits for the next chapter.
-      if (this.frame !== null) this.flushPending();
+      if (this.frame !== null || (closesPage && !this.isBeforeChapters)) this.flushPending();
       return;
     }
     if (this.directive(marker)) {
@@ -496,6 +506,7 @@ class ChapterBuilder {
     if (startsChapter) {
       const staying = this.pending.filter((item) => item.stays);
       this.pending = this.pending.filter((item) => !item.stays);
+      if (!this.isBeforeChapters && this.pending.some(({ html }) => isPicture(html))) this.movedPictures.push({ paragraph: index, text: titleText(text) });
       this.release(staying);
       if (kind === 1) this.frontMatter = false;
       this.isBeforeChapters = false;
@@ -549,7 +560,7 @@ class ChapterBuilder {
     let caption = !marker && hasCaptionStyle(p, this.ctx.styles);
     // Lines of a title page are no captions of its pictures, and those of a poem stay in it.
     const canCaption = !marker && !caption && !this.isBeforeChapters && this.wrapper.current !== "poem";
-    if (canCaption && isPicture(this.cur?.parts.at(-1)) && maybeCaption(text)) {
+    if (canCaption && this.followsPicture() && maybeCaption(text)) {
       this.possibleCaptions.push({ paragraph: index, text });
       caption = this.opts.captions?.includes(index) ?? false;
     }
@@ -589,6 +600,16 @@ class ChapterBuilder {
     const item = reviewItem("missedHeading", text, { chapter: this.chapterName(), paragraph: index, detail });
     this.missed.set(text, { item, count: 1 });
     this.review.push(item);
+  }
+
+  /** Whether the last thing set is a picture, with or without its alt text shown under it. */
+  private followsPicture(): boolean {
+    const parts = this.cur?.parts ?? [];
+    return isPicture(parts.at(isAltCaption(parts.at(-1)) ? -2 : -1));
+  }
+
+  private hasBreak(p: Element, place: BreakPlace): boolean {
+    return hasBreak(p, place, (element) => pictureRelId(element) !== null);
   }
 
   /** What a paragraph is to the lines around it; a page break or a note makes an empty one no plain blank. */

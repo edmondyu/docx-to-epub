@@ -88,11 +88,12 @@ describe("a table of contents Word made", () => {
 });
 
 it("leaves out marks of direction, but in text that needs them", async () => {
-  const { text, conservation, outline } = await check(await makeDocx({ paragraphs: [h1("\u200e渡口"), { runs: "\u200eJames 到了" }, { runs: "\u200fשלום\u200e" }, { runs: [{ text: "見 " }, { text: "\u200e12-3" }, { text: " שלום" }] }] }));
+  const { text, conservation, outline } = await check(await makeDocx({ paragraphs: [h1("\u200e渡口"), { runs: "\u200eJames 到了" }, { runs: "\u200fשלום\u200e" }, { runs: [{ text: "見 " }, { text: "\u200e12-3" }, { text: " שלום" }] }, { runs: "\u200e45 \u{1e900}" }] }));
   expect(outline[0]!.title).toBe("渡口");
   expect(text).toContain("James 到了");
   expect(text).not.toContain("\u200eJames");
   expect(text).toContain("\u200fשלום\u200e");
   expect(text).toContain("\u200e12-3");
+  expect(text).toContain("\u200e45 \u{1e900}");
   expect(conservation).toMatchObject({ ok: true });
 });

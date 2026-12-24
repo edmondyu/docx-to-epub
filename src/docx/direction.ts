@@ -3,7 +3,7 @@ import { W } from "./xml.js";
 
 const MARKS = /[\u200e\u200f]/g;
 /** Hebrew, Arabic and the like, their presentation forms included. */
-const RIGHT_TO_LEFT = /[\u0590-\u08ff\ufb1d-\ufefc]/;
+const RIGHT_TO_LEFT = /[\u0590-\u08ff\ufb1d-\ufefc\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
 
 /**
  * Takes the invisible marks of direction out of each paragraph under `root` that has no text they could order,

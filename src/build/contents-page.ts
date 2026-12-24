@@ -1,6 +1,6 @@
 import type { ContentsPage, ReportItem } from "../types.js";
 import { isContentsTitle } from "../docx/contents.js";
-import { CONTENTS_ENTRY } from "../rules/chapter-numbers.js";
+import { CHAPTER_WORDING, CONTENTS_ENTRY } from "../rules/chapter-numbers.js";
 
 export interface ContentsLine {
   text: string;
@@ -47,7 +47,7 @@ export function findContentsPages(lines: ContentsLine[]): ContentsPage[] {
       // Dot leaders aside, no entry is as long as a paragraph.
       if (Array.from(words).length > LINE_MAX_CHARS) break;
       // The same title again without a page is the chapter itself, whatever number it ends in.
-      if (words === text && seen.has(keyOf(text))) break;
+      if (words === text && [text, text.replace(CHAPTER_WORDING, "")].some((one) => seen.has(keyOf(one)))) break;
       // Pages only go up, unlike a year or a count that a line happens to end in.
       const glued = Number(GLUED_PAGE.exec(text)?.[1] ?? 0);
       const hasPage = CONTENTS_ENTRY.test(text) || (glued > 0 && glued >= lastPage && glued < lastPage + PAGES_BETWEEN_MAX);

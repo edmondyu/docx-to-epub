@@ -20,6 +20,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A picture stays in its chapter when a page or section break stands between it and the next title;
+  `picture-before-title` lists the chapters that still take one from above their title.
 - `possible-caption` counts Latin letters as half a character, so a longer credit is listed, and passes over title pages.
 - Invisible marks of direction are left out of text that has no Arabic, Hebrew or the like.
 - `findUnnumberedHeadings` goes by the chapters around a line, whatever sections or volumes the book also has.

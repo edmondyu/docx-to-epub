@@ -19,6 +19,8 @@ export const maybeCaption = (text: string): boolean =>
 /** A caption out of a picture's alt text, marked so the conservation check knows it is not from the text. */
 export const altCaptionHtml = (text: string): string => `<p class="caption" data-source="alt">${escapeHtml(text)}</p>`;
 
+export const isAltCaption = (part: string | undefined): boolean => part?.includes(" data-source=\"alt\"") ?? false;
+
 export const isPicture = (part: string | undefined): boolean => part !== undefined && IMG_P.test(part.trim());
 
 const isCaption = (part: string | undefined): boolean => part !== undefined && CAPTION.test(part.trim());

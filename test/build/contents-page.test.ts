@@ -24,6 +24,7 @@ describe("findContentsPages", () => {
     expect(found(...glued, "寫於2019", TEXT)).toEqual([glued]);
     const tabbed = ["目錄", "房間101\t3", "燈塔\t12", "後記\t20"];
     expect(found(...tabbed, "房間101", TEXT)).toEqual([tabbed]);
+    expect(found(...tabbed, "第一章 燈塔", "一共100", TEXT)).toEqual([tabbed]);
     expect(found(...tabbed, `${"他說那年冬天的事情".repeat(8)}每個月的工資只有120`, TEXT)).toEqual([tabbed]);
     const leaders = ["目錄", `渡口${".".repeat(80)}3`, `燈塔${".".repeat(80)}12`, `歸舟${".".repeat(80)}20`];
     expect(found(...leaders, TEXT)).toEqual([leaders]);
