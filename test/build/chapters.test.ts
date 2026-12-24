@@ -793,6 +793,62 @@ describe("buildChapters places in the report", () => {
   });
 });
 
+describe("buildChapters frames", () => {
+  const h1 = { runs: "第一章", style: "Heading1" };
+  const long = { runs: "雨下了整夜，屋簷的水一直滴到天亮才停。" };
+  const body = [long, long, long];
+
+  it("sets a table of one cell as one box, with its notes, pictures and lists", async () => {
+    const result = await chapters({
+      paragraphs: [
+        h1, ...body,
+        {
+          frame: [
+            { runs: "", image: { png: PNG_A } }, { runs: [{ text: "框題。", bold: true }] },
+            { runs: "框內。", footnotes: [{ afterRun: 0, text: "註文" }] }, { runs: "一項", list: { numId: 1, ilvl: 0 } },
+            { runs: "", image: { png: PNG_B } },
+          ],
+        },
+        { runs: "框外" }, ...body,
+      ],
+      numbering: [{ numId: 1, fmt: "bullet" }],
+    });
+    const box = /<div class="box">(.*?)<\/div>/.exec(flat(result))![1]!;
+    expect(box.match(/<img/g)).toHaveLength(2);
+    expect(box).toContain("框題");
+    expect(box).toContain("noteref");
+    expect(box).toContain("<ul><li>一項</li></ul>");
+    expect(box).not.toContain("框外");
+    expect(result.footnoteCount).toBe(1);
+    expect(result.review).toEqual([]);
+  });
+
+  it("keeps two frames in a row apart, and an empty one out", async () => {
+    const html = flat(await chapters({
+      paragraphs: [h1, ...body, { frame: [{ runs: "甲" }] }, { frame: [{ runs: "" }] }, { frame: [{ runs: "乙" }], fill: "CFE2F3" }],
+    }));
+    expect(html).toContain('<div class="box"><p>甲</p></div><div class="bluesummary"><p>乙</p></div>');
+  });
+
+  it("keeps a section heading in its frame", async () => {
+    const html = flat(await chapters({ paragraphs: [h1, ...body, { frame: [{ runs: "小題", style: "Heading2" }, { runs: "甲" }] }] }));
+    expect(html).toMatch(/<div class="box"><h2[^>]*>小題<\/h2><p>甲<\/p><\/div>/);
+  });
+
+  it("makes no box of a frame that draws nothing or holds a chapter", async () => {
+    const plain = await chapters({ paragraphs: [h1, ...body, { frame: [{ runs: "甲" }], borders: "nil" }] });
+    expect(flat(plain)).toMatch(/<p>甲<\/p>$/);
+    const { chapters: list } = await chapters({ paragraphs: [h1, ...body, { frame: [{ runs: "第二章", style: "Heading1" }, { runs: "甲" }] }] });
+    expect(list.map(({ title }) => title)).toEqual(["第一章", "第二章"]);
+    expect(list[1]!.html).not.toContain("box");
+  });
+
+  it("asks about a frame that holds most of a chapter", async () => {
+    const result = await chapters({ paragraphs: [h1, { runs: "引子" }, { frame: body }] });
+    expect(result.review).toMatchObject([{ level: "yellow", code: "frame-holds-chapter", paragraph: 2 }]);
+  });
+});
+
 describe("buildChapters blank lines", () => {
   const blank = { runs: "" };
   const text = (n: number): ParaSpec[] => Array.from({ length: n }, (_, i) => ({ runs: `正文${i}` }));

@@ -56,7 +56,7 @@ describe("structure labels", () => {
     paragraphs: [
       { runs: "第一章", style: "Heading1" },
       { runs: "標成小節" },
-      { table: [["格"]] },
+      { table: [["格", "格"]] },
       { runs: [], image: { png: PNG } },
       { runs: "正文" },
     ],

@@ -1,5 +1,6 @@
 import type { Element } from "@xmldom/xmldom";
 import { bodyParagraphs, prepareParts } from "../docx/body.js";
+import { frameOf, type Frame } from "../docx/frames.js";
 import { listFormats, type ListLevel } from "../docx/numbering.js";
 import { StyleResolver, styleHeadingKind, type HeadingKind } from "../docx/styles.js";
 import { ancestor, contentElements, isPageBreak, isW, paraStyleId, wAttr } from "../docx/xml.js";
@@ -15,7 +16,7 @@ import type {
   RunContext,
   StructureLabel,
 } from "../types.js";
-import { BlockWrapper, paraAlign, paragraphHtml, shadingBox } from "./blocks.js";
+import { BlockWrapper, boxOf, paraAlign, paragraphHtml, shadingBox } from "./blocks.js";
 import { captionAlts, hasCaptionStyle } from "./alt-captions.js";
 import { droppedBlankLines, type Spacing } from "./blank-lines.js";
 import { altCaptionHtml, groupFigures, isPicture, isTitleAbove, maybeCaption } from "./figures.js";
@@ -109,15 +110,22 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   const spacings: Spacing[] = [];
   let chapter = 0;
   let blanks: number | null = null;
+  const flows = elements.map((p, index) => (inTable[index] ? "other" : builder.flowOf(p, labels.get(index))));
+  // A frame that holds a chapter's title lays the page out, so it is no box.
+  const layouts = new Set(elements.flatMap((p, i) => (flows[i] === "chapter" ? [frameOf(p)?.id] : [])));
+  const frames = elements.map(frameOf).map((frame) => (frame && !layouts.has(frame.id) ? frame : null));
+  review.push(...wholeChapterFrames(elements, flows, frames));
   elements.forEach((p, index) => {
     ctx.colours.clear();
-    const flow = inTable[index] ? "other" : builder.flowOf(p, labels.get(index));
+    const flow = flows[index]!;
+    // The space around a frame is no break within the text.
+    if (frames[index]?.id !== frames[index - 1]?.id) blanks = null;
     if (flow === "blank") blanks = blanks === null ? null : blanks + 1;
     if (flow === "chapter") chapter += 1;
     // Tables are not supported in this version: analyze reports them red.
     if (inTable[index]) builder.closeLists();
     else {
-      builder.paragraph(p, index, labels.get(index));
+      builder.paragraph(p, index, labels.get(index), frames[index]!);
       if (flow === "body" && blanks !== null) {
         const { at = "" } = builder.placeOf(p, index, labels.get(index));
         spacings.push({ blanks, at, chapter });
@@ -200,6 +208,41 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   };
 }
 
+/** Reports frames that hold most of a chapter, which may only lay the page out. */
+function wholeChapterFrames(elements: Element[], flows: string[], frames: (Frame | null)[]): ReportItem[] {
+  const items: ReportItem[] = [];
+  let chars = 0;
+  let framed = new Map<string, { chars: number; first: number }>();
+  const endChapter = (): void => {
+    for (const { chars: own, first } of framed.values()) {
+      if (own * 2 <= chars) continue;
+      items.push({
+        level: "yellow",
+        code: "frame-holds-chapter",
+        message: "單格表格會輸出成引文框，但這個框佔全章大部分；如只作版面用途，請在 Word 取消表格",
+        paragraph: first,
+      });
+    }
+    chars = 0;
+    framed = new Map();
+  };
+  elements.forEach((p, index) => {
+    if (flows[index] === "chapter") {
+      endChapter();
+      return;
+    }
+    const length = paragraphText(p).trim().length;
+    chars += length;
+    const frame = frames[index];
+    if (!frame) return;
+    const own = framed.get(frame.id) ?? { chars: 0, first: index };
+    own.chars += length;
+    framed.set(frame.id, own);
+  });
+  endChapter();
+  return items;
+}
+
 /** Markup waiting to see whether a chapter heading comes next. */
 interface Pending {
   html: string;
@@ -221,6 +264,8 @@ class ChapterBuilder {
   /** [keepimg] pictures, which stay on the current page. */
   private pendingKeep: string[] = [];
   private keepNext = false;
+  /** The frame whose box is open. */
+  private frame: string | null = null;
   private kickNext = false;
   /** Whether the first Heading 1 is still to come. */
   private frontMatter = true;
@@ -242,7 +287,7 @@ class ChapterBuilder {
     this.formats = listFormats(pkg.numbering);
   }
 
-  paragraph(p: Element, index: number, label: StructureLabel["role"] | undefined): void {
+  paragraph(p: Element, index: number, label: StructureLabel["role"] | undefined, frame: Frame | null): void {
     const styleId = paraStyleId(p);
     const kind = this.headingKind(styleId, label);
     const text = paragraphText(p).trim();
@@ -259,6 +304,8 @@ class ChapterBuilder {
       this.endPage();
       if (newPage && !images.length) return;
     }
+
+    this.enterFrame(text || found.length ? frame : null, frame);
 
     const startsChapter = kind === 1 || (kind === 2 && this.opts.splitLevel >= 2);
     if (!images.length && !startsChapter) this.flushPending();
@@ -284,10 +331,13 @@ class ChapterBuilder {
         this.flushPending();
         if (this.directive(marker)) {
           this.addImages(p, images, index, "", null, "");
+          if (this.frame !== null) this.flushPending();
           return;
         }
       }
       this.addImages(p, images, index, text, marker, rest);
+      // Inside a frame nothing waits for the next chapter.
+      if (this.frame !== null) this.flushPending();
       return;
     }
     if (this.directive(marker)) {
@@ -318,7 +368,8 @@ class ChapterBuilder {
       return;
     }
     if (typeof kind === "number") {
-      this.closeBlock();
+      // A frame keeps the heading inside it.
+      if (this.frame === null) this.closeBlock();
       const page = this.ensurePage();
       const inner = this.headingInner(p, text);
       let id: string | undefined;
@@ -338,7 +389,7 @@ class ChapterBuilder {
       return;
     }
 
-    this.push(this.wrapper.enter(this.ctx.styles.nameOf(styleId), shadingBox(p)));
+    this.enterBlock(p);
     const mark = this.footnotes.mark;
     const caption = !marker && hasCaptionStyle(p, this.ctx.styles);
     if (!marker && !caption && isPicture(this.cur?.parts.at(-1)) && maybeCaption(text)) {
@@ -445,7 +496,7 @@ class ChapterBuilder {
   private listItem(p: Element, item: ListItemInfo): void {
     const inner = runsHtml(p, this.ctx);
     if (!inner) return;
-    this.push(this.wrapper.enter(this.ctx.styles.nameOf(paraStyleId(p)), shadingBox(p)));
+    this.enterBlock(p);
     const page = this.ensurePage();
     page.parts.push(this.lists.push(item, inner));
   }
@@ -504,6 +555,22 @@ class ChapterBuilder {
     return parts;
   }
 
+  /** Moves into the box of a paragraph's frame, or out of the last one; `holding` is null for an empty paragraph. */
+  private enterFrame(holding: Frame | null, frame: Frame | null): void {
+    if (this.frame !== null && this.frame !== frame?.id) this.closeBlock();
+    // A block the author marked goes on through a frame.
+    if (!holding || this.wrapper.current !== null && (this.frame !== null || this.wrapper.openedByMarker)) return;
+    this.flushPending();
+    this.push(this.wrapper.open(boxOf(holding.fill)));
+    this.frame = holding.id;
+  }
+
+  /** Opens or closes the block that the paragraph's own style or shading asks for, which a frame overrides. */
+  private enterBlock(p: Element): void {
+    if (this.frame !== null) return;
+    this.push(this.wrapper.enter(this.ctx.styles.nameOf(paraStyleId(p)), shadingBox(p)));
+  }
+
   /** Buffers markup for the next chapter, with the notes it referenced since `mark`. */
   private addPending(html: string, mark: number, stays = false): void {
     this.pending.push({ html, notes: this.footnotes.detach(mark), stays });
@@ -555,6 +622,7 @@ class ChapterBuilder {
       this.unbalanced(`區塊 ${this.wrapper.current} 未有結束標記，已自動關閉`);
     }
     this.push(this.wrapper.close());
+    this.frame = null;
   }
 
   private unbalanced(detail: string): void {
