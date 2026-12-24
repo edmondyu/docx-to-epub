@@ -1,5 +1,5 @@
 import type { ContentsPage, ReportItem } from "../types.js";
-import { isContentsTitle } from "../docx/contents.js";
+import { isContentsTitle, NOTE_NUMBERS, plainMarks } from "../docx/contents.js";
 import { widthOf } from "./figures.js";
 import { CHAPTER_WORDING, CONTENTS_ENTRY } from "../rules/chapter-numbers.js";
 
@@ -15,6 +15,10 @@ const ENTRIES_MIN = 3;
 const PAGES_BETWEEN_MAX = 200;
 /** A sentence's end, whatever marks or note number stand after it. */
 const SENTENCE_END = /[。！？!?…⋯.][^\p{L}\p{N}]*(?:[([]\d+[)\]])?$/u;
+/** A sentence's end with a number right after it, which is its note's sooner than a page. */
+const NOTED_END = new RegExp(`(?:[。！？!?]|\\p{Script=Latin}\\.)["'」』”’）)】》\\]]*${NOTE_NUMBERS}$`, "u");
+/** With a space between, it may be either: lists of contents have been typed so. */
+const SPACED_END = /(?:[。！？!?]|\p{Script=Latin}\.)["'」』”’）)】》\]]*\s\d{1,4}$/u;
 /** Dots that led to a page number, longer than an ellipsis. */
 const LEADERS = /(?:[…⋯]{3,}|[.．·]{7,})\s*$/u;
 /** Lines such as a part's name may stand among the entries. */
@@ -62,24 +66,34 @@ export function findContentsPages(lines: ContentsLine[], missed: number[] = []):
       // Pages only go up, unlike a year or a count that a line happens to end in.
       const glued = Number(GLUED_PAGE.exec(text)?.[1] ?? 0);
       const hasPage = isEntry || (glued > 0 && glued >= lastPage && glued < lastPage + PAGES_BETWEEN_MAX);
+      const plain = plainMarks(text);
+      const isOwnTitle = isEntry || repeatsTitle(keyOf(plain.replace(/[\d、,–~-]+$/, "")));
+      if (NOTED_END.test(plain) && !isOwnTitle) {
+        isCut = true;
+        break;
+      }
       const page = isEntry ? Number(/\d+\s*$/.exec(text.normalize("NFKC"))?.[0] ?? 0) : glued;
       if (page && hasPage) lastPage = page;
       const key = keyOf(glued && hasPage ? text.replace(/\d+$/, "") : text);
       if (hasPage || repeatsTitle(key)) {
         seen.add(key);
-        within.push(...strays);
+        within.push(...strays, ...(SPACED_END.test(plain) && !isOwnTitle ? [at] : []));
         strays = [];
         end = at;
         continue;
       }
-      isCut = SENTENCE_END.test(text.normalize("NFKC")) && !LEADERS.test(text) && /[\p{L}\p{N}]/u.test(text);
+      isCut = SENTENCE_END.test(plain) && !LEADERS.test(text) && /[\p{L}\p{N}]/u.test(text);
       if (isCut || strays.push(at) > STRAYS_MAX) break;
     }
     const paragraphs = Array.from({ length: end - start + 1 }, (_, i) => start + i).filter((at) => lines[at]!.text);
     const after = lines.slice(end + 1).filter(({ text }) => text).slice(0, LINES_AHEAD);
     const next = after.findIndex(({ text }) => isContentsTitle(text));
+    const isMore = (text: string): boolean => {
+      const page = Number(GLUED_PAGE.exec(text)?.[1] ?? 0);
+      return repeatsTitle(keyOf(text)) || (page > 0 && page >= lastPage && page < lastPage + PAGES_BETWEEN_MAX && !NOTED_END.test(plainMarks(text)));
+    };
     const ahead = (next < 0 ? after : after.slice(0, next))
-      .filter(({ text, isHeading }) => CONTENTS_ENTRY.test(text) || (isCut && !isHeading && repeatsTitle(keyOf(text))));
+      .filter(({ text, isHeading }) => CONTENTS_ENTRY.test(text) || (isCut && !isHeading && isMore(text)));
     if (seen.size < ENTRIES_MIN) {
       if (isCut && seen.size + ahead.length >= ENTRIES_MIN) missed.push(start);
       continue;
@@ -129,7 +143,7 @@ export function contentsItems(found: ContentsPage[], isDropped: boolean | undefi
   const strays: ReportItem[] = pages.filter((page) => page.strays.length).map((page) => ({
     level: "yellow",
     code: "contents-page-strays",
-    message: isDropped ? "目錄中間有些行沒有頁碼，也不重複章名，已隨目錄刪去，請核對是否屬於目錄" : "目錄中間有些行沒有頁碼，也不重複章名，選擇刪去時會一併刪去，請核對是否屬於目錄",
+    message: isDropped ? "目錄中間有些行沒有頁碼、不重複章名，或似是帶註號的句子，已隨目錄刪去，請核對是否屬於目錄" : "目錄中間有些行沒有頁碼、不重複章名，或似是帶註號的句子，選擇刪去時會一併刪去，請核對是否屬於目錄",
     paragraph: page.strays[0]!,
     detail: page.strays.map((at) => page.lines[page.paragraphs.indexOf(at)]!.replace(/\s+/g, " ")).join("\n"),
   }));

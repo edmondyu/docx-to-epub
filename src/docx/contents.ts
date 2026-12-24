@@ -121,3 +121,9 @@ export function stripContents(body: Element, styles: StyleResolver, isFileStart:
   }
   return lines.filter(Boolean);
 }
+
+/** Text with its marks and digits in one form each; a fullwidth full stop after a letter ends a sentence as 。 does. */
+export const plainMarks = (text: string): string => text.replace(/(?<=\p{L})．/gu, "。").normalize("NFKC");
+
+/** A note's number, or several. */
+export const NOTE_NUMBERS = "[1-9]\\d{0,3}(?:[、,–~-][1-9]\\d{0,3})*";

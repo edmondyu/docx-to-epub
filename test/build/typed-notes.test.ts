@@ -85,6 +85,15 @@ describe("typed notes that pair off", () => {
     expect(after.pages[1]).toContain('<ol start="3">');
   });
 
+  it("are told apart in the report where only some are chosen", async () => {
+    const paragraphs = ["渡口", "燈塔"].flatMap((title) => [h1(title), p("水塔[1]，碼頭[2]。"), p("註釋"), p("[1] 高塔。"), p("[2] 泊船。")]);
+    const docx = await makeDocx({ paragraphs });
+    const reportOf = async (typedNotes: number[]) => (await build({ docx, meta: { title: "書", author: "某" }, options: { typedNotes } })).report;
+    const converted = async (typedNotes: number[]) => (await reportOf(typedNotes)).find(({ code }) => code === "typed-notes-converted");
+    expect(await converted([2])).toMatchObject({ message: "已按選擇把手打的註釋轉成註腳，共 2 條；另有 1 章沒有選擇，仍是手打", detail: "渡口：2 條\n仍是手打：\n燈塔：2 條" });
+    expect(await converted([2, 7])).toMatchObject({ message: "已按選擇把手打的註釋轉成註腳，共 4 條", detail: "渡口：2 條\n燈塔：2 條" });
+  });
+
   it("start again in each chapter, or go on through the book, but not both", async () => {
     const part = (title: string, n: number): ParaSpec[] => [h1(title), p(`水塔[${n}]，碼頭[${n + 1}]。`), p("註釋"), p(`[${n}] 高塔。`), p(`[${n + 1}] 泊船。`)];
     const again = await convert([...part("渡口", 1), ...part("燈塔", 1)]);
