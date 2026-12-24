@@ -1,4 +1,5 @@
 import { escapeHtml, stripTags } from "../text/html.js";
+import { isTablePicture } from "./images.js";
 import { CAPTION, IMG_P, type Page } from "./pages.js";
 
 // 「表 1」 above a picture of the table names what follows it, unlike a 圖說, which stands below.
@@ -28,9 +29,9 @@ const isCaption = (part: string | undefined): boolean => part !== undefined && C
 export const isTitleAbove = (part: string | undefined): boolean => isCaption(part) && isTitle(bare(part!));
 const bare = (part: string): string => stripTags(part).trim();
 
-/** plate-cap keeps the picture short enough to share a page with its caption. */
+/** plate-cap keeps the picture short enough to share a page with its caption, but for a table, which must stay legible. */
 const capped = (part: string): string =>
-  part.replace(/(<img\b[^>]*\bclass=")([^"]*\bfit\b[^"]*)(")/g, (all, open: string, classes: string, close: string) =>
+  isTablePicture(part) ? part : part.replace(/(<img\b[^>]*\bclass=")([^"]*\bfit\b[^"]*)(")/g, (all, open: string, classes: string, close: string) =>
     /\bplate-cap\b/.test(classes) ? all : `${open}${classes} plate-cap${close}`,
   );
 

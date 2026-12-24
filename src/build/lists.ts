@@ -1,5 +1,5 @@
 import type { Element } from "@xmldom/xmldom";
-import { levelKey, paraNumbering, type ListLevel } from "../docx/numbering.js";
+import { levelKey, numberText, paraNumbering, type ListLevel } from "../docx/numbering.js";
 import type { StyleResolver } from "../docx/styles.js";
 
 /** Numbered, bulleted, or a level whose format is none, which shows no marker. */
@@ -41,6 +41,11 @@ export class ListBuilder {
 
   get isEmpty(): boolean {
     return this.open.length === 0;
+  }
+
+  /** The number Word is at in a level of a list, the start where it has given none. */
+  numberAt(numId: string, level: number, def: ListLevel): number {
+    return this.counters.get(`${def.isOwn ? `num ${numId}` : `abstract ${def.abstractId}`}:${level}`)?.n ?? def.start;
   }
 
   /** The number Word shows for the item, which counts on across other paragraphs and lists. */
@@ -97,4 +102,29 @@ export class ListBuilder {
   private pop(): string {
     return `</li></${this.open.pop()!.kind === "ol" ? "ol" : "ul"}>`;
   }
+}
+
+/** The number or bullet Word shows before each numbered paragraph, null where its format is not one we know. */
+export function itemLabels(elements: Element[], formats: Map<string, ListLevel>, styles: StyleResolver): Map<Element, string | null> {
+  const lists = new ListBuilder();
+  const labels = new Map<Element, string | null>();
+  for (const p of elements) {
+    const item = paraListInfo(p, formats, styles);
+    if (!item) continue;
+    // One with a bullet or no marker counts too, as it starts the levels below over.
+    lists.count(item);
+    if (item.kind !== "ol") {
+      labels.set(p, item.kind === "ul" ? "•" : "");
+      continue;
+    }
+    let isKnown = true;
+    const text = formats.get(levelKey(item.numId, String(item.level)))!.text.replace(/%(\d)/g, (_, digit: string) => {
+      const above = formats.get(levelKey(item.numId, String(Number(digit) - 1)));
+      const shown = above ? numberText(lists.numberAt(item.numId, Number(digit) - 1, above), above.format) : null;
+      if (shown === null) isKnown = false;
+      return shown ?? "";
+    });
+    labels.set(p, isKnown ? text.trim() : null);
+  }
+  return labels;
 }

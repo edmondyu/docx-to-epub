@@ -1,6 +1,7 @@
 import type { Document, Element } from "@xmldom/xmldom";
 import type { FootnoteCollector } from "./build/footnotes.js";
 import type { StyleResolver } from "./docx/styles.js";
+import type { TableCapture } from "./tables/capture.js";
 
 export interface DocxPackage {
   document: Document;
@@ -134,6 +135,49 @@ export interface StructureLabel {
   reason?: string;
 }
 
+/** Why a table cannot be set as lines of text. */
+export type RowsProblem =
+  /** Other than two or three columns, or a single row. */
+  | "columns"
+  | "merged-cells"
+  | "nested-table"
+  | "picture"
+  | "empty-first-cell"
+  /** Word numbers its rows in a way we cannot write out. */
+  | "numbering"
+  /** Its header has a note, or names a column with nothing in it. */
+  | "header";
+
+/** A table of the manuscript, frames of a single cell left out. */
+export interface TableInfo {
+  /** Counts from 1. */
+  number: number;
+  /** The `ParaInfo.index` of its first paragraph, by which `options.tablesAsRows` chooses it. */
+  paragraph: number;
+  /** The start of its text, to know it by. */
+  opening: string;
+  rows: number;
+  columns: number;
+  /** Why it cannot be set as lines of text, null when it can. */
+  rowsProblem: RowsProblem | null;
+  /** Whether cells below its first row are shaded, which lines of text would not show. */
+  isShaded: boolean;
+  /** What became of it, null when it is missing from the EPUB. */
+  shownAs: "pictures" | "rows" | null;
+}
+
+/** A table the EPUB has as pictures, or as lines of text. */
+export interface TableShown {
+  number: number;
+  /** The `ParaInfo.index` of all its paragraphs. */
+  paragraphs: number[];
+  shownAs: "pictures" | "rows";
+  /** Those of `paragraphs` that name the columns, by the column, where the lines of text say them again for each row. */
+  names: number[][];
+  /** For each picture, how many of its alt text's first lines repeat the header that the first picture has. */
+  repeatedLines: number[];
+}
+
 export interface ImageRef {
   /** The manifest id, such as image_001. */
   id: string;
@@ -145,6 +189,8 @@ export interface ImageRef {
   /** Where the picture first appears in the docx, for the report. */
   paragraph?: number;
   relId?: string;
+  /** A table's picture, drawn at the size wanted, which is stored as it is. */
+  isTable?: boolean;
 }
 
 export interface Chapter {
@@ -262,6 +308,8 @@ export interface ChaptersResult {
   tabName: string | null;
   pageBreaks: PageBreak[];
   typedNotes: TypedNotes[];
+  tables: TableInfo[];
+  shownTables: TableShown[];
   /** The chapter titles in 《》 or 〈〉, when most are. */
   markedTitles: string[];
   /** The body font, which houseAppendix sets when it is not 明體. */
@@ -369,6 +417,8 @@ export interface ConservationOptions {
   droppedPages?: LinesLeftOut[];
   /** Those of the `BuildResult.typedNotes` that `options.typedNotes` made footnotes. */
   movedNotes?: TypedNotes[];
+  /** The tables set as pictures, whose words are then looked for in the alt texts, or as lines of text. */
+  tables?: TableShown[];
 }
 
 export interface BuildOptions {
@@ -400,6 +450,11 @@ export interface BuildOptions {
    * When not given none are, and the report says so.
    */
   typedNotes?: number[];
+  /**
+   * The tables, by `TableInfo.paragraph`, set as lines of text, where `rowsProblem` is null.
+   * It goes before a picture of the same table.
+   */
+  tablesAsRows?: number[];
   /** The page breaks within chapters; kept when not given, and the report lists them. */
   pageBreaks?: PageBreakMode;
   /** Bare URLs in the body made links, on when not given. */
@@ -413,6 +468,8 @@ export interface BuildInput {
   /** AI or editor calls on paragraphs, overriding their Word heading levels. */
   structure?: StructureLabel[];
   options?: BuildOptions;
+  /** The tables as `captureTables` cut them out of a PDF of the same manuscript; without it, they are reported red. */
+  tables?: TableCapture;
   /** The entry's own processor when not given: canvas in the browser, sharp in Node. */
   images?: ImageProcessor;
 }
@@ -441,6 +498,8 @@ export interface BuildResult {
   pageBreaks: PageBreak[];
   /** The typed notes `options.typedNotes` chooses from, listed whether chosen or not. */
   typedNotes: TypedNotes[];
+  /** The tables, and what became of each. */
+  tables: TableInfo[];
   /** The chapter titles `options.stripTitleMarks` is about, empty unless most stand in 《》 or 〈〉. */
   markedTitles: string[];
 }

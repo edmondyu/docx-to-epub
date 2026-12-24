@@ -37,6 +37,10 @@ export async function processImages(
   const report: ReportItem[] = [];
   const renames = new Map<string, string>();
   for (const image of images) {
+    if (image.isTable) {
+      kept.push(image);
+      continue;
+    }
     let fitted: { data: Uint8Array; mediaType: string };
     try {
       fitted = await processor.fit(image.data, image.mediaType, IMAGE_BOX);

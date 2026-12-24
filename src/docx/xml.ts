@@ -55,6 +55,9 @@ export function ancestor(node: Node, name: string): Element | null {
   return null;
 }
 
+/** The w elements `name` right under an element. */
+export const wChildren = (parent: Element, name: string): Element[] => childElements(parent).filter((child) => isW(child, name));
+
 /** A paragraph's w:pStyle, "" when it sets none. */
 export const paraStyleId = (p: Element): string => wAttr(wChild(wChild(p, "pPr"), "pStyle"), "val") ?? "";
 

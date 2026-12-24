@@ -13,7 +13,7 @@ in the browser or in Node.
 It is a TypeScript port of an internal Python builder.
 
 - [Installation](#installation)
-- [Usage](#usage): [browser](#browser), [Node](#node), [command line](#command-line), [AI rules](#ai-rules)
+- [Usage](#usage): [browser](#browser), [Node](#node), [command line](#command-line), [tables](#tables), [AI rules](#ai-rules)
 - [The report](#the-report)
 - [Word manuscript requirements](#word-manuscript-requirements) ([繁體中文](#word-稿件要求))
 - [Differences from the Python reference](#differences-from-the-python-reference)
@@ -88,8 +88,10 @@ Its input:
 | `options.notCaptions` | Text beside a picture, set as its caption, that is plain text after all; those of `possibleCaptions` with `isTaken` |
 | `options.pageBreaks` | Page breaks within chapters: `"keep"`, as by default, `"star"` for a line of asterisks, or `"drop"`; `build` lists them in `pageBreaks`, and `page-breaks-kept` is reported until you choose |
 | `options.typedNotes` | Chapters whose notes were typed by hand, by the `paragraph` of each in `typedNotes`, made footnotes; those with `problems` never are, and `typed-notes` is reported until you choose |
+| `options.tablesAsRows` | Tables set as lines of text, by the `paragraph` of each in `tables`; those with a `rowsProblem` never are |
 | `options.sceneBreaks` | Paragraphs whose blank lines before them become a scene break; `build` lists them in `blankLines`, and `blank-lines-dropped` is reported until you choose |
 | `options.autolink` | Bare URLs made into links, on by default |
+| `tables` | What `captureTables` cut out of a PDF of the manuscript; without it every table is reported `table-present` |
 | `images` | Your own `ImageProcessor` |
 
 The text functions used by the build (`applyHouseTypo`, `auditHouseTypo`, `fixEllipsis`,
@@ -108,6 +110,52 @@ const { epub, report } = await build({
   meta: { title: "My Book", author: "An Author" },
 });
 await writeFile("book.epub", epub);
+```
+
+### Tables
+
+Tables are cut as pictures out of a PDF saved from the same manuscript, which looks just as its author set it.
+The package brings no PDF reader: open the PDF yourself, for example with [pdf.js](https://mozilla.github.io/pdf.js/), and hand its pages over.
+
+```ts
+import { build, captureTables, pdfPictures } from "@likecoin/docx-to-epub";
+import { getDocument, OPS } from "pdfjs-dist";
+
+const pdf = await getDocument({ data: await pdfFile.arrayBuffer() }).promise;
+
+const tables = await captureTables(docx, {
+  numPages: pdf.numPages,
+  async page(number) {
+    const page = await pdf.getPage(number);
+    const { items } = await page.getTextContent();
+    return { view: page.view, rotate: page.rotate, items: items.filter((item) => "str" in item) };
+  },
+  async pictures(number) {
+    const page = await pdf.getPage(number);
+    return pdfPictures(await page.getOperatorList(), OPS);
+  },
+  async render(number, scale) {
+    const page = await pdf.getPage(number);
+    const viewport = page.getViewport({ scale });
+    const canvas = Object.assign(document.createElement("canvas"), { width: Math.ceil(viewport.width), height: Math.ceil(viewport.height) });
+    await page.render({ canvas, viewport }).promise;
+    return canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+  },
+});
+
+const result = await build({ docx, meta, tables });
+```
+
+A table is cut only where the PDF has the same text, laid out as a table; its picture's alt text says all of it.
+One that goes over pages is joined again, or set as several pictures where it is too tall.
+`pictures` may be left out, but then every table with pictures in it is reported `table-pictures-fewer`, for its author to check that none is missing.
+A table not cut is reported `table-not-captured`, with why and what to do.
+Without a PDF, or in its place, `options.tablesAsRows` sets a table of two or three columns as lines of text:
+
+```ts
+// Ask for each table: one whose rowsProblem is not null cannot be set so.
+const chosen = result.tables.filter(({ shownAs, rowsProblem }) => shownAs === null && rowsProblem === null);
+await build({ docx, meta, tables, options: { tablesAsRows: chosen.map(({ paragraph }) => paragraph) } });
 ```
 
 ### Command line
@@ -130,10 +178,11 @@ docx-to-epub <docx> <out.epub> --title <title> --author <author> [options]
 | `--not-captions <index,index>` | As `options.notCaptions` |
 | `--page-breaks <mode>` | As `options.pageBreaks`: `keep`, `star` or `drop` |
 | `--typed-notes <index,index>` | As `options.typedNotes`, from the `paragraph` of each of the report's `typedNotes` |
+| `--tables-as-rows <index,index>` | As `options.tablesAsRows`, from the `paragraph` of each of the report's `tables` |
 | `--scene-breaks <index,index>` | As `options.sceneBreaks`, from the `paragraph` of each of the report's `blankLines` |
 | `--nav-level 1\|2\|3\|4` | Deepest heading in the table of contents |
 | `--structure <labels.json>` | A JSON array of `{ index, role }`, `index` an integer; any other shape is a usage error |
-| `--report <report.json>` | Writes all that `build` returns but the EPUB: `{ report, conservation, outline, blankLines, possibleCaptions, contentsPages, tabName, pageBreaks, typedNotes, markedTitles }` |
+| `--report <report.json>` | Writes all that `build` returns but the EPUB: `{ report, conservation, outline, blankLines, possibleCaptions, contentsPages, tabName, pageBreaks, typedNotes, tables, markedTitles }` |
 
 The EPUB is written even when the report has a red item.
 
@@ -195,7 +244,15 @@ const structure = [...labels.values()];
 
 | Code | Level | Meaning |
 | --- | --- | --- |
-| `table-present` | red | The document has a table of more than one cell, which is not supported |
+| `table-present` | red | A table of more than one cell, missing from the EPUB: give `tables`, or choose `options.tablesAsRows` |
+| `table-not-captured` | red | A table that could not be cut out of the PDF; the message says why and what to do, `detail` the pages and the words that differ |
+| `tables-pictured` | green | The tables set as pictures, cut out of the PDF |
+| `table-text-small` | yellow | Tables whose text comes out small on a phone |
+| `table-pictures-fewer` | yellow | Tables with more pictures in the manuscript than were found in the PDF, or whose pictures could not be counted |
+| `table-cell-split` | yellow | Tables with a merged cell that goes over a page, where the picture has a line too many |
+| `table-notes` | yellow | Tables with footnotes, whose numbers are listed after the picture |
+| `tables-as-rows` | yellow | The tables set as lines of text, as chosen |
+| `pdf-text-differs` | yellow | Paragraphs that the PDF has not, or not the same; it may be of another version |
 | `textbox-present` | red | The document has a text box, which is not supported |
 | `image-missing` | red | A picture's file is not in the docx |
 | `image-unsupported` | red | A picture cannot be decoded and was left out |
@@ -289,7 +346,8 @@ Content that is not ordinary Word text is outside the ledger, so the report cove
 
 **Content**
 
-- No tables and no text boxes in this version. A table of a single cell is a frame, and is set as a box.
+- No text boxes in this version. Tables need a PDF saved from the same document (see [Tables](#tables)).
+  A table of a single cell is a frame, and is set as a box.
 - Place pictures "In line with text", in a paragraph of their own.
   Use JPEG or PNG. Text in the same paragraph keeps its order: short text after the picture is set as its caption,
   and a picture within a sentence comes after the paragraph (`caption-in-picture-paragraph`, `picture-among-text`).
@@ -335,7 +393,8 @@ Content that is not ordinary Word text is outside the ledger, so the report cove
 
 **內容**
 
-- 本版本不支援表格及文字方塊。
+- 本版本不支援文字方塊。書內有表格時，請用同一份稿另存一個 PDF，表格會從 PDF 擷取成圖片。
+  擷取不到的表格，如只有兩至三欄，可選擇改成分層列點。
 - 圖片請設為「與文字排列」，並單獨成段，格式用 JPEG 或 PNG。
   同段文字按原來次序顯示：圖片後的短文字會當作圖說，句子中間的圖片會移到該段之後
   （`caption-in-picture-paragraph`、`picture-among-text`）。

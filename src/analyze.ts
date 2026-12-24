@@ -1,6 +1,6 @@
 import type { Element, Node } from "@xmldom/xmldom";
 import { captionAlts } from "./build/alt-captions.js";
-import { bodyParagraphs, docxBody, startsFile } from "./docx/body.js";
+import { bodyParagraphs, docxBody, outerTables, startsFile } from "./docx/body.js";
 import { unwrapFrames } from "./docx/frames.js";
 import { stripHidden } from "./docx/hidden.js";
 import { openDocx } from "./docx/package.js";
@@ -25,6 +25,7 @@ import {
   wChild,
 } from "./docx/xml.js";
 import { reviewChapterNumbers, type HeadingLevel } from "./rules/chapter-numbers.js";
+import { TABLE_PRESENT } from "./tables/report.js";
 import type {
   AnalyzeResult,
   DocxPackage,
@@ -220,13 +221,12 @@ export function analyzePackage(pkg: DocxPackage): AnalyzeResult {
   }
   reportWebHidden(report, removals);
 
-  for (const table of Array.from(body.getElementsByTagNameNS(W, "tbl"))) {
-    if (ancestor(table, "tbl") || ancestor(table, "p")) continue;
+  for (const table of outerTables(body)) {
     const first = paragraphsOf(table).find((p) => indexOf.has(p));
     report.push({
       level: "red",
       code: "table-present",
-      message: "Word 內有表格，第一版不支援，請改用代製服務",
+      message: TABLE_PRESENT,
       paragraph: first && indexOf.get(first),
     });
   }

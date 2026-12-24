@@ -47,7 +47,7 @@ describe("cli", () => {
     expect(result.code).toBe(0);
     expect(existsSync(out)).toBe(true);
     const json = JSON.parse(await readFile(report, "utf8"));
-    expect(Object.keys(json)).toEqual(["report", "conservation", "outline", "blankLines", "possibleCaptions", "contentsPages", "tabName", "pageBreaks", "typedNotes", "markedTitles"]);
+    expect(Object.keys(json)).toEqual(["report", "conservation", "outline", "blankLines", "possibleCaptions", "contentsPages", "tabName", "pageBreaks", "typedNotes", "tables", "markedTitles"]);
     expect(json.conservation.ok).toBe(true);
     expect(json.outline).toEqual([{ file: "chapter_001.xhtml", level: 1, title: "第一章" }]);
   }, 60_000);
@@ -93,6 +93,14 @@ describe("cli", () => {
     expect(result.code).toBe(2);
     expect(existsSync(out)).toBe(true);
     expect(result.stdout).toContain("table-present");
+    const unable = await cli([docx, out, "--title", "測試書", "--author", "某作者", "--cover", cover, "--tables-as-rows", "1"]);
+    expect(unable.stderr).toContain("--tables-as-rows");
+    const rows = await docxFile("rows.docx", {
+      paragraphs: [{ runs: "第一章", style: "Heading1" }, { table: [["甲", "乙"], ["丙", "丁"]] }],
+    });
+    const done = await cli([rows, out, "--title", "測試書", "--author", "某作者", "--cover", cover, "--tables-as-rows", "1"]);
+    expect(done.code).toBe(0);
+    expect(done.stdout).toContain("tables-as-rows");
   }, 60_000);
 
   it.each([

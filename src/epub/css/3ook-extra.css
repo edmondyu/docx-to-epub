@@ -417,6 +417,14 @@ div.poem > p {
 }
 div.poem { padding: 0 0 1.2em 0; }
 
+/* E7a. 分層列點 .table-rows：以文字代替表格。只用邏輯方向，直排才不會多縮一格。 */
+.table-rows { margin-block: 1em; margin-inline: 0; }
+.table-rows p { margin: 0; text-indent: 0; text-align: start; }
+.table-rows .row-head { margin-block-end: .5em; page-break-after: avoid; break-after: avoid; }
+.table-rows .row-pair { margin-block-start: .35em; }
+.table-rows .row-line { margin-block-start: .6em; page-break-after: avoid; break-after: avoid; }
+.table-rows .row-item { padding-inline-start: 1em; }
+
 /* E8. 置中分隔符號與下款（build_epub 按對齊輸出 .star／.date）。 */
 p.star { text-indent: 0; text-align: center; padding: 1em 0; }
 .vrtl p.star { padding: 0 1em; }

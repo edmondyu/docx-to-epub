@@ -117,6 +117,8 @@ export async function buildWith(input: BuildInput, processor: ImageProcessor): P
     dropContentsPages: options.dropContentsPages,
     dropTabName: options.dropTabName,
     typedNotes: options.typedNotes,
+    tables: input.tables,
+    tablesAsRows: options.tablesAsRows,
     pageBreaks: options.pageBreaks,
     notCaptions: options.notCaptions,
     pangu: options.pangu === false ? undefined : { ...PANGU, ...(options.pangu === true ? {} : options.pangu) },
@@ -142,9 +144,11 @@ export async function buildWith(input: BuildInput, processor: ImageProcessor): P
       ...(options.dropContentsPages ? built.contentsPages : []),
     ],
     movedNotes: built.typedNotes.filter(({ paragraph, problems }) => !problems.length && options.typedNotes?.includes(paragraph)),
+    tables: built.shownTables,
   });
   const report = mergeReport(
-    analysis.report,
+    // The builder says of each table what became of it.
+    analysis.report.filter(({ code }) => code !== "table-present"),
     built.review,
     images.report,
     cover.report,
@@ -152,6 +156,6 @@ export async function buildWith(input: BuildInput, processor: ImageProcessor): P
     await validateEpub(epub),
     conservationItems(conservation),
   );
-  const { blankLines, possibleCaptions, contentsPages, tabName, pageBreaks, typedNotes, markedTitles } = built;
-  return { epub, report, conservation, outline: outlineOf(chapters), blankLines, possibleCaptions, contentsPages, tabName, pageBreaks, typedNotes, markedTitles };
+  const { blankLines, possibleCaptions, contentsPages, tabName, pageBreaks, typedNotes, tables, markedTitles } = built;
+  return { epub, report, conservation, outline: outlineOf(chapters), blankLines, possibleCaptions, contentsPages, tabName, pageBreaks, typedNotes, tables, markedTitles };
 }

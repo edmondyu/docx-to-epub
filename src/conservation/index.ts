@@ -1,7 +1,8 @@
-import type { ConservationFinding, ConservationOptions, ConservationResult, LinesLeftOut, TypedNotes } from "../types.js";
-import { docxBlocks, epubBlocks, norm, normalOf, type Block } from "./blocks.js";
+import type { ConservationFinding, ConservationOptions, ConservationResult, LinesLeftOut, TableShown, TypedNotes } from "../types.js";
+import { docxBlocks, epubBlocks, norm, normalOf, type Block, type BookBlocks, type SourceBlocks } from "./blocks.js";
 import { charLedger, compare } from "./compare.js";
 import { parseChineseNumber } from "../rules/chapter-numbers.js";
+import { LABEL, LABEL_MAX } from "../tables/word.js";
 import { withoutTitleMarks } from "../text/title-marks.js";
 
 const DEFAULT_MIN_RUN = 8;
@@ -21,7 +22,7 @@ export async function checkConservation(
   // Notes follow the body on both sides, so each stream lines up with its own kind.
   const gone: Block[] = [];
   const moved = moveNotes(withoutPages(source.body, opts.droppedPages ?? [], gone), opts.movedNotes ?? []);
-  const src = [...moved.body, ...source.notes, ...moved.notes];
+  const src = [...withoutTables(moved.body, source, book, opts.tables ?? []), ...source.notes, ...moved.notes];
   const out = [...book.body, ...book.notes];
   restoreTitleMarks(out, opts.strippedTitles ?? []);
   const ledger = charLedger(src, out);
@@ -89,6 +90,72 @@ function moveNotes(blocks: Block[], moves: TypedNotes[]): { body: Block[]; notes
     }
   }
   return { body: body.filter(({ n }) => n), notes };
+}
+
+/**
+ * Whether a text says all the paragraphs, in order and with nothing between
+ * but the bars between cells and one number or bullet before each paragraph that Word numbers.
+ */
+function saysAll(said: string, paragraphs: number[], textOf: (paragraph: number) => string, numbered: Set<number>): boolean {
+  let at = 0;
+  let numbers = 0;
+  const isFilled = (to: number): boolean => {
+    let between = said.slice(at, to);
+    for (; between; between = between.slice(LABEL.exec(between)![0].length)) {
+      between = between.replace(/^\|+/, "");
+      if (!between) break;
+      if (!numbers || !LABEL.test(between)) return false;
+      numbers -= 1;
+    }
+    return true;
+  };
+  for (const paragraph of paragraphs) {
+    if (numbered.has(paragraph)) numbers += 1;
+    const text = textOf(paragraph);
+    if (!text) continue;
+    // The text may begin as its number does, as in 1. 1990.
+    let found = said.indexOf(text, at);
+    const before = numbers;
+    while (found >= 0 && !isFilled(found)) {
+      numbers = before;
+      found = found - at < LABEL_MAX * before ? said.indexOf(text, found + 1) : -1;
+    }
+    if (found < 0) return false;
+    at = found + text.length;
+    numbers = 0;
+  }
+  return isFilled(said.length);
+}
+
+/** The alt texts of a table's pictures as one, less the lines that repeat the first picture's; null where they do not. */
+function altsJoined(alts: string[], repeatedLines: number[]): string | null {
+  const [first = []] = alts.map((alt) => alt.split("\n"));
+  const own = alts.map((alt, i) => {
+    const lines = alt.split("\n");
+    const repeated = i ? (repeatedLines[i] ?? 0) : 0;
+    return lines.slice(0, repeated).every((line, j) => line === first[j]) ? lines.slice(repeated).join("\n") : null;
+  });
+  return own.includes(null) ? null : own.join("\n");
+}
+
+/**
+ * The source less the words of tables that the EPUB has elsewhere: in the alt texts of a table's pictures,
+ * or among the names of columns said again. A table that fails this keeps its words, so that they show as lost.
+ */
+function withoutTables(blocks: Block[], { numbered }: SourceBlocks, book: BookBlocks, tables: TableShown[]): Block[] {
+  const gone = new Set<number>();
+  const byParagraph = new Map(blocks.map((block) => [block.paragraph, block]));
+  const textOf = (paragraph: number): string => norm(byParagraph.get(paragraph)?.text ?? "");
+  for (const { number, paragraphs, shownAs, names, repeatedLines } of tables) {
+    if (shownAs === "rows") {
+      const said = [...(book.names.get(String(number)) ?? [])];
+      for (const name of names) if (said.some((one) => saysAll(one, name, textOf, numbered))) for (const paragraph of name) gone.add(paragraph);
+      continue;
+    }
+    const alt = altsJoined(book.alts.get(String(number)) ?? [], repeatedLines);
+    if (alt !== null && saysAll(norm(alt), paragraphs, textOf, numbered)) for (const paragraph of paragraphs) gone.add(paragraph);
+  }
+  return blocks.filter(({ paragraph }) => paragraph === undefined || !gone.has(paragraph));
 }
 
 /** Gives the headings their marks back, in the titles' order, so that any others lost still show. */

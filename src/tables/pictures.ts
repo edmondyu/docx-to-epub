@@ -1,0 +1,86 @@
+import type { PdfPictures } from "./pdf.js";
+
+/** What pdf.js's `getOperatorList` resolves with. */
+export interface OperatorList {
+  fnArray: number[];
+  argsArray: unknown[];
+}
+
+type Matrix = [a: number, b: number, c: number, d: number, e: number, f: number];
+
+const times = ([a, b, c, d, e, f]: Matrix, [g, h, i, j, k, l]: Matrix): Matrix => [
+  a * g + c * h, b * g + d * h, a * i + c * j, b * i + d * j, a * k + c * l + e, b * k + d * l + f,
+];
+
+function boxOf([a, b, c, d, e, f]: Matrix, [x0, y0, x1, y1]: number[]): number[] {
+  const corners = [[x0!, y0!], [x1!, y0!], [x0!, y1!], [x1!, y1!]].map(([x, y]) => [a * x! + c * y! + e, b * x! + d * y! + f]);
+  const [xs, ys] = [corners.map(([x]) => x!), corners.map(([, y]) => y!)];
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+
+/** How many numbers follow each step of a path: a move, a line, two kinds of curve, and its close. */
+const STEP_LENGTHS = [2, 2, 6, 4, 0];
+const ALIGNED = 0.1;
+
+/** Whether a path has a curve or a slanted line, unlike the lines and fills of a table. */
+function isDrawing(path: ArrayLike<number>): boolean {
+  let [x, y] = [0, 0];
+  for (let i = 0; i < path.length; ) {
+    const step = path[i]!;
+    const length = STEP_LENGTHS[step];
+    if (length === undefined || step === 2 || step === 3) return true;
+    if (length) {
+      const [nx, ny] = [path[i + 1]!, path[i + 2]!];
+      if (step === 1 && Math.abs(nx - x) > ALIGNED && Math.abs(ny - y) > ALIGNED) return true;
+      [x, y] = [nx, ny];
+    }
+    i += length + 1;
+  }
+  return false;
+}
+
+const UNIT = [0, 0, 1, 1];
+
+/** The pictures on a page, for `PdfSource.pictures`, from its pdf.js operator list and the `OPS` that name its operators. */
+export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<string, number>): PdfPictures {
+  const names = new Map(Object.entries(OPS).map(([name, op]) => [op, name]));
+  const images: number[][] = [];
+  const drawings: number[][] = [];
+  const saved: Matrix[] = [];
+  let matrix: Matrix = [1, 0, 0, 1, 0, 0];
+  fnArray.forEach((op, i) => {
+    const args = (argsArray[i] ?? []) as unknown[];
+    const image = (own?: Matrix): void => void images.push(boxOf(own ? times(matrix, own) : matrix, UNIT));
+    const each = (positions: ArrayLike<number>, [a, b, c, d]: number[]): void => {
+      for (let at = 0; at + 1 < positions.length; at += 2) image([a!, b!, c!, d!, positions[at]!, positions[at + 1]!]);
+    };
+    switch (names.get(op)) {
+      case "save": saved.push(matrix); break;
+      case "restore": case "paintFormXObjectEnd": case "endGroup": matrix = saved.pop() ?? matrix; break;
+      case "transform": matrix = times(matrix, args as unknown as Matrix); break;
+      case "paintFormXObjectBegin":
+        saved.push(matrix);
+        if (args[0]) matrix = times(matrix, Array.from(args[0] as ArrayLike<number>) as Matrix);
+        break;
+      case "beginGroup": {
+        saved.push(matrix);
+        const own = (args[0] as { matrix?: ArrayLike<number> | null } | undefined)?.matrix;
+        if (own) matrix = times(matrix, Array.from(own) as Matrix);
+        break;
+      }
+      case "paintImageXObject": case "paintInlineImageXObject": case "paintImageMaskXObject": image(); break;
+      case "paintImageXObjectRepeat": each(args[3] as ArrayLike<number>, [args[1] as number, 0, 0, args[2] as number]); break;
+      case "paintImageMaskXObjectRepeat": each(args[5] as ArrayLike<number>, args.slice(1, 5).map((value) => (value as number) || 0)); break;
+      case "paintInlineImageXObjectGroup": for (const one of args[1] as { transform: Matrix }[]) image(one.transform); break;
+      case "paintImageMaskXObjectGroup": for (const one of args[0] as { transform: Matrix }[]) image(one.transform); break;
+      case "constructPath": {
+        const [painted, data, bounds] = args as [number, [ArrayLike<number> | null], ArrayLike<number> | null];
+        const path = data?.[0];
+        // A path that ends unpainted only clips.
+        if (names.get(painted) !== "endPath" && bounds && path?.length && isDrawing(path)) drawings.push(boxOf(matrix, Array.from(bounds)));
+        break;
+      }
+    }
+  });
+  return { images, drawings };
+}
