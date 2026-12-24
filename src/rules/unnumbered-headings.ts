@@ -61,12 +61,9 @@ export function findUnnumberedHeadings(paragraphs: ParaInfo[], headings: Heading
     if (around !== null) return isOpener || CLOSER.test(text) ? below(around) : around;
     if (!isOpener) return level;
     const next = numbered.find((heading) => heading.index > index);
-    if (!next) {
-      const previous = numbered.filter((heading) => heading.index < index).at(-1);
-      return previous ? below(previous.level) : level;
-    }
-    // Between a volume, numbered or not, and its next chapter, it is one of the volume's chapters.
+    // Under a volume, numbered or not, it is one of the volume's chapters.
     const nearest = ordered.filter((heading) => heading.index < index).at(-1);
+    if (!next) return nearest ? below(nearest.level) : level;
     return nearest && next.level > nearest.level ? next.level : level;
   };
 
