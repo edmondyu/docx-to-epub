@@ -83,7 +83,7 @@ describe("captureTables", () => {
   it("tells rare characters from one another", async () => {
     const rows = [["姓", "名"], ["\u{20bb7}田", "\u{20bb7}一"]];
     expect((await capture(docOf(rows), [pageOf(rows)])).tables[0]).toMatchObject({ problem: null, pictures: [{ alt: "姓｜名\n\u{20bb7}田｜\u{20bb7}一" }] });
-    expect((await capture(docOf(rows), [pageOf([rows[0]!, ["\u{20bb6}田", "\u{20bb7}一"]])])).tables[0]).toMatchObject({ problem: "differs", pictures: [] });
+    expect((await capture(docOf(rows), [pageOf([rows[0]!, ["\u{20bb6}田", "\u{20bb7}一"]])])).tables[0]).toMatchObject({ problem: "differs", pictures: [], differences: [{ row: 2, word: "\u{20bb7}田", pdf: "\u{20bb6}田" }] });
     const body = "春天的\u{20bb7}家園地。";
     expect((await capture(docOf(ROWS, body), [together(line(body, 40), pageOf(ROWS))])).missingParagraphs).toEqual([]);
   });

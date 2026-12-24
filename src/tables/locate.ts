@@ -375,7 +375,7 @@ function differencesOf(pdf: PdfRead, cells: Cell[], headerRows: number, from: nu
   let p = best.start;
   let waiting: { row: number; text: string }[] = [];
   const flush = (pdfText: string, row: number): void => {
-    differences.push({ row: (waiting[0]?.row ?? row) + 1, word: waiting.map(({ text }) => text).join("｜"), pdf: pdfText.slice(0, SHOWN_MAX) });
+    differences.push({ row: (waiting[0]?.row ?? row) + 1, word: pdf.shown(waiting.map(({ text }) => text).join("｜")), pdf: pdf.shown(pdfText.slice(0, SHOWN_MAX)) });
     waiting = [];
   };
   cells.forEach(({ cell, text: own }, i) => {
