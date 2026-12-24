@@ -3,7 +3,7 @@ import { bodyParagraphs, outerTables, prepareParts } from "../docx/body.js";
 import { openDocx } from "../docx/package.js";
 import { paraNumbering } from "../docx/numbering.js";
 import { StyleResolver } from "../docx/styles.js";
-import { REMOVED_REVISIONS, W, childElements, isOn, isUnreadBranch, isW, symChar, wAttr, wChild, wChildren } from "../docx/xml.js";
+import { REMOVED_REVISIONS, W, childElements, isOn, isUnreadBranch, isW, paraStyleId, symChar, wAttr, wChild, wChildren } from "../docx/xml.js";
 
 /** Stands in a cell's text where Word shows a note's number, which the PDF has as text. */
 export const NOTE = "\u0001";
@@ -18,9 +18,11 @@ const CHARACTERS = "月母民王目虎西见角贝车長长门青韦页风飞食
 /** Characters with the marks that go on them, which become one where Unicode has one for both. */
 export const clusters = (text: string): string[] => text.match(/.[\p{M}\uff9e\uff9f\u1160-\u11ff]*/gsu) ?? [];
 
+/** Fractions, and what stands in a circle, a square or brackets: NFKC would make them the plain text they do not look like. */
+const OWN_FORM = /[\u00bc-\u00be\u2120\u2122\u2150-\u215f\u2189\u2460-\u24ff\u3200-\u33ff\u{1f100}-\u{1f2ff}]/u;
+
 const cleanCluster = (cluster: string): string =>
-  cluster
-    .normalize("NFKC")
+  (OWN_FORM.test(cluster) ? cluster : cluster.normalize("NFKC"))
     .replace(/[\u2e80-\u2eff]/gu, (radical) => CHARACTERS[RADICALS.indexOf(radical)] ?? radical)
     .replace(/[\s\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2064\ufeff]/gu, "")
     .replace(/[\u2010\u2011]/gu, "-");
@@ -31,8 +33,19 @@ const cleanCluster = (cluster: string): string =>
  */
 export const clean = (text: string): string => clusters(text).map(cleanCluster).join("");
 
+const PLAIN = "0123456789+=()";
+const RAISED = { up: "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁼⁽⁾", down: "₀₁₂₃₄₅₆₇₈₉₊₌₍₎" };
+export type Raise = keyof typeof RAISED;
+
+/** A digit or sign as a character that stands above or below the line; any other stays as it is. */
+export const raise = (c: string, to: Raise): string => RAISED[to][PLAIN.indexOf(c)] ?? c;
+/** Which way a character stands off the line by itself. */
+export const raisedBy = (c: string): Raise | null => (c && RAISED.up.includes(c) ? "up" : c && RAISED.down.includes(c) ? "down" : null);
+/** Whether a character has a form off the line, so that the two can be told apart. */
+export const isRaisable = (c: string): boolean => c !== "" && PLAIN.includes(c);
+
 /** A number or bullet such as Word puts before a paragraph. */
-export const LABEL = /^(?:[(（〔[]?(?:\d+|[ivxlcdm]{1,9}(?![a-zA-Z])|[IVXLCDM]{1,9}(?![a-zA-Z])|[a-zA-Z]{1,4}|[一二三四五六七八九十百]+|[甲乙丙丁戊己庚辛壬癸])(?:\.\d+)*[)）〕\].、:：]?|[•·●○■□◆◇▪▫‧\uf000-\uf0ff-])/u;
+export const LABEL = /^(?:[(（〔[]?(?:\d+|[ivxlcdm]{1,9}(?![a-zA-Z])|[IVXLCDM]{1,9}(?![a-zA-Z])|[a-zA-Z]{1,4}|[一二三四五六七八九十百]+|[甲乙丙丁戊己庚辛壬癸]|[\u2460-\u24ff\u3220-\u3229\u3251-\u325f\u3280-\u3289\u32b1-\u32bf])(?:\.\d+)*[)）〕\].、:：]?|[•·●○■□◆◇▪▫‧\uf000-\uf0ff-])/u;
 /** The longest of them looked for. */
 export const LABEL_MAX = 12;
 export const isLabel = (text: string): boolean => LABEL.exec(text)?.[0] === text;
@@ -64,7 +77,18 @@ export interface WordTables {
   body: string[];
 }
 
-function rawText(element: Element): string {
+/** A shift of this many half-points shows, and counts as Word's superscript or subscript does. */
+const SHIFT_MIN = 4;
+
+function raiseOf(rPr: Element | null, pStyle: string, styles: StyleResolver): Raise | null {
+  const align = styles.runValue(rPr, pStyle, "vertAlign");
+  if (align === "superscript") return "up";
+  if (align === "subscript") return "down";
+  const shift = Number(styles.runValue(rPr, pStyle, "position") ?? 0);
+  return Math.abs(shift) < SHIFT_MIN ? null : shift > 0 ? "up" : "down";
+}
+
+function rawText(element: Element, pStyle: string, styles: StyleResolver): string {
   let text = "";
   for (const child of childElements(element)) {
     if (child.namespaceURI === W && REMOVED_REVISIONS.has(child.localName!)) continue;
@@ -74,12 +98,16 @@ function rawText(element: Element): string {
     else if (isW(child, "noBreakHyphen")) text += "-";
     else if (isW(child, "tab") || isW(child, "br") || isW(child, "cr")) text += " ";
     else if (isW(child, "footnoteReference") || isW(child, "endnoteReference")) text += NOTE;
-    else text += rawText(child);
+    else if (isW(child, "r")) {
+      const to = raiseOf(wChild(child, "rPr"), pStyle, styles);
+      const own = rawText(child, pStyle, styles);
+      text += to ? Array.from(own, (c) => raise(c, to)).join("") : own;
+    } else text += rawText(child, pStyle, styles);
   }
   return text;
 }
 
-const paragraphRaw = (p: Element, styles: StyleResolver): string => (paraNumbering(p, styles) ? NUMBER : "") + rawText(p);
+const paragraphRaw = (p: Element, styles: StyleResolver): string => (paraNumbering(p, styles) ? NUMBER : "") + rawText(p, paraStyleId(p), styles);
 
 function readCells(table: Element, styles: StyleResolver): WordCell[] {
   const cells: WordCell[] = [];

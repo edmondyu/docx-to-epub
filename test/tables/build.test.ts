@@ -89,6 +89,16 @@ describe("a table in a book", () => {
     expect(await okOf()).toBe(false);
   });
 
+  it("says raised digits as such in the alt text, and still finds all of the source there", async () => {
+    const area = `<w:tc><w:p><w:r><w:t>8 m</w:t></w:r><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:t>2</w:t></w:r></w:p></w:tc>`;
+    const page = tableOn([["甲", "8 m"], ["乙", "番茄"]], { at: [40, 100], widths: [160, 160] });
+    const { x, y } = page.texts[1]!;
+    page.texts.splice(2, 0, { x: x + 36, y: y - 4, text: "2", size: 7 });
+    const { html, conservation } = await make(around(table(row(cell("甲"), area), row(cell("乙"), cell("番茄")))), {}, [page]);
+    expect(html).toContain('alt="甲｜8 m²&#10;乙｜番茄"');
+    expect(conservation.ok).toBe(true);
+  });
+
   it("counts on after a table as Word does, however the table is set", async () => {
     const item = (text: string): DocSpec["paragraphs"][number] => ({ raw: `<w:p><w:pPr>${NUMBERED}</w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>` });
     const spec: DocSpec = {

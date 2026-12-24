@@ -75,6 +75,37 @@ describe("captureTables", () => {
     expect(moved.tables[0]).toMatchObject({ problem: "differs", pictures: [], pages: [1] });
   });
 
+  it("gives no picture where a digit is raised or lowered on one side only", async () => {
+    const run = (text: string, align = ""): string => `<w:r><w:rPr>${align && `<w:vertAlign w:val="${align}"/>`}</w:rPr><w:t>${text}</w:t></w:r>`;
+    const cell = (inner: string): string => `<w:tc><w:p>${inner}</w:p></w:tc>`;
+    const word = (inner: string): DocSpec => ({ paragraphs: [{ raw: `<w:tbl><w:tr>${cell(run("面積"))}${cell(run("分子"))}</w:tr><w:tr>${cell(inner)}${cell(run("水"))}</w:tr></w:tbl>` }] });
+    const grid = (text: string): PageSpec => tableOn([["面積", "分子"], [text, "水"]], { at: [40, 100], widths: [120, 120] });
+    /** A small figure after the first, `by` points above the line. */
+    const raised = (by: number): PageSpec => {
+      const page = grid("8");
+      const { x, y } = page.texts[2]!;
+      return { ...page, texts: page.texts.toSpliced(3, 0, { x: x + 12, y: y - by, text: "2", size: 7 }) };
+    };
+    const tableOf = async (inner: string, page: PageSpec) => (await capture(word(inner), [page])).tables[0]!;
+    const [plain, up, down] = [run("82"), run("8") + run("2", "superscript"), run("8") + run("2", "subscript")];
+    for (const [inner, page, alt] of [[plain, grid("82"), "82"], [up, raised(4), "8²"], [up, grid("8²"), "8²"], [run("8²"), raised(4), "8²"], [run("8²"), grid("8²"), "8²"], [down, raised(-2), "8₂"], [plain, raised(0), "82"]] as const) {
+      expect(await tableOf(inner, page)).toMatchObject({ problem: null, pictures: [{ alt: `面積｜分子\n${alt}｜水` }] });
+    }
+    for (const [inner, page, own, pdf] of [[plain, grid("8²"), "82", "8²"], [plain, raised(4), "82", "8²"], [up, grid("82"), "8²", "82"], [run("8²"), grid("82"), "8²", "82"], [down, raised(4), "8₂", "8²"], [plain, raised(-2), "82", "8₂"]] as const) {
+      expect(await tableOf(inner, page)).toMatchObject({ problem: "differs", pictures: [], differences: [{ row: 2, word: own, pdf }] });
+    }
+  });
+
+  it("tells a circled number, a fraction and a unit from plain text, but not a wide digit", async () => {
+    const problemOf = async (word: string, pdf: string) => (await capture(docOf([["名", "數"], ["甲", word]]), [pageOf([["名", "數"], ["甲", pdf]])])).tables[0]!.problem;
+    for (const [one, plain] of [["①", "1"], ["½", "1/2"], ["㎡", "m2"], ["㈠", "(一)"], ["№™", "NoTM"]] as const) {
+      expect(await problemOf(one, one)).toBeNull();
+      expect(await problemOf(plain, one)).not.toBeNull();
+      expect(await problemOf(one, plain)).not.toBeNull();
+    }
+    expect(await problemOf("８０", "80")).toBeNull();
+  });
+
   it("names a page once where it has the same table twice", async () => {
     const twice = [together(pageOf(ROWS), tableOn(ROWS, { ...AT, at: [40, 300] }))];
     expect((await capture(docOf(ROWS), twice)).tables[0]).toMatchObject({ problem: "several", pages: [1] });

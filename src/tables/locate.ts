@@ -1,5 +1,5 @@
-import { clean, isLabel, LABEL, LABEL_MAX, NOTE, NUMBER, type WordCell, type WordTable } from "./word.js";
-import type { PdfChar, PdfRead } from "./pdf.js";
+import { clean, clusters, isLabel, isRaisable, LABEL, LABEL_MAX, NOTE, NUMBER, raise, raisedBy, type Raise, type WordCell, type WordTable } from "./word.js";
+import { DESCENT, type PdfChar, type PdfRead } from "./pdf.js";
 
 /** A cell that has text, and where each unit of it stands in the PDF. */
 export interface CellSpan {
@@ -278,6 +278,46 @@ function misplacedRow(pdf: PdfRead, spans: CellSpan[]): Difference | null {
   return { row: row + 1, word: own.map(({ at, cell }) => (at.length ? clean(cell.raw).replaceAll(NUMBER, "").replaceAll(NOTE, "") : "")).join("｜"), pdf: text.join("").slice(0, SHOWN_MAX) };
 }
 
+const baseOf = ({ y1, size }: PdfChar): number => y1 - size * DESCENT;
+
+/** Which way a character of a cell stands off its line, undefined where the cell has no text on the line to tell by. */
+function raisedIn(cell: PdfChar[], char: PdfChar): Raise | null | undefined {
+  if (char.raised) return char.raised;
+  const size = Math.max(...cell.map((one) => one.size));
+  if (char.size > size * 0.9) return null;
+  const at = cell.indexOf(char);
+  const beside = cell
+    .map((one, i) => ({ one, away: Math.abs(i - at) }))
+    .filter(({ one }) => one.page === char.page && one.size > size * 0.9 && Math.abs(baseOf(one) - baseOf(char)) < size * 0.6)
+    .sort((a, b) => a.away - b.away)[0]?.one;
+  if (!beside) return undefined;
+  const above = (baseOf(beside) - baseOf(char)) / size;
+  return above > 0.12 ? "up" : above < -0.05 ? "down" : null;
+}
+
+/** A cell with a digit that stands above or below the line on one side only, so that 82 is not taken for 8². */
+function unevenCell(pdf: PdfRead, spans: CellSpan[]): Difference | null {
+  for (const { cell, at } of spans) {
+    const chars = at.filter((i) => i >= 0).map((i) => pdf.chars[i]!);
+    const read = clusters(cell.raw).reduce<{ unit: number; isSame: boolean }>(
+      ({ unit, isSame }, c) => {
+        const own = clean(c);
+        const char = pdf.chars[at[unit] ?? -1];
+        const there = char && isRaisable(own) ? raisedIn(chars, char) : undefined;
+        return { unit: unit + Array.from(own).length, isSame: isSame && (there === undefined || there === raisedBy(c)) };
+      },
+      { unit: 0, isSame: true },
+    );
+    if (read.isSame) continue;
+    const pdfText = chars.map((char) => {
+      const to = raisedIn(chars, char);
+      return to ? raise(char.c, to) : char.c;
+    });
+    return { row: cell.row + 1, word: withoutMarks(cell.raw).trim(), pdf: pdfText.join("").slice(0, SHOWN_MAX) };
+  }
+  return null;
+}
+
 /** Whether the cells of a row stand side by side and the rows below one another, unlike the same words in a paragraph. */
 function isLaidOut(pdf: PdfRead, spans: CellSpan[]): boolean {
   const cells = spans.map(({ cell, at }) => ({ cell, at: at.filter((i) => i >= 0) })).filter(({ at }) => at.length);
@@ -329,7 +369,7 @@ function hitsOf(pdf: PdfRead, cells: Cell[], headerRows: number): { hits: TableH
     const hit = follow(pdf, cells, start, headers);
     // Two starts that end alike are one table, the later with its first number read too.
     if (!hit || !isLaidOut(pdf, hit.spans)) continue;
-    const wrong = misplacedRow(pdf, hit.spans);
+    const wrong = misplacedRow(pdf, hit.spans) ?? unevenCell(pdf, hit.spans);
     if (wrong) misplaced = { page: pdf.chars[hit.end - 1]!.page, differences: [wrong] };
     else hits.set(hit.end, hit);
   }

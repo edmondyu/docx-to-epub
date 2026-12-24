@@ -1,4 +1,4 @@
-import { clean, clusters } from "./word.js";
+import { clean, clusters, raisedBy, type Raise } from "./word.js";
 
 /** A page's picture, four bytes a pixel. */
 export interface Raster {
@@ -40,6 +40,8 @@ export interface PdfChar {
   x1: number;
   y1: number;
   size: number;
+  /** Which way the character itself stands off the line, as ² does. */
+  raised: Raise | null;
 }
 
 export interface PdfRead {
@@ -113,7 +115,7 @@ export async function readPdf(source: PdfSource): Promise<PdfRead> {
         const own = (width * widths[i]!) / total;
         const [p, q] = [corner(x, -size * DESCENT), corner(x + own, size * ASCENT)];
         const box = { x0: Math.min(p[0], q[0]), y0: Math.min(p[1], q[1]), x1: Math.max(p[0], q[0]), y1: Math.max(p[1], q[1]) };
-        for (const one of clean(letter)) chars.push({ c: one, page: number, ...box, size });
+        for (const one of clean(letter)) chars.push({ c: one, page: number, ...box, size, raised: raisedBy(letter) });
         x += own;
       });
     }
