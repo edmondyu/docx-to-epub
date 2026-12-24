@@ -1,0 +1,85 @@
+import { describe, expect, it } from "vitest";
+import JSZip from "jszip";
+import { analyze, build } from "../src/node.js";
+import { makeDocx, type ParaSpec } from "./helpers/make-docx.js";
+
+const TEXT = "雨下了整夜，屋簷的水一直滴到天亮才停。";
+const char = (type: string) => `<w:r><w:fldChar w:fldCharType="${type}"/></w:r>`;
+const code = (text: string) => `<w:r><w:instrText xml:space="preserve">${text}</w:instrText></w:r>`;
+const entry = (text: string, page: number) =>
+  `<w:hyperlink w:anchor="_a"><w:r><w:t>${text}</w:t></w:r><w:r><w:tab/></w:r>${char("begin")}${code("PAGEREF _a \\h")}${char("separate")}<w:r><w:t>${page}</w:t></w:r>${char("end")}</w:hyperlink>`;
+const raw = (xml: string, more: Partial<ParaSpec> = {}): ParaSpec => ({ runs: "", raw: xml, ...more });
+const toc = (instruction = "TOC \\o &quot;1-3&quot; \\h"): ParaSpec[] => [
+  raw(char("begin") + code(instruction) + char("separate") + entry("渡口", 3)),
+  raw(entry("燈塔", 12)),
+  raw(char("end")),
+];
+const h1 = (runs: string): ParaSpec => ({ runs, style: "Heading1" });
+const BOOK: ParaSpec[] = [h1("渡口"), { runs: TEXT }, h1("燈塔"), { runs: TEXT }];
+
+/** The document with its paragraphs from `from` to `to` in the content control Word keeps a table of contents in. */
+async function inControl(paragraphs: ParaSpec[], from: number, to: number): Promise<Uint8Array> {
+  const zip = await JSZip.loadAsync(await makeDocx({ paragraphs }));
+  const xml = await zip.file("word/document.xml")!.async("string");
+  const parts = xml.split(/(?=<w:p[ >])/);
+  parts[from + 1] = `<w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val="Table of Contents"/></w:docPartObj></w:sdtPr><w:sdtContent>${parts[from + 1]}`;
+  parts[to + 1] = parts[to + 1]!.replace("</w:p>", "</w:p></w:sdtContent></w:sdt>");
+  zip.file("word/document.xml", parts.join(""));
+  return zip.generateAsync({ type: "uint8array" });
+}
+
+async function check(docx: Uint8Array) {
+  const result = await build({ docx, meta: { title: "書", author: "某" } });
+  const epub = await JSZip.loadAsync(result.epub);
+  const pages = await Promise.all(Object.keys(epub.files).filter((name) => /Text\/.*xhtml$/.test(name)).map((name) => epub.file(name)!.async("string")));
+  return { ...result, text: pages.join("").replace(/<head>[^]*?<\/head>|<nav[^]*?<\/nav>|<[^>]+>/g, ""), item: result.report.find((i) => i.code === "word-contents-removed") };
+}
+
+describe("a table of contents Word made", () => {
+  it("goes, with the line above it and nothing after it, and is reported", async () => {
+    const { conservation, text, item, outline } = await check(await makeDocx({ paragraphs: [{ runs: "獻給渡口" }, { runs: "目錄" }, ...toc(), { runs: "序中的話" }, ...BOOK] }));
+    expect(conservation).toMatchObject({ ok: true });
+    expect(text).toContain("獻給渡口");
+    expect(text).toContain("序中的話");
+    expect(text).not.toMatch(/目錄|渡口\s*3|燈塔\s*12/);
+    expect(outline.map(({ title }) => title)).toEqual(["渡口", "燈塔"]);
+    expect(item).toMatchObject({ level: "green", detail: "目錄\n渡口 3\n燈塔 12" });
+  });
+
+  it("goes with its content control, whose lines may no longer be a field", async () => {
+    const lines = [{ runs: "書中各章" }, { runs: "渡口 3" }, { runs: "燈塔 12" }];
+    const { conservation, text, item } = await check(await inControl([{ runs: "獻詞" }, ...lines, ...BOOK], 1, 3));
+    expect(conservation).toMatchObject({ ok: true });
+    expect(text).toContain("獻詞");
+    expect(text).not.toMatch(/書中各章|渡口 3/);
+    expect(item!.detail).toBe("書中各章\n渡口 3\n燈塔 12");
+  });
+
+  it("keeps what shares a paragraph with it, and the page break in it", async () => {
+    const lines = toc();
+    lines[2] = raw(char("end") + "<w:r><w:t>同段的話</w:t></w:r>");
+    lines[1] = { ...lines[1]!, pageBreakBefore: true };
+    const docx = await makeDocx({ paragraphs: [...lines, ...BOOK] });
+    const { paragraphs } = await analyze(docx);
+    expect(paragraphs.slice(0, 2).map(({ text, pageBreakBefore }) => [text.trim(), pageBreakBefore])).toEqual([["", true], ["同段的話", false]]);
+    expect((await check(docx)).text).toContain("同段的話");
+  });
+
+  it("leaves a list of figures, an unfinished field, and other fields", async () => {
+    const figures = await check(await makeDocx({ paragraphs: [...toc("TOC \\h \\c &quot;圖&quot;"), ...BOOK] }));
+    expect(figures.item).toBeUndefined();
+    expect(figures.text).toMatch(/燈塔\s*12/);
+    const open = await check(await makeDocx({ paragraphs: [...toc().slice(0, 2), ...BOOK] }));
+    expect(open.item).toBeUndefined();
+    expect(open.text).toContain(TEXT);
+  });
+});
+
+it("leaves out marks of direction, but in text that needs them", async () => {
+  const { text, conservation, outline } = await check(await makeDocx({ paragraphs: [h1("\u200e渡口"), { runs: "\u200eJames 到了" }, { runs: "\u200fשלום\u200e" }] }));
+  expect(outline[0]!.title).toBe("渡口");
+  expect(text).toContain("James 到了");
+  expect(text).not.toContain("\u200eJames");
+  expect(text).toContain("\u200fשלום\u200e");
+  expect(conservation).toMatchObject({ ok: true });
+});

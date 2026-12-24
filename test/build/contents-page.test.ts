@@ -22,6 +22,7 @@ describe("findContentsPages", () => {
     expect(found(...tabs, TEXT)).toEqual([tabs]);
     const glued = ["目次", "渡口003", "燈塔012", "歸舟120"];
     expect(found(...glued, "寫於2019", TEXT)).toEqual([glued]);
+    expect(found(...glued, "渡口", "一共150", TEXT)).toEqual([glued]);
   });
 
   it("stops at the chapter itself, marked as a heading or not", () => {
@@ -54,6 +55,12 @@ describe("build with a contents page", () => {
     expect(asked.contentsPages).toEqual([{ paragraphs: [0, 1, 2, 3], lines: ["目錄", "渡口\t3", "燈塔\t12", "後記\t20"] }]);
     expect(asked.report.find(({ code }) => code === "contents-page-kept")).toMatchObject({ level: "yellow", detail: "目錄\n渡口 3\n燈塔 12\n後記 20" });
     expect((await run(book({ runs: "目錄" }), false)).codes).not.toContain("contents-page-kept");
+  });
+
+  it("knows a separator within it", async () => {
+    const { conservation, contentsPages } = await run(book({ runs: "目錄" }, { runs: "渡輪\t1" }, { runs: "-----" }), true);
+    expect(contentsPages[0]!.lines).toContain("-----");
+    expect(conservation).toMatchObject({ ok: true });
   });
 
   it("leaves it out when chosen, its heading too, with nothing else lost", async () => {

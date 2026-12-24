@@ -1,9 +1,10 @@
 import type { Element, Node } from "@xmldom/xmldom";
 import { captionAlts } from "./build/alt-captions.js";
-import { bodyParagraphs, docxBody } from "./docx/body.js";
+import { bodyParagraphs, docxBody, startsFile } from "./docx/body.js";
 import { unwrapFrames } from "./docx/frames.js";
 import { stripHidden } from "./docx/hidden.js";
 import { openDocx } from "./docx/package.js";
+import { stripContents } from "./docx/contents.js";
 import { unwrapSdt } from "./docx/sdt.js";
 import { StyleResolver } from "./docx/styles.js";
 import { droppedNumbering, unsupportedContent } from "./docx/unsupported.js";
@@ -161,11 +162,12 @@ export async function analyze(docx: Uint8Array | ArrayBuffer): Promise<AnalyzeRe
   return analyzePackage(await openDocx(docx, { media: false }));
 }
 
-/** As `analyze`, on an opened package, which it leaves through unwrapSdt, unwrapFrames and stripHidden. */
+/** As `analyze`, on an opened package, which it leaves through stripContents, unwrapSdt, unwrapFrames and stripHidden. */
 export function analyzePackage(pkg: DocxPackage): AnalyzeResult {
   const styles = new StyleResolver(pkg.styles);
   const body = docxBody(pkg);
 
+  const contents = stripContents(body, startsFile);
   unwrapSdt(body);
   unwrapFrames(body, styles);
   const original = paragraphsOf(body);
@@ -184,6 +186,14 @@ export function analyzePackage(pkg: DocxPackage): AnalyzeResult {
   };
 
   const report: ReportItem[] = [];
+  if (contents.length) {
+    report.push({
+      level: "green",
+      code: "word-contents-removed",
+      message: `已移除 Word 自動產生的目錄（${contents.length} 行），由電子書目錄代替`,
+      detail: contents.map((line) => line.replace(/\s+/g, " ")).join("\n"),
+    });
+  }
   reportHidden(report, hidden, locate);
   const removals = [...hidden.removals];
 

@@ -47,10 +47,10 @@ export function findUnnumberedHeadings(paragraphs: ParaInfo[], headings: Heading
       // Only what stands above the ones already looked at holds the line too.
       if (next.level >= above) continue;
       above = next.level;
-      const previous = numbered.filter((heading) => heading.index < index && heading.unit === next.unit && heading.level === next.level).at(-1);
+      const previous = numbered.filter((heading) => heading.index < index && heading.level === next.level).at(-1);
       // Numbers that start again, or a heading above them, begin a new volume.
       const isSplit = ordered.some((h) => previous && h.index > previous.index && h.index < next.index && h.level < next.level);
-      if (previous && next.n > previous.n && !isSplit) return next.level;
+      if (previous?.unit === next.unit && next.n > previous.n && !isSplit) return next.level;
     }
     return null;
   };
@@ -59,12 +59,15 @@ export function findUnnumberedHeadings(paragraphs: ParaInfo[], headings: Heading
     const around = levelAround(index);
     const isOpener = OPENER.test(text);
     if (around !== null) return isOpener || CLOSER.test(text) ? below(around) : around;
-    const previous = numbered.filter((heading) => heading.index < index).at(-1);
-    if (!isOpener || !previous) return level;
+    if (!isOpener) return level;
     const next = numbered.find((heading) => heading.index > index);
-    if (!next) return below(previous.level);
-    // Between a volume and its first chapter, it is one of the volume's chapters.
-    return next.level > previous.level ? next.level : level;
+    if (!next) {
+      const previous = numbered.filter((heading) => heading.index < index).at(-1);
+      return previous ? below(previous.level) : level;
+    }
+    // Between a volume, numbered or not, and its next chapter, it is one of the volume's chapters.
+    const nearest = ordered.filter((heading) => heading.index < index).at(-1);
+    return nearest && next.level > nearest.level ? next.level : level;
   };
 
   return lines.flatMap((line, at) => {

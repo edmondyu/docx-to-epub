@@ -1,4 +1,5 @@
 import type { ContentsPage, ReportItem } from "../types.js";
+import { isContentsTitle } from "../docx/contents.js";
 import { CONTENTS_ENTRY } from "../rules/chapter-numbers.js";
 
 export interface ContentsLine {
@@ -9,7 +10,6 @@ export interface ContentsLine {
   isOther: boolean;
 }
 
-const TITLE = /^(?:目[錄录次]|contents|tableofcontents)$/i;
 const ENTRIES_MIN = 3;
 const PAGES_BETWEEN_MAX = 200;
 /** Lines such as a part's name may stand among the entries. */
@@ -34,7 +34,7 @@ export function findContentsPages(lines: ContentsLine[]): ContentsPage[] {
   while (from < lines.length) {
     const start = from;
     from += 1;
-    if (lines[start]!.isOther || !TITLE.test(keyOf(lines[start]!.text))) continue;
+    if (lines[start]!.isOther || !isContentsTitle(lines[start]!.text)) continue;
     const seen = new Set<string>();
     let end = start;
     let strays = 0;
@@ -42,12 +42,12 @@ export function findContentsPages(lines: ContentsLine[]): ContentsPage[] {
     for (let at = start + 1; at < lines.length; at += 1) {
       const { text, isHeading, isOther } = lines[at]!;
       if (!text && !isOther) continue;
-      const key = keyOf(text);
       if (isHeading || isOther) break;
       // Pages only go up, unlike a year or a count that a line happens to end in.
       const glued = Number(GLUED_PAGE.exec(text)?.[1] ?? 0);
       const hasPage = CONTENTS_ENTRY.test(text) || (glued > 0 && glued >= lastPage && glued < lastPage + PAGES_BETWEEN_MAX);
       if (glued && hasPage) lastPage = glued;
+      const key = keyOf(glued && hasPage ? text.replace(/\d+$/, "") : text);
       // The same title again without a page is the chapter itself.
       if (!hasPage && (Array.from(text).length > LINE_MAX_CHARS || seen.has(key))) break;
       if (hasPage || repeatsTitle(key)) {

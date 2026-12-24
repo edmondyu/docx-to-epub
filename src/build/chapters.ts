@@ -6,6 +6,7 @@ import { StyleResolver, styleHeadingKind, type HeadingKind } from "../docx/style
 import { A, VML, W, ancestor, contentElements, isLineBreak, isNs, isPageBreak, isW, paraStyleId, wAttr } from "../docx/xml.js";
 import { chapterFile } from "../epub/chapter.js";
 import { panguSpace } from "../text/pangu.js";
+import { numberedLineBreaks } from "../text/numbered-lines.js";
 import { SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
 import { contentsItems, findContentsPages } from "./contents-page.js";
 import { markedTitles, stripTitleMarks, withoutTitleMarks } from "../text/title-marks.js";
@@ -19,6 +20,7 @@ import type {
   ReportItem,
   RunContext,
   StructureLabel,
+  PossibleCaption,
 } from "../types.js";
 import { BlockWrapper, boxOf, paraAlign, paragraphHtml, shadingBox } from "./blocks.js";
 import { captionAlts, hasCaptionStyle, writtenAlt } from "./alt-captions.js";
@@ -46,6 +48,8 @@ export interface ChaptersOptions {
   altCaptions?: boolean;
   /** The paragraphs whose blank lines before them become a scene break; reported when not given. */
   sceneBreaks?: number[];
+  /** The lines right after a picture that are its caption; reported when not given. */
+  captions?: number[];
   /** Whether chapter titles lose the 《》 or 〈〉 around them; reported when not given. */
   stripTitleMarks?: boolean;
   /** Whether the manuscript's own list of contents is left out. */
@@ -159,6 +163,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   let chapter = 0;
   let blanks: number | null = null;
   const flows = elements.map((p, index) => (inTable[index] ? "other" : builder.flowOf(p, labels.get(index))));
+  builder.hasChapters = flows.includes("chapter");
   const contentsPages = findContentsPages(
     elements.map((p, i) => {
       const text = paragraphText(p).trim();
@@ -249,10 +254,11 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     });
   }
   const listed: [string, string, { paragraph: number; text: string }[]][] = [
-    ["possible-caption", "緊接圖片的短段可能是圖說；如是，請在 Word 套用「圖說」樣式", builder.possibleCaptions],
+    ["possible-caption", "緊接圖片的短段可能是圖說；如是，請選擇設為圖說，或在 Word 套用「圖說」樣式", opts.captions ? [] : builder.possibleCaptions],
     ["caption-in-picture-paragraph", "與圖片同段的文字已當作圖說；如是正文，請在 Word 另起一段", builder.takenCaptions],
     ["picture-among-text", "圖片與文字同段，請核對圖片的位置；圖片最好在 Word 獨立成段", builder.unsurePictures],
     ["possible-scene-break", "單獨成段的數字、破折號或底線，可能是小節編號、場景分隔或填寫的空位，已照原樣輸出，請確認", builder.possibleBreaks],
+    ["numbered-lines-split", "以換行分開的編號，已逐行分段，號碼照原樣保留；如想要編號清單，請在 Word 套用編號", builder.numberedLines],
     ["small-picture-moved", "句中的小圖已移到段落之後，句子可能缺字，請在 Word 改用文字或符號", builder.movedSigns],
   ];
   for (const [code, message, found] of listed) {
@@ -294,6 +300,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     review,
     dominantFont: ctx.dominantFont,
     blankLines,
+    possibleCaptions: builder.possibleCaptions,
     contentsPages,
     markedTitles: marked,
   };
@@ -384,10 +391,12 @@ class ChapterBuilder {
   private kickNext = false;
   /** Whether the first Heading 1 is still to come. */
   private frontMatter = true;
+  /** Whether a heading ends the front matter further on. */
+  hasChapters = false;
   private nextAnchor = 1;
   private readonly missed = new Map<string, { item: ReportItem; count: number }>();
   /** Plain short lines right after a picture, which only the author can tell from body text. */
-  readonly possibleCaptions: { paragraph: number; text: string }[] = [];
+  readonly possibleCaptions: PossibleCaption[] = [];
   /** Text sharing a picture's paragraph that was set as its caption. */
   readonly takenCaptions: { paragraph: number; text: string }[] = [];
   /** Other text sharing a picture's paragraph, where Word may show the picture elsewhere. */
@@ -396,6 +405,8 @@ class ChapterBuilder {
   missingAlts = 0;
   /** Sentences that a small picture was moved out of. */
   readonly movedSigns: { paragraph: number; text: string }[] = [];
+  /** Paragraphs whose numbered lines were set as paragraphs. */
+  readonly numberedLines: { paragraph: number; text: string }[] = [];
   /** Lines of only a number, a 破折號 or an underline. */
   readonly possibleBreaks: { paragraph: number; text: string }[] = [];
   /** Whether blank lines before the next paragraph become a scene break. */
@@ -534,12 +545,18 @@ class ChapterBuilder {
       if (/^(?:[\d０-９]{1,3}|[〇一二三四五六七八九十百]{1,4}|[—―─]{1,4}|[_＿\s]{3,})$/.test(text)) this.possibleBreaks.push({ paragraph: index, text });
     }
     const mark = this.footnotes.mark;
-    const caption = !marker && hasCaptionStyle(p, this.ctx.styles);
-    if (!marker && !caption && isPicture(this.cur?.parts.at(-1)) && maybeCaption(text)) {
+    let caption = !marker && hasCaptionStyle(p, this.ctx.styles);
+    // Lines of a title page are no captions of its pictures.
+    if (!marker && !caption && !(this.frontMatter && this.hasChapters) && isPicture(this.cur?.parts.at(-1)) && maybeCaption(text)) {
       this.possibleCaptions.push({ paragraph: index, text });
+      caption = this.opts.captions?.includes(index) ?? false;
     }
-    const html = paragraphHtml(p, this.ctx, this.wrapper.current, { text, marker, caption });
-    if (!html) return;
+    const whole = paragraphHtml(p, this.ctx, this.wrapper.current, { text, marker, caption });
+    if (!whole) return;
+    const breaks = marker || caption || this.wrapper.current === "poem" ? null : numberedLineBreaks(paragraphText(p));
+    const lines = breaks && cutAtBreaks(whole, breaks, { start: true, end: true });
+    if (lines) this.numberedLines.push({ paragraph: index, text: excerpt(text.replace(/\s+/g, " ")) });
+    const html = lines?.join("\n") ?? whole;
     if (this.kickNext) {
       this.addPending(html, mark);
       if (this.frame !== null) this.flushPending();

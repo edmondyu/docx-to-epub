@@ -56,10 +56,14 @@ export function norm(s: string): string {
     .replace(DROP, "");
 }
 
-const block = (where: string, tag: string, raw: string): Block | null => {
-  // Scene breaks are all set as one.
+/** A block's text as two sides are compared in it, where scene breaks are all one. */
+export const normalOf = (raw: string): string => {
   const normal = norm(raw);
-  const n = isSceneBreak(normal) ? "***" : normal;
+  return isSceneBreak(normal) ? "***" : normal;
+};
+
+const block = (where: string, tag: string, raw: string): Block | null => {
+  const n = normalOf(raw);
   return n ? { where, tag, text: raw.replace(/\s+/g, " ").trim(), n } : null;
 };
 

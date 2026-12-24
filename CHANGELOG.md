@@ -10,9 +10,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 - `options.dropContentsPages` leaves out the manuscript's own list of contents, which `build` lists in `contentsPages`;
   `contents-page-kept` asks about it until you choose, and `contents-page-dropped` lists what went.
+- `options.captions` sets lines right after pictures as their captions, chosen from `possibleCaptions` in the result of `build`.
+- The command line takes `--strip-title-marks`, `--drop-contents-pages`, `--scene-breaks` and `--captions`, and its report lists what they choose from.
+
+### Changed
+
+- Numbered lines within one paragraph, such as 1、 2、 3、, are each set as a paragraph, their numbers kept (`numbered-lines-split`).
+- The table of contents Word made is left out, by the marks Word gives it, and `word-contents-removed` lists its lines.
 
 ### Fixed
 
+- `possible-caption` counts Latin letters as half a character, so a longer credit is listed, and passes over title pages.
+- Invisible marks of direction are left out of text that has no Arabic, Hebrew or the like.
 - `findUnnumberedHeadings` goes by the chapters around a line, whatever sections or volumes the book also has.
 - `options.stripTitleMarks` also takes the marks off 「第 1 章《…》」, whose number is set with spaces, and sets a title off from its number.
 
