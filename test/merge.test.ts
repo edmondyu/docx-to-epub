@@ -198,11 +198,13 @@ describe("mergeDocx", () => {
   });
 
   it("keeps each file's bookmarks apart, with the links and fields that lead to them", async () => {
+    const char = (type: string) => `<w:r><w:fldChar w:fldCharType="${type}"/></w:r>`;
+    const field = (...parts: string[]) =>
+      char("begin") + parts.map((part) => `<w:r><w:instrText xml:space="preserve">${part}</w:instrText></w:r>`).join("") + char("separate") + char("end");
     const raw =
-      '<w:bookmarkStart w:id="0" w:name="target"/><w:r><w:t>文</w:t></w:r><w:bookmarkEnd w:id="0"/>' +
-      '<w:hyperlink w:anchor="target"><w:r><w:t>見</w:t></w:r></w:hyperlink>' +
-      '<w:fldSimple w:instr=" REF target \\h "/><w:r><w:instrText> HYPERLINK \\l "target" </w:instrText></w:r>' +
-      '<w:r><w:instrText>HYPERLINK "https://example.com/" \\l "target"</w:instrText></w:r>';
+      '<w:bookmarkStart w:id="0" w:name="PAGE"/><w:r><w:t>文</w:t></w:r><w:bookmarkEnd w:id="0"/>' +
+      '<w:hyperlink w:anchor="PAGE"><w:r><w:t>見</w:t></w:r></w:hyperlink><w:fldSimple w:instr=" PAGEREF PAGE \\h "/>' +
+      field(" REF PA", "GE \\h ") + field('HYPERLINK \\l "PAGE"') + field("PAGE \\* MERGEFORMAT") + field('HYPERLINK "https://example.com/" \\l "PAGE"');
     const one = (name: string, title: string) => file(name, { paragraphs: [{ runs: title }, { runs: "", raw }] });
     const { document } = await openDocx(await mergeDocx([await one("1.docx", "甲篇"), await one("2.docx", "乙篇")]));
     const values = (element: string, attribute: string) =>
@@ -211,11 +213,13 @@ describe("mergeDocx", () => {
     expect(new Set(ids).size).toBe(ids.length);
     expect(values("bookmarkEnd", "id").sort()).toEqual([...ids].sort());
     const own = values("bookmarkStart", "name").filter((name) => !name.startsWith("_MergedFile"));
-    expect(new Set(own).size).toBe(2);
+    expect(own[0]).toBe("PAGE");
+    expect(own[1]).toMatch(/^_Merged\d+$/);
     expect(values("hyperlink", "anchor")).toEqual(own);
-    expect(values("fldSimple", "instr")).toEqual(own.map((name) => ` REF ${name} \\h `));
-    const fields = Array.from(document.getElementsByTagName("w:instrText"), (found) => found.textContent);
-    expect(fields).toEqual(own.flatMap((name) => [` HYPERLINK \\l "${name}" `, 'HYPERLINK "https://example.com/" \\l "target"']));
+    expect(values("fldSimple", "instr")).toEqual(own.map((name) => ` PAGEREF ${name} \\h `));
+    const texts = Array.from(document.getElementsByTagName("w:instrText"), (found) => found.textContent).join("|");
+    const rest = '|PAGE \\* MERGEFORMAT|HYPERLINK "https://example.com/" \\l "PAGE"';
+    expect(texts).toBe(` REF PA|GE \\h |HYPERLINK \\l "PAGE"${rest}| REF ${own[1]} \\h ||HYPERLINK \\l "${own[1]}"${rest}`);
   });
 
   it("drops the section settings within a file, whose headers are not carried over", async () => {

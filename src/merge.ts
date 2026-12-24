@@ -3,7 +3,7 @@ import { XMLSerializer, type Document, type Element } from "@xmldom/xmldom";
 import { FILE_START, docxBody } from "./docx/body.js";
 import { readMain, readRels, readXml, targetOfType, type Relationship } from "./docx/package.js";
 import { StyleResolver, styleHeadingKind } from "./docx/styles.js";
-import { R, W, childElements, paraStyleId, parseXml, wAttr, wChild } from "./docx/xml.js";
+import { R, W, childElements, isW, paraStyleId, parseXml, wAttr, wChild } from "./docx/xml.js";
 import { partTitle } from "./merge-plan.js";
 import { escapeHtml } from "./text/html.js";
 import type { MergeFile } from "./types.js";
@@ -223,9 +223,34 @@ function renameRels(root: Element, rels: Relationship[], rename: (id: string) =>
   }
 }
 
-/** The bookmarks of every file, named and numbered apart so that a link leads to its own file's. */
+/** A field's instruction with the bookmark it refers to renamed; its command, switches and other arguments stay. */
+function renameReference(instruction: string, names: ReadonlyMap<string, string>): string {
+  const rename = (pattern: RegExp): string =>
+    instruction.replace(pattern, (_, before: string, name: string) => before + (names.get(name) ?? name));
+  if (/^\s*(?:REF|PAGEREF|NOTEREF)\s/i.test(instruction)) return rename(/^(\s*\w+\s+"?)([^\s"\\]+)/);
+  // After an address, \l names a part of that other document.
+  if (/^\s*HYPERLINK\s+\\/i.test(instruction) && !instruction.includes("://")) return rename(/(\\l\s+"?)([^\s"\\]+)/i);
+  return instruction;
+}
+
+/** The w:instrText elements of each field under `root`, over which Word may split one instruction. */
+function fieldInstructions(root: Element): Element[][] {
+  const found: Element[][] = [];
+  const open: Element[][] = [];
+  for (const element of Array.from(root.getElementsByTagNameNS(W, "*"))) {
+    if (isW(element, "instrText")) open.at(-1)?.push(element);
+    if (!isW(element, "fldChar")) continue;
+    const type = wAttr(element, "fldCharType");
+    if (type === "begin") found.push(open[open.push([]) - 1]!);
+    else if (type === "end") open.pop();
+  }
+  return found;
+}
+
+/** The bookmarks of every file, numbered apart, and named apart where two share a name, so that a link leads to its own file's. */
 class BookmarkMerger {
   private count = 0;
+  private readonly taken = new Set<string>();
 
   /** Renames a file's bookmarks in `roots`, its parts, and what refers to them. */
   merge(roots: Element[]): void {
@@ -234,21 +259,35 @@ class BookmarkMerger {
     for (const start of roots.flatMap((root) => all(root, "bookmarkStart"))) {
       const id = String(++this.count);
       ids.set(wAttr(start, "id") ?? "", id);
-      names.set(wAttr(start, "name") ?? "", `_Merged${id}`);
       setVal(start, id, "id");
-      setVal(start, `_Merged${id}`, "name");
+      const name = wAttr(start, "name") ?? "";
+      if (this.taken.has(name)) {
+        names.set(name, `_Merged${id}`);
+        setVal(start, `_Merged${id}`, "name");
+      }
+      this.taken.add(name);
     }
+    if (!names.size) return this.renumberEnds(roots, ids);
     for (const root of roots) {
-      for (const end of all(root, "bookmarkEnd")) setVal(end, ids.get(wAttr(end, "id") ?? "") ?? String(++this.count), "id");
       for (const link of all(root, "hyperlink")) {
         const name = names.get(wAttr(link, "anchor") ?? "");
         // With a relationship, the anchor is a part of that other document.
         if (name && !link.hasAttributeNS(R, "id")) setVal(link, name, "anchor");
       }
-      const renamed = (instruction: string): string =>
-        instruction.includes("://") ? instruction : instruction.replace(/[^\s"]+/g, (word) => names.get(word) ?? word);
-      for (const field of all(root, "fldSimple")) setVal(field, renamed(wAttr(field, "instr") ?? ""), "instr");
-      for (const text of all(root, "instrText")) text.textContent = renamed(text.textContent ?? "");
+      for (const field of all(root, "fldSimple")) setVal(field, renameReference(wAttr(field, "instr") ?? "", names), "instr");
+      for (const texts of fieldInstructions(root)) {
+        const instruction = texts.map((text) => text.textContent ?? "").join("");
+        const renamed = renameReference(instruction, names);
+        // The first element takes the whole, as the parts no longer line up.
+        if (renamed !== instruction) texts.forEach((text, i) => (text.textContent = i ? "" : renamed));
+      }
+    }
+    this.renumberEnds(roots, ids);
+  }
+
+  private renumberEnds(roots: Element[], ids: ReadonlyMap<string, string>): void {
+    for (const end of roots.flatMap((root) => all(root, "bookmarkEnd"))) {
+      setVal(end, ids.get(wAttr(end, "id") ?? "") ?? String(++this.count), "id");
     }
   }
 
