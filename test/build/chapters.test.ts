@@ -813,6 +813,11 @@ describe("buildChapters blank lines", () => {
     expect(item!.detail).toBe("〈第一章〉「天亮了。」之前空 2 行");
   });
 
+  it("takes a manuscript without any chapter title as one chapter", async () => {
+    const { review } = await chapters([...text(8), blank, { runs: "天亮了。" }, ...text(3)]);
+    expect(review.find(({ code }) => code === "blank-lines-dropped")?.detail).toBe("「天亮了。」之前空 1 行");
+  });
+
   it("goes by each chapter's own spacing", async () => {
     const spaced = text(8).flatMap((p) => [p, blank]);
     const [item] = await found(

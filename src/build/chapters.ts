@@ -120,8 +120,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
       builder.paragraph(p, index, labels.get(index));
       if (flow === "body" && blanks !== null) {
         const { at = "" } = builder.placeOf(p, index, labels.get(index));
-        // Title pages before the first chapter are spaced by eye.
-        if (chapter) spacings.push({ blanks, at, chapter });
+        spacings.push({ blanks, at, chapter });
       }
       for (const colour of ctx.colours) {
         colourUses.push({ colour, ...builder.placeOf(p, index, labels.get(index)) });
@@ -174,7 +173,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
       detail: builder.possibleCaptions.map(({ text }) => text).join("\n"),
     });
   }
-  review.push(...droppedBlankLines(spacings));
+  review.push(...droppedBlankLines(chapter ? spacings.filter((spacing) => spacing.chapter) : spacings));
   if (colourUses.length) {
     review.push({
       level: "yellow",
