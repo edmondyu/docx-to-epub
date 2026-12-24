@@ -3,7 +3,7 @@ import { bodyParagraphs, prepareParts } from "../docx/body.js";
 import { frameOf, type Frame } from "../docx/frames.js";
 import { listFormats, type ListLevel } from "../docx/numbering.js";
 import { StyleResolver, styleHeadingKind, type HeadingKind } from "../docx/styles.js";
-import { ancestor, contentElements, isPageBreak, isW, paraStyleId, wAttr } from "../docx/xml.js";
+import { A, VML, ancestor, contentElements, isNs, isPageBreak, isW, paraStyleId, wAttr } from "../docx/xml.js";
 import { chapterFile } from "../epub/chapter.js";
 import { panguSpace } from "../text/pangu.js";
 import { escapeHtml } from "../text/html.js";
@@ -114,6 +114,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   // A frame that holds a chapter's title lays the page out, so it is no box.
   const layouts = new Set(elements.flatMap((p, i) => (flows[i] === "chapter" ? [frameOf(p)?.id] : [])));
   const frames = elements.map(frameOf).map((frame) => (frame && !layouts.has(frame.id) ? frame : null));
+  const long = longFrames(elements, frames);
   review.push(...wholeChapterFrames(elements, flows, frames));
   elements.forEach((p, index) => {
     ctx.colours.clear();
@@ -125,7 +126,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     // Tables are not supported in this version: analyze reports them red.
     if (inTable[index]) builder.closeLists();
     else {
-      builder.paragraph(p, index, labels.get(index), frames[index]!);
+      builder.paragraph(p, index, labels.get(index), frames[index]!, long);
       if (flow === "body" && blanks !== null) {
         const { at = "" } = builder.placeOf(p, index, labels.get(index));
         spacings.push({ blanks, at, chapter });
@@ -208,6 +209,26 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   };
 }
 
+/** A phone shows about this many characters on a line of a box, and a box of more lines than this fills half a page. */
+const BOX_LINE_CHARS = 18;
+const SHORT_BOX_LINES = 11;
+
+/**
+ * The frames that may run over a page: those of more than about 200 characters, or as many short lines, or with a picture.
+ * Kept whole, such a box would leave most of the page before it empty.
+ */
+function longFrames(elements: Element[], frames: (Frame | null)[]): Set<string> {
+  const lines = new Map<string, number>();
+  elements.forEach((p, index) => {
+    const frame = frames[index];
+    if (!frame) return;
+    const hasPicture = [...contentElements(p)].some((element) => isNs(element, A, "blip") || isNs(element, VML, "imagedata"));
+    const own = hasPicture ? Infinity : Math.ceil(paragraphText(p).trim().length / BOX_LINE_CHARS);
+    lines.set(frame.id, (lines.get(frame.id) ?? 0) + own);
+  });
+  return new Set([...lines].filter(([, count]) => count > SHORT_BOX_LINES).map(([id]) => id));
+}
+
 /** Reports frames that hold most of a chapter, which may only lay the page out. */
 function wholeChapterFrames(elements: Element[], flows: string[], frames: (Frame | null)[]): ReportItem[] {
   const items: ReportItem[] = [];
@@ -287,7 +308,7 @@ class ChapterBuilder {
     this.formats = listFormats(pkg.numbering);
   }
 
-  paragraph(p: Element, index: number, label: StructureLabel["role"] | undefined, frame: Frame | null): void {
+  paragraph(p: Element, index: number, label: StructureLabel["role"] | undefined, frame: Frame | null, longFrames: Set<string>): void {
     const styleId = paraStyleId(p);
     const kind = this.headingKind(styleId, label);
     const text = paragraphText(p).trim();
@@ -305,7 +326,7 @@ class ChapterBuilder {
       if (newPage && !images.length) return;
     }
 
-    this.enterFrame(text || found.length ? frame : null, frame);
+    this.enterFrame(text || found.length ? frame : null, frame, longFrames);
 
     const startsChapter = kind === 1 || (kind === 2 && this.opts.splitLevel >= 2);
     if (!images.length && !startsChapter) this.flushPending();
@@ -556,12 +577,12 @@ class ChapterBuilder {
   }
 
   /** Moves into the box of a paragraph's frame, or out of the last one; `holding` is null for an empty paragraph. */
-  private enterFrame(holding: Frame | null, frame: Frame | null): void {
+  private enterFrame(holding: Frame | null, frame: Frame | null, longFrames: Set<string>): void {
     if (this.frame !== null && this.frame !== frame?.id) this.closeBlock();
     // A block the author marked goes on through a frame.
     if (!holding || this.wrapper.current !== null && (this.frame !== null || this.wrapper.openedByMarker)) return;
     this.flushPending();
-    this.push(this.wrapper.open(boxOf(holding.fill)));
+    this.push(this.wrapper.open(`${boxOf(holding.fill)}${longFrames.has(holding.id) ? " long-box" : ""}`));
     this.frame = holding.id;
   }
 

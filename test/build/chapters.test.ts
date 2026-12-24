@@ -813,7 +813,7 @@ describe("buildChapters frames", () => {
       ],
       numbering: [{ numId: 1, fmt: "bullet" }],
     });
-    const box = /<div class="box">(.*?)<\/div>/.exec(flat(result))![1]!;
+    const box = /<div class="box long-box">(.*?)<\/div>/.exec(flat(result))![1]!;
     expect(box.match(/<img/g)).toHaveLength(2);
     expect(box).toContain("框題");
     expect(box).toContain("noteref");
@@ -828,6 +828,14 @@ describe("buildChapters frames", () => {
       paragraphs: [h1, ...body, { frame: [{ runs: "甲" }] }, { frame: [{ runs: "" }] }, { frame: [{ runs: "乙" }], fill: "CFE2F3" }],
     }));
     expect(html).toContain('<div class="box"><p>甲</p></div><div class="bluesummary"><p>乙</p></div>');
+  });
+
+  it("lets only a long frame run over a page", async () => {
+    const opened = async (...frame: ParaSpec[]) =>
+      /<div class="([^"]*)">/.exec(flat(await chapters({ paragraphs: [h1, ...body, { frame }, ...body, ...body] })))![1];
+    expect(await opened({ runs: "雨".repeat(180) })).toBe("box");
+    expect(await opened({ runs: "雨".repeat(220) })).toBe("box long-box");
+    expect(await opened(...Array.from({ length: 12 }, () => ({ runs: "一行" })))).toBe("box long-box");
   });
 
   it("keeps a section heading in its frame", async () => {
