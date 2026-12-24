@@ -6,6 +6,7 @@ import { StyleResolver, styleHeadingKind, type HeadingKind } from "../docx/style
 import { A, VML, W, ancestor, contentElements, isLineBreak, isNs, isPageBreak, isW, paraStyleId, wAttr } from "../docx/xml.js";
 import { chapterFile } from "../epub/chapter.js";
 import { panguSpace } from "../text/pangu.js";
+import { SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
 import { escapeHtml } from "../text/html.js";
 import type {
   ChaptersResult,
@@ -19,7 +20,7 @@ import type {
 } from "../types.js";
 import { BlockWrapper, boxOf, paraAlign, paragraphHtml, shadingBox } from "./blocks.js";
 import { captionAlts, hasCaptionStyle, writtenAlt } from "./alt-captions.js";
-import { droppedBlankLines, type Spacing } from "./blank-lines.js";
+import { droppedBlankLines, unusualBlankLines, type Spacing } from "./blank-lines.js";
 import { altCaptionHtml, groupFigures, isPicture, isTitleAbove, maybeCaption } from "./figures.js";
 import { Footnotes, loadFootnotes, type NoteUse } from "./footnotes.js";
 import { ImageStore, imageHtml, paragraphImages, type ParagraphImage } from "./images.js";
@@ -41,7 +42,12 @@ export interface ChaptersOptions {
   pangu?: PanguOptions;
   /** Whether pictures' alt texts show as captions; reported when not given. */
   altCaptions?: boolean;
+  /** The paragraphs whose blank lines before them become a scene break; reported when not given. */
+  sceneBreaks?: number[];
 }
+
+/** A scene break in place of blank lines, marked so the conservation check knows it is not from the text. */
+const ADDED_BREAK = `<p class="star" data-source="break">${SCENE_BREAK}</p>`;
 
 const REVIEW_TEXT_MAX_CHARS = 40;
 
@@ -143,6 +149,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   const colourUses: ColourUse[] = [...ctx.colours].map((colour) => ({ colour, place: "註腳" }));
   const linkIssues = ctx.linkIssues.splice(0).map((issue): LinkIssue & Place => ({ ...issue, place: "註腳" }));
   const spacings: Spacing[] = [];
+  const sceneBreaks = new Set(opts.sceneBreaks);
   let chapter = 0;
   let blanks: number | null = null;
   const flows = elements.map((p, index) => (inTable[index] ? "other" : builder.flowOf(p, labels.get(index))));
@@ -161,10 +168,11 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     // Tables are not supported in this version: analyze reports them red.
     if (inTable[index]) builder.closeLists();
     else {
+      builder.breakNext = flow === "body" && !!blanks && sceneBreaks.has(index);
       builder.paragraph(p, index, labels.get(index), frames[index]!, long);
       if (flow === "body" && blanks !== null) {
         const { at = "" } = builder.placeOf(p, index, labels.get(index));
-        spacings.push({ blanks, at, chapter });
+        spacings.push({ paragraph: index, blanks, at, chapter });
       }
       for (const issue of [...ctx.linkIssues.splice(0), ...pictureLinks(p, ctx.links)]) {
         linkIssues.push({ ...issue, place: builder.placeOf(p, index, labels.get(index)).place });
@@ -222,13 +230,15 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     ["possible-caption", "緊接圖片的短段可能是圖說；如是，請在 Word 套用「圖說」樣式", builder.possibleCaptions],
     ["caption-in-picture-paragraph", "與圖片同段的文字已當作圖說；如是正文，請在 Word 另起一段", builder.takenCaptions],
     ["picture-among-text", "圖片與文字同段，請核對圖片的位置；圖片最好在 Word 獨立成段", builder.unsurePictures],
+    ["possible-scene-break", "單獨成段的數字或破折號，可能是小節編號或場景分隔，已照原樣輸出，請確認", builder.possibleBreaks],
     ["small-picture-moved", "句中的小圖已移到段落之後，句子可能缺字，請在 Word 改用文字或符號", builder.movedSigns],
   ];
   for (const [code, message, found] of listed) {
     if (!found.length) continue;
     review.push({ level: "yellow", code, message, paragraph: found[0]!.paragraph, detail: found.map(({ text }) => text).join("\n") });
   }
-  review.push(...droppedBlankLines(chapter ? spacings.filter((spacing) => spacing.chapter) : spacings));
+  const blankLines = unusualBlankLines(chapter ? spacings.filter((spacing) => spacing.chapter) : spacings);
+  if (!opts.sceneBreaks) review.push(...droppedBlankLines(blankLines));
   review.push(...linkItems(linkIssues));
   if (colourUses.length) {
     review.push({
@@ -253,6 +263,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     images: builder.images.images,
     review,
     dominantFont: ctx.dominantFont,
+    blankLines,
   };
 }
 
@@ -353,6 +364,10 @@ class ChapterBuilder {
   /** How many pictures are output without an alt text. */
   missingAlts = 0;
   readonly movedSigns: { paragraph: number; text: string }[] = [];
+  /** Lines of only a number or a 破折號. */
+  readonly possibleBreaks: { paragraph: number; text: string }[] = [];
+  /** Whether blank lines before the next paragraph become a scene break. */
+  breakNext = false;
   private readonly formats: Map<string, ListLevel>;
 
   constructor(
@@ -473,6 +488,14 @@ class ChapterBuilder {
     }
 
     this.enterBlock(p);
+    if (this.breakNext) this.push(ADDED_BREAK);
+    if (!marker && this.wrapper.current !== "poem" && !hasNoteReference(p)) {
+      if (isSceneBreak(text) || isOrnament(text)) {
+        this.push(`<p class="star">${isOrnament(text) ? runsHtml(p, this.ctx) : SCENE_BREAK}</p>`);
+        return;
+      }
+      if (/^(?:[\d０-９]{1,3}|[〇一二三四五六七八九十百]{1,4}|[—―─]{1,4})$/.test(text)) this.possibleBreaks.push({ paragraph: index, text });
+    }
     const mark = this.footnotes.mark;
     const caption = !marker && hasCaptionStyle(p, this.ctx.styles);
     if (!marker && !caption && isPicture(this.cur?.parts.at(-1)) && maybeCaption(text)) {

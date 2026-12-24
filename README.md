@@ -81,6 +81,7 @@ Its input:
 | `options.navLevel` | `1` to `4`: the deepest heading in the table of contents; defaults to, and is never above, `splitLevel` |
 | `options.pangu` | Spacing between CJK and Latin text, on by default; `{ dash: "space", ellipsis: "space" }` also spaces —— and …… |
 | `options.altCaptions` | Pictures' alt texts shown as captions; `analyze` lists them in `captionAlts`, and `alt-text-not-shown` is reported until you choose |
+| `options.sceneBreaks` | Paragraphs whose blank lines before them become a scene break; `build` lists them in `blankLines`, and `blank-lines-dropped` is reported until you choose |
 | `options.autolink` | Bare URLs made into links, on by default |
 | `images` | Your own `ImageProcessor` |
 
@@ -203,6 +204,7 @@ const structure = [...labels.values()];
 | `underlined-chapter-heading` | yellow | A level 1 or 2 heading is underlined |
 | `blank-lines-dropped` | yellow | Blank lines that stand out from the usual spacing, perhaps scene breaks, are not output; `detail` lists them |
 | `alt-text-missing` | yellow | How many pictures have no alt text, one that Word or a camera wrote not counted as any |
+| `possible-scene-break` | yellow | A line of only a number or a 破折號 may number a section or break a scene; it is output as it is |
 | `alt-text-not-shown` | yellow | Pictures have alt texts that may be captions; see `options.altCaptions` |
 | `possible-caption` | yellow | Short lines right after a picture may be captions lacking Word's Caption style |
 | `caption-in-picture-paragraph` | yellow | Text after a picture in the same paragraph, of up to 100 characters less web addresses, was set as its caption |

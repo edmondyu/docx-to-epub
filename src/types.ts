@@ -162,11 +162,21 @@ export interface Chapter {
   pageClass: "main" | "photo";
 }
 
+/** Blank lines between two body paragraphs that may be a scene break. */
+export interface BlankLines {
+  /** The `ParaInfo.index` of the paragraph after them. */
+  paragraph: number;
+  blanks: number;
+  /** That paragraph's place, as an author would look it up. */
+  at: string;
+}
+
 export interface ChaptersResult {
   chapters: Chapter[];
   footnoteCount: number;
   images: ImageRef[];
   review: ReportItem[];
+  blankLines: BlankLines[];
   /** The body font, which houseAppendix sets when it is not 明體. */
   dominantFont: FontClass;
 }
@@ -267,6 +277,11 @@ export interface BuildOptions {
   pangu?: boolean | Partial<PanguOptions>;
   /** Pictures' alt texts shown as captions; when not given they are not, and the report says so. */
   altCaptions?: boolean;
+  /**
+   * The paragraphs, by `BlankLines.paragraph`, whose blank lines before them become a scene break.
+   * When not given none do, and the report says so.
+   */
+  sceneBreaks?: number[];
   /** Bare URLs in the body made links, on when not given. */
   autolink?: boolean;
 }
@@ -294,6 +309,8 @@ export interface BuildResult {
   conservation: ConservationResult;
   /** The pages in the table of contents, in spine order. */
   outline: OutlineEntry[];
+  /** The blank lines `options.sceneBreaks` chooses from, listed whether chosen or not. */
+  blankLines: BlankLines[];
 }
 
 /** One of the Word files of a book that came as several. */

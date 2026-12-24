@@ -12,8 +12,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `picture-among-text`, for pictures that share a paragraph with other text and may stand elsewhere in Word,
   and `small-picture-moved`, for a small one taken out of a sentence.
 
+- `options.sceneBreaks` turns blank lines into scene breaks, chosen from `blankLines` in the result of `build`.
+- `possible-scene-break`, for a line of only a number or a 破折號.
+
 ### Changed
 
+- Scene breaks typed as asterisks or a keyboard line are all set as a centred 「＊　＊　＊」, and lines of ornaments are centred.
 - A picture and the text of its paragraph keep Word's order, instead of the picture always coming first.
 - Alt texts that Word or a camera wrote are not output, and `alt-text-missing` counts the pictures without one.
 - A symbol that is not output is reported as `symbol-dropped`, no longer as `symbol-font-char`.

@@ -1,10 +1,7 @@
-import type { ReportItem } from "../types.js";
+import type { BlankLines, ReportItem } from "../types.js";
 
 /** Two body paragraphs in a row and the blank ones Word has between them. */
-export interface Spacing {
-  blanks: number;
-  /** The second paragraph's place, as an author would look it up. */
-  at: string;
+export interface Spacing extends BlankLines {
   /** Which chapter it is in, as each may be spaced its own way. */
   chapter: number;
 }
@@ -18,8 +15,8 @@ function gapAt(spacings: Spacing[], share: number): number {
   return sorted[Math.floor((sorted.length - 1) * share)] ?? 0;
 }
 
-/** Reports blank lines that stand out from the manuscript's own spacing, as the EPUB drops them all. */
-export function droppedBlankLines(spacings: Spacing[]): ReportItem[] {
+/** The blank lines that stand out from the manuscript's own spacing, which may be scene breaks. */
+export function unusualBlankLines(spacings: Spacing[]): BlankLines[] {
   const chapters = new Map<number, Spacing[]>();
   for (const spacing of spacings) {
     const own = chapters.get(spacing.chapter);
@@ -29,7 +26,13 @@ export function droppedBlankLines(spacings: Spacing[]): ReportItem[] {
   const usualInBook = gapAt(spacings, 1 - HABIT_SHARE);
   // The gap between most paragraphs of a chapter is how it is set, not a break in the story.
   const usual = new Map([...chapters].map(([chapter, own]) => [chapter, Math.max(usualInBook, gapAt(own, 0.5))]));
-  const found = spacings.filter(({ blanks, chapter }) => blanks > usual.get(chapter)!);
+  return spacings
+    .filter(({ blanks, chapter }) => blanks > usual.get(chapter)!)
+    .map(({ paragraph, blanks, at }) => ({ paragraph, blanks, at }));
+}
+
+/** Reports unusual blank lines, as the EPUB drops them all until the author chooses. */
+export function droppedBlankLines(found: BlankLines[]): ReportItem[] {
   if (!found.length) return [];
   return [
     {

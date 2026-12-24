@@ -270,6 +270,18 @@ describe("build text passes", () => {
     expect(page).toContain('data-source="alt">渡口的黃昏</p>');
   });
 
+  it("sets scene breaks, typed and added, without upsetting the checks", async () => {
+    const many = Array.from({ length: 6 }, (_, i) => ({ runs: `第${i}段的文字。` }));
+    const spec = doc([h1("第一章"), ...many, { runs: "* * *" }, ...many, { runs: "-----" }, ...many, { runs: "" }, { runs: "過了一夜。" }]);
+    const { blankLines } = await run(spec);
+    expect(blankLines).toHaveLength(1);
+    const result = await run(spec, { options: { sceneBreaks: blankLines.map(({ paragraph }) => paragraph) } });
+    expect(result.conservation.ok).toBe(true);
+    expect(result.conservation.ledger).toEqual({ deleted: 0, added: 0 });
+    expect(codes(result.report)).not.toContain("epubcheck-error");
+    expect((await (await unzip(result.epub))("OEBPS/Text/chapter_001.xhtml")).match(/＊\u3000＊\u3000＊/g)).toHaveLength(3);
+  });
+
   it("puts no space at a 破折號 or after an ellipsis unless asked", async () => {
     const spec = doc([h1("第1章"), { runs: "天氣——忽晴……誰知道。" }]);
     const page = async (pangu?: { dash: "space"; ellipsis: "space" }): Promise<string> =>

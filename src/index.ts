@@ -25,7 +25,7 @@ export { urnFor, writeEpub } from "./epub/zip.js";
 export type { BookMeta, CoverImage, EpubInput } from "./types.js";
 export { checkConservation } from "./conservation/index.js";
 export type { ConservationFinding, ConservationOptions, ConservationResult } from "./types.js";
-export type { BuildInput, BuildOptions, BuildResult, OutlineEntry, StructureLabel } from "./types.js";
+export type { BlankLines, BuildInput, BuildOptions, BuildResult, OutlineEntry, StructureLabel } from "./types.js";
 
 /** Builds the EPUB and its report, with images processed on a canvas unless `images` is given. */
 export const build = (input: BuildInput): Promise<BuildResult> =>
