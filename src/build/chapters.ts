@@ -49,6 +49,32 @@ export function hasPageBreak(p: Element): boolean {
 const headingHtml = (tag: string, inner: string, cls: string | null, id?: string): string =>
   `<${tag}${id ? ` id="${id}"` : ""}${cls ? ` class="${cls}"` : ""}>${inner}</${tag}>`;
 
+interface ColourUse {
+  colour: string;
+  place: "標題" | "正文" | "註腳";
+  /** Where the use is, as an author would look it up; none for a footnote. */
+  at?: string;
+}
+
+const COLOUR_PLACES_MAX = 3;
+
+/** One line per colour, naming the first few headings and body paragraphs that use it. */
+function colourDetail(uses: ColourUse[]): string {
+  return [...new Set(uses.map((use) => use.colour))]
+    .map((colour) => {
+      const places = (["標題", "正文", "註腳"] as const).flatMap((place) => {
+        const found = uses.filter((use) => use.colour === colour && use.place === place);
+        if (!found.length) return [];
+        const named = found.flatMap(({ at }) => (at ? [at] : [])).slice(0, COLOUR_PLACES_MAX);
+        if (!named.length) return [place];
+        const more = found.length > named.length ? `等 ${found.length} 處` : "";
+        return [`${place}：${named.join("、")}${more}`];
+      });
+      return `${colour}（${places.join("；")}）`;
+    })
+    .join("\n");
+}
+
 /** Splits the body into chapters at its headings, with footnotes, images and the review list. */
 export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): ChaptersResult {
   const styles = new StyleResolver(pkg.styles);
@@ -70,10 +96,17 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   const builder = new ChapterBuilder(pkg, opts, ctx, footnotes, review);
   const labels = structureLabels(opts.structure ?? [], elements, inTable, pkg, review);
 
+  const colourUses: ColourUse[] = [...ctx.colours].map((colour) => ({ colour, place: "註腳" }));
   elements.forEach((p, index) => {
+    ctx.colours.clear();
     // Tables are not supported in this version: analyze reports them red.
     if (inTable[index]) builder.closeLists();
-    else builder.paragraph(p, index, labels.get(index));
+    else {
+      builder.paragraph(p, index, labels.get(index));
+      for (const colour of ctx.colours) {
+        colourUses.push({ colour, ...builder.placeOf(p, index, labels.get(index)) });
+      }
+    }
   });
   const pages = builder.finish();
 
@@ -93,12 +126,12 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
       review.push(reviewItem("underlinedHeading", text, { chapter: page.title, detail: `<${tag}> 內有 <u>` }));
     }
   }
-  if (ctx.colours.size) {
+  if (colourUses.length) {
     review.push({
       level: "yellow",
       code: "inline-colour-dropped",
       message: "Word 內的文字顏色不會輸出，請確認",
-      detail: [...ctx.colours].join(", "),
+      detail: colourDetail(colourUses),
     });
   }
   if (ctx.droppedClasses.size) {
@@ -259,6 +292,15 @@ class ChapterBuilder {
       this.addPending(html, mark);
       this.kickNext = false;
     } else this.ensurePage().parts.push(html);
+  }
+
+  /** Where a paragraph just added stands, for the report. */
+  placeOf(p: Element, index: number, label: StructureLabel["role"] | undefined): Omit<ColourUse, "colour"> {
+    if (this.headingKind(paraStyleId(p), label) !== null) {
+      return { place: "標題", at: `「${titleText(paragraphText(p).trim())}」` };
+    }
+    const chapter = this.chapterName();
+    return { place: "正文", at: `${chapter ? `「${chapter}」` : ""}第 ${index + 1} 段` };
   }
 
   /** Applies a line or block marker that outputs nothing itself, returning whether it was one. */

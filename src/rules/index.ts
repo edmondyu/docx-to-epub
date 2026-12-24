@@ -1,21 +1,28 @@
 import essays from "../../rules/examples/essays-preface-afterword.json";
 import novel from "../../rules/examples/novel-unstyled-chapters.json";
+import styledNovel from "../../rules/examples/styled-novel-short-lines.json";
 import contentsPage from "../../rules/examples/typed-contents-page.json";
 import prompt from "../../rules/structure.md?raw";
 import { STRUCTURE_ROLES, type ParaInfo, type StructureLabel } from "../types.js";
 
 export type { ParaInfo, StructureLabel } from "../types.js";
 
+/** A heading the manuscript already styles, as in `AnalyzeResult.outline`. */
+export interface KnownHeading {
+  index: number;
+  level: number;
+  text: string;
+}
+
 export interface StructureExample {
+  /** The manuscript's styled headings, when it has any. */
+  headings?: KnownHeading[];
   paragraphs: ParaInfo[];
   labels: StructureLabel[];
 }
 
-/** The instructions for a model that labels a manuscript's headings from `toPromptLines`. */
-export const STRUCTURE_PROMPT: string = prompt;
-
 // JSON imports widen `headingLevel` and `role`, which the tests check against the data.
-export const STRUCTURE_EXAMPLES = [novel, essays, contentsPage] as StructureExample[];
+export const STRUCTURE_EXAMPLES = [novel, essays, contentsPage, styledNovel] as StructureExample[];
 
 /**
  * The shape of the model's reply, for Vertex AI's `responseSchema`,
@@ -65,6 +72,58 @@ export function toPromptLines(paragraphs: ParaInfo[], maxChars = 80): string {
       ].join("|"),
     )
     .join("\n");
+}
+
+/** The model's input for a batch, headed by the whole manuscript's styled headings when it has any. */
+export function toStructureContents(paragraphs: ParaInfo[], headings: KnownHeading[] = []): string {
+  const lines = toPromptLines(paragraphs);
+  if (!headings.length) return lines;
+  const known = headings.map(({ index, level, text }) =>
+    [index, level, escapeField(Array.from(text).slice(0, 80).join(""))].join("|"),
+  );
+  return ["全書已有的標題：", ...known, "", "要判斷的段落：", lines].join("\n");
+}
+
+/** The instructions for a model that labels a manuscript's headings from `toStructureContents`. */
+export const STRUCTURE_PROMPT: string = [
+  prompt.trimEnd(),
+  "## 例子",
+  ...STRUCTURE_EXAMPLES.map(
+    ({ headings, paragraphs, labels }, i) =>
+      `### 例子 ${i + 1}\n\n輸入：\n\n\`\`\`\n${toStructureContents(paragraphs, headings)}\n\`\`\`\n\n回覆：\n\n\`\`\`json\n${JSON.stringify({ labels })}\n\`\`\``,
+  ),
+].join("\n\n");
+
+const SENTENCE_END = /[。！？!?…⋯，；]["'」』”’）)]*$/;
+const CHAPTER_WORDING = /^第\s*[0-9０-９〇零一二三四五六七八九十百千兩]+\s*[章回節卷部篇話幕集]/;
+
+/** The size most of the text is set in, null when no size is known. */
+function bodySize(paragraphs: ParaInfo[]): number | null {
+  const tally = new Map<number, number>();
+  for (const { fontSizePt, text } of paragraphs) {
+    if (fontSizePt !== null) tally.set(fontSizePt, (tally.get(fontSizePt) ?? 0) + text.length);
+  }
+  return [...tally].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+
+/**
+ * Drops the heading labels a model gave to plain sentences:
+ * unstyled, set like the body text, opening no page, and ending as a sentence does.
+ */
+export function dropSentenceHeadings(labels: StructureLabel[], paragraphs: ParaInfo[]): StructureLabel[] {
+  const size = bodySize(paragraphs);
+  const positions = new Map(paragraphs.map((p, position) => [p.index, position]));
+  return labels.filter(({ index, role }) => {
+    const position = positions.get(index);
+    if (role === "body" || position === undefined) return true;
+    const para = paragraphs[position]!;
+    const previous = paragraphs[position - 1];
+    const text = para.text.trim();
+    const opensPage = para.pageBreakBefore || (previous?.pageBreakBefore === true && !previous.text.trim());
+    const isSetApart =
+      para.headingLevel > 0 || para.bold || para.centered || opensPage || (para.fontSizePt ?? size) !== size;
+    return isSetApart || CHAPTER_WORDING.test(text) || !SENTENCE_END.test(text);
+  });
 }
 
 /** Batches of at most `size` paragraphs, each repeating the last `overlap` of the one before. */

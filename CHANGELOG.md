@@ -4,7 +4,20 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/).
 
-## [0.1.0] - Unreleased
+## [0.1.1] - Unreleased
+
+### Added
+
+- `./rules`: `toStructureContents`, which lists the manuscript's styled headings before a batch,
+  and `dropSentenceHeadings`, which drops heading labels given to plain sentences.
+- An example of a styled novel whose body has short one-line paragraphs.
+
+### Changed
+
+- `STRUCTURE_PROMPT` now carries the examples, and says that short body sentences are not headings.
+- `inline-colour-dropped` names the headings and paragraphs that use each colour.
+
+## [0.1.0] - 2026-12-23
 
 ### Added
 

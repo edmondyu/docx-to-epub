@@ -539,13 +539,19 @@ describe("buildChapters blocks", () => {
     );
   });
 
-  it("reports inline colours once with their distinct values", async () => {
+  it("reports inline colours once, saying which headings and paragraphs use them", async () => {
     const result = await chapters([
       { runs: "第一章", style: "Heading1" },
       { runs: [{ text: "紅", color: "FF0000" }, { text: "藍", color: "0000ff" }, { text: "紅", color: "ff0000" }] },
+      ...["第二章", "第三章", "第四章", "第五章"].map((text) => ({
+        runs: [{ text, color: "0000FF" }],
+        style: "Heading1",
+      })),
     ]);
     const items = result.review.filter((item) => item.code === "inline-colour-dropped");
-    expect(items).toEqual([expect.objectContaining({ level: "yellow", detail: "FF0000, 0000FF" })]);
+    expect(items).toEqual([expect.objectContaining({ level: "yellow", detail: "FF0000（正文：「第一章」第 2 段）\n0000FF（標題：「第二章」、「第三章」、「第四章」等 4 處；正文：「第一章」第 2 段）",
+      }),
+    ]);
   });
 });
 

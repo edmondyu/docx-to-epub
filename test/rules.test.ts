@@ -4,8 +4,10 @@ import {
   STRUCTURE_PROMPT,
   STRUCTURE_RESPONSE_SCHEMA,
   chunkParagraphs,
+  dropSentenceHeadings,
   parseStructureResponse,
   toPromptLines,
+  toStructureContents,
 } from "../src/rules/index.js";
 import type { ParaInfo } from "../src/types.js";
 
@@ -44,6 +46,51 @@ describe("toPromptLines", () => {
     expect(toPromptLines([para(0, { text, styleName: "樣|式" })])).toBe(
       "0|樣\\|式|12|0|0|0|甲\\|乙\\n丙\\n丁\\n戊\\\\n",
     );
+  });
+});
+
+describe("toStructureContents", () => {
+  it("is the prompt lines alone when nothing is styled", () => {
+    expect(toStructureContents([para(0)])).toBe(toPromptLines([para(0)]));
+  });
+
+  it("lists the styled headings of the whole manuscript first", () => {
+    const headings = [{ index: 3, level: 1, text: "第一章|渡口" }];
+    expect(toStructureContents([para(9)], headings)).toBe(
+      "全書已有的標題：\n3|1|第一章\\|渡口\n\n要判斷的段落：\n9|Normal|12|0|0|0|段落 9",
+    );
+  });
+});
+
+describe("dropSentenceHeadings", () => {
+  const kept = (paragraphs: ParaInfo[]): number[] =>
+    dropSentenceHeadings(paragraphs.map(({ index }) => ({ index, role: "h1" })), paragraphs).map((l) => l.index);
+  const body = para(0, { text: "雨下了整夜，屋簷的水一直滴到天亮才停。" });
+
+  it("drops plain sentences, exclamations and dialogue", () => {
+    const texts = ["她真的走了。", "砰！", "「誰？」", "沒有人回答⋯⋯"];
+    expect(kept([body, ...texts.map((text, i) => para(i + 1, { text }))])).toEqual([]);
+  });
+
+  it("keeps what is set apart, worded as a chapter, or no sentence", () => {
+    expect(
+      kept([
+        body,
+        para(1, { text: "救命！", bold: true }),
+        para(2, { text: "救命！", centered: true }),
+        para(3, { text: "救命！", fontSizePt: 16 }),
+        para(4, { text: "救命！", pageBreakBefore: true }),
+        para(5, { text: "", pageBreakBefore: true }),
+        para(6, { text: "救命！" }),
+        para(7, { text: "救命！", headingLevel: 1 }),
+        para(8, { text: "第十二章 誰在敲門？" }),
+        para(9, { text: "後記" }),
+      ]),
+    ).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  });
+
+  it("leaves body labels alone", () => {
+    expect(dropSentenceHeadings([{ index: 0, role: "body" }], [body])).toHaveLength(1);
   });
 });
 
@@ -122,8 +169,17 @@ describe("shared rules", () => {
     expect(STRUCTURE_PROMPT).toContain("index|style|size|bold|center|break|text");
   });
 
-  it("ships three examples whose labels fit their own paragraphs", () => {
-    expect(STRUCTURE_EXAMPLES).toHaveLength(3);
+  it("carries every example in the prompt, one of them a styled novel with short lines", () => {
+    for (const { headings, paragraphs, labels } of STRUCTURE_EXAMPLES) {
+      expect(STRUCTURE_PROMPT).toContain(toStructureContents(paragraphs, headings));
+      expect(STRUCTURE_PROMPT).toContain(JSON.stringify({ labels }));
+      expect(dropSentenceHeadings(labels, paragraphs)).toEqual(labels);
+    }
+    expect(STRUCTURE_EXAMPLES.some(({ headings }) => headings?.length)).toBe(true);
+  });
+
+  it("ships examples whose labels fit their own paragraphs", () => {
+    expect(STRUCTURE_EXAMPLES).toHaveLength(4);
     for (const { paragraphs, labels } of STRUCTURE_EXAMPLES) {
       const indexes = new Set(paragraphs.map((p) => p.index));
       expect(indexes.size).toBe(paragraphs.length);

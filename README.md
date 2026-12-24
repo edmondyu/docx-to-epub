@@ -137,8 +137,10 @@ The EPUB is written even when the report has a red item.
 | `STRUCTURE_EXAMPLES` | Example paragraphs and their expected labels |
 | `STRUCTURE_RESPONSE_SCHEMA` | Reply schema, in the subset Vertex AI's `responseSchema` accepts |
 | `toPromptLines(paragraphs, maxChars = 80)` | One `index\|style\|size\|bold\|center\|break\|text` line per paragraph |
+| `toStructureContents(paragraphs, headings?)` | A batch's model input: the manuscript's styled headings, then its prompt lines |
 | `chunkParagraphs(paragraphs, size = 400, overlap = 20)` | Overlapping batches |
 | `parseStructureResponse(raw, validIndexes)` | The usable labels of a reply; never throws |
+| `dropSentenceHeadings(labels, paragraphs)` | The labels less headings given to plain sentences |
 
 Batches overlap, so **you must merge their labels; the last label of an index wins**:
 
@@ -197,7 +199,7 @@ const structure = [...labels.values()];
 | `underlined-chapter-heading` | yellow | A level 1 or 2 heading is underlined |
 | `list-numbering-continued` | yellow | Word continues a numbered list, but the EPUB restarts at 1 |
 | `marker-unbalanced` | yellow | A block marker has no matching opening or closing marker, or closes another block |
-| `inline-colour-dropped` | yellow | Text colours are not output |
+| `inline-colour-dropped` | yellow | Text colours are not output; the detail names the headings and paragraphs that use each |
 | `guide-class-dropped` | yellow | A `[u:]` or `[gap:]` class that the style sheet lacks was ignored |
 | `footnote-only-paragraph` | yellow | A paragraph holds only footnote numbers |
 | `check-opening-quote` | yellow | A word-initial `‘` may be an apostrophe or an opening quote |

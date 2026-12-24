@@ -1,0 +1,24 @@
+{
+  "headings": [
+    {"index": 12, "level": 1, "text": "第六章　末班渡輪"},
+    {"index": 40, "level": 1, "text": "第七章　借來的雨傘"},
+    {"index": 49, "level": 1, "text": "第八章　晾衣繩"}
+  ],
+  "paragraphs": [
+    {"index": 40, "text": "第七章　借來的雨傘", "styleId": "1", "styleName": "heading 1", "headingLevel": 1, "fontSizePt": 16, "bold": true, "centered": false, "pageBreakBefore": false, "inTable": false, "hasImage": false},
+    {"index": 41, "text": "阿澄把傘靠在門邊，水沿著傘尖流成一條細線。", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 12, "bold": false, "centered": false, "pageBreakBefore": false, "inTable": false, "hasImage": false},
+    {"index": 42, "text": "門外有人敲了三下。", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 12, "bold": false, "centered": false, "pageBreakBefore": false, "inTable": false, "hasImage": false},
+    {"index": 43, "text": "砰！", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 12, "bold": false, "centered": false, "pageBreakBefore": false, "inTable": false, "hasImage": false},
+    {"index": 44, "text": "她沒有回頭。", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 12, "bold": false, "centered": false, "pageBreakBefore": false, "inTable": false, "hasImage": false},
+    {"index": 45, "text": "「誰？」", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 12, "bold": false, "centered": false, "pageBreakBefore": false, "inTable": false, "hasImage": false},
+    {"index": 46, "text": "沒有人回答⋯⋯", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 12, "bold": false, "centered": false, "pageBreakBefore": false, "inTable": false, "hasImage": false},
+    {"index": 47, "text": "番外小劇場", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 12, "bold": true, "centered": true, "pageBreakBefore": false, "inTable": false, "hasImage": false},
+    {"index": 48, "text": "阿澄：「這把傘到底是誰的？」", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 12, "bold": false, "centered": false, "pageBreakBefore": false, "inTable": false, "hasImage": false},
+    {"index": 49, "text": "第八章　晾衣繩", "styleId": "1", "styleName": "heading 1", "headingLevel": 1, "fontSizePt": 16, "bold": true, "centered": false, "pageBreakBefore": false, "inTable": false, "hasImage": false},
+    {"index": 50, "text": "天亮之後，雨終於停了。", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 12, "bold": false, "centered": false, "pageBreakBefore": false, "inTable": false, "hasImage": false},
+    {"index": 51, "text": "他真的走了。", "styleId": "a", "styleName": "Normal", "headingLevel": 0, "fontSizePt": 12, "bold": false, "centered": false, "pageBreakBefore": false, "inTable": false, "hasImage": false}
+  ],
+  "labels": [
+    {"index": 47, "role": "h2", "reason": "章末的獨立部分，置中粗體，格式與正文不同"}
+  ]
+}
