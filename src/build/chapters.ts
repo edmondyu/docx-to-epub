@@ -16,8 +16,9 @@ import type {
   StructureLabel,
 } from "../types.js";
 import { BlockWrapper, paraAlign, paragraphHtml, shadingBox } from "./blocks.js";
+import { captionAlts, hasCaptionStyle } from "./alt-captions.js";
 import { droppedBlankLines, type Spacing } from "./blank-lines.js";
-import { groupFigures, isPicture, maybeCaption } from "./figures.js";
+import { altCaptionHtml, groupFigures, isPicture, maybeCaption } from "./figures.js";
 import { Footnotes, loadFootnotes, type NoteUse } from "./footnotes.js";
 import { ImageStore, imageHtml, paragraphImages, type ParagraphImage } from "./images.js";
 import { ListBuilder, paraListInfo, type ListItemInfo } from "./lists.js";
@@ -34,6 +35,8 @@ export interface ChaptersOptions {
   structure?: StructureLabel[];
   /** 盤古之白 in the text and titles; none when not given. */
   pangu?: PanguOptions;
+  /** Whether pictures' alt texts show as captions; reported when not given. */
+  altCaptions?: boolean;
 }
 
 const REVIEW_TEXT_MAX_CHARS = 40;
@@ -58,6 +61,7 @@ interface ColourUse {
   at?: string;
 }
 
+const ALT_EXAMPLES = 3;
 const COLOUR_PLACES_MAX = 3;
 /** How much of a paragraph tells the author which one it is. */
 const PLACE_CHARS = 15;
@@ -97,7 +101,8 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   };
   const footnotes = new Footnotes(loadFootnotes(noteRoot, ctx));
   ctx.footnotes = footnotes;
-  const builder = new ChapterBuilder(pkg, opts, ctx, footnotes, review);
+  const alts = captionAlts(elements, inTable, pkg, styles);
+  const builder = new ChapterBuilder(pkg, opts, ctx, footnotes, review, new Set(opts.altCaptions ? alts : []));
   const labels = structureLabels(opts.structure ?? [], elements, inTable, pkg, review);
 
   const colourUses: ColourUse[] = [...ctx.colours].map((colour) => ({ colour, place: "註腳" }));
@@ -151,6 +156,14 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
     for (const { tag, text } of underlinedHeadings(page.parts.join("\n"))) {
       review.push(reviewItem("underlinedHeading", text, { chapter: page.title, detail: `<${tag}> 內有 <u>` }));
     }
+  }
+  if (alts.length && opts.altCaptions === undefined) {
+    review.push({
+      level: "yellow",
+      code: "alt-text-not-shown",
+      message: `有 ${alts.length} 張圖片的替代文字沒有顯示；如果是圖說，可選擇顯示`,
+      detail: alts.slice(0, ALT_EXAMPLES).join("\n"),
+    });
   }
   if (builder.possibleCaptions.length) {
     review.push({
@@ -224,6 +237,8 @@ class ChapterBuilder {
     private readonly ctx: RunContext,
     private readonly footnotes: Footnotes,
     private readonly review: ReportItem[],
+    /** Alt texts to show under their pictures. */
+    private readonly shownAlts: Set<string>,
   ) {
     this.formats = listFormats(pkg.numbering);
   }
@@ -326,7 +341,7 @@ class ChapterBuilder {
 
     this.push(this.wrapper.enter(this.ctx.styles.nameOf(styleId), shadingBox(p)));
     const mark = this.footnotes.mark;
-    const caption = !marker && this.isCaption(styleId);
+    const caption = !marker && hasCaptionStyle(p, this.ctx.styles);
     if (!marker && !caption && isPicture(this.cur?.parts.at(-1)) && maybeCaption(text)) {
       this.possibleCaptions.push({ paragraph: index, text });
     }
@@ -343,10 +358,10 @@ class ChapterBuilder {
     if (this.headingKind(paraStyleId(p), label) !== null) {
       return { place: "標題", at: `「${titleText(paragraphText(p).trim())}」` };
     }
-    const chapter = this.chapterName();
+    const chapter = this.chapterName() ?? "";
     const text = Array.from(paragraphText(p).replace(/\s+/g, " ").trim());
     const start = text.length ? `「${text.slice(0, PLACE_CHARS).join("")}${text.length > PLACE_CHARS ? "⋯⋯" : ""}」` : "";
-    return { place: "正文", at: `${chapter ? `〈${chapter}〉` : ""}${start || `第 ${index + 1} 段`}` };
+    return { place: "正文", at: `${chapter && (/[〈〉]/.test(chapter) ? chapter : `〈${chapter}〉`)}${start || `第 ${index + 1} 段`}` };
   }
 
   /** Reports a line that looks like a heading, once however often the same words recur. */
@@ -374,11 +389,6 @@ class ChapterBuilder {
     // A break the author typed needs no blank line.
     if (parseMarker(text).marker || !/[\p{L}\p{N}]/u.test(text)) return "other";
     return "body";
-  }
-
-  /** Whether Word's Caption style makes a paragraph a 圖說. */
-  private isCaption(styleId: string): boolean {
-    return /^(?:caption|圖說|標號)$/i.test(this.ctx.styles.nameOf(styleId));
   }
 
   /** Applies a line or block marker that outputs nothing itself, returning whether it was one. */
@@ -456,7 +466,7 @@ class ChapterBuilder {
     // The paragraph's text less any marker is the alt, as in the Python, else Word's own alt text.
     const pictures = this.imageParts(images, index, classes, rest);
     const isCaption =
-      (!marker && this.isCaption(paraStyleId(p))) || (marker?.kind === "prefix" && marker.prefix === "cap");
+      (!marker && hasCaptionStyle(p, this.ctx.styles)) || (marker?.kind === "prefix" && marker.prefix === "cap");
     // A picture among text belongs to that text, while one alone or with its caption may open the next chapter.
     const stays = rest !== "" && !isCaption;
     if (isKept) this.pendingKeep.push(...pictures);
@@ -488,6 +498,7 @@ class ChapterBuilder {
       }
       const text = alt || description;
       parts.push(imageHtml(this.images.add(data, path, text, { paragraph: index, relId }), classes, text));
+      if (this.shownAlts.has(description)) parts.push(altCaptionHtml(this.spaced(description)));
     }
     return parts;
   }
@@ -583,8 +594,11 @@ class ChapterBuilder {
 
   /** A heading as the table of contents lists it, spaced like the body text. */
   private navTitle(text: string): string {
-    const title = titleText(text);
-    return this.ctx.pangu ? panguSpace(title, this.ctx.pangu) : title;
+    return this.spaced(titleText(text));
+  }
+
+  private spaced(text: string): string {
+    return this.ctx.pangu ? panguSpace(text, this.ctx.pangu) : text;
   }
 
   private newPage(title: string, level: 1 | 2 | 3, nav: boolean): Page {

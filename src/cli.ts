@@ -9,7 +9,7 @@ import type { BookMeta, BuildInput, BuildOptions, ReportItem, StructureLabel } f
 const USAGE = `Usage: docx-to-epub <docx> <out.epub> --title <title> --author <author>
   [--publisher <name>] [--isbn <isbn>] [--date <yyyy-mm-dd>] [--lang <lang>]
   [--description <text>] [--tags <a,b,c>] [--cover <jpg|png>]
-  [--split-level 1|2] [--nav-level 1-4] [--structure labels.json] [--report report.json]
+  [--split-level 1|2] [--nav-level 1-4] [--structure labels.json] [--alt-captions] [--report report.json]
 
 Writes the EPUB even when the report has a red item, then exits 2.`;
 
@@ -61,6 +61,7 @@ async function parse(argv: string[]): Promise<{ input: BuildInput; out: string; 
       "split-level": { type: "string" },
       "nav-level": { type: "string" },
       structure: { type: "string" },
+      "alt-captions": { type: "boolean" },
       report: { type: "string" },
     },
   });
@@ -82,6 +83,7 @@ async function parse(argv: string[]): Promise<{ input: BuildInput; out: string; 
   const options: BuildOptions = {
     splitLevel: level(values["split-level"], SPLIT_LEVELS, "--split-level"),
     navLevel: level(values["nav-level"], NAV_LEVELS, "--nav-level"),
+    altCaptions: values["alt-captions"],
   };
   const coverData = values.cover === undefined ? undefined : new Uint8Array(await readFile(values.cover));
   const structure = values.structure === undefined

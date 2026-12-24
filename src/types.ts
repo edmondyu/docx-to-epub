@@ -61,6 +61,8 @@ export interface AnalyzeResult {
   paragraphs: ParaInfo[];
   outline: { index: number; level: 1 | 2 | 3; text: string }[];
   headingsConsistent: boolean;
+  /** Alt texts that read as captions the author wrote, one per picture, for `options.altCaptions`. */
+  captionAlts: string[];
   report: ReportItem[];
 }
 
@@ -241,6 +243,8 @@ export interface BuildOptions {
   navLevel?: 1 | 2 | 3 | 4;
   /** 盤古之白 between CJK and Latin text, on when not given, with none at a 破折號 or after a ……. */
   pangu?: boolean | Partial<PanguOptions>;
+  /** Pictures' alt texts shown as captions; when not given they are not, and the report says so. */
+  altCaptions?: boolean;
   /** Bare URLs in the body made links, on when not given. */
   autolink?: boolean;
 }

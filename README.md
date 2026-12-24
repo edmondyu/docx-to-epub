@@ -80,6 +80,7 @@ Its input:
 | `options.splitLevel` | `1` (default) or `2`: the heading level that starts a page |
 | `options.navLevel` | `1` to `4`: the deepest heading in the table of contents; defaults to, and is never above, `splitLevel` |
 | `options.pangu` | Spacing between CJK and Latin text, on by default; `{ dash: "space", ellipsis: "space" }` also spaces —— and …… |
+| `options.altCaptions` | Pictures' alt texts shown as captions; `analyze` lists them in `captionAlts`, and `alt-text-not-shown` is reported until you choose |
 | `options.autolink` | Bare URLs made into links, on by default |
 | `images` | Your own `ImageProcessor` |
 
@@ -115,6 +116,7 @@ docx-to-epub <docx> <out.epub> --title <title> --author <author> [options]
 | `--tags <a,b,c>` | Comma-separated tags |
 | `--cover <file>` | JPEG or PNG, recognised by its content; any other file is reported `cover-unsupported` |
 | `--split-level 1\|2` | Heading level that starts a page |
+| `--alt-captions` | Show pictures' alt texts as captions |
 | `--nav-level 1\|2\|3\|4` | Deepest heading in the table of contents |
 | `--structure <labels.json>` | A JSON array of `{ index, role }`, `index` an integer; any other shape is a usage error |
 | `--report <report.json>` | Writes `{ report, conservation, outline }` |
@@ -200,6 +202,7 @@ const structure = [...labels.values()];
 | `possible-missed-heading` | yellow | A short bold and underlined body line may be a subheading |
 | `underlined-chapter-heading` | yellow | A level 1 or 2 heading is underlined |
 | `blank-lines-dropped` | yellow | Blank lines that stand out from the usual spacing, perhaps scene breaks, are not output; `detail` lists them |
+| `alt-text-not-shown` | yellow | Pictures have alt texts that may be captions; see `options.altCaptions` |
 | `possible-caption` | yellow | Short lines right after a picture may be captions lacking Word's Caption style |
 | `marker-unbalanced` | yellow | A block marker has no matching opening or closing marker, or closes another block |
 | `inline-colour-dropped` | yellow | Text colours are not output; the detail names the headings and paragraphs that use each |

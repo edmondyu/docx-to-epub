@@ -246,6 +246,15 @@ describe("build text passes", () => {
     expect(await (await unzip(off.epub))("OEBPS/Text/chapter_001.xhtml")).toContain("中文ABC");
   });
 
+  it("shows alt texts as captions without upsetting the checks", async () => {
+    const spec = doc([h1("第一章"), { runs: "", image: { png: PNG, alt: "渡口的黃昏" } }, { runs: "正文" }]);
+    const result = await run(spec, { options: { altCaptions: true } });
+    expect(result.conservation.ok).toBe(true);
+    expect(codes(result.report)).not.toContain("epubcheck-error");
+    const page = await (await unzip(result.epub))("OEBPS/Text/chapter_001.xhtml");
+    expect(page).toContain('data-source="alt">渡口的黃昏</p>');
+  });
+
   it("puts no space at a 破折號 or after an ellipsis unless asked", async () => {
     const spec = doc([h1("第1章"), { runs: "天氣——忽晴……誰知道。" }]);
     const page = async (pangu?: { dash: "space"; ellipsis: "space" }): Promise<string> =>

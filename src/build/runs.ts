@@ -1,5 +1,5 @@
 import type { Element } from "@xmldom/xmldom";
-import { W, isLineBreak, isOn, isOutsideContent, leafText, symChar, wAttr, wChild } from "../docx/xml.js";
+import { W, ancestor, isLineBreak, isOn, isOutsideContent, leafText, symChar, wAttr, wChild } from "../docx/xml.js";
 import { escapeHtml } from "../text/html.js";
 import { panguBoundary, panguSpace } from "../text/pangu.js";
 import type { FontClass, RunContext } from "../types.js";
@@ -112,7 +112,8 @@ function wrapEmphasis(html: string, rPr: Element | null, ctx: RunContext): strin
   const font = fontClass(rPr);
   if (font !== ctx.dominantFont) out = span(`${font}font`, out);
   const colour = runColour(rPr);
-  if (colour) ctx.colours.add(colour);
+  // A link has a colour of its own in every reader.
+  if (colour && !(rPr && ancestor(rPr, "hyperlink"))) ctx.colours.add(colour);
   return out;
 }
 

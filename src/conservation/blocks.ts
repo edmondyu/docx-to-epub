@@ -205,6 +205,8 @@ class PageWalker {
    */
   private skipped(element: Element, inNote: boolean): boolean {
     if (SKIP_TAGS.has(element.localName!) || isNoteref(element)) return true;
+    // A picture's alt text shown as its caption, which the docx side does not count as text.
+    if (element.getAttribute("data-source") === "alt") return true;
     const href = element.getAttribute("href") ?? "";
     return inNote && element.localName === "a" && href.startsWith("#") && this.noterefIds.has(href.slice(1));
   }

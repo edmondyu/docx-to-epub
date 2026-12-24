@@ -1,4 +1,4 @@
-import { stripTags } from "../text/html.js";
+import { escapeHtml, stripTags } from "../text/html.js";
 import { CAPTION, IMG_P, type Page } from "./pages.js";
 
 // 「表 1」 above a picture of the table names what follows it, unlike a 圖說, which stands below.
@@ -10,6 +10,9 @@ const CAPTION_MAX_CHARS = 40;
 /** Whether a line right after a picture may be its 圖說: short, and not ending as a sentence does. */
 export const maybeCaption = (text: string): boolean =>
   Array.from(text).length <= CAPTION_MAX_CHARS && /[\p{L}\p{N}]/u.test(text) && !/[。！？!?…⋯，；：」』”]$/u.test(text);
+
+/** A caption out of a picture's alt text, marked so the conservation check knows it is not from the text. */
+export const altCaptionHtml = (text: string): string => `<p class="caption" data-source="alt">${escapeHtml(text)}</p>`;
 
 export const isPicture = (part: string | undefined): boolean => part !== undefined && IMG_P.test(part.trim());
 

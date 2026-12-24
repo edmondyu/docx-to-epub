@@ -1,4 +1,5 @@
 import type { Element, Node } from "@xmldom/xmldom";
+import { captionAlts } from "./build/alt-captions.js";
 import { bodyParagraphs, docxBody } from "./docx/body.js";
 import { stripHidden } from "./docx/hidden.js";
 import { openDocx } from "./docx/package.js";
@@ -264,5 +265,6 @@ export function analyzePackage(pkg: DocxPackage): AnalyzeResult {
     });
   }
 
-  return { paragraphs, outline, headingsConsistent, report };
+  const inTable = paragraphs.map((para) => para.inTable);
+  return { paragraphs, outline, headingsConsistent, captionAlts: captionAlts(elements, inTable, pkg, styles), report };
 }

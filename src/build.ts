@@ -97,6 +97,7 @@ export async function buildWith(input: BuildInput, processor: ImageProcessor): P
     splitLevel,
     navLevel: Math.max(options.navLevel ?? splitLevel, splitLevel) as 1 | 2 | 3 | 4,
     structure: input.structure,
+    altCaptions: options.altCaptions,
     pangu: options.pangu === false ? undefined : { ...PANGU, ...(options.pangu === true ? {} : options.pangu) },
   });
   const { chapters } = built;

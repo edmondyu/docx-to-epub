@@ -15,6 +15,7 @@ interface Opts {
   splitLevel?: 1 | 2;
   navLevel?: 1 | 2 | 3 | 4;
   structure?: StructureLabel[];
+  altCaptions?: boolean;
 }
 
 const chapters = (spec: DocSpec | ParaSpec[], opts: Opts = {}): Promise<ChaptersResult> => buildBook(spec, opts);
@@ -662,6 +663,62 @@ describe("buildChapters figures", () => {
   it("binds a table title to the picture under it", async () => {
     const html = flat(await body({ runs: "表 1　船期", style: "Caption" }, picture(PNG_A)));
     expect(html).toContain(`<div class="figure"><p class="caption">表 1　船期</p>${IMG(1)}</div>`);
+  });
+});
+
+describe("buildChapters alt texts as captions", () => {
+  const picture = (alt: string, png = PNG_A): ParaSpec => ({ runs: "", image: { png, alt } });
+  const book = (...paragraphs: ParaSpec[]): DocSpec => ({
+    paragraphs: [{ runs: "第一章", style: "Heading1" }, ...paragraphs, { runs: "正文" }],
+    styles: [{ id: "Caption", name: "caption" }],
+  });
+  const reported = (result: ChaptersResult): ReportItem | undefined =>
+    result.review.find(({ code }) => code === "alt-text-not-shown");
+
+  it("asks once, with examples, and shows nothing by default", async () => {
+    const alts = ["渡口的黃昏", "燈塔", "舊碼頭", "石階"];
+    const result = await chapters(book(...alts.map((alt) => picture(alt))));
+    expect(reported(result)).toMatchObject({
+      message: "有 4 張圖片的替代文字沒有顯示；如果是圖說，可選擇顯示",
+      detail: "渡口的黃昏\n燈塔\n舊碼頭",
+    });
+    expect(result.chapters[0]!.html).not.toContain("caption");
+    expect(reported(await chapters(book(picture("燈塔")), { altCaptions: false }))).toBeUndefined();
+  });
+
+  it("binds each alt text to its picture when chosen", async () => {
+    const result = await chapters(book(picture("渡口2號"), picture("燈塔", PNG_B)), { altCaptions: true });
+    expect(reported(result)).toBeUndefined();
+    const html = flat(result);
+    expect(html.match(/<div class="figure">/g)).toHaveLength(2);
+    expect(html).toContain('<p class="caption" data-source="alt">渡口2號</p></div><div class="figure">');
+  });
+
+  it.each(["一張含有 天空 的圖片\n自動產生的描述", "A picture containing sky", "Description automatically generated", "IMG_0012.JPG", "DSC 0042", "圖片 3", "https://a.hk/x.png?y", ""])(
+    "leaves out what no author wrote: %s",
+    async (alt) => {
+      const result = await chapters(book(picture(alt)), { altCaptions: true });
+      expect(result.chapters[0]!.html).not.toContain("caption");
+    },
+  );
+
+  it("leaves out an alt text the book already prints, and every one when it has captions", async () => {
+    const printed = await chapters(book(picture("燈塔"), { runs: "燈塔" }));
+    expect(reported(printed)).toBeUndefined();
+    const styled = await chapters(book(picture("燈塔"), { runs: "渡口", style: "Caption" }), { altCaptions: true });
+    expect(styled.chapters[0]!.html).not.toContain("data-source");
+  });
+});
+
+describe("buildChapters places in the report", () => {
+  it("does not bracket a title that has brackets, nor report a link's colour", async () => {
+    const link = '<w:hyperlink><w:r><w:rPr><w:color w:val="1155CC"/></w:rPr><w:t>連結</w:t></w:r></w:hyperlink>';
+    const result = await chapters([
+      { runs: "〈渡口〉", style: "Heading1" },
+      { runs: [{ text: "紅字", color: "FF0000" }], raw: link },
+    ]);
+    const item = result.review.find(({ code }) => code === "inline-colour-dropped");
+    expect(item!.detail).toBe("FF0000（正文：〈渡口〉「紅字連結」）");
   });
 });
 
