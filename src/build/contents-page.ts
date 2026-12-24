@@ -43,13 +43,16 @@ export function findContentsPages(lines: ContentsLine[]): ContentsPage[] {
       const { text, isHeading, isOther } = lines[at]!;
       if (!text && !isOther) continue;
       if (isHeading || isOther) break;
+      const words = text.replace(CONTENTS_ENTRY, "");
+      // Dot leaders aside, no entry is as long as a paragraph.
+      if (Array.from(words).length > LINE_MAX_CHARS) break;
+      // The same title again without a page is the chapter itself, whatever number it ends in.
+      if (words === text && seen.has(keyOf(text))) break;
       // Pages only go up, unlike a year or a count that a line happens to end in.
       const glued = Number(GLUED_PAGE.exec(text)?.[1] ?? 0);
       const hasPage = CONTENTS_ENTRY.test(text) || (glued > 0 && glued >= lastPage && glued < lastPage + PAGES_BETWEEN_MAX);
       if (glued && hasPage) lastPage = glued;
       const key = keyOf(glued && hasPage ? text.replace(/\d+$/, "") : text);
-      // The same title again without a page is the chapter itself.
-      if (!hasPage && (Array.from(text).length > LINE_MAX_CHARS || seen.has(key))) break;
       if (hasPage || repeatsTitle(key)) {
         seen.add(key);
         strays = 0;
