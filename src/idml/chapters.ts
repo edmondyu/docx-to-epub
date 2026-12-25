@@ -443,8 +443,14 @@ class Builder {
     this.enter(paragraphs[0]!);
     for (const para of paragraphs) this.noteSigns(para, true);
     const align = paragraphs[0]!.align;
-    const inner = paragraphs.map((para) => inlinesHtml(this.withoutOrnament(para), this.context(true))).reduce((title, part, i) => title + (wholeLines(paragraphs[i - 1]!) ? "<br/>" : gapAfter(titleOf(paragraphs[i - 1]!), titleOf(paragraphs[i]!))) + part);
-    const classes = [align, this.colourClass(paragraphs[0]!)].filter(Boolean).join(" ");
+    // A number and its name may each have a colour of its own.
+    const colours = paragraphs.map((para) => this.colourClass(para));
+    const isOne = colours.every((name) => name === colours[0]);
+    const inner = paragraphs.map((para, i) => {
+      const html = inlinesHtml(this.withoutOrnament(para), this.context(true));
+      return isOne || !colours[i] ? html : `<span class="${colours[i]}">${html}</span>`;
+    }).reduce((title, part, i) => title + (wholeLines(paragraphs[i - 1]!) ? "<br/>" : gapAfter(titleOf(paragraphs[i - 1]!), titleOf(paragraphs[i]!))) + part);
+    const classes = [align, isOne && colours[0]].filter(Boolean).join(" ");
     this.push(`<h${level}${id}${classes ? ` class="${classes}"` : ""}>${inner}</h${level}>`);
   }
 

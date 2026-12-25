@@ -95,21 +95,27 @@ export function breakAtTabs(paragraphs: BookPara[], { print, layout, match, upri
     const [before, after] = [text.slice(0, tab), text.slice(tab)];
     const [own, next] = [lettersOf(before), lettersOf(after)];
     if (!own || !next || !/^\s/.test(after) || /^\d+$/.test(next)) continue;
-    const [head, tail] = splitAt(para.inlines, tab);
-    const trimmed = tail.map((one, i) => (i === 0 && isRun(one) ? { ...one, text: one.text.trimStart() } : one)).filter((one) => !isRun(one) || one.text);
+    const [head, rest] = splitAt(para.inlines, tab);
+    // A mark at the end of the line stays there.
+    const marks = rest.findIndex(({ kind }) => kind !== "note");
+    head.push(...rest.splice(0, Math.max(0, marks)));
+    const trimmed = rest.map((one, i) => (i === 0 && isRun(one) ? { ...one, text: one.text.trimStart() } : one)).filter((one) => !isRun(one) || one.text);
     const { letters, x, y } = print[place.page]!;
     const [last, first] = [place.at + own.length - 1, place.at + own.length];
-    if (BYLINE.test(after)) {
+    const frame = frameAt({ print, layout, match }, para, { page: place.page, at: last });
+    const isFound = letters.slice(place.at, first) === own && letters[first] === next[0];
+    const isUpright = upright.has(story);
+    const [along, across] = isUpright ? [y, x] : [x, y];
+    const right = frame && (isUpright ? frame.box.y1 : frame.box.x1);
+    // A line of facts has a name before each, and no title is a sentence.
+    if (BYLINE.test(after) && !/^\s*[^：:]{1,4}[：:]|。/.test(before)) {
       paragraphs.splice(index, 1, { ...para, inlines: head, tab: undefined, columnsAt: undefined }, { ...unmarked(para), inlines: trimmed, align: "align-right", isByline: true, columnsAt: undefined, opensPage: false, startsPage: false, blanks: 0, place: { ...place, at: first } });
       continue;
     }
-    if (letters.slice(place.at, first) !== own || letters[first] !== next[0]) continue;
-    const isUpright = upright.has(story);
-    const [along, across] = isUpright ? [y, x] : [x, y];
+    if (!isFound) continue;
     if (Math.abs(across[first]! - across[last]!) < size || along[first]! > along[last]!) continue;
-    const frame = frameAt({ print, layout, match }, para, { page: place.page, at: last });
     // A full line goes on in the next by itself.
-    if (!frame || (isUpright ? frame.box.y1 : frame.box.x1) - along[last]! <= 2 * FULL * size) continue;
+    if (right === undefined || right - along[last]! <= 2 * FULL * size) continue;
     Object.assign(para, { inlines: [...head, { kind: "break" }, ...trimmed], tab: undefined, columnsAt: undefined });
   }
 }
@@ -160,6 +166,8 @@ export function joinFullLines(paragraphs: BookPara[], notes: BookPara[], { print
       const [from, count] = page === place.page ? [place.at, reach] : [at + 1 - (before - reach), all - reach];
       mostOn.set(page, fullLine(size, print[page]!, from, count, own, isUpright));
     }
+    // Where one of the breaks is not found, its line would pass for one that ends by itself.
+    if (inlines.some(({ kind }, index) => kind === "break" && !ends.has(index) && lettersOf(textOf({ inlines: inlines.slice(0, index) })))) for (const page of mostOn.keys()) mostOn.set(page, null);
     const isBroken = [...mostOn.values()].every((most) => most === null);
     if (isBroken && breaks.length && isLatinRun(lines)) unsure.push(para);
     if (!isOfText && isBroken && !lines.some((line) => GLOSS.test(line))) continue;
@@ -196,7 +204,7 @@ export function joinFullLines(paragraphs: BookPara[], notes: BookPara[], { print
       isJoined = true;
       pages.push(page);
       const near = inlines.slice(0, index).filter(isRun).at(-1);
-      return near && isBetweenWords(near.text, textOf({ inlines: inlines.slice(index + 1) })) ? [{ ...near, text: " " }] : [];
+      return near && isBetweenWords(near.text, textOf({ inlines: inlines.slice(index + 1) }).trimStart()) ? [{ ...near, text: " " }] : [];
     });
   }
   const own = (list: number[]): number[] => pagesOf(list.flatMap((page) => numberOf(page) ?? []));

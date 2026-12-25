@@ -332,6 +332,20 @@ describe("the colour of a title", () => {
   });
 });
 
+describe("the colours of a title of two parts", () => {
+  it("are each its own", async () => {
+    const styles = `<ParagraphStyle Self="ParagraphStyle/a" Name="a" FillColor="Color/u1"/><ParagraphStyle Self="ParagraphStyle/b" Name="b"/>`;
+    const stories = { body: para("第一章", { style: "a", size: 20 }) + para("山谷", { style: "b", size: 20 }) + para(LONG) };
+    const graphic = `<Graphic><Color Self="Color/u1" Space="CMYK" ColorValue="71 67 0 0"/></Graphic>`;
+    const pdf = fakePdf([[[40, 80, "第一章"], [40, 110, "山谷"], [40, 160, LONG]]]);
+    const read = await readIdml({ idml: await makeIdml({ pages: 1, styles, graphic, stories, items: [{ page: 0, box: FRAME, story: "body" }] }), pdf });
+    const { epub } = await buildIdmlWith({ book: read, pdf, meta, structure: [{ index: 0, role: "h1" }, { index: 1, role: "h1" }] }, await nodeImageProcessor());
+    const zip = await JSZip.loadAsync(epub);
+    const html = (await Promise.all(Object.keys(zip.files).filter((one) => /chapter_\d+\.xhtml$/.test(one)).map((one) => zip.file(one)!.async("string")))).join("");
+    expect(html).toMatch(/<h1><span class="title-colour-1">第一章<\/span>[^<]*山谷<\/h1>/);
+  });
+});
+
 describe("a note in the margin", () => {
   it("is told of where it has no number, but not a label of a picture", async () => {
     const told = async (text: string): Promise<string | undefined> => {
@@ -342,6 +356,7 @@ describe("a note in the margin", () => {
     };
     expect(await told("山谷在村子的北面。")).toBe("PDF 第 2 頁：山谷在村子的北面。");
     expect(await told("圖一　山谷")).toBeUndefined();
+    expect(await told("圖書館在村子的北面。")).toBeDefined();
   });
 });
 

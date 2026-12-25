@@ -118,6 +118,8 @@ function noteLists(paragraphs: BookPara[]): NoteList[] {
       else notes.at(-1)!.paragraphs.push(para);
     }
     if (!notes.length) continue;
+    // What follows the first paragraph of the last may as well be the next piece.
+    next -= notes.at(-1)!.paragraphs.splice(1).length;
     out.push({ title, text: new Set(paragraphs.slice(from, at)), notes });
     from = next;
     at = next - 1;
@@ -172,7 +174,9 @@ export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryP
   }
   // From the last on, as each takes letters out of its paragraph.
   pairs.sort((a, b) => b.mark.at - a.mark.at).forEach(({ note, mark }) => {
-    const id = `${TYPED}${note.page}-${note.n}-${note.story}`;
+    // Two lists that end on one page may both have a first note.
+    const plain = `${TYPED}${note.page}-${note.n}-${note.story}`;
+    const id = notes.has(plain) ? `${plain}-${notes.size}` : plain;
     mark.para.inlines = replaced(mark.para.inlines, mark.at, mark.text.length, [{ kind: "note", id }]);
     const [first, ...rest] = note.paragraphs;
     const own = [{ ...first!, inlines: replaced(first!.inlines, 0, note.prefix.length) }, ...rest];

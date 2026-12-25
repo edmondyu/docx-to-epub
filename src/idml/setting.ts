@@ -1,6 +1,6 @@
 import { holds } from "./layout.js";
 import { append, middleOf } from "./lists.js";
-import { lettersOf, type PrintedPage } from "./print.js";
+import { lettersOf, pageAt, type PrintedPage } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
 import type { TextFrame } from "./types.js";
@@ -118,7 +118,10 @@ export function usualOf(paragraphs: BookPara[], { print, layout, match, isVertic
     if (!para.place && para.setInHere?.trim()) hangs.set(para, wideOf(para.setInHere));
     if (!para.place || !para.size || !(para.setInHere !== undefined || para.look.first >= FAR_IN * para.size)) continue;
     const [first, second] = linesOf(para, print[para.place.page]!, isVertical);
-    if (!second) alone.add(para);
+    if (!second) {
+      // The rest may be on the next page.
+      if (pageAt(print, para, lettersOf(textOf(para)).length) === para.place.page) alone.add(para);
+    }
     else if (para.setInHere !== undefined && second.start - first!.start >= HALF * para.size) hangs.set(para, (second.start - first!.start) / para.size);
   }
   const { look, size } = own[0] ?? { look: null, size: null };

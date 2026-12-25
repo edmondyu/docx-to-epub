@@ -136,8 +136,9 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     const lines = book.lettering.flatMap((line) => (line.number === number ? [line.box] : []));
     // A title page drawn as shapes goes in as one, as part of it would say but the name of the author.
     if (isBlankOutside && lines.length && result.judged.length) {
-      const all = candidates.filter(({ kind, box, isTaken }) => kind !== "text" && !isTaken && areaOf(box) < FULL * pageArea);
-      result.judged = [{ ...result.judged[0]!, kind: "logo", parts: all.map(({ id }) => id), box: all.map(({ box }) => box).reduce(around), caption: [], words: [] }];
+      const chosen = new Set(result.judged.flatMap(({ parts }) => parts));
+      const all = candidates.filter(({ id, kind, box, isTaken }) => kind !== "text" && (chosen.has(id) || (!isTaken && areaOf(box) < FULL * pageArea)));
+      if (all.length) result.judged = [{ ...result.judged[0]!, kind: "logo", parts: all.map(({ id }) => id), box: all.map(({ box }) => box).reduce(around), caption: [], words: [] }];
       result.decoration = result.decoration.filter((id) => !all.some((one) => one.id === id));
       result.unsure = result.unsure.filter(({ ids }) => !ids.every((id) => all.some((one) => one.id === id)));
     }

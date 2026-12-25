@@ -681,7 +681,7 @@ function sideItems(pages: number[], numberOf: (page: number) => number | null): 
 /** A note in the margin is this narrow, of the width of the page. */
 const MARGIN_WIDTH = 0.35;
 /** What a label of a picture begins with. */
-const LABEL = /^\s*[（(【]?\s*(?:圖|图|表|照片|fig)/i;
+const LABEL = /^\s*[（(【]?\s*(?:(?:圖|图|表|照片)\s*[\d０-９一二三四五六七八九十:：]|fig(?:ure|\.)?\s*\d)/i;
 
 /** Tells of the notes without a number that stand in the margin, as a book can only have them after a paragraph of their page. */
 function marginItems({ paragraphs, layout, usual, isVertical }: Pick<IdmlBook, "paragraphs" | "layout" | "usual" | "isVertical">, contents: Set<number>, numberOf: (page: number) => number | null): ReportItem[] {

@@ -57,6 +57,13 @@ describe("lines broken by hand", () => {
     expect((await make(title)).texts[0]).toBe(title.join("\n"));
   });
 
+  it("keep words of Latin script apart where the next line begins with a space", async () => {
+    const lines = ["we walked along the old", "wooden bridge near this", " village at night."];
+    const pdf = fakePdf([[...lines.flatMap((line, i) => [...line].map((letter, at): [number, number, string] => [60 + at * 8, 80 + i * 16, letter])), [40, 300, REST]]]);
+    const spec = { pages: 1, stories: { body: para(`${lines[0]} ${lines[1]}\u2028${lines[2]}`, { size: 8 }) + para(REST.repeat(9), { size: 10 }) }, items: [{ page: 0, box: [40, 60, 360, 400] as [number, number, number, number], story: "body" }] };
+    expect(textOf((await readIdml({ idml: await makeIdml(spec), pdf })).paragraphs[0]!)).toBe("we walked along the old wooden bridge near this village at night.");
+  });
+
   it("are told of in a text of Latin script with a break after each", async () => {
     const lines = ["the bridge over the old river", "was no longer what", "it was."];
     const { texts, codes } = await make(lines);
@@ -86,6 +93,17 @@ describe("a tab", () => {
   it("before the name of an author sets it apart at the end of the line", async () => {
     const { paragraphs } = await read("山谷的鐘聲\t文／甲乙丙", [[40, 80, "山谷的鐘聲"], [280, 80, "文／甲乙丙"]]);
     expect(paragraphs.slice(0, 2).map((one) => [textOf(one), one.align])).toEqual([["山谷的鐘聲", null], ["文／甲乙丙", "align-right"]]);
+    const facts = await read("書名：山谷\t作者：甲乙丙", [[40, 80, "書名：山谷"], [280, 80, "作者：甲乙丙"]]);
+    expect(facts.paragraphs[0]!.align).toBeNull();
+    expect(textOf(facts.paragraphs[0]!)).toContain("作者：甲乙丙");
+  });
+
+  it("leaves the mark of a note before it at the end of the line", async () => {
+    const note = "<Footnote><ParagraphStyleRange><CharacterStyleRange><Content>橋在村口。</Content></CharacterStyleRange></ParagraphStyleRange></Footnote>";
+    const { paragraphs } = await read(`<Content>走過木橋，</Content>${note}<Content>\t聽見鐘聲。</Content>`, [[40, 80, "走過木橋，"], [40, 100, "聽見鐘聲。"]]);
+    expect(paragraphs[0]!.inlines.map(({ kind }) => kind)).toEqual(["text", "note", "break", "text"]);
+    expect(textOf(paragraphs[0]!)).toMatch(/聽見鐘聲。$/);
+    expect(textOf(paragraphs[0]!)).toContain("\n聽見");
   });
 });
 

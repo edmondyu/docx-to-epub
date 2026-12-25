@@ -412,7 +412,9 @@ function labelsApart(paragraphs: StoryPara[]): StoryPara[] {
     if (!labelled.has(para) || !under || folios * 2 > labelled.size + under) return [para];
     if (labelled.size < LABELS || under < Math.max(LABELS, labelled.size)) return [{ ...para, isLabelUnsure: !SECTION_NUMBER.test(textOf(para).slice(0, para.tab)) }];
     const [label, rest] = splitAt(para.inlines, para.tab!);
-    return [{ ...para, inlines: label }, { ...unmarked(para), inlines: rest, startsPage: false, blanks: 0 }];
+    // The tab after the label parts nothing now.
+    const { columnsAt = [], ...own } = para;
+    return [{ ...own, inlines: label }, { ...unmarked(own), inlines: rest, startsPage: false, blanks: 0, ...(columnsAt.length > 1 ? { columnsAt: columnsAt.slice(1) } : {}) }];
   });
 }
 

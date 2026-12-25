@@ -90,14 +90,16 @@ export function boxesOf({ paragraphs, layout, print }: Pick<IdmlBook, "paragraph
   };
   const made: BookPara[][] = [];
   const adorned = new Set<Box>();
-  for (const { title, own } of runs) {
-    // What is around the title of a chapter is there to adorn it.
-    const adorning = title && boxAt(title);
-    if (adorning) adorned.add(adorning);
+  // What is around the title of a chapter is there to adorn it, and what stands above it on its page.
+  for (const { title } of runs) {
+    const box = title && boxAt(title);
+    if (box) adorned.add(box);
+  }
+  for (const { own } of runs) {
     let last: { para: BookPara; box: Box } | null = null;
     for (const para of own) {
       const found = boxAt(para);
-      const box = found === adorning ? undefined : found;
+      const box = found && adorned.has(found) ? undefined : found;
       // One goes on in the box of the next page, unless a title begins another there.
       if (box && last && (box === last.box || (para.page === last.para.page + 1 && !isTitle(para) && (para.story === last.para.story || likeness(box, last.box) > COVERED)))) made.at(-1)!.push(para);
       else if (box) made.push([para]);
