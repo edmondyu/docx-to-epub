@@ -44,8 +44,8 @@ const titleOf = (para: StoryPara): string => textOf(para).trim().replace(/(?<=[\
 /** The deepest titles that the table of contents lists. */
 const NAV_LEVEL = 2;
 
-/** The number a note's text was typed with, which the EPUB sets itself; 3.5 and 10:30 are of the text. */
-const TYPED_NUMBER = /^\s*[\d０-９]{1,3}\s*(?:[｜|)）]|[.．、:：](?![\d０-９]))\s*/;
+/** The number a note's text was typed with, which the EPUB sets itself; 3.5 and 10:30 are of the text, but 1.1998 is a number and a year. */
+const TYPED_NUMBER = /^\s*[\d０-９]{1,3}\s*(?:[｜|)）]|[.．、:：](?![\d０-９])|[.．、:：](?=(?:1[5-9]|20)\d\d(?!\d)))\s*/;
 
 /** A drawing this common, alone on its line, parts scenes. */
 const ORNAMENT_USES = 3;
@@ -66,7 +66,7 @@ class Builder {
   private readonly splitLevel: 1 | 2;
   private anchors = 0;
   /** Where in the current chapter the last printed page to open began. */
-  private opened: { page: number; at: number } | null = null;
+  private opened: { page: number; at: number; isPicture: boolean } | null = null;
   /** Lines of text with a small picture among them, which may stand for a letter. */
   private readonly signs: { page: number; text: string; isTitle: boolean }[] = [];
 
@@ -115,7 +115,7 @@ class Builder {
         else this.closeImprint();
         before = null;
       }
-      if (para.opensPage) this.opened = { page: para.page, at: this.cur?.parts.length ?? 0 };
+      if (para.opensPage) this.opened = { page: para.page, at: this.cur?.parts.length ?? 0, isPicture: para.isPicture };
       if (level && titleOf(para)) {
         if (level <= this.splitLevel) isFront = false;
         this.heading([para, ...joined.map((one) => paragraphs[one]!)], level);
@@ -129,6 +129,8 @@ class Builder {
           spacings.push({ paragraph: index!, blanks, at: excerpt(textOf(para).trim()), chapter: this.pages.length });
           if (blanks && this.opts.sceneBreaks?.includes(index!)) this.push(ADDED_BREAK);
         }
+        // Under a picture the chapter before may go on to its end.
+        if (this.opened?.isPicture && !para.isPlaced && !para.startsPage) this.opened = null;
         this.paragraph(para, ornaments);
         before = para;
       }
@@ -145,7 +147,7 @@ class Builder {
     if (alone.length) {
       this.report.push({
         level: "yellow", code: "picture-between-text", message: `有 ${alone.length} 處文字段落之間有圖，沒有放入 EPUB，請按頁碼核對；如需要，請自行補圖`,
-        pages: [...new Set(alone.map(({ page }) => page))],
+        detail: alone.map(({ page }) => `PDF 第 ${page} 頁`).join("\n"), pages: [...new Set(alone.map(({ page }) => page))],
       });
     }
     const among = this.signs.filter(({ text }) => text);

@@ -557,7 +557,7 @@ describe("checkIdml", () => {
       expect(made.codes).not.toContain("conservation-failed");
     });
 
-    it.each([["3.5 億人口", "3.5 億人口"], ["10:30 開始", "10:30 開始"], ["3. 億人口", "億人口"], ["2｜2020 年", "2020 年"]])("takes only a number typed for a note off its head: %s", async (typed, kept) => {
+    it.each([["3.5 億人口", "3.5 億人口"], ["10:30 開始", "10:30 開始"], ["3. 億人口", "億人口"], ["2｜2020 年", "2020 年"], ["1、1998 年出版", "1998 年出版"], ["1.2019 年初版", "2019 年初版"]])("takes only a number typed for a note off its head: %s", async (typed, kept) => {
       const { html } = await of(para(`<Content>正文</Content>${note(typed)}`));
       expect(html.join("")).toContain(`</a> ${kept}</p>`);
     });
@@ -581,6 +581,17 @@ describe("checkIdml", () => {
       const at = html.findIndex((one) => one.includes("鐘聲</h1>"));
       expect(html.findIndex((one) => one.includes("image_001"))).toBe(at);
       expect(html[at]!.indexOf("image_001")).toBeLessThan(html[at]!.indexOf("<h1"));
+    });
+
+    it("leaves the end of a chapter under a picture where it is", async () => {
+      const lines = ["第一章　山谷", LINES[0]!, LINES[1]!, "河水流過了田野", "第二章　鐘聲", LINES[2]!];
+      const body = lines.map((line) => para(line, line.startsWith("第") ? { style: "title", size: 20 } : {})).join("");
+      const at = (from: number, to: number, y: number): [number, number, string][] => lines.slice(from, to).map((line, i) => [350, y + i * 30, line]);
+      const upright = (xml: string): string => xml.replace("<ParagraphStyleRange", '<StoryPreference StoryOrientation="Vertical"/><ParagraphStyleRange');
+      const spec = book({ body: upright(body) });
+      spec.items = [...spec.items.map((one) => (one.page === 1 ? { ...one, box: [40, 320, 360, 540] as [number, number, number, number] } : one)), { page: 1, box: [100, 80, 300, 300], file: "a.jpg" }];
+      const { html } = await make(spec, fakePdf([at(0, 3, 80), at(3, 6, 340), []], { images: { 2: [{ box: [100, 80, 300, 300], size: [900, 900] }] } }), [{ index: 0, role: "h1" }, { index: 5, role: "h1" }]);
+      expect(html.map((one) => [one.includes("image_001"), one.includes("河水流過了田野")])).toEqual([[true, true], [false, false]]);
     });
 
     it("matches a note after hidden words, and one hidden with its reference", async () => {
@@ -613,6 +624,17 @@ describe("checkIdml", () => {
       expect(read.contents.size).toBe(4);
     });
 
+    it.each([
+      ["entries that end as sentences, with their numbers apart", ["目錄", "山谷 3", "鐘聲 9"], ["你快樂嗎？", "15", "細雨", "20"], 7],
+      ["a remark under the last entry", ["目錄", "山谷 3", "鐘聲 9"], ["細雨 15", "作品依年份排列。"], 4],
+      ["a chapter after a list that is not text", ["目錄"], ["1", "山谷的早晨"], 0],
+      ["a chapter in numbered parts", ["目錄", "山谷 3", "鐘聲 9"], ["1", LINES[0]!, "2", LINES[1]!], 3],
+    ])("tells the printed contents from %s", async (_, first, second, size) => {
+      const spec: BookSpec = { pages: 2, stories: { first: first.map((line) => para(line)).join(""), second: second.map((line) => para(line)).join("") }, items: [{ page: 0, box: [40, 60, 360, 540], story: "first" }, { page: 1, box: [40, 60, 360, 540], story: "second" }] };
+      const { read } = await make(spec, fakePdf([first, second].map((lines) => lines.map((line, i): [number, number, string] => [40, 80 + i * 30, line]))));
+      expect(read.contents.size).toBe(size);
+    });
+
     it("has a page begin with the text after a blank line at its head", async () => {
       const opening = `<ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/body"><CharacterStyleRange ParagraphBreakType="NextPage"><Br/></CharacterStyleRange></ParagraphStyleRange>${para("")}`;
       const { read } = await of([para(LINES[0]!), opening, para("一"), para(LINES[1]!)].join(""));
@@ -622,7 +644,7 @@ describe("checkIdml", () => {
     it("tells of a picture anchored alone, in the running text or in a frame of its own", async () => {
       const picture = `<Rectangle Self="r"><Properties><PathGeometry><GeometryPathType><PathPointArray>${["0 0", "0 200", "200 200", "200 0"].map((at) => `<PathPointType Anchor="${at}"/>`).join("")}</PathPointArray></GeometryPathType></PathGeometry></Properties><Image><Link LinkResourceURI="file:/x/a.jpg"/></Image></Rectangle>`;
       const made = await of(para(LINES[0]!) + para(picture), { stories: { own: para(picture) }, items: [{ page: 1, box: [40, 60, 360, 540], story: "own" }] });
-      expect(item(made, "picture-between-text")!.message).toContain("2 處");
+      expect(item(made, "picture-between-text")).toMatchObject({ message: expect.stringContaining("2 處"), detail: expect.stringMatching(/^PDF 第 \d 頁\nPDF 第 \d 頁$/) });
       expect(made.codes).not.toContain("picture-in-text");
     });
   });

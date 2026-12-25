@@ -89,7 +89,7 @@ export function printedContents(infos: ParaInfo[], pages: string[]): { paragraph
         continue;
       }
       // A chapter that opens on the page after the list may have a number too, over its name or its text.
-      const isChapter = seen.size > 0 && (own.some((line) => PROSE.test(line)) || (numbered < 2 && !own.some((line) => ENTRY.test(line))));
+      const isChapter = seen.size + alone.length > 0 && !own.some((line) => ENTRY.test(line)) && (numbered < 2 || own.filter((line) => PROSE.test(line)).length >= numbered);
       if (numbered * 3 < own.length || isChapter || seen.size >= CONTENTS_PAGES) break;
       seen.add(pages[run[0]!]!);
       // The text that follows on the same page is not of the list.
