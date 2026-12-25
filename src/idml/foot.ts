@@ -98,6 +98,8 @@ interface NoteList {
   title: BookPara;
   text: Set<BookPara>;
   notes: Note[];
+  /** What may go on with the last note, or be the next piece. */
+  rest: BookPara[];
 }
 
 function noteLists(paragraphs: BookPara[]): NoteList[] {
@@ -119,8 +121,9 @@ function noteLists(paragraphs: BookPara[]): NoteList[] {
     }
     if (!notes.length) continue;
     // What follows the first paragraph of the last may as well be the next piece.
-    next -= notes.at(-1)!.paragraphs.splice(1).length;
-    out.push({ title, text: new Set(paragraphs.slice(from, at)), notes });
+    const rest = notes.at(-1)!.paragraphs.splice(1);
+    next -= rest.length;
+    out.push({ title, text: new Set(paragraphs.slice(from, at)), notes, rest: rest.filter((para) => textOf(para).trim()) });
     from = next;
     at = next - 1;
   }
@@ -220,5 +223,12 @@ export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryP
   };
   tell("typed-notes-loose", loose, "已移到該章末尾");
   tell("typed-notes-kept", kept, "已照原樣保留在章末");
+  const after = lists.flatMap(({ rest: [first] }) => (first ? [first] : []));
+  if (after.length) {
+    report.push({
+      level: "yellow", code: "typed-notes-after", message: `有 ${after.length} 處章末註釋之後還有文字，未能確定是否屬於最後一條註釋，已留在正文，請核對`,
+      detail: after.map((para) => excerptOn(numberOf(para.page), para)).join("\n"), pages: pagesOf(after.flatMap(({ page }) => numberOf(page) ?? [])),
+    });
+  }
   return { leftOut, report, typedNotes, bodies };
 }

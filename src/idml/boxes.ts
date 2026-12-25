@@ -12,6 +12,8 @@ const WHOLE_PAGE = 0.9;
 const DESIGN_SHARE = 0.4;
 /** A box of fewer letters is a label. */
 const BOX_CHARS = 20;
+/** So few letters above the title of a chapter, in the same box, go with it, as the name of a place. */
+const ABOVE_CHARS = 40;
 /** Text this near to a line on its other side, in points, is parted by it from what is between two lines. */
 const NEAR = 20;
 /** Two lines as alike as this in where they begin and end, in points, belong together. */
@@ -90,16 +92,17 @@ export function boxesOf({ paragraphs, layout, print }: Pick<IdmlBook, "paragraph
   };
   const made: BookPara[][] = [];
   const adorned = new Set<Box>();
-  // What is around the title of a chapter is there to adorn it, and what stands above it on its page.
-  for (const { title } of runs) {
-    const box = title && boxAt(title);
-    if (box) adorned.add(box);
-  }
-  for (const { own } of runs) {
+  // What is around the title of a chapter is there to adorn it, with the short lines above it.
+  const ofTitles = runs.map(({ title }) => title && boxAt(title));
+  for (const box of ofTitles) if (box) adorned.add(box);
+  for (const [at, { own }] of runs.entries()) {
+    const next = ofTitles[at + 1];
+    const above = next ? own.filter((para) => boxAt(para) === next).reduce((sum, para) => sum + textOf(para).trim().length, 0) : 0;
+    const adorning = [ofTitles[at], ...(above <= ABOVE_CHARS ? [next] : [])];
     let last: { para: BookPara; box: Box } | null = null;
     for (const para of own) {
       const found = boxAt(para);
-      const box = found && adorned.has(found) ? undefined : found;
+      const box = found && adorning.includes(found) ? undefined : found;
       // One goes on in the box of the next page, unless a title begins another there.
       if (box && last && (box === last.box || (para.page === last.para.page + 1 && !isTitle(para) && (para.story === last.para.story || likeness(box, last.box) > COVERED)))) made.at(-1)!.push(para);
       else if (box) made.push([para]);

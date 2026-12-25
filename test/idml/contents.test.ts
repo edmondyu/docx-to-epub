@@ -190,6 +190,10 @@ describe("notes typed at the foot of the pages", () => {
     // Two short pieces may end on one page.
     const near = await chapters([[[[chapter("木橋", 0, "1 橋在村口。")[0], chapter("麥田", 2, "1 船在湖邊。")[0]].join("|"), 40, 40]]]);
     expect(new Set(near.read.notes.keys()).size).toBe(2);
+    // What comes after the last may be the next piece, and is told of.
+    const more = await chapters([[chapter("木橋", 0, "1 橋在村口。", "2 鐘在塔上。", "清晨的細雨落在湖上。")], pages[1]!]);
+    expect(more.html).toMatch(/<p[^>]*>清晨的細雨落在湖上。/);
+    expect(more.codes).toContain("typed-notes-after");
     // One without a mark stays under the title, where it was.
     const some = await chapters([[chapter("木橋", 0, "1 橋在村口。", "2 鐘在塔上。", "3 船在湖邊。")], pages[1]!]);
     expect(some.html).toMatch(/註釋<[^]*3 船在湖邊。/);

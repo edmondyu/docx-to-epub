@@ -1,7 +1,7 @@
 import type { ReportItem } from "../types.js";
 import { holds, type Layout } from "./layout.js";
 import { pagesOf } from "./lists.js";
-import { NOTED, lettersOf, reachIn, type PageMatch, type Place, type PrintedPage } from "./print.js";
+import { NOTED, lettersOf, pageAt, reachIn, type PageMatch, type Place, type PrintedPage } from "./print.js";
 import type { BookPara } from "./read.js";
 import { unmarked } from "./marks.js";
 import { isRun, splitAt, textOf } from "./stories.js";
@@ -79,6 +79,9 @@ function runningStories(paragraphs: BookPara[], layout: Layout, upright: Set<str
 /** The frame of a paragraph's story that has a letter of it. */
 const frameAt = ({ print, layout, match }: Omit<Print, "body" | "upright">, { story, size }: BookPara, { page, at }: Place): TextFrame | undefined =>
   layout.frames.find((one) => one.story === story && one.page === page - match.offset && holds(one.box, print[page]!.x[at]!, print[page]!.y[at]!, size!));
+
+/** What is no title: one of the facts about a book, or a sentence. */
+const FACT = /^\s*(?:書名|書號|作者|編者|譯者|主編|編輯|責任編輯|出版|出版社|出版日期|發行|印刷|定價|版次|設計|ISBN)\s*[：:]|。/i;
 /** What an author's name after a title begins with. */
 const BYLINE = /^\s*(?:撰?文|作者|文字|採訪|整理|口述|[編翻]?譯)\s*[／/｜|:：]/;
 
@@ -108,7 +111,7 @@ export function breakAtTabs(paragraphs: BookPara[], { print, layout, match, upri
     const [along, across] = isUpright ? [y, x] : [x, y];
     const right = frame && (isUpright ? frame.box.y1 : frame.box.x1);
     // A line of facts has a name before each, and no title is a sentence.
-    if (BYLINE.test(after) && !/^\s*[^：:]{1,4}[：:]|。/.test(before)) {
+    if (BYLINE.test(after) && !FACT.test(before)) {
       paragraphs.splice(index, 1, { ...para, inlines: head, tab: undefined, columnsAt: undefined }, { ...unmarked(para), inlines: trimmed, align: "align-right", isByline: true, columnsAt: undefined, opensPage: false, startsPage: false, blanks: 0, place: { ...place, at: first } });
       continue;
     }
@@ -167,9 +170,13 @@ export function joinFullLines(paragraphs: BookPara[], notes: BookPara[], { print
       mostOn.set(page, fullLine(size, print[page]!, from, count, own, isUpright));
     }
     // Where one of the breaks is not found, its line would pass for one that ends by itself.
-    if (inlines.some(({ kind }, index) => kind === "break" && !ends.has(index) && lettersOf(textOf({ inlines: inlines.slice(0, index) })))) for (const page of mostOn.keys()) mostOn.set(page, null);
+    const lost = inlines.flatMap(({ kind }, index) => {
+      const letters = kind === "break" && !ends.has(index) ? lettersOf(textOf({ inlines: inlines.slice(0, index) })).length : 0;
+      return letters ? [pageAt(print, para, letters) ?? place.page] : [];
+    });
+    for (const page of lost) if (mostOn.has(page)) mostOn.set(page, null);
     const isBroken = [...mostOn.values()].every((most) => most === null);
-    if (isBroken && breaks.length && isLatinRun(lines)) unsure.push(para);
+    if (isBroken && breaks.length && !lost.length && isLatinRun(lines)) unsure.push(para);
     if (!isOfText && isBroken && !lines.some((line) => GLOSS.test(line))) continue;
     /** The page the line before a break is on, where it is full. */
     const fullOn = (index: number): number | null => {

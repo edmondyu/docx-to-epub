@@ -93,6 +93,7 @@ describe("a tab", () => {
   it("before the name of an author sets it apart at the end of the line", async () => {
     const { paragraphs } = await read("山谷的鐘聲\t文／甲乙丙", [[40, 80, "山谷的鐘聲"], [280, 80, "文／甲乙丙"]]);
     expect(paragraphs.slice(0, 2).map((one) => [textOf(one), one.align])).toEqual([["山谷的鐘聲", null], ["文／甲乙丙", "align-right"]]);
+    expect((await read("第一章：鐘聲\t文／甲乙丙", [[40, 80, "第一章：鐘聲"], [280, 80, "文／甲乙丙"]])).paragraphs[1]!.align).toBe("align-right");
     const facts = await read("書名：山谷\t作者：甲乙丙", [[40, 80, "書名：山谷"], [280, 80, "作者：甲乙丙"]]);
     expect(facts.paragraphs[0]!.align).toBeNull();
     expect(textOf(facts.paragraphs[0]!)).toContain("作者：甲乙丙");
