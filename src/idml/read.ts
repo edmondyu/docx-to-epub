@@ -2,7 +2,7 @@ import type { PdfPictures, PdfSource } from "../tables/pdf.js";
 import type { ParaInfo, ReportItem } from "../types.js";
 import { CAPTION_GAP, byCaption, captionOf, isShort, wayOf, shownImages, sortPictures, strayPictures, type SkippedPicture, type Stray } from "./pictures.js";
 import { linkTypedNotes } from "./foot.js";
-import { LARGER, PROSE, TITLE_CHARS, authorAt, bodyLook, isEntry, isTitleStyle, printedContents, suggestTitles, type Entry } from "./headings.js";
+import { LARGER, PROSE, TITLE_CHARS, authorAt, bodyLook, isEntry, isNumber, isTitleStyle, printedContents, suggestTitles, type Entry } from "./headings.js";
 import { pagedContents, type PagedContents } from "./toc.js";
 import { breakAtTabs, joinFullLines, widenDashes } from "./typeset.js";
 import { areaOf, around, clipped, fromPdf, overlap, readLayout, shifted, turned, type Layout } from "./layout.js";
@@ -611,7 +611,7 @@ function cutAuthor({ inlines }: BookPara, index: number, entries: Map<string, En
 
 function cutLines({ inlines, lineSizes = [] }: BookPara, entries: Map<string, Entry>): Cut | null {
   const breaks = inlines.flatMap(({ kind }, at) => (kind === "break" ? [at] : []));
-  if (breaks.length !== lineSizes.length - 1 || isEntry(entries, textOf({ inlines }))) return null;
+  if (breaks.length !== lineSizes.length - 1) return null;
   const lines = textOf({ inlines }).split("\n").map((text, i) => ({ chars: lettersOf(text).length, size: lineSizes[i] ?? 0 }));
   /** The size most of some lines is set in. */
   const mainOf = (some: typeof lines): number => {
@@ -623,7 +623,9 @@ function cutLines({ inlines, lineSizes = [] }: BookPara, entries: Map<string, En
     const [title, rest] = [inlines.slice(0, at), inlines.slice(at + 1)];
     const [above, under] = [lines.slice(0, i + 1), lines.slice(i + 1)].map((some) => some.filter(({ chars }) => chars));
     if (!above!.length || !under!.length || !isEntry(entries, textOf({ inlines: title }))) continue;
-    if (Math.min(...above!.map(({ size }) => size)) >= mainOf(under!) * LARGER) return [{ inlines: title, size: mainOf(above!), lineSizes: undefined }, { inlines: rest, size: mainOf(under!), isUnderTitle: true }];
+    // The list may have a second title too, after a dash.
+    if (/^\s*[—―─]/.test(textOf({ inlines: rest })) && isEntry(entries, textOf({ inlines }))) return null;
+    if (Math.min(...above!.map(({ size }) => size)) >= Math.max(under![0]!.size, mainOf(under!)) * LARGER) return [{ inlines: title, size: mainOf(above!), lineSizes: undefined }, { inlines: rest, size: mainOf(under!), isUnderTitle: true }];
   }
   return null;
 }
@@ -634,7 +636,7 @@ function signedIn(paragraphs: BookPara[], body: number): Set<BookPara> {
   const isLarge = (para: BookPara | undefined): boolean => (para?.size ?? 0) >= body * LARGER;
   for (let i = paragraphs.length - 1; i >= 0; i -= 1) {
     const [para, next] = [paragraphs[i]!, paragraphs[i + 1]];
-    const isLine = para.align === "align-right" && !para.opensPage && para.size !== null && para.size <= body && !isTitleStyle(para.styleName);
+    const isLine = para.align === "align-right" && !para.opensPage && para.size !== null && para.size <= body && !isTitleStyle(para.styleName) && !isNumber(textOf(para));
     if (isLine && (!next || next.opensPage || isLarge(next) || isLarge(paragraphs[i - 1]) || signed.has(next))) signed.add(para);
   }
   return signed;

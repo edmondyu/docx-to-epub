@@ -166,6 +166,12 @@ describe("a printed list of contents with words under its entries", () => {
     expect(read.infos.map(({ text }) => text)).toContain(under);
   });
 
+  it("keeps the name of a part in small print that the book sets on two lines", async () => {
+    const list: Frame[] = [["目錄", 40, 40, 14], [`木橋${DOTS}2`, 40, 70, 12], ["—— 甲，《山谷》", 40, 90, 9], ["第一部：漁網", 40, 120, 9], [`燈塔${DOTS}4`, 40, 150, 12], [`麥田${DOTS}5`, 40, 180, 12]];
+    const { read } = await make([list, piece("木橋", 1), [["第一部", 100, 160, 20], ["漁網", 100, 200, 20]], piece("燈塔", 2), piece("麥田", 3)]);
+    expect(titles(read).map((one) => one.slice(2))).toEqual(["木橋", expect.stringContaining("第一部"), "燈塔", "麥田"]);
+  });
+
   it("leaves what is set under a list that says nothing of its entries, and the text of a page with dots and a number", async () => {
     const plain = [["目錄", 40, 40, 14], ...["木橋", "燈塔", "麥田"].map((text, i): Frame => [`${text}${DOTS}${i + 3}`, 40, 70 + i * 30, 12]), ["封面設計　甲", 40, 180, 9]] as Frame[];
     const { read } = await make([plain, [["木橋", 100, 60, 20], [LINES[0]!, 40, 140], [`倒數${DOTS}1`, 40, 180], [LINES[1]!, 40, 220]], piece("燈塔", 2), piece("麥田", 3)]);

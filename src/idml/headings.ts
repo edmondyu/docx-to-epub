@@ -37,7 +37,7 @@ const namedLevel = (styleName: string): Level | null => {
 const SUBHEAD = /小[標标](?!楷)/;
 export const isTitleStyle = (styleName: string): boolean => namedLevel(styleName) !== null || SUBHEAD.test(styleName);
 /** The name of a part that a preface may have, as 序章. */
-const PART = /(?:[章部卷篇幕]|楔子|引子)\s*$/;
+const PART = /[章部卷篇幕]\s*$/;
 /** A section numbered under its chapter, as 1.2 or 1.2.3. */
 const SECTION = /^\s*\d{1,3}\s*[.．]\s*\d{1,3}(\s*[.．]\s*\d{1,3})?(?!\d)/;
 /** How far below a chapter's number its name may stand, with a picture or an epigraph between. */
@@ -190,8 +190,7 @@ export function printedContents(infos: ParaInfo[], pages: string[]): { paragraph
       const isChapter = seen.size + alone.length > 0 && !own.some((line) => ENTRY.test(line)) && (numbered < 2 || own.filter((line) => PROSE.test(line)).length >= numbered);
       // Under each entry may stand what it is about, where dots that lead to the numbers tell the entries.
       const led = own.filter((line) => LED.test(line)).length;
-      entriesLed += led;
-      if ((numbered * 3 < own.length && led < LEADERS && !(led && entriesLed >= LEADERS && !own.some((line) => PROSE.test(line)))) || isChapter || seen.size >= CONTENTS_PAGES) break;
+      if ((numbered * 3 < own.length && led < LEADERS && !(led && entriesLed + led >= LEADERS && own.filter((line) => PROSE.test(line)).length <= led)) || isChapter || seen.size >= CONTENTS_PAGES) break;
       seen.add(pages[run[0]!]!);
       // The text that follows on the same page is not of the list.
       const listed = run.slice(0, run.map((at) => hasFolio(infos[at]!.text)).lastIndexOf(true) + 1);
@@ -201,17 +200,25 @@ export function printedContents(infos: ParaInfo[], pages: string[]): { paragraph
       };
       alone.forEach((at) => paragraphs.add(at));
       listed.forEach(list);
+      entriesLed += led;
       if (led) tails.push(run.slice(listed.length));
       run = [];
     }
     if (i < infos.length) run.push(i);
   }
   // What is set smaller under the entries is said of them, but for the name of a part or the first line of a title, which opens a page of the book.
-  const openings = new Set(infos.flatMap(({ text, pageBreakBefore }, at) => (pageBreakBefore && !paragraphs.has(at) ? [lettersOf(text)] : [])));
+  const openings = new Set(infos.flatMap(({ pageBreakBefore }, at) => {
+    if (!pageBreakBefore || paragraphs.has(at)) return [];
+    // A picture may stand over the title, which may be on two lines.
+    const [first = "", second = ""] = infos.slice(at, at + NUMBER_REACH + 1).map(({ text }) => lettersOf(text)).filter(Boolean);
+    return [first, first + second];
+  }));
+  openings.delete("");
   const from = lines.findIndex(({ text }) => LED.test(text));
   const isSaid = (line: { text: string; size: number }, at: number): boolean => entriesLed >= LEADERS && at > from && isSmaller(line) && ![line.text, withoutSubtitle(line.text), line.text + withoutFolio(lines[at + 1]?.text ?? "")].some((text) => openings.has(lettersOf(text)));
   // So is what stands under the last entry of a page, where it is set as that is.
-  const sizes = new Set(lines.filter(isSaid).map(({ size }) => size));
+  const under = tails.flatMap(([at]) => (at === undefined ? [] : [infos[at]!.fontSizePt ?? 0]));
+  const sizes = new Set([...lines.filter(isSaid).map(({ size }) => size), ...under.filter((size, i) => under.indexOf(size) < i && isSmaller({ text: "", size }))]);
   for (const tail of tails) {
     const end = tail.findIndex((at) => infos[at]!.text.length > TITLE_CHARS || PROSE.test(infos[at]!.text) || !sizes.has(infos[at]!.fontSizePt ?? 0));
     for (const at of end < 0 ? tail : tail.slice(0, end)) paragraphs.add(at);
@@ -250,7 +257,7 @@ function entriesOf(lines: { text: string; size: number }[]): Map<string, Entry> 
     }
   }
   // Where the others have numbers, one without is a part, and the book may set its second title apart.
-  const isPaged = lines.filter(({ text }) => hasFolio(text)).length * 2 >= own.length;
+  const isPaged = own.filter(({ isNumbered }) => isNumbered).length * 2 >= own.length;
   for (const { key, entry } of isPaged ? parts : []) if (key.length > 1 && !titles.has(key) && parts.filter((one) => one.key === key).length === 1) entries.set(key, entry);
   for (const [key, alike] of titles) {
     if (key.length < 2) continue;
