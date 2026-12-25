@@ -13,6 +13,7 @@ export { readIdml } from "./read.js";
 export type { BookPara, IdmlBook, ReadInput } from "./read.js";
 export type { IdmlBuildInput, IdmlBuildResult } from "./build.js";
 export type { IdmlOptions } from "./chapters.js";
+export { imprintOf } from "./imprint.js";
 export { hasChapterSequence, titleInfos } from "./headings.js";
 export { pagesToJudge } from "./candidates.js";
 export type { PageCandidates } from "./candidates.js";

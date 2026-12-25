@@ -62,8 +62,9 @@ const OPENER_LETTERS = 40;
 /** Of its page, what is taken for decoration must take this much to be told of page by page. */
 const NOTICED = 0.1;
 
-type Why = "unsure" | "no-reply" | "table" | "taken" | "cut" | "words" | "blank" | "no-page";
+type Why = "lettering" | "unsure" | "no-reply" | "table" | "taken" | "cut" | "words" | "blank" | "no-page";
 const WHY: Record<Why, string> = {
+  lettering: "同頁的字是圖形，EPUB 沒有收入，所以這個也沒有放入",
   unsure: "AI 沒有把握",
   "no-reply": "AI 沒有回覆或回覆無法使用",
   table: "表格，暫不擷取成圖",
@@ -116,8 +117,18 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     const images = shownImages({ layout, print, offset: match.offset }, number, drawings?.images ?? []);
     const halves = print.flatMap((printed, at) => (printed.number === number && layout.pages[at - match.offset] ? [{ printed, at: at - match.offset, own: layout.pages[at - match.offset]! }] : []));
 
+    const lines = book.lettering.flatMap((line) => (line.number === number ? [line.box] : []));
+    const isBare = halves.every(({ printed }) => printed.letters.length <= OPENER_LETTERS);
+    const isIn = (line: Box, { box }: Judged): boolean => overlap(box, line) > 0.5 * areaOf(line);
+    /** Whether it is but the lesser of the lettering a page such as that of the title has, the rest of which is left out. */
+    const isSomeLettering = (one: Judged): boolean => {
+      if (!isBare || one.parts.some((id) => byId.get(id)!.kind === "picture") || !lines.some((line) => isIn(line, one))) return false;
+      return areaOf(one.box) < lines.filter((line) => !result.judged.some((other) => isIn(line, other))).reduce((sum, line) => sum + areaOf(line), 0);
+    };
+
     const ready = new Map<Judged, (at: number) => Plate>();
     const make = async (one: Judged): Promise<Why | null> => {
+      if (isSomeLettering(one)) return "lettering";
       const { box: drawn, kind, parts, caption, words: named } = one;
       if (!halves.some(({ printed: { left, top }, own }) => overlap(drawn, { x0: left, y0: top, x1: left + own.width, y1: top + own.height }) > 0)) return "no-page";
       const inside = texts.filter((one) => overlap(one.box, drawn) > 0.5 * areaOf(one.box));
@@ -203,7 +214,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       // A spread offered whole and by its pages is one thing.
       if (result.judged.some(({ box }) => overlap(box, one.box) >= 0.9 * Math.min(areaOf(box), areaOf(one.box)))) continue;
       // Told of as lettering.
-      if (!one.image && isLetteringAt(one.box, book.lettering.flatMap((line) => (line.number === number ? [line.box] : [])))) continue;
+      if (!one.image && isLetteringAt(one.box, lines)) continue;
       if (one.share >= NOTICED) decoration.large.push({ number, text: `約佔版面 ${Math.round(one.share * 100)}%` });
       else decoration.small.push(number);
     }

@@ -382,6 +382,9 @@ function splitAt(inlines: Inline[], at: number): [Inline[], Inline[]] {
 
 export const isRun = (one: Inline): one is Inline & { kind: "text" } => one.kind === "text";
 
+/** The text of the runs alone, without breaks and the like. */
+export const runsOf = ({ inlines }: Pick<StoryPara, "inlines">): string => inlines.filter(isRun).map(({ text }) => text).join("");
+
 /** The runs with one stretch of their text replaced. */
 export function replaced(inlines: Inline[], from: number, length: number, by: Inline[] = []): Inline[] {
   let start = 0;

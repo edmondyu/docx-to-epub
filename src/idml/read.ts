@@ -4,14 +4,16 @@ import { CAPTION_GAP, byCaption, captionOf, isShort, wayOf, shownImages, sortPic
 import { linkTypedNotes } from "./foot.js";
 import { LARGER, PROSE, TITLE_CHARS, authorAt, bodyLook, printedContents, suggestTitles } from "./headings.js";
 import { pagedContents, type PagedContents } from "./toc.js";
+import { joinFullLines, widenDashes } from "./typeset.js";
 import { areaOf, around, fromPdf, overlap, readLayout, shifted, type Layout } from "./layout.js";
+import { isAddress } from "./inline.js";
 import { append, pagesOf } from "./lists.js";
 import { TOUCH, inReadingOrder, printedBox, type Placed } from "./order.js";
 import { originsOf } from "./origins.js";
 import { oversetFrom } from "./overset.js";
 import { openIdml } from "./package.js";
-import { EDGE, GRAM, compareWithPrint, findPlace, gramsOf, hiddenIn, lettersOf, matchPages, ownersOf, pageAt, readPrint, uncovered, usualSize, type PageMatch, type Place, type PrintedPage } from "./print.js";
-import { readStories, notesOf, textOf } from "./stories.js";
+import { EDGE, GRAM, compareWithPrint, findPlace, gramsOf, nearestPage, hiddenIn, lettersOf, matchPages, ownersOf, pageAt, readPrint, uncovered, usualSize, type PageMatch, type Place, type PrintedPage } from "./print.js";
+import { isRun, readStories, notesOf, textOf } from "./stories.js";
 import { uprightPdf } from "./upright.js";
 import { IdmlStyles } from "./styles.js";
 import type { Box, Graphic, Inline, LeftOut, StoryPara, TextFrame, TypedNote } from "./types.js";
@@ -198,6 +200,9 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
   const numberOf = (page: number): number | null => print[page + match.offset]?.number ?? null;
   const typed = linkTypedNotes(paragraphs, stories.notes, { body: bodyLook(infosOf(paragraphs)).size, pageOf: (para, letter) => (pageAt(print, para, letter) ?? para.page + match.offset) - match.offset, nameOf: (page) => layout.pages[page]!.name, numberOf });
   leftOut.push(...typed.leftOut);
+  const set = { print, layout, match, isVertical, upright, body: bodyLook(infosOf(paragraphs)).size };
+  const lines = joinFullLines(paragraphs, set, numberOf);
+  widenDashes(paragraphs, stories.notes, set);
   const namesOf = (): string[] => paragraphs.map(({ page }) => layout.pages[page]!.name);
   splitAuthors(paragraphs, namesOf());
   const infos = infosOf(paragraphs);
@@ -208,7 +213,7 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
   const matched = new Set(paged.titles.flatMap(({ own }) => own));
   // A title may stand on the page that faces the one named, if it is not of another entry.
   const isTitled = (page: number): boolean => infos.some(({ headingLevel }, at) => headingLevel > 0 && (paragraphs[at]!.page === page || (Math.abs(paragraphs[at]!.page - page) === 1 && !matched.has(at))));
-  const report = [...typed.report, ...oversetItems(overset, said, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...compareWithPrint(book)];
+  const report = [...typed.report, ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...oversetItems(overset, said, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...compareWithPrint(book)];
   return { data: idml, ...book, typedNotes: typed.typedNotes, infos, contents, joined, pictures, skipped, ...only, report };
 }
 
@@ -642,6 +647,40 @@ function sideItems(pages: number[], numberOf: (page: number) => number | null): 
   const own = pages.flatMap((page) => numberOf(page) ?? []);
   if (!own.length) return [];
   return [{ level: "yellow", code: "columns-unsure", message: `有 ${own.length} 頁的文字並排，未能確定是逐欄還是逐行讀，EPUB 逐欄排列，請核對`, detail: own.map((number) => `PDF 第 ${number} 頁`).join("\n"), pages: own }];
+}
+
+/** Words that are an address themselves. */
+const ADDRESS = /^(?:https?:\/\/|www\.)|@|\.[a-z]{2,}(?:\/|$)/i;
+
+/** What links to an address, words in several looks being one link, with the letters up to the end of its first. */
+function linksOf({ inlines }: Pick<StoryPara, "inlines">): { link: string; text: string; before: string }[] {
+  const links: { link: string; text: string; before: string }[] = [];
+  let open: string | null = null;
+  for (const [index, one] of inlines.entries()) {
+    if (!isRun(one)) continue;
+    const isOpen = open !== null && open === one.marks.link;
+    open = one.marks.link;
+    if (open === null || !isAddress(open)) continue;
+    if (isOpen) links.at(-1)!.text += one.text;
+    else links.push({ link: open, text: one.text, before: lettersOf(textOf({ inlines: inlines.slice(0, index + 1) })) });
+  }
+  return links.map((one) => ({ ...one, text: one.text.trim() }));
+}
+
+/** The addresses that words link to, which print does not show, so nobody may have looked at them. */
+function linkItems(paragraphs: BookPara[], notes: Map<string, StoryPara[]>, contents: Set<number>, numberAt: (para: BookPara, letters: string) => number | null): ReportItem[] {
+  const rows: { page: number | null; text: string }[] = [];
+  paragraphs.forEach((para, index) => {
+    if (contents.has(index)) return;
+    for (const own of [para, ...notesOf(para).flatMap((id) => notes.get(id) ?? [])]) {
+      for (const { link, text, before } of linksOf(own)) {
+        const isSaid = !text || ADDRESS.test(text) || link.includes(text);
+        if (!isSaid) rows.push({ page: numberAt(para, before), text: `「${text.slice(0, 40)}」連到 ${link}` });
+      }
+    }
+  });
+  if (!rows.length) return [];
+  return [{ level: "yellow", code: "links-on-words", message: `有 ${rows.length} 處文字帶有連結，印刷上看不到網址，EPUB 保留連結，請核對是否需要`, detail: rows.map(({ page, text }) => `PDF 第 ${page ?? "?"} 頁：${text}`).join("\n"), pages: pagesOf(rows.flatMap(({ page }) => page ?? [])) }];
 }
 
 function readItems(unread: Set<string>, paragraphs: BookPara[], notes: Map<string, StoryPara[]>, contents: Set<number>, numberOf: (page: number) => number | null): ReportItem[] {

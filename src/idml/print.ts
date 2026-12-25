@@ -110,6 +110,8 @@ export interface Place {
 }
 
 const NEAR = 8;
+/** So many letters tell a page from those beside it. */
+const NEAREST = 8;
 const FAR = 32;
 /** The share of a page's height or width at its edges where folios and running heads stand. */
 export const EDGE = 0.16;
@@ -117,7 +119,7 @@ export const EDGE = 0.16;
 export const PROBE_MIN = 4;
 
 /** Print adds the numbers of notes to a paragraph, this many letters at most. */
-const NOTED = 12;
+export const NOTED = 12;
 
 /** How many letters of a page, from `at` on, are of the paragraph of these letters that begins there and may go on over the page. */
 export function reachOf(printed: string, at: number, letters: string): number {
@@ -139,6 +141,12 @@ export function pageAt(print: PrintedPage[], para: Pick<StoryPara, "inlines"> & 
   const { page } = para.place;
   // What stands right at the turn of the page is on either.
   return letter > reachIn(print, para.place, para) && print[page + 1] ? page + 1 : page;
+}
+
+/** The page nearest to `page`, or that one, with the last of some letters, which a paragraph there may go on to. */
+export function nearestPage(print: PrintedPage[], letters: string, page: number): number {
+  const tail = letters.slice(-NEAREST);
+  return [0, 1, -1, 2].map((by) => page + by).find((on) => print[on]?.letters.includes(tail)) ?? page;
 }
 
 /** A paragraph with where it is printed, or where each of its cells is. */
