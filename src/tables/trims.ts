@@ -14,6 +14,14 @@ function* placesOf(data: Uint8Array, word: string): Generator<number> {
   }
 }
 
+/** Where a stream ends: by its length where that is given and right, as its bytes may hold the word that closes it. */
+function endOf(data: Uint8Array, from: number, dictionary: string): number | undefined {
+  const [, own] = /\/Length\s+(\d+)(?!\s+\d+\s+R)(?!\d)/.exec(dictionary) ?? [];
+  if (own && /^\s*endstream/.test(latin1(data.subarray(from + Number(own), from + Number(own) + 12)))) return from + Number(own);
+  const [end] = placesOf(data.subarray(from), "endstream");
+  return end === undefined ? undefined : from + end;
+}
+
 /** As much as can be unpacked, as what follows a stream may not be of it. */
 async function inflated(data: Uint8Array): Promise<Uint8Array> {
   const reader = new Blob([data.slice()]).stream().pipeThrough(new DecompressionStream("deflate")).getReader();
@@ -56,12 +64,13 @@ export async function pdfTrims(data: Uint8Array): Promise<Map<number, number[]>>
     const start = /stream\r?\n/.exec(head);
     if (!count || !first || !start) continue;
     const from = at + start.index + start[0].length;
-    const [end] = placesOf(data.subarray(from), "endstream");
-    const packed = data.subarray(from, end === undefined ? undefined : from + end);
+    const packed = data.subarray(from, endOf(data, from, dictionary));
     const text = latin1(dictionary.includes("/FlateDecode") ? await inflated(packed) : packed);
     const index = text.slice(0, Number(first)).trim().split(/\s+/).map(Number);
-    for (let i = 0; i < Number(count); i += 1) {
-      const trim = trimIn(text.slice(Number(first) + index[i * 2 + 1]!, i + 1 < Number(count) ? Number(first) + index[i * 2 + 3]! : undefined));
+    // The file may say it has more than it does.
+    const held = Math.min(Number(count), Math.floor(index.length / 2));
+    for (let i = 0; i < held; i += 1) {
+      const trim = trimIn(text.slice(Number(first) + index[i * 2 + 1]!, i + 1 < held ? Number(first) + index[i * 2 + 3]! : undefined));
       if (trim) trims.set(index[i * 2]!, trim);
     }
   }

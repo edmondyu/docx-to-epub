@@ -13,6 +13,15 @@ describe("where a PDF is to be cut", () => {
     expect(await pdfTrims(data)).toEqual(new Map([[7, [10.5, -5, 390, 20]], [9, [1, 2, 3, 4]]]));
   });
 
+  it("is read from a stream that holds the word that closes one, and says it has more than it does", async () => {
+    const text = "20 0 <</Note(endstream)/TrimBox[5 6 105 206]>>";
+    const stored = deflateSync(Buffer.from(text), { level: 0 });
+    const stream = (length: string): Uint8Array => bytes(`3 0 obj\n<</Type/ObjStm/Filter/FlateDecode/N 1000000000/First 5/Length ${length}>>stream\n`, stored, "\nendstream\nendobj\n");
+    expect((await pdfTrims(stream(String(stored.length)))).get(20)).toEqual([5, 6, 105, 206]);
+    // A length kept elsewhere is not looked up.
+    expect((await pdfTrims(stream("9 0 R"))).has(20)).toBe(false);
+  });
+
   it("is read from packed objects, and none from damaged ones", async () => {
     const objects = ["<</Type/Page/TrimBox[5 6 105 206]>>", "<</Type/Page>>", "<</Type/Page/TrimBox[7 8 107 208]>>"];
     const index = objects.map((_, i) => `${20 + i} ${objects.slice(0, i).join(" ").length + (i ? 1 : 0)}`).join(" ") + " ";

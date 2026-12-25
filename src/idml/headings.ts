@@ -19,6 +19,9 @@ const SENTENCE = /(?:[。，、；：！？,;:…⋯]|\.{2,})$/;
 const CONTENTS = /^(?:目\s*[錄録录次]|contents)$/i;
 /** The pages a printed list of contents may run over. */
 const CONTENTS_PAGES = 8;
+const PROSE = /[。！？]\s*$/;
+/** A title with the number of its page. */
+const ENTRY = /[^\d\s].*\d\s*$/;
 /** What a style's name says of its level, as in H1 or Heading 2. */
 const NAMED = /(?:^|[^a-z])h(?:eading)?\s*-?\s*([1-3])(?!\d)|標題\s*([1-3])/i;
 /** A section numbered under its chapter, as 1.2 or 1.2.3. */
@@ -67,7 +70,9 @@ export function printedContents(infos: ParaInfo[], pages: string[]): { paragraph
     if (run.length && (i === infos.length || pages[i] !== pages[run[0]!])) {
       const own = run.flatMap((at) => infos[at]!.text.split("\n")).filter((line) => line.trim());
       const numbered = own.filter((line) => /(?:^\s*\d{1,3}\s+\S)|(?:\S.*\d{1,3}\s*$)|^\s*\d{1,3}\s*$/.test(line)).length;
-      if (numbered * 3 < own.length || seen.size >= CONTENTS_PAGES) break;
+      // A chapter that opens on the page after the list may have a number too, over its name or its text.
+      const isChapter = seen.size > 0 && (own.some((line) => PROSE.test(line)) || (numbered < 2 && !own.some((line) => ENTRY.test(line))));
+      if (numbered * 3 < own.length || isChapter || seen.size >= CONTENTS_PAGES) break;
       seen.add(pages[run[0]!]!);
       // The text that follows on the same page is not of the list.
       const listed = run.slice(0, run.map((at) => /\d\s*$/.test(infos[at]!.text)).lastIndexOf(true) + 1);

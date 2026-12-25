@@ -133,6 +133,22 @@ describe("a book from InDesign", () => {
     expect(made.codes).not.toContain("note-mismatch");
   });
 
+  it.each([
+    ["over its text", "1", [LINES[0]!, LINES[1]!]],
+    ["over its name", "1", ["山谷的早晨"]],
+    ["before its name", "1 山谷的早晨", [LINES[0]!, LINES[1]!]],
+  ])("keeps the chapter on the page after the printed contents, with its number %s", async (_, number, rest) => {
+    const lines = ["目錄", "山谷 3", "鐘聲 9", "細雨 12"];
+    const own = [number, ...rest];
+    const spec: BookSpec = {
+      pages: 2, stories: { contents: lines.map((line) => para(line)).join(""), body: own.map((line) => para(line)).join("") },
+      items: [{ page: 0, box: [40, 60, 360, 540], story: "contents" }, { page: 1, box: [40, 60, 360, 540], story: "body" }],
+    };
+    const at = (texts: string[]): [number, number, string][] => texts.map((text, i) => [40, 80 + i * 30, text]);
+    const { read } = await make(spec, fakePdf([at(lines), at(own)]));
+    expect([...read.contents].map((index) => read.infos[index]!.text)).toEqual(lines);
+  });
+
   it("drops the pictures among the printed contents, and says so", async () => {
     const stories = { first: para("目錄", { size: 14 }) + para("山谷 1"), rest: para("鐘聲 2") + para("細雨 3") };
     const spec = book({ pages: 4, stories, items: [{ page: 3, box: [40, 60, 360, 120], story: "first" }, { page: 3, box: [40, 300, 360, 360], story: "rest" }, { page: 3, box: [100, 200, 140, 240], file: "a.jpg", id: "ornament" }] });
