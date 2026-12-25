@@ -169,3 +169,53 @@ export function inReadingOrder(all: Placed[], print: PrintedPage[], isVertical: 
 
 /** Several paragraphs as one, their words kept apart. */
 const joinedPara = (own: BookPara[]): BookPara => ({ ...own[0]!, inlines: gapped(own), cells: own });
+
+/** Nothing but signs that lead from what is before each to what is after it. */
+const ARROWS = /^[\s←-↓⇐-⇓⇦-⇩➔➜➡]+$/;
+
+/** Puts frames printed on a line of the text that has only arrows between those arrows, as the steps they lead from and to. */
+export function betweenArrows(own: BookPara[], placed: Placed[], frames: { story: string; box: Box }[], print: PrintedPage[], isVertical: boolean): void {
+  for (const arrows of own.filter((para) => ARROWS.test(textOf(para)) && para.inlines.every(({ kind }) => kind === "text"))) {
+    const at = own.indexOf(arrows);
+    const story = own.filter((para) => para.story === arrows.story && para.place);
+    const [before, after] = [story.filter((para) => own.indexOf(para) < at).at(-1), story.find((para) => own.indexOf(para) > at)];
+    const host = frames.find((one) => one.story === arrows.story)?.box;
+    if (!before || !after || !host) continue;
+    const down = ({ x, y }: PrintedPage, i: number): number => (isVertical ? -x[i]! : y[i]!);
+    const from = down(print[before.place!.page]!, before.place!.at + Math.max(1, reachIn(print, before.place!, before)) - 1);
+    const to = down(print[after.place!.page]!, after.place!.at);
+    const steps = placed.filter((one) => {
+      if (!isWords(one) || one.paragraphs.includes(arrows) || !one.paragraphs.every((para) => own.includes(para))) return false;
+      const [x, y] = [(one.box.x0 + one.box.x1) / 2, (one.box.y0 + one.box.y1) / 2];
+      const line = isVertical ? -x : y;
+      return x > host.x0 && x < host.x1 && y > host.y0 && y < host.y1 && line > from && line < to;
+    }).sort((a, b) => (isVertical ? a.box.y0 - b.box.y0 : a.box.x0 - b.box.x0));
+    const [run] = arrows.inlines;
+    const signs = [...textOf(arrows).replace(/\s/g, "")];
+    if (run?.kind !== "text" || steps.length !== signs.length + 1) continue;
+    const moved = steps.flatMap(({ paragraphs }) => paragraphs);
+    const line = steps.flatMap(({ paragraphs }, i) => [...paragraphs, ...(signs[i] ? [{ ...arrows, inlines: [{ ...run, text: signs[i]! }], startsPage: false, blanks: 0 }] : [])]);
+    own.splice(0, own.length, ...own.flatMap((para) => (para === arrows ? line : moved.includes(para) ? [] : [para])));
+  }
+}
+
+/** Joins two frames that a line drawn from one to the other makes one line of, as a name and its amount. */
+export function joinedByLines(all: Placed[], lines: Box[], isVertical: boolean): Placed[] {
+  const out = [...all];
+  const along = ({ x0, y0, x1, y1 }: Box): [number, number] => (isVertical ? [y0, y1] : [x0, x1]);
+  const across = ({ x0, y0, x1, y1 }: Box): [number, number] => (isVertical ? [x0, x1] : [y0, y1]);
+  for (const line of lines) {
+    const [from, to] = along(line);
+    const middle = (across(line)[0] + across(line)[1]) / 2;
+    if (to - from < 2 * (across(line)[1] - across(line)[0])) continue;
+    const own = out.filter((one) => one.paragraphs.length === 1 && isWords(one) && lengthOf(one) <= HEAD && across(one.box)[0] < middle && across(one.box)[1] > middle);
+    const near = (one: Placed): number => GUTTER * (one.paragraphs[0]!.size ?? 10);
+    const first = own.filter((one) => Math.abs(from - along(one.box)[1]) <= near(one));
+    const second = own.filter((one) => Math.abs(along(one.box)[0] - to) <= near(one));
+    // A title in larger print is no amount.
+    if (first.length !== 1 || second.length !== 1 || first[0] === second[0] || first[0]!.paragraphs[0]!.size !== second[0]!.paragraphs[0]!.size) continue;
+    out.splice(out.indexOf(first[0]!), 1, { box: around(first[0]!.box, second[0]!.box), paragraphs: [joinedPara([first[0]!.paragraphs[0]!, second[0]!.paragraphs[0]!])] });
+    out.splice(out.indexOf(second[0]!), 1);
+  }
+  return out;
+}

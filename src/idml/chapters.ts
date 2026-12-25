@@ -16,6 +16,7 @@ import { titleColour, unkeptItems } from "./unkept.js";
 import { boxesOf, isLongBox, type BookBoxes } from "./boxes.js";
 import { MarkedList, withMark, typed } from "./marks.js";
 import { placeOf, type Plate } from "./plates.js";
+import { byReading } from "./order.js";
 import { lettersOf, pageAt } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { SPACE, settingsOf, usualCss, type Setting } from "./setting.js";
@@ -140,7 +141,9 @@ class Builder {
     const ornaments = this.ornaments();
     const { plates = [] } = this.opts;
     const moved = new Set(plates.flatMap(({ caption, words }) => [...caption, ...words]));
-    const order = this.joinNumbers(paragraphs.map((_, index) => [index]).filter(([index]) => !contents.has(index!) && !moved.has(index!)));
+    // The first row of a table keeps its place until all else is where it goes.
+    const tables = new Map(plates.flatMap((plate) => (plate.isTable ? [[plate.words[0]!, plate]] : [])));
+    const order = this.joinNumbers(paragraphs.map((_, index) => [index]).filter(([index]) => !contents.has(index!) && (!moved.has(index!) || tables.has(index!))));
     for (const index of contents) this.leave("contents", paragraphs[index]!);
     if (contents.size) {
       const pictures = [...contents].flatMap((index) => paragraphs[index]!.inlines).filter((one) => one.kind === "graphic" && this.book.pictures.has(one.id)).length;
@@ -149,18 +152,30 @@ class Builder {
 
     const imprint = this.imprint();
     this.notesToEnd(order, imprint);
-    const imprintFrom = this.imprintToEnd(order, imprint);
+    let imprintFrom = this.imprintToEnd(order, imprint);
     const isTitle = ([index]: number[]): boolean => this.levels[index!]! > 0 && titleOf(paragraphs[index!]!) !== "";
     const placed = new Map<number, Plate[]>();
+    for (let at = 0; at < order.length; ) {
+      const table = tables.get(order[at]![0]!);
+      if (table) {
+        append(placed, at, table);
+        order.splice(at, 1);
+        if (at < imprintFrom) imprintFrom -= 1;
+      } else at += 1;
+    }
     for (const plate of plates) {
+      for (const index of plate.words) this.leave("in-picture", paragraphs[index]!);
+      if (plate.isTable) continue;
       const own = placeOf(plate, order, this.book, isTitle, imprint);
       const isAfter = own === order.length && imprintFrom >= 0 && paragraphs[order[imprintFrom]![0]!]!.page !== plate.page;
       const at = isAfter ? imprintFrom : own;
-      append(placed, at, plate);
-      for (const index of plate.words) this.leave("in-picture", paragraphs[index]!);
+      // What is printed over a table comes before it.
+      const under = (placed.get(at) ?? []).findIndex((one) => one.isTable && one.page === plate.page && byReading(plate.box, one.box, this.book.isVertical) < 0);
+      if (under >= 0) placed.get(at)!.splice(under, 0, plate);
+      else append(placed, at, plate);
     }
     const boxes = this.setting(order, imprint, isTitle);
-    this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint, boxes), ...this.titleSigns(order.filter(isTitle).flat()));
+    this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint, boxes, moved), ...this.titleSigns(order.filter(isTitle).flat()));
     let isImprint = false;
     const spacings: Spacing[] = [];
     let isFront = true;
@@ -237,7 +252,7 @@ class Builder {
       this.report.push(...keptBlankLines(blankLines, ({ paragraph }) => (hasSpace(paragraph, "top") && !this.isListed(all[paragraph]!)) || (hasSpace(paragraph - 1, "bottom") && !this.isListed(all[paragraph - 1]!))));
     }
     // One that a model chose is in the book after all.
-    const chosen = plates.map(({ page }) => this.numbersOf([page])[0]);
+    const chosen = plates.filter(({ isTable }) => !isTable).map(({ page }) => this.numbersOf([page])[0]);
     const alone = this.signs.filter(({ text, page }) => {
       const at = text ? -1 : chosen.indexOf(page);
       if (at >= 0) chosen.splice(at, 1);

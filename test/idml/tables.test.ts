@@ -1,0 +1,67 @@
+import JSZip from "jszip";
+import { describe, expect, it } from "vitest";
+import { buildIdmlWith } from "../../src/idml/build.js";
+import { readIdml } from "../../src/idml/read.js";
+import { nodeImageProcessor } from "../../src/image/node.js";
+import type { ReportItem } from "../../src/types.js";
+import { fakePdf, makeIdml, para, type ItemSpec } from "../helpers/make-idml.js";
+
+const meta = { title: "測試書", author: "作者" } as Parameters<typeof buildIdmlWith>[0]["meta"];
+const LONG = "黃昏時分，遠處傳來悠長的鐘聲，牧人趕着羊群慢慢走過村口的老木橋，孩子圍坐在樹下聽老人說故事。".repeat(2);
+const LAST = "夜深以後，村裏只剩下一盞燈，老人把木門輕輕關上，然後慢慢走回自己的房間。";
+const ROWS = [["村口的木橋", "三座", "木"], ["黃昏的鐘聲", "四次", "銅"], ["清晨的細雨", "五場", "水"]];
+
+type Line = [x: number, y: number, text: string];
+
+/** A page with rows printed from y = 200 on, 20 apart, and something drawn there. */
+async function make({ body, rows = ROWS, more = [], rules, stories = {}, items = [], pages = 1 }: { body: string; rows?: string[][]; more?: Line[]; rules?: number[][]; stories?: Record<string, string>; items?: ItemSpec[]; pages?: number }): Promise<{ html: string; report: ReportItem[] }> {
+  const lines: Line[] = rows.flatMap((row, i) => row.map((cell, j): Line => [40 + j * 100, 200 + i * 20, cell]));
+  const pdf = fakePdf([[[40, 80, LONG], ...lines, [40, 400, LAST], ...more], ...Array.from({ length: pages - 1 }, () => [])], { images: { 1: [{ box: [42, 192, 300, 238], size: [900, 300] }] } });
+  // The image only draws something there.
+  const own = pdf.pictures!.bind(pdf);
+  pdf.pictures = async (number) => ({ ...(await own(number)), images: [], sizes: [], rules: (rules ?? []).map(([x0, y0, x1, y1]) => [x0!, 600 - y1!, x1!, 600 - y0!]) });
+  const read = await readIdml({ idml: await makeIdml({ pages, stories: { body, ...stories }, items: [{ page: 0, box: [40, 60, 360, 540], story: "body" }, ...items] }), pdf });
+  const { epub, report } = await buildIdmlWith({ book: read, pdf, meta }, await nodeImageProcessor());
+  const zip = await JSZip.loadAsync(epub);
+  const files = await Promise.all(Object.keys(zip.files).filter((one) => /chapter_\d+\.xhtml$/.test(one)).map((one) => zip.file(one)!.async("string")));
+  return { html: files.map((page) => /<body[^>]*>([^]*)<\/body>/.exec(page)![1]!.replace(/\s*\n\s*/g, "")).join(""), report };
+}
+
+const cell = (name: string, text: string): string => `<Cell Name="${name}"><ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/body"><CharacterStyleRange PointSize="10"><Content>${text}</Content></CharacterStyleRange></ParagraphStyleRange></Cell>`;
+const table = (rows: string[][]): string => `<Table>${rows.flatMap((row, i) => row.map((text, j) => cell(`${j}:${i}`, text))).join("")}</Table>`;
+const ALT = "表格：村口的木橋、三座、木；黃昏的鐘聲、四次、銅；清晨的細雨、五場、水";
+const has = (report: ReportItem[], code: string): boolean => report.some((one) => one.code === code);
+
+describe("tables of an InDesign book", () => {
+  it("are cut out of the PDF where they stand, their words for the alternative text", async () => {
+    const { html, report } = await make({ body: para(LONG) + para(table(ROWS)) + para(LAST) });
+    expect(html).toMatch(new RegExp(`${LONG}</p>.*<img[^>]*alt="${ALT}"[^>]*/?>.*${LAST}`));
+    expect(html.match(/三座/g)).toHaveLength(1);
+    expect(report.find(({ code }) => code === "tables-pictured")).toMatchObject({ level: "green", pages: [1] });
+    for (const code of ["tables-as-text", "format-not-kept", "conservation-failed"]) expect(has(report, code)).toBe(false);
+  });
+
+  it("may be set with tabs", async () => {
+    const { html, report } = await make({ body: para(LONG) + ROWS.map((row) => para(row.join("\t"))).join("") + para(LAST) });
+    expect(html).toContain(`alt="${ALT}"`);
+    expect(has(report, "conservation-failed")).toBe(false);
+  });
+
+  it("stay text where something else is printed among them, or a row is not found", async () => {
+    const stories = { side: para("旁邊另有一句說話") };
+    const items: ItemSpec[] = [{ page: 0, box: [100, 205, 200, 218], story: "side" }];
+    const among = await make({ body: para(LONG) + para(table(ROWS)) + para(LAST), stories, items, more: [[100, 212, "旁邊另有一句說話"]] });
+    expect(among.html).not.toContain("<img");
+    expect(has(among.report, "tables-as-text")).toBe(true);
+    const gone = await make({ body: para(LONG) + para(table([...ROWS, ["深夜的星光", "六顆", "火"]])) + para(LAST) });
+    expect(gone.html).not.toContain("<img");
+    expect(gone.html).toContain("深夜的星光");
+  });
+
+  it("stay text in one column or one row", async () => {
+    for (const rows of [ROWS.map(([first]) => [first!]), [ROWS[0]!]]) {
+      const { html } = await make({ body: para(LONG) + para(table(rows)) + para(LAST), rows });
+      expect(html).not.toContain("<img");
+    }
+  });
+});

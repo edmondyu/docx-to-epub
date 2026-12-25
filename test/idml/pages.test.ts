@@ -1,7 +1,7 @@
 import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import { buildIdmlWith } from "../../src/idml/build.js";
-import { inReadingOrder, printedBox, type Placed } from "../../src/idml/order.js";
+import { betweenArrows, inReadingOrder, joinedByLines, printedBox, type Placed } from "../../src/idml/order.js";
 import { oversetFrom } from "../../src/idml/overset.js";
 import { byCaption, wayOf } from "../../src/idml/pictures.js";
 import { hiddenIn, lettersOf, type PrintedPage } from "../../src/idml/print.js";
@@ -110,6 +110,33 @@ describe("frames side by side", () => {
   it("are left alone where the lines of one are not those of the other", () => {
     const [labels, text] = [["山谷", "鐘聲", "細雨"], [LINES[0]!, LINES[1]!]];
     expect(order([column(40, 100, labels, 50), { x: 100, width: 200, lines: [[107, text[0]!], [131, text[1]!]] }]).read).toEqual([...labels, ...text]);
+  });
+});
+
+describe("frames a drawing ties together", () => {
+  const words = (text: string, more: object = {}): BookPara => ({ story: "s", inlines: [{ kind: "text", text }], place: null, size: 10, table: null, ...more }) as unknown as BookPara;
+  const frame = (paragraphs: BookPara[], x0: number, y0: number, x1: number, y1: number): Placed => ({ box: { x0, y0, x1, y1 }, paragraphs });
+
+  it("stand between the arrows of a line, the steps in turn", () => {
+    const print = printOf([[40, 100, LINES[0]!], [40, 200, LINES[1]!]]);
+    const own = (count: number): string[] => {
+      const text = [words(LINES[0]!, { place: { page: 0, at: 0 } }), words("  →    → "), words(LINES[1]!, { place: { page: 0, at: lettersOf(LINES[0]!).length } })];
+      const steps = ["鐘聲", "山谷", "細雨"].slice(0, count).map((one, i) => frame([words(one, { story: one })], [150, 50, 250][i]!, 140, [200, 100, 300][i]!, 160));
+      const all = [...text, ...steps.flatMap(({ paragraphs }) => paragraphs)];
+      betweenArrows(all, steps, [{ story: "s", box: { x0: 40, y0: 80, x1: 360, y1: 500 } }], [print], false);
+      return all.map((para) => textOf(para).trim());
+    };
+    expect(own(3)).toEqual([LINES[0], "山谷", "→", "鐘聲", "→", "細雨", LINES[1]]);
+    // Too few to say which arrow leads where.
+    expect(own(2)).toEqual([LINES[0], "→    →", LINES[1], "鐘聲", "山谷"]);
+  });
+
+  it("are one line where a line is drawn from a name to its amount, but not from a number to a title", () => {
+    const joined = (size: number, y = 105): string[] =>
+      joinedByLines([frame([words("路程")], 40, 100, 80, 110), frame([words("八百里", { size })], 200, 100, 240, 110)], [{ x0: 85, y0: y, x1: 195, y1: y + 1 }], false).flatMap(({ paragraphs }) => paragraphs.map(textOf));
+    expect(joined(10)).toEqual(["路程\u3000八百里"]);
+    expect(joined(20)).toEqual(["路程", "八百里"]);
+    expect(joined(10, 130)).toEqual(["路程", "八百里"]);
   });
 });
 

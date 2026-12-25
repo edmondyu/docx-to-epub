@@ -14,7 +14,7 @@ const SCALE_MIN = 1.5;
 const SCALE_LOW = 150 / 72;
 const EDGE_LOW = 600;
 
-const scaled = ({ x0, y0, x1, y1 }: Box, scale: number): Box => ({ x0: x0 * scale, y0: y0 * scale, x1: x1 * scale, y1: y1 * scale });
+export const scaled = ({ x0, y0, x1, y1 }: Box, scale: number): Box => ({ x0: x0 * scale, y0: y0 * scale, x1: x1 * scale, y1: y1 * scale });
 
 /** A box in whole pixels, kept to the raster. */
 function within({ width, height }: Raster, { x0, y0, x1, y1 }: Box): Box {
@@ -163,6 +163,32 @@ const isBlank = ({ data }: Raster): boolean => {
   for (let i = 4; i < data.length; i += 1) if (Math.abs(data[i]! - data[i % 4]!) > 6) return false;
   return true;
 };
+
+/** A page is looked at in so many squares across and down, as the grain of paper is no picture. */
+const SQUARES = [60, 84] as const;
+/** The most the squares of plain paper stray from each other in any colour, which a photograph does four times as much. */
+const PLAIN = 12;
+
+/** Whether a page is of nearly one colour from edge to edge, as the papers of a binding are. */
+export function isPlainPaper(page: Raster, box: Box): boolean {
+  const { data, width, height } = cropped(page, box);
+  const [across, down] = [Math.min(SQUARES[0], width), Math.min(SQUARES[1], height)];
+  if (!across || !down) return true;
+  const sums = new Float64Array(across * down * 3);
+  const counts = new Float64Array(across * down);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const at = Math.floor((y * down) / height) * across + Math.floor((x * across) / width);
+      counts[at]! += 1;
+      for (let c = 0; c < 3; c += 1) sums[at * 3 + c]! += data[(y * width + x) * 4 + c]!;
+    }
+  }
+  return [0, 1, 2].every((c) => {
+    const means = Array.from(counts, (count, i) => sums[i * 3 + c]! / count);
+    const mean = means.reduce((sum, one) => sum + one, 0) / means.length;
+    return Math.sqrt(means.reduce((sum, one) => sum + (one - mean) ** 2, 0) / means.length) < PLAIN;
+  });
+}
 
 /** Draws a page once for all that is cut out of it at one scale, and keeps one at a time, as each takes much memory. */
 function drawer(pdf: PdfSource): (number: number, scale: number, without?: Without) => Promise<Raster> {
