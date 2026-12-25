@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { buildIdmlWith, type IdmlBuildResult } from "../../src/idml/build.js";
 import { capturePictures } from "../../src/idml/capture.js";
 import { checkIdml } from "../../src/idml/check.js";
+import { findPlace, type PrintedPage } from "../../src/idml/print.js";
 import { readIdml, type IdmlBook } from "../../src/idml/read.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
 import type { PdfSource } from "../../src/tables/pdf.js";
@@ -456,5 +457,15 @@ describe("checkIdml", () => {
   it("does not take the reader's word for what the file holds", async () => {
     const { read, built } = await make(book({ stories: { outside: para("頁外的字句") }, items: [{ page: 0, box: [900, 0, 1000, 100], story: "outside" }] }), fakePdf(PRINT));
     expect((await checkIdml(read.data, built.epub, [])).report.map(({ code }) => code)).toEqual(["conservation-failed"]);
+  });
+});
+
+describe("findPlace", () => {
+  it("gives the start of a paragraph far off that is found by its end alone", () => {
+    const [head, printedHead, tail] = ["甲乙丙丁戊己庚辛壬癸", "一二三四五六七八九十", "晨霧籠罩山谷牧人趕着羊群走過木橋"];
+    const before = "前文在此";
+    const page = (letters: string, number: number): PrintedPage => ({ letters, x: [], y: [], number, left: 0, top: 0 });
+    const print = Array.from({ length: 12 }, (_, i) => page(i === 10 ? before + printedHead + tail : "", i + 1));
+    expect(findPlace(print, head + tail, { page: 0, at: 0 })).toEqual({ page: 10, at: before.length });
   });
 });

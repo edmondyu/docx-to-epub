@@ -90,6 +90,8 @@ const NEAR = 8;
 const FAR = 32;
 const PROBE_MIN = 4;
 const SURE = 12;
+/** Far off, a piece this long is looked for. */
+const LONG = 16;
 /** A piece this long, tried from each of this many letters on, finds a paragraph on this page or the two after. */
 const WINDOW = 7;
 const SHIFTS = 60;
@@ -119,12 +121,13 @@ export function findPlace(print: PrintedPage[], text: string, from: Place, near 
       if (at >= 0) return { page, at: Math.max(0, at - shift) };
     }
   }
-  for (const probe of [letters.slice(0, 16), letters.slice(-16)]) {
+  for (const shift of [0, Math.max(0, letters.length - LONG)]) {
+    const probe = letters.slice(shift, shift + LONG);
     if (probe.length < SURE) continue;
     const hits: Place[] = [];
     for (let page = start + near; page < Math.min(print.length, start + near + FAR); page += 1) {
       const at = isOwn(page) ? print[page]!.letters.indexOf(probe) : -1;
-      if (at >= 0) hits.push({ page, at });
+      if (at >= 0) hits.push({ page, at: Math.max(0, at - shift) });
     }
     if (hits.length === 1) return hits[0]!;
   }
