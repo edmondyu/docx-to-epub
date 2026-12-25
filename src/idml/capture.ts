@@ -281,7 +281,8 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
       picture = isDrawn ? drawingIn(page, at, trimOf(number, scale), scale) : tightened(cropped(page, at));
     }
     if (!picture.data.length || isBlank(picture)) return { data: null, low: null };
-    const { data } = await processor.toSrgbJpeg(await encodePng(untinted(picture)));
+    // The grounds of a table may sort it by colours as faint as the cast of black ink.
+    const { data } = await processor.toSrgbJpeg(await encodePng(isText ? picture : untinted(picture)));
     const isLow = own !== null && (own < SCALE_LOW || Math.max(width, height) * own < EDGE_LOW);
     return { data, low: isLow ? `${Math.round(width * own)} × ${Math.round(height * own)}` : null };
   };

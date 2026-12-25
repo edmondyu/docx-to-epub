@@ -1,4 +1,5 @@
 import JSZip from "jszip";
+import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { buildIdmlWith } from "../../src/idml/build.js";
 import { readIdml } from "../../src/idml/read.js";
@@ -14,17 +15,25 @@ const ROWS = [["村口的木橋", "三座", "木"], ["黃昏的鐘聲", "四次"
 type Line = [x: number, y: number, text: string];
 
 /** A page with rows printed from y = 200 on, 20 apart, and something drawn there. */
-async function make({ body, rows = ROWS, more = [], rules, stories = {}, items = [], pages = 1 }: { body: string; rows?: string[][]; more?: Line[]; rules?: number[][]; stories?: Record<string, string>; items?: ItemSpec[]; pages?: number }): Promise<{ html: string; report: ReportItem[] }> {
+async function make({ body, rows = ROWS, more = [], rules, stories = {}, items = [], pages = 1, paint }: { body: string; rows?: string[][]; more?: Line[]; rules?: number[][]; stories?: Record<string, string>; items?: ItemSpec[]; pages?: number; paint?: number[][] }): Promise<{ html: string; report: ReportItem[]; pictures: Uint8Array[] }> {
   const lines: Line[] = rows.flatMap((row, i) => row.map((cell, j): Line => [40 + j * 100, 200 + i * 20, cell]));
   const pdf = fakePdf([[[40, 80, LONG], ...lines, [40, 400, LAST], ...more], ...Array.from({ length: pages - 1 }, () => [])], { images: { 1: [{ box: [42, 192, 300, 238], size: [900, 300] }] } });
   // The image only draws something there.
   const own = pdf.pictures!.bind(pdf);
   pdf.pictures = async (number) => ({ ...(await own(number)), images: [], sizes: [], rules: (rules ?? []).map(([x0, y0, x1, y1]) => [x0!, 600 - y1!, x1!, 600 - y0!]) });
+  if (paint) {
+    pdf.render = (_, scale) => {
+      const [width, height] = [Math.ceil(400 * scale), Math.ceil(600 * scale)];
+      const data = new Uint8ClampedArray(width * height * 4);
+      for (let i = 0; i < width * height; i += 1) data.set([...paint[Math.floor((i % width) / 40) % paint.length]!, 255], i * 4);
+      return Promise.resolve({ width, height, data });
+    };
+  }
   const read = await readIdml({ idml: await makeIdml({ pages, stories: { body, ...stories }, items: [{ page: 0, box: [40, 60, 360, 540], story: "body" }, ...items] }), pdf });
   const { epub, report } = await buildIdmlWith({ book: read, pdf, meta }, await nodeImageProcessor());
   const zip = await JSZip.loadAsync(epub);
   const files = await Promise.all(Object.keys(zip.files).filter((one) => /chapter_\d+\.xhtml$/.test(one)).map((one) => zip.file(one)!.async("string")));
-  return { html: files.map((page) => /<body[^>]*>([^]*)<\/body>/.exec(page)![1]!.replace(/\s*\n\s*/g, "")).join(""), report };
+  return { html: files.map((page) => /<body[^>]*>([^]*)<\/body>/.exec(page)![1]!.replace(/\s*\n\s*/g, "")).join(""), report, pictures: await Promise.all(Object.keys(zip.files).filter((one) => /image_\d+\.jpg$/.test(one)).map((one) => zip.file(one)!.async("uint8array"))) };
 }
 
 const cell = (name: string, text: string): string => `<Cell Name="${name}"><ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/body"><CharacterStyleRange PointSize="10"><Content>${text}</Content></CharacterStyleRange></ParagraphStyleRange></Cell>`;
@@ -45,6 +54,15 @@ describe("tables of an InDesign book", () => {
     const { html, report } = await make({ body: para(LONG) + ROWS.map((row) => para(row.join("\t"))).join("") + para(LAST) });
     expect(html).toContain(`alt="${ALT}"`);
     expect(has(report, "conservation-failed")).toBe(false);
+  });
+
+  it("keep a pale blue ground, which is as faint as the cast of black ink", async () => {
+    const { pictures } = await make({ body: para(LONG) + para(table(ROWS)) + para(LAST), paint: [[234, 237, 240], [30, 30, 30]] });
+    expect(pictures).toHaveLength(1);
+    const { data } = await sharp(pictures[0]).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    let blue = 0;
+    for (let i = 0; i < data.length; i += 3) if (data[i]! > 200 && data[i + 2]! - data[i]! >= 4) blue += 1;
+    expect(blue).toBeGreaterThan(data.length / 12);
   });
 
   it("keep the number of each cell with it", async () => {
