@@ -43,6 +43,17 @@ describe("where a PDF is to be cut", () => {
     expect((await pdfTrims(stream("9 0 R"))).get(20)).toEqual([5, 6, 105, 206]);
   });
 
+  it("is that of the page as it was last saved, packed or not", async () => {
+    const packed = (page: string): Uint8Array => {
+      const data = deflateSync(Buffer.from(`20 0 ${page}`));
+      return bytes(`3 0 obj\n<</Type/ObjStm/Filter/FlateDecode/N 1/First 5/Length ${data.length}>>stream\n`, data, "\nendstream\nendobj\n");
+    };
+    const plain = (page: string): Uint8Array => bytes(`20 0 obj\n${page}\nendobj\n`);
+    const [old, own] = ["<</Type/Page/TrimBox[5 6 105 206]>>", "<</Type/Page/TrimBox[7 8 107 208]>>"];
+    for (const file of [[plain(old), packed(own)], [packed(old), plain(own)], [plain(old), plain(own)], [packed(old), packed(own)]]) expect((await pdfTrims(bytes(...file))).get(20)).toEqual([7, 8, 107, 208]);
+    expect((await pdfTrims(bytes(plain(old), packed("<</Type/Page>>")))).size).toBe(0);
+  });
+
   it("is read from packed objects, and none from damaged ones", async () => {
     const objects = ["<</Type/Page/TrimBox[5 6 105 206]>>", "<</Type/Page>>", "<</Type/Page/TrimBox[7 8 107 208]>>"];
     const index = objects.map((_, i) => `${20 + i} ${objects.slice(0, i).join(" ").length + (i ? 1 : 0)}`).join(" ") + " ";

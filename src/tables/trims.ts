@@ -71,7 +71,11 @@ function trimIn(text: string): number[] | null {
 
 /** Where each page is to be cut, as [left, bottom, right, top] in the coordinates of its text, by the number of the page's object, which is `ref.num` of a page of pdf.js. */
 export async function pdfTrims(data: Uint8Array): Promise<Map<number, number[]>> {
-  const trims = new Map<number, number[]>();
+  /** What is written further on in the file is the newer, as a file that is changed may be added to. */
+  const found = new Map<number, { at: number; trim: number[] | null }>();
+  const tell = (number: number, at: number, trim: number[] | null): void => {
+    if (at >= (found.get(number)?.at ?? 0)) found.set(number, { at, trim });
+  };
   for (const at of placesOf(data, "/ObjStm")) {
     const head = latin1(data.subarray(at, at + 1024));
     const own = latin1(data.subarray(Math.max(0, at - 1024), at));
@@ -90,14 +94,14 @@ export async function pdfTrims(data: Uint8Array): Promise<Map<number, number[]>>
       const object = text.slice(Number(first) + index[i * 2 + 1]!, i + 1 < held ? Number(first) + index[i * 2 + 3]! : undefined);
       // The colours a page's boxes are shown in go by the same names.
       const trim = [...object.matchAll(/\/TrimBox/g)].map((one) => trimIn(object.slice(one.index))).find(Boolean);
-      if (trim) trims.set(index[i * 2]!, trim);
+      tell(index[i * 2]!, at, trim ?? null);
     }
   }
   for (const at of placesOf(data, "/TrimBox")) {
     const before = latin1(data.subarray(Math.max(0, at - REACH), at));
     const [, number] = /(\d+)\s+\d+\s+obj(?![^]*\sobj\b)/.exec(before.slice(Math.max(0, before.lastIndexOf(" obj") - 24))) ?? [];
     const trim = trimIn(latin1(data.subarray(at, at + 200)));
-    if (number && trim) trims.set(Number(number), trim);
+    if (number && trim) tell(Number(number), at, trim);
   }
-  return trims;
+  return new Map([...found].flatMap(([number, { trim }]) => (trim ? [[number, trim] as const] : [])));
 }
