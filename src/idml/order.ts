@@ -71,6 +71,8 @@ function parted(own: Placed[], span: Span): Placed[][] {
 
 const lengthOf = ({ paragraphs }: Placed): number => paragraphs.reduce((sum, para) => sum + lettersOf(textOf(para)).length, 0);
 const isWords = ({ paragraphs }: Placed): boolean => paragraphs.every((para) => !para.isPicture && para.table === null && para.inlines.every(({ kind }) => kind === "text" || kind === "break"));
+/** Whether it may be the words over a column. */
+const isHead = (one: Placed): boolean => isWords(one) && one.paragraphs.length === 1 && lengthOf(one) <= HEAD;
 
 /**
  * The frames of a page in the order they are read, a column to its end before the next, and labels each with what stands on its line.
@@ -88,7 +90,6 @@ export function inReadingOrder(all: Placed[], print: PrintedPage[], isVertical: 
   const across: Span = (one) => (isVertical ? [one.box.y0, one.box.y1] : [boxOf(one).x0, boxOf(one).x1]);
   let isUnsure = false;
 
-  const isHead = (one: Placed): boolean => isWords(one) && one.paragraphs.length === 1 && lengthOf(one) <= HEAD;
   const isOver = (one: Placed, column: Placed): boolean => Math.min(across(one)[1], across(column)[1]) > Math.max(across(one)[0], across(column)[0]);
   const lineOf = ({ place }: BookPara): number | null => (!place ? null : isVertical ? -print[place.page]!.x[place.at]! : print[place.page]!.y[place.at]!);
   const isLined = (one: Placed): boolean => isWords(one) && one.paragraphs.every((para) => lineOf(para) !== null);
@@ -171,14 +172,14 @@ export function inReadingOrder(all: Placed[], print: PrintedPage[], isVertical: 
 const joinedPara = (own: BookPara[]): BookPara => ({ ...own[0]!, inlines: gapped(own), cells: own });
 
 /** Nothing but signs that lead from what is before each to what is after it. */
-const ARROWS = /^[\s←-↓⇐-⇓⇦-⇩➔➜➡]+$/;
+export const ARROWS = /^[\s←-↓⇐-⇓⇦-⇩➔➜➡]+$/;
 
 /** Puts frames printed on a line of the text that has only arrows between those arrows, as the steps they lead from and to. */
 export function betweenArrows(own: BookPara[], placed: Placed[], frames: { story: string; box: Box }[], print: PrintedPage[], isVertical: boolean): void {
   for (const arrows of own.filter((para) => ARROWS.test(textOf(para)) && para.inlines.every(({ kind }) => kind === "text"))) {
     const at = own.indexOf(arrows);
-    const story = own.filter((para) => para.story === arrows.story && para.place);
-    const [before, after] = [story.filter((para) => own.indexOf(para) < at).at(-1), story.find((para) => own.indexOf(para) > at)];
+    const isStory = (para: BookPara): boolean => para.story === arrows.story && para.place !== null;
+    const [before, after] = [own.slice(0, at).filter(isStory).at(-1), own.slice(at + 1).find(isStory)];
     const host = frames.find((one) => one.story === arrows.story)?.box;
     if (!before || !after || !host) continue;
     const down = ({ x, y }: PrintedPage, i: number): number => (isVertical ? -x[i]! : y[i]!);
@@ -208,14 +209,14 @@ export function joinedByLines(all: Placed[], lines: Box[], isVertical: boolean):
     const [from, to] = along(line);
     const middle = (across(line)[0] + across(line)[1]) / 2;
     if (to - from < 2 * (across(line)[1] - across(line)[0])) continue;
-    const own = out.filter((one) => one.paragraphs.length === 1 && isWords(one) && lengthOf(one) <= HEAD && across(one.box)[0] < middle && across(one.box)[1] > middle);
+    const own = out.filter((one) => isHead(one) && across(one.box)[0] < middle && across(one.box)[1] > middle);
     const near = (one: Placed): number => GUTTER * (one.paragraphs[0]!.size ?? 10);
-    const first = own.filter((one) => Math.abs(from - along(one.box)[1]) <= near(one));
-    const second = own.filter((one) => Math.abs(along(one.box)[0] - to) <= near(one));
+    const [a, ...moreBefore] = own.filter((one) => Math.abs(from - along(one.box)[1]) <= near(one));
+    const [b, ...moreAfter] = own.filter((one) => Math.abs(along(one.box)[0] - to) <= near(one));
     // A title in larger print is no amount.
-    if (first.length !== 1 || second.length !== 1 || first[0] === second[0] || first[0]!.paragraphs[0]!.size !== second[0]!.paragraphs[0]!.size) continue;
-    out.splice(out.indexOf(first[0]!), 1, { box: around(first[0]!.box, second[0]!.box), paragraphs: [joinedPara([first[0]!.paragraphs[0]!, second[0]!.paragraphs[0]!])] });
-    out.splice(out.indexOf(second[0]!), 1);
+    if (!a || !b || a === b || moreBefore.length || moreAfter.length || a.paragraphs[0]!.size !== b.paragraphs[0]!.size) continue;
+    out.splice(out.indexOf(a), 1, { box: around(a.box, b.box), paragraphs: [joinedPara([...a.paragraphs, ...b.paragraphs])] });
+    out.splice(out.indexOf(b), 1);
   }
   return out;
 }

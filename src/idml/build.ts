@@ -89,7 +89,9 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   const roles = new Map(structure.map(({ index, role }) => [index, role]));
   const titles = new Set(book.infos.filter(({ index, headingLevel }) => (roles.has(index) ? roles.get(index) !== "body" : headingLevel > 0)).map(({ index }) => index));
   const tabled = await cutTables(book, pdf, processor, titles, pictures.images.size);
-  const chosen = await cutPlates(book, pdf, processor, input.judged ?? [], titles, pictures.images.size, tabled.plates);
+  const pictured = new Set(tabled.plates.flatMap(({ words }) => words));
+  const framed = [...shown.pictures].flatMap(([id, one]) => (pictures.images.has(id) ? [one] : []));
+  const chosen = await cutPlates(book, pdf, processor, input.judged ?? [], titles, pictures.images.size + tabled.plates.length, { tabled: pictured, framed });
   const plates = [...tabled.plates, ...chosen.plates];
   const built = buildIdmlChapters(book, meta.title, structure, pictures.images, { ...options, plates, pangu: options.pangu === false ? undefined : PANGU, language: meta.lang });
   const { epub, report: finished } = await packageBook({
@@ -110,7 +112,7 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   const amongWords = new Set(built.report.flatMap(({ code, pages }) => (code === "picture-in-text" ? (pages ?? []) : [])));
   const isAmongWords = ({ number, box }: Mark): boolean => amongWords.has(number) && Math.max(box.x1 - box.x0, box.y1 - box.y0) < LETTER_MAX;
   const told = new Set(chosen.report.flatMap(({ code, pages }) => (code === "small-decoration" ? (pages ?? []) : [])));
-  const report = mergeReport(check.report, strayItems(book.stray.filter(isOpen)), book.report, tableItems(book, new Set(tabled.plates.flatMap(({ words }) => words))), tabled.report, built.report, pictures.report, skippedItems(skipped), chosen.report, untoldItems(book.lettering.filter(isUntold), book.ornaments.filter((one) => isUntold(one) && !told.has(one.number) && !isAmongWords(one))), orderItems(shown, pictures.images), leftOutItems(built.leftOut), finished);
+  const report = mergeReport(check.report, strayItems(book.stray.filter(isOpen)), book.report, tableItems(book, pictured), tabled.report, built.report, pictures.report, skippedItems(skipped), chosen.report, untoldItems(book.lettering.filter(isUntold), book.ornaments.filter((one) => isUntold(one) && !told.has(one.number) && !isAmongWords(one))), orderItems(shown, pictures.images), leftOutItems(built.leftOut), finished);
   return {
     epub, report, outline: outlineOf(built.chapters), blankLines: built.blankLines, leftOut: built.leftOut,
     counts: { pictures: pictures.images.size + plates.length, skipped: skipped.length + chosen.unsure + shown.pictures.size - pictures.images.size, notes: check.notes },

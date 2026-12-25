@@ -84,8 +84,19 @@ const WHY: Record<Why, string> = {
 
 const linesOf = (rows: { number: number; text: string }[]): string => [...new Set(rows.map(({ number, text }) => `PDF 第 ${number} 頁：${text}`))].join("\n");
 
-/** Cuts out the pictures a model chose, numbered on from `count`; `titles` are the paragraphs that stay in the text whatever it says. */
-export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, judged: JudgedPage[], titles: Set<number>, count: number, tables: Plate[] = []): Promise<Plates> {
+/** What pages were found to be, as drawing one takes long and no choice changes it. */
+const looked = new WeakMap<IdmlBook, Map<number, Promise<boolean>>>();
+function isPaper(book: IdmlBook, pdf: PdfSource, number: number, trim: Box): Promise<boolean> {
+  const known = looked.get(book) ?? new Map<number, Promise<boolean>>();
+  looked.set(book, known);
+  const own = known.get(number) ?? pdf.render(number, PAPER_SCALE).then((page) => isPlainPaper(page, scaled(trim, PAPER_SCALE)));
+  known.set(number, own);
+  own.catch(() => known.delete(number));
+  return own;
+}
+
+/** Cuts out the pictures a model chose, numbered on from `count`, beside the rows of tables and the pictures that are in the book already; `titles` are the paragraphs that stay in the text whatever it says. */
+export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, judged: JudgedPage[], titles: Set<number>, count: number, known: { tabled?: ReadonlySet<number>; framed?: { page: number; box: Box }[] } = {}): Promise<Plates> {
   const { paragraphs, print, match, layout, contents } = book;
   const cut = cutter(book, pdf, processor);
   const plates: Plate[] = [];
@@ -96,12 +107,13 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
   const lastText = paragraphs.reduce((last, para) => (textOf(para).trim() ? Math.max(last, para.page) : last), -1);
   const isEnded = [...imprintOf(book)].some((index) => paragraphs[index]!.page === lastText);
   const papers: { number: number; text: string }[] = [];
-  const wordless: number[] = [];
-  const contentsPages = new Set([...contents].map((index) => paragraphs[index]!.page));
+  const isLarge = (page: number, box: Box): boolean => areaOf(box) >= FULL * layout.pages[page]!.width * layout.pages[page]!.height;
+  // Those InDesign has a frame for have no words either.
+  const wordless = (known.framed ?? []).filter(({ page, box }) => page < firstTitle && !isLarge(page, box)).map(({ page }) => print[page + match.offset]!.number);
   const low: { number: number; text: string }[] = [];
   const unsure: { number: number; text: string }[] = [];
   const decoration: { large: { number: number; text: string }[]; openers: { number: number; text: string }[]; small: number[] } = { large: [], openers: [], small: [] };
-  const taken = new Set(tables.flatMap(({ words }) => words));
+  const taken = new Set(known.tabled);
   const flowing = new Set(paragraphs.filter((para) => !para.isPlaced && textOf(para).trim()).map(({ story }) => story));
   /** The pages with running text that the PDF has no letters of, while it may have those of the rest. */
   const outlined = new Set(paragraphs.filter((para) => !para.place && flowing.has(para.story) && lettersOf(textOf(para)).length >= PROBE_MIN).map(({ page: on }) => on));
@@ -136,7 +148,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     if (isBlankOutside) {
       const whole = result.judged.filter(({ box }) => overlap(box, page.trim) >= WHOLE * pageArea);
       // A photograph of a whole page may stand there too.
-      if (whole.length && isPlainPaper(await pdf.render(number, PAPER_SCALE), scaled(page.trim, PAPER_SCALE))) {
+      if (whole.length && await isPaper(book, pdf, number, page.trim)) {
         result.judged = result.judged.filter((one) => !whole.includes(one));
         papers.push({ number, text: "整頁單色" });
       }
@@ -240,7 +252,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     }
     // They go in as the reply reads them, whichever was cut out first.
     for (const cutOut of result.judged.flatMap((one) => ready.get(one) ?? [])) {
-      const plate = cutOut(count + tables.length + plates.length + 1);
+      const plate = cutOut(count + plates.length + 1);
       plates.push(plate);
       if (isOutside && !plate.isFull && !plate.image.alt) wordless.push(number);
       kept.push(number);
@@ -258,13 +270,6 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     const isOpener = halves.some(({ printed, at }) => printed.letters.length <= OPENER_LETTERS && paragraphs.some((para, index) => titles.has(index) && para.page === at));
     const hasOwn = [...book.pictures.values()].some(({ pages }) => halves.some(({ at }) => pages.includes(at)));
     if (isOpener && !hasOwn && decoration.small.length > small && plates.length + unsure.length + decoration.large.length === told) decoration.openers.push({ number, text: "章名頁" });
-  }
-
-  // Those InDesign has a frame for are in the book without a model, and have no words either.
-  for (const { page, box } of book.pictures.values()) {
-    const own = layout.pages[page]!;
-    const { number } = print[page + match.offset]!;
-    if (page < firstTitle && areaOf(box) < FULL * own.width * own.height && !contentsPages.has(page)) wordless.push(number);
   }
 
   const report: ReportItem[] = [];

@@ -4,6 +4,7 @@ import { epubBlocks, norm, normalOf, type Block } from "../conservation/blocks.j
 import { stripTags, unescapeHtml } from "../text/html.js";
 import type { ReportItem } from "../types.js";
 import { AUTO } from "./inline.js";
+import { ARROWS } from "./order.js";
 import type { LeftOut, TypedNote } from "./types.js";
 import { parseChineseNumber } from "../rules/chapter-numbers.js";
 import { UNSEEN } from "./unseen.js";
@@ -225,7 +226,7 @@ export async function checkIdml(idml: Uint8Array, built: Uint8Array, omitted: Le
     // Nearly all are there as they stand, and the other ways take long to tell.
     if (isThere(plain)) return false;
     // The arrows of a line may stand between the steps they lead to.
-    if (!/[\p{L}\p{N}]/u.test(plain) && [...plain.replace(/\s/g, "")].every(isThere)) return false;
+    if (ARROWS.test(plain) && [...plain.replace(/\s/g, "")].every(isThere)) return false;
     const ways = [plain, ...without(plain, hidden)].flatMap((way) => [way, ...typedIn.changed.flatMap(([from, to]) => (way.includes(from) ? [way.replace(from, () => to)] : []))]);
     return !ways.some(isThere) && !(source.heads.has(at) && ways.some(isNoteThere));
   });

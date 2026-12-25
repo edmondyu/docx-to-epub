@@ -2,7 +2,7 @@ import type { PdfSource } from "../tables/pdf.js";
 import type { ImageProcessor, ReportItem } from "../types.js";
 import { cutter, pictureFile, picturesOn } from "./capture.js";
 import { imprintOf } from "./imprint.js";
-import { areaOf, around, fromPdf, overlap, shifted } from "./layout.js";
+import { areaOf, around, clipped, fromPdf, overlap, shifted } from "./layout.js";
 import { pagesOf } from "./lists.js";
 import type { Plate } from "./plates.js";
 import { lettersOf, ownersOf, reachIn } from "./print.js";
@@ -51,13 +51,15 @@ function cellsOf(row: BookPara): string {
 }
 
 /** Where rows are printed on their page of the PDF, with the lines and grounds of their table; null where anything else is among them. */
-async function boxOf(book: IdmlBook, pdf: PdfSource, rows: BookPara[], owners: Map<number, Map<number, number>>): Promise<Box | null> {
+async function boxOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: Map<number, Map<number, number>>): Promise<Box | null> {
   const { paragraphs, print, match, layout, isVertical } = book;
-  const at = rows[0]!.page + match.offset;
+  const rows = words.map((index) => paragraphs[index]!);
+  const on = rows[0]!.page;
+  const at = on + match.offset;
   const page = print[at];
-  const size = layout.pages[rows[0]!.page];
+  const size = layout.pages[on];
   if (!page || !size) return null;
-  const own = new Set(rows.map((row) => paragraphs.indexOf(row)));
+  const own = new Set(words);
   const said = rows.map((row) => lettersOf(textOf(row)));
   const boxes: Box[] = [];
   const missing: string[] = [];
@@ -103,7 +105,7 @@ async function boxOf(book: IdmlBook, pdf: PdfSource, rows: BookPara[], owners: M
     }
     shapes = rest;
   }
-  box = { x0: Math.max(0, box.x0), y0: Math.max(0, box.y0), x1: Math.min(size.width, box.x1), y1: Math.min(size.height, box.y1) };
+  box = clipped(box, { x0: 0, y0: 0, x1: size.width, y1: size.height });
 
   // What is there of no paragraph must be cells too short to be looked for, or heads said again on each page.
   let loose = within(box).filter((i) => owner(i) === undefined).map((i) => page.letters[i]).join("");
@@ -112,7 +114,7 @@ async function boxOf(book: IdmlBook, pdf: PdfSource, rows: BookPara[], owners: M
     loose = loose.replace(letters, "\n");
   }
   if (!loose.split("\n").every((one) => said.join("").includes(one))) return null;
-  const hasPicture = [...book.pictures.values()].some((one) => one.page === rows[0]!.page && overlap(one.box, box) > SHARED * areaOf(one.box));
+  const hasPicture = [...book.pictures.values()].some((one) => one.page === on && overlap(one.box, box) > SHARED * areaOf(one.box));
   return hasPicture ? null : box;
 }
 
@@ -120,10 +122,11 @@ async function boxOf(book: IdmlBook, pdf: PdfSource, rows: BookPara[], owners: M
 export async function cutTables(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, titles: ReadonlySet<number>, count: number): Promise<{ plates: Plate[]; report: ReportItem[] }> {
   const { paragraphs, contents, print, match } = book;
   const imprint = imprintOf(book);
+  const indexOf = new Map(paragraphs.map((para, index) => [para, index]));
   const isText = (para: BookPara, index: number): boolean => !contents.has(index) && !imprint.has(index) && !para.isPicture && textOf(para).trim() !== "";
   const tables = tablesOf(paragraphs.filter(isText)).filter((rows) =>
     // One in a single column is a list, and one row may only set words side by side.
-    rows.length > 1 && rows.some((row) => columnsOf(row) > 1) && !rows.some((row) => titles.has(paragraphs.indexOf(row)) || row.inlines.some(({ kind }) => kind === "note" || kind === "graphic")));
+    rows.length > 1 && rows.some((row) => columnsOf(row) > 1) && !rows.some((row) => titles.has(indexOf.get(row)!) || row.inlines.some(({ kind }) => kind === "note" || kind === "graphic")));
   if (!tables.length) return { plates: [], report: [] };
 
   const owners = ownersOf(paragraphs, print);
@@ -131,21 +134,28 @@ export async function cutTables(book: IdmlBook, pdf: PdfSource, processor: Image
   const plates: Plate[] = [];
   const told: { number: number; text: string }[] = [];
   for (const rows of tables) {
-    const own: Omit<Plate, "image">[] = [];
-    const images: { data: Uint8Array; alt: string }[] = [];
-    for (const page of new Set(rows.map((row) => row.page))) {
-      const here = rows.filter((row) => row.page === page);
-      const box = await boxOf(book, pdf, here, owners);
-      const printed = print[page + match.offset]!;
-      const data = box && (await cut(printed.number, shifted(box, printed.left, printed.top))).data;
-      // A table half in pictures and half in words is worse than either.
-      if (!data) break;
-      images.push({ data, alt: `表格：${here.map(cellsOf).join("；")}` });
-      own.push({ page, box, isFull: false, isImageOnly: false, caption: [], words: here.map((row) => paragraphs.indexOf(row)), isTable: true });
+    // A table half in pictures and half in words is worse than either.
+    const parts: { page: number; words: number[]; box: Box }[] = [];
+    const pages = new Set(rows.map((row) => row.page));
+    for (const page of pages) {
+      const words = rows.filter((row) => row.page === page).map((row) => indexOf.get(row)!);
+      const box = await boxOf(book, pdf, words, owners);
+      if (!box) break;
+      parts.push({ page, words, box });
     }
-    if (own.reduce((sum, { words }) => sum + words.length, 0) < rows.length) continue;
-    own.forEach((one, i) => plates.push({ ...one, image: pictureFile(count + plates.length + 1, images[i]!.data, images[i]!.alt) }));
-    const number = print[rows[0]!.page + match.offset]!.number;
+    if (parts.length < pages.size) continue;
+    const images: Uint8Array[] = [];
+    for (const { page, box } of parts) {
+      const { number, left, top } = print[page + match.offset]!;
+      const { data } = await cut(number, shifted(box, left, top));
+      if (data) images.push(data);
+    }
+    if (images.length < parts.length) continue;
+    parts.forEach((part, i) => {
+      const alt = `表格：${part.words.map((index) => cellsOf(paragraphs[index]!)).join("；")}`;
+      plates.push({ ...part, image: pictureFile(count + plates.length + 1, images[i]!, alt), isFull: false, isImageOnly: false, caption: [], isTable: true });
+    });
+    const { number } = print[rows[0]!.page + match.offset]!;
     told.push({ number, text: excerptOn(number, rows[0]!) });
   }
   if (!told.length) return { plates, report: [] };
