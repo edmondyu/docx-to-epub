@@ -109,6 +109,7 @@ export const isEntry = (entries: Map<string, Entry>, text: string): boolean => k
 const usual = (levels: Level[]): Level => ([1, 2, 3] as const).reduce((best, one) => (levels.filter((level) => level === one).length > levels.filter((level) => level === best).length ? one : best), 1 as Level);
 /** An entry in a list of contents without its page number at the end. */
 const withoutFolio = (line: string): string => line.replace(/[\s.．·…⋯｜|]*\d{1,3}\s*$/, "");
+const hasFolio = (line: string): boolean => /\d\s*$/.test(line);
 /** An entry may name the author after the title. */
 const withoutAuthor = (line: string): string => line.replace(/\s*[／/][^／/]*$/, "");
 
@@ -185,7 +186,7 @@ export function printedContents(infos: ParaInfo[], pages: string[]): { paragraph
       if ((numbered * 3 < own.length && led < LEADERS) || isChapter || seen.size >= CONTENTS_PAGES) break;
       seen.add(pages[run[0]!]!);
       // The text that follows on the same page is not of the list.
-      const listed = run.slice(0, run.map((at) => /\d\s*$/.test(infos[at]!.text)).lastIndexOf(true) + 1);
+      const listed = run.slice(0, run.map((at) => hasFolio(infos[at]!.text)).lastIndexOf(true) + 1);
       for (const at of alone) paragraphs.add(at);
       for (const at of listed) {
         paragraphs.add(at);
@@ -195,9 +196,11 @@ export function printedContents(infos: ParaInfo[], pages: string[]): { paragraph
     }
     if (i < infos.length) run.push(i);
   }
-  // What is set smaller than the entry above it and has no number is said of that.
+  // After the first of the entries, what is set smaller than the largest and has no number is said of one.
   const led = lines.filter(({ text }) => LED.test(text));
-  const isUnder = ({ text, size }: { text: string; size: number }, i: number): boolean => led.length >= LEADERS && i > lines.indexOf(led[0]!) && !/\d\s*$/.test(text) && size < Math.max(...led.map((one) => one.size));
+  const from = lines.indexOf(led[0]!);
+  const largest = Math.max(...led.map(({ size }) => size));
+  const isUnder = ({ text, size }: { text: string; size: number }, i: number): boolean => led.length >= LEADERS && i > from && !hasFolio(text) && size < largest;
   return { paragraphs, entries: entriesOf(lines.filter((line, i) => !CONTENTS.test(line.text.trim()) && !isUnder(line, i))) };
 }
 
@@ -210,20 +213,20 @@ export interface Entry {
 
 /** Each entry by its letters, with its level by its number and its size beside the others'. */
 function entriesOf(lines: { text: string; size: number }[]): Map<string, Entry> {
-  const own = lines.map(({ text, size }) => ({ text: withoutFolio(text).trim(), size, hasFolio: /\d\s*$/.test(text) })).filter(({ text }) => lettersOf(text).length > 1);
+  const own = lines.map(({ text, size }) => ({ text: withoutFolio(text).trim(), size, isNumbered: hasFolio(text) })).filter(({ text }) => lettersOf(text).length > 1);
   const largest = Math.max(0, ...own.map(({ size }) => size));
   const entries = new Map<string, Entry>();
   /** The titles of each key, by their letters in order. */
   const titles = new Map<string, Map<string, Entry>>();
   let above = "";
-  for (const { text, size, hasFolio } of own) {
+  for (const { text, size, isNumbered } of own) {
     const section = SECTION.exec(text);
     const letters = lettersOf(text);
     const isPart = above.length > 2 && letters !== above && letters.startsWith(above);
     const level: Level = section ? (section[1] ? 3 : 2) : isPart ? 2 : 1;
     const entry = { level, letters, isSmall: level === 1 && size < largest * 0.99 && !isMatter({ text }) };
     if (level === 1) above = letters;
-    for (const title of new Set([text, withoutAuthor(text), ...(hasFolio ? [] : [withoutSubtitle(text)])])) {
+    for (const title of new Set([text, withoutAuthor(text), ...(isNumbered ? [] : [withoutSubtitle(text)])])) {
       const alike = titles.get(keyOf(title)) ?? new Map<string, Entry>();
       titles.set(keyOf(title), alike);
       if (!alike.has(exactKeyOf(title))) alike.set(exactKeyOf(title), entry);
@@ -285,14 +288,14 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
   const lines = [...contents].sort((a, b) => a - b);
   lines.forEach((first, i) => {
     const second = lines[i + 1];
-    if (second !== first + 1 || [first, second].some((at) => /\d\s*$/.test(infos[at]!.text) || !lettersOf(texts[at]!)) || sizeAt(first) !== sizeAt(second) || CONTENTS.test(infos[first]!.text)) return;
+    if (second !== first + 1 || [first, second].some((at) => hasFolio(infos[at]!.text) || !lettersOf(texts[at]!)) || sizeAt(first) !== sizeAt(second) || CONTENTS.test(infos[first]!.text)) return;
     joinPair([lettersAt(first), lettersAt(second)], body * LARGER);
   });
   // So does one whose entry is on two lines, the second with the page.
   for (const index of contents) {
     const own = infos[index]!.text.split("\n");
     own.slice(1).forEach((line, i) => {
-      if (/\d\s*$/.test(own[i]!) || !/\d\s*$/.test(line)) return;
+      if (hasFolio(own[i]!) || !hasFolio(line)) return;
       const pair = [own[i]!, withoutFolio(line)].map(lettersOf);
       if (pair.every(Boolean)) joinPair(pair, 0);
     });
@@ -311,13 +314,14 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
   /** The looks of the titles at the top. One as large as that has its place there too, where the list has it smaller. */
   const tops = new Set<string>();
   for (const { own, level, isSmall } of places.sort((a, b) => a.at - b.at)) {
-    // A part may be called what a preface is, as 序章, and then has a name beside.
-    if (level === 1 && !isSmall && (!isMatter(infos[own[0]!]!) || (own.length > 1 && sizeAt(own[1]!) >= sizeAt(own[0]!)))) above = sizeAt(own[0]!);
     const first = own[0]!;
+    const isPreface = isMatter(infos[first]!);
+    // A part may be called what a preface is, as 序章, and then has a name beside.
+    if (level === 1 && !isSmall && (!isPreface || (own.length > 1 && sizeAt(own[1]!) >= sizeAt(first)))) above = sizeAt(first);
     const { styleName } = infos[first]!;
     const look = `${styleName}|${sizeAt(first)}`;
     const isLower = isSmall && above !== null && !(tops.has(look) && sizeAt(first) >= above);
-    if (level === 1 && !isLower && styleName && !isMatter(infos[first]!)) tops.add(look);
+    if (level === 1 && !isLower && styleName && !isPreface) tops.add(look);
     for (const at of own) {
       set(at, isLower ? 2 : level);
       isListed.add(at);
@@ -365,15 +369,15 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
     const isLikely = named ? ({ text }: ParaInfo): boolean => text.length <= TITLE_CHARS : isTitleLike;
     // One as long as a paragraph is none, whatever the others are, while a title may well ask something.
     const open = own.filter((at) => !infos[at]!.headingLevel && !isLong(infos[at]!.text));
+    const first = lines[0]!;
+    const below = belowAt(first.fontSizePt ?? 0);
     // One line of the text set in it by mistake is no title.
-    if (!named && hasTitles && SUBHEAD.test(lines[0]!.styleName)) {
-      for (const at of open) if (isTitleOrQuestion(infos[at]!) && lettersOf(infos[at]!.text).length > 1) set(at, belowAt(lines[0]!.fontSizePt ?? 0));
+    if (!named && hasTitles && SUBHEAD.test(first.styleName)) {
+      for (const at of open) if (isTitleOrQuestion(infos[at]!) && lettersOf(infos[at]!.text).length > 1) set(at, below);
       continue;
     }
     if (!open.length || lines.filter(isLikely).length < lines.length * 0.8) continue;
     const listed = own.filter((at) => isListed.has(at));
-    const first = lines[0]!;
-    const below = belowAt(first.fontSizePt ?? 0);
     const numbers = lines.map(({ text }) => numberOf(text));
     if (named) for (const at of open) set(at, named);
     else if (listed.length >= own.length * 0.8) for (const at of open.filter((one) => isTitleLike(infos[one]!))) {

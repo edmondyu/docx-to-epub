@@ -63,8 +63,6 @@ interface Draft extends StoryPara {
   after: StoryPara[];
   /** Whether a table stands right before or after it, so that nothing in it is no blank line. */
   isRest: boolean;
-  /** How many letters its first line has of each size. */
-  first: Map<number, number>;
   /** Its numbers that stand off the line, with the size of each. */
   lifted: { inline: Inline & { kind: "text" }; size: number }[];
 }
@@ -170,7 +168,7 @@ class StoryReader {
     cursor.cur = {
       story: cursor.story, inlines: [], styleName: this.styles.nameOf(id), size: null, bold: false, align: alignOf(properties), look: lookOf(properties),
       startsPage: cursor.startsPage || opensPage(properties.get("StartParagraph")), blanks: cursor.blanks, table: null,
-      sizes: new Map(), boldChars: 0, chars: 0, fills: new Set(), properties, after: [], isRest: false, lifted: [], first: new Map(),
+      sizes: new Map(), boldChars: 0, chars: 0, fills: new Set(), properties, after: [], isRest: false, lifted: [],
     };
     cursor.startsPage = false;
     return cursor.cur;
@@ -185,9 +183,8 @@ class StoryReader {
     const draft = cursor.cur;
     cursor.cur = null;
     if (!draft) return;
-    const { sizes, boldChars, chars, fills, properties, after, isRest, lifted, first, ...para } = draft;
+    const { sizes, boldChars, chars, fills, properties, after, isRest, lifted, ...para } = draft;
     para.size = mainOf(sizes) ?? sizeOf(properties);
-    if (para.inlines.some(({ kind }) => kind === "break")) para.firstSize = mainOf(first);
     para.bold = chars > 0 ? boldChars * 2 > chars : isBold(properties);
     for (const { inline, size } of lifted) if (para.size !== null && size <= LIFTED * para.size) inline.isLifted = true;
     para.inlines = joined(para.inlines);
@@ -296,7 +293,10 @@ class StoryReader {
     if (draft.tab === undefined && raw.includes("\t")) draft.tab = textOf(draft).length + cleaned(raw.slice(0, raw.indexOf("\t"))).length;
     const { marks, whole } = marksOf(draft.properties, this.styles.of(run.get("AppliedCharacterStyle") ?? ""), run, link);
     text.split(/[\u2028\n]/).forEach((line, i) => {
-      if (i) draft.inlines.push({ kind: "break" });
+      if (i) {
+        if (!("firstSize" in draft)) draft.firstSize = mainOf(draft.sizes);
+        draft.inlines.push({ kind: "break" });
+      }
       if (!line) return;
       const inline: Inline & { kind: "text" } = { kind: "text", text: line, marks };
       draft.inlines.push(inline);
@@ -307,9 +307,7 @@ class StoryReader {
       draft.chars += chars;
       if (chars) draft.fills.add(whole.get("FillColor") ?? "");
       if (isBold(whole)) draft.boldChars += chars;
-      if (size === null) return;
-      draft.sizes.set(size, (draft.sizes.get(size) ?? 0) + chars);
-      if (!draft.inlines.some(({ kind }) => kind === "break")) draft.first.set(size, (draft.first.get(size) ?? 0) + chars);
+      if (size !== null) draft.sizes.set(size, (draft.sizes.get(size) ?? 0) + chars);
     });
   }
 

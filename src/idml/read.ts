@@ -2,7 +2,7 @@ import type { PdfPictures, PdfSource } from "../tables/pdf.js";
 import type { ParaInfo, ReportItem } from "../types.js";
 import { CAPTION_GAP, byCaption, captionOf, isShort, wayOf, shownImages, sortPictures, strayPictures, type SkippedPicture, type Stray } from "./pictures.js";
 import { linkTypedNotes } from "./foot.js";
-import { isEntry, LARGER, PROSE, TITLE_CHARS, authorAt, bodyLook, printedContents, suggestTitles } from "./headings.js";
+import { LARGER, PROSE, TITLE_CHARS, authorAt, bodyLook, isEntry, printedContents, suggestTitles, type Entry } from "./headings.js";
 import { pagedContents, type PagedContents } from "./toc.js";
 import { breakAtTabs, joinFullLines, widenDashes } from "./typeset.js";
 import { areaOf, around, clipped, fromPdf, overlap, readLayout, shifted, turned, type Layout } from "./layout.js";
@@ -221,8 +221,7 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
   const lines = joinFullLines(paragraphs, typed.bodies, { print, layout, match, upright, body: bodyLook(infosOf(paragraphs)).size }, numberOf);
   widenDashes(paragraphs, stories.notes, { print, match });
   const namesOf = (): string[] => paragraphs.map(({ page }) => layout.pages[page]!.name);
-  splitAuthors(paragraphs, namesOf());
-  splitLines(paragraphs, namesOf());
+  splitTitles(paragraphs, namesOf());
   const infos = infosOf(paragraphs);
   const body = bodyLook(infos).size;
   const paged = pagedContents(infos, paragraphs, print, layout.pages.map(({ name }) => name), { body, isVertical });
@@ -574,43 +573,45 @@ function bindRows(paragraphs: BookPara[], graphics: Map<string, Graphic>, layout
 }
 
 /**
- * Sets the author's name apart from a title that the printed contents lists without it, where both are one paragraph.
+ * Sets apart from a title that the printed contents lists what is in one paragraph with it: the author's name, or what is set smaller on the lines under it, as the book it is about.
  * Only what another short line has by itself or after a label, as under a preface or in the imprint, is known for a name and not the rest of the title.
  */
-function splitAuthors(paragraphs: BookPara[], names: string[]): void {
+function splitTitles(paragraphs: BookPara[], names: string[]): void {
   const infos = infosOf(paragraphs);
   const { paragraphs: contents, entries } = printedContents(infos, names);
   if (!entries.size) return;
   const short = paragraphs.map((para) => textOf(para)).map((text) => (text.length <= TITLE_CHARS && !PROSE.test(text) ? [text, ...text.split(/[\s：:／/]+/)].map(lettersOf) : []));
   for (let index = paragraphs.length - 1; index >= 0; index -= 1) {
     const para = paragraphs[index]!;
-    if (!para.opensPage || contents.has(index) || para.inlines.length !== 1 || para.inlines[0]!.kind !== "text") continue;
-    const [run] = para.inlines as [Inline & { kind: "text" }];
-    const from = run.text.length - run.text.trimStart().length;
-    const at = authorAt(run.text.trim(), entries);
-    if (at === null) continue;
-    const name = lettersOf(run.text.slice(from + at));
-    if (!short.some((letters, one) => one !== index && letters.includes(name) && letters[0] !== short[index]![0])) continue;
-    const cut = (text: string): Inline[] => [{ ...run, text }];
-    const title = run.text.slice(from, from + at).trimEnd();
-    const author = { ...unmarked(para), inlines: cut(run.text.slice(from + at)), isByline: true, opensPage: false, startsPage: false, blanks: 0, place: para.place && { ...para.place, at: para.place.at + lettersOf(title).length } };
-    paragraphs.splice(index, 1, { ...para, inlines: cut(title) }, author);
+    if (!para.opensPage || contents.has(index)) continue;
+    const cut = cutAuthor(para, index, entries, short) ?? cutLines(para, entries);
+    if (!cut) continue;
+    const [title, rest] = cut;
+    const under = { ...unmarked(para), firstSize: undefined, opensPage: false, startsPage: false, blanks: 0, place: para.place && { ...para.place, at: para.place.at + lettersOf(textOf(title)).length }, ...rest };
+    paragraphs.splice(index, 1, { ...para, ...title }, under);
   }
 }
 
-/** Sets a title the printed contents lists apart from what is set smaller on the lines under it in one paragraph, as the book it is about. */
-function splitLines(paragraphs: BookPara[], names: string[]): void {
-  const { paragraphs: contents, entries } = printedContents(infosOf(paragraphs), names);
-  for (let index = paragraphs.length - 1; index >= 0; index -= 1) {
-    const para = paragraphs[index]!;
-    if (!para.opensPage || contents.has(index) || (para.firstSize ?? 0) < (para.size ?? Infinity) * LARGER) continue;
-    const at = para.inlines.findIndex(({ kind }) => kind === "break");
-    const [title, rest] = [para.inlines.slice(0, at), para.inlines.slice(at + 1)];
-    const text = textOf({ inlines: title });
-    if (!lettersOf(textOf({ inlines: rest })) || !isEntry(entries, text)) continue;
-    const under = { ...unmarked(para), inlines: rest, firstSize: undefined, opensPage: false, startsPage: false, blanks: 0, place: para.place && { ...para.place, at: para.place.at + lettersOf(text).length } };
-    paragraphs.splice(index, 1, { ...para, inlines: title, size: para.firstSize!, firstSize: undefined }, under);
-  }
+type Cut = [title: Pick<BookPara, "inlines"> & Partial<BookPara>, rest: Partial<BookPara>];
+
+function cutAuthor({ inlines }: BookPara, index: number, entries: Map<string, Entry>, short: string[][]): Cut | null {
+  const [run, ...more] = inlines;
+  if (run?.kind !== "text" || more.length) return null;
+  const from = run.text.length - run.text.trimStart().length;
+  const at = authorAt(run.text.trim(), entries);
+  if (at === null) return null;
+  const name = lettersOf(run.text.slice(from + at));
+  if (!short.some((letters, one) => one !== index && letters.includes(name) && letters[0] !== short[index]![0])) return null;
+  const cut = (text: string): Inline[] => [{ ...run, text }];
+  return [{ inlines: cut(run.text.slice(from, from + at).trimEnd()) }, { inlines: cut(run.text.slice(from + at)), isByline: true }];
+}
+
+function cutLines({ inlines, size, firstSize }: BookPara, entries: Map<string, Entry>): Cut | null {
+  if (!firstSize || size === null || firstSize < size * LARGER) return null;
+  const at = inlines.findIndex(({ kind }) => kind === "break");
+  const [title, rest] = [inlines.slice(0, at), inlines.slice(at + 1)];
+  if (!lettersOf(textOf({ inlines: rest })) || !isEntry(entries, textOf({ inlines: title }))) return null;
+  return [{ inlines: title, size: firstSize, firstSize: undefined }, { inlines: rest }];
 }
 
 /** Whether a line has the name or the office of who wrote the text above it. */
