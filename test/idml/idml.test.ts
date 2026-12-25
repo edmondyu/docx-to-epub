@@ -571,6 +571,10 @@ describe("a book from InDesign", () => {
     const [r, g, b] = await first(painted((x) => (x % 2 ? [44, 46, 53] : [200, 202, 208])));
     expect([g, b]).toEqual([r, r]);
     expect(new Set(await first(painted((x) => (x % 2 ? [44, 46, 53] : [200, 120, 60])))).size).toBeGreaterThan(1);
+    // Beige beside the grey of black ink, as the headings of a table.
+    expect(new Set(await first(painted((x) => ([[242, 238, 237], [240, 242, 243], [34, 31, 33]] as const)[x % 3] as [number, number, number]))).size).toBeGreaterThan(1);
+    const [pr, pg, pb] = await first(painted((x) => (x % 2 ? [34, 31, 33] : [240, 242, 243])));
+    expect([pg, pb]).toEqual([pr, pr]);
   });
 
   describe("the imprint", () => {

@@ -146,13 +146,21 @@ function isBlackOnWhite({ data }: Raster): boolean {
 /** The most a grey drawn from black ink strays from grey, which no eye takes for a colour. */
 const TINT = 14;
 const TINTED_SHARE = 0.001;
+/** Near white it strays less, and hardly to the warm side, so a pale ground such as beige is told from it. */
+const PALE = { from: 225, tint: 7, warmth: 3, share: 0.01 };
 
 /** In pure greys when it is black and white, since black ink alone is drawn with a cast of its own. */
 function untinted(picture: Raster): Raster {
   const { data } = picture;
-  let coloured = 0;
-  for (let i = 0; i < data.length; i += 4) if (Math.max(data[i]!, data[i + 1]!, data[i + 2]!) - Math.min(data[i]!, data[i + 1]!, data[i + 2]!) > TINT) coloured += 1;
-  if (coloured > (data.length / 4) * TINTED_SHARE) return picture;
+  let [coloured, pale] = [0, 0];
+  for (let i = 0; i < data.length; i += 4) {
+    const [r, g, b] = [data[i]!, data[i + 1]!, data[i + 2]!];
+    const [least, most] = [Math.min(r, g, b), Math.max(r, g, b)];
+    if (most - least > TINT) coloured += 1;
+    else if (least >= PALE.from && (most - least > PALE.tint || r - b > PALE.warmth)) pale += 1;
+  }
+  const all = data.length / 4;
+  if (coloured > all * TINTED_SHARE || pale > all * PALE.share) return picture;
   const out = new Uint8ClampedArray(data);
   for (let i = 0; i < out.length; i += 4) out[i] = out[i + 1] = out[i + 2] = Math.round(0.2126 * data[i]! + 0.7152 * data[i + 1]! + 0.0722 * data[i + 2]!);
   return { ...picture, data: out };
