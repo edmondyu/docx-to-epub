@@ -27,16 +27,27 @@ function endOf(data: Uint8Array, from: number, dictionary: string): number | und
   return first;
 }
 
+/** Objects take no more than this, so a stream that unpacks to more is not read, as it could take all the memory there is. */
+const UNPACKED_MAX = 64 * 1024 * 1024;
+
 /** As much as can be unpacked, as what follows a stream may not be of it. */
 async function inflated(data: Uint8Array): Promise<Uint8Array> {
   const reader = new Blob([data.slice()]).stream().pipeThrough(new DecompressionStream("deflate")).getReader();
   const chunks: Uint8Array[] = [];
+  let size = 0;
   try {
-    for (let next = await reader.read(); !next.done; next = await reader.read()) chunks.push(next.value);
+    for (let next = await reader.read(); !next.done; next = await reader.read()) {
+      size += next.value.length;
+      if (size > UNPACKED_MAX) {
+        await reader.cancel();
+        return new Uint8Array(0);
+      }
+      chunks.push(next.value);
+    }
   } catch {
     // Damaged or locked; its pages count as having no trim.
   }
-  const out = new Uint8Array(chunks.reduce((sum, { length }) => sum + length, 0));
+  const out = new Uint8Array(size);
   let at = 0;
   for (const chunk of chunks) {
     out.set(chunk, at);

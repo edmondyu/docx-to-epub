@@ -24,6 +24,16 @@ describe("where a PDF is to be cut", () => {
     expect((await pdfTrims(bytes(`3 0 obj\n<</Type/ObjStm/Filter/FlateDecode/N 1/First 5/Length ${packed.length}>>stream\n`, packed, "\nendstream\nendobj\n"))).get(20)).toEqual([10, 10, 410, 610]);
   });
 
+  it("is not looked for in a stream that unpacks to more than any book has", async () => {
+    const page = "20 0 <</TrimBox[10 10 410 610]/Type/Page>>";
+    const trims = async (after: number): Promise<number> => {
+      const packed = deflateSync(Buffer.concat([Buffer.from(page), Buffer.alloc(after, " ")]));
+      return (await pdfTrims(bytes(`3 0 obj\n<</Type/ObjStm/Filter/FlateDecode/N 1/First 5/Length ${packed.length}>>stream\n`, packed, "\nendstream\nendobj\n"))).size;
+    };
+    expect(await trims(1024 * 1024)).toBe(1);
+    expect(await trims(65 * 1024 * 1024)).toBe(0);
+  });
+
   it("is read from a stream that holds the word that closes one, and says it has more than it does", async () => {
     const text = "20 0 <</Note(endstream)/TrimBox[5 6 105 206]>>";
     const stored = deflateSync(Buffer.from(text), { level: 0 });

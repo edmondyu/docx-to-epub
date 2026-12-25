@@ -7,6 +7,7 @@ import { judgedScale, numberedPage } from "../../src/idml/numbered.js";
 import { cutPlates, placeOf, type JudgedPage, type Plates } from "../../src/idml/plates.js";
 import { originsOf, type Origin } from "../../src/idml/origins.js";
 import { readLayout } from "../../src/idml/layout.js";
+import { cropped } from "../../src/idml/capture.js";
 import { shownBoxes } from "../../src/idml/pictures.js";
 import { lettersOf, reachOf } from "../../src/idml/print.js";
 import { readIdml, type IdmlBook } from "../../src/idml/read.js";
@@ -33,6 +34,14 @@ describe("the letters of a paragraph on the page it begins on", () => {
     ["all there are, where the page ends with it", `前文${words.slice(0, 16)}`, 16],
     ["those before the folio, where it goes on", `前文${words.slice(0, 16)}125`, 16],
   ])("are %s", (_, printed, expected) => expect(reachOf(printed, 2, words)).toBe(expected));
+});
+
+describe("a part cut from a raster", () => {
+  const raster = { data: new Uint8ClampedArray(Array.from({ length: 4 * 3 * 4 }, (_, i) => i)), width: 4, height: 3 };
+  it("is what of the box is on it, and nothing where the box is beside it", () => {
+    expect(cropped(raster, { x0: 3, y0: 2, x1: 9, y1: 9 })).toEqual({ data: raster.data.slice(-4), width: 1, height: 1 });
+    for (const box of [{ x0: -9, y0: 0, x1: -2, y1: 3 }, { x0: 6, y0: 0, x1: 9, y1: 3 }, { x0: 0, y0: -9, x1: 4, y1: -2 }, { x0: 0, y0: 5, x1: 4, y1: 9 }]) expect(cropped(raster, box)).toMatchObject({ width: 0, height: 0 });
+  });
 });
 
 describe("the images of a page", () => {

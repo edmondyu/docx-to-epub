@@ -13,10 +13,12 @@ const SCALE_MIN = 1.5;
 const SCALE_LOW = 150 / 72;
 const EDGE_LOW = 600;
 
+/** What of a box is on the raster, which may be nothing. */
 export const cropped = ({ data, width, height }: Raster, box: Box): Raster => {
-  const [x0, y0] = [Math.max(0, Math.round(box.x0)), Math.max(0, Math.round(box.y0))];
-  const [x1, y1] = [Math.min(width, Math.round(box.x1)), Math.min(height, Math.round(box.y1))];
-  const out = new Uint8ClampedArray(Math.max(0, x1 - x0) * Math.max(0, y1 - y0) * 4);
+  const within = (value: number, most: number): number => Math.min(most, Math.max(0, Math.round(value)));
+  const [x0, y0, x1, y1] = [within(box.x0, width), within(box.y0, height), within(box.x1, width), within(box.y1, height)];
+  if (x1 <= x0 || y1 <= y0) return { data: new Uint8ClampedArray(0), width: 0, height: 0 };
+  const out = new Uint8ClampedArray((x1 - x0) * (y1 - y0) * 4);
   for (let y = y0; y < y1; y += 1) out.set(data.subarray((y * width + x0) * 4, (y * width + x1) * 4), (y - y0) * (x1 - x0) * 4);
   return { data: out, width: x1 - x0, height: y1 - y0 };
 };
