@@ -6,6 +6,7 @@ import { capturePictures } from "../../src/idml/capture.js";
 import { checkIdml } from "../../src/idml/check.js";
 import { titleInfos } from "../../src/idml/headings.js";
 import type { Layout } from "../../src/idml/layout.js";
+import { pageCandidates } from "../../src/idml/candidates.js";
 import { sortPictures } from "../../src/idml/pictures.js";
 import { findPlace, readPrint, type PrintedPage } from "../../src/idml/print.js";
 import { readIdml, type IdmlBook } from "../../src/idml/read.js";
@@ -175,8 +176,10 @@ describe("a book from InDesign", () => {
 
   it("does not join a chapter's number to the next chapter, which has its own", async () => {
     const title = (text: string) => para(text, { style: "title", size: 20 });
-    const { built } = await make(book({ body: [title("第一章"), para(LINES[0]!), title("第二章　鐘聲"), para(LINES[2]!), para(LINES[3]!)].join("") }), fakePdf(PRINT), [0, 2].map((index) => ({ index, role: "h1" })));
-    expect(built.outline.map(({ title: one }) => one)).toEqual(["第一章", "第二章\u3000鐘聲"]);
+    for (const own of [["第一章", "第二章\u3000鐘聲"], ["一", "二 鐘聲"], ["第一回", "第二回鐘聲響起"]]) {
+      const { built } = await make(book({ body: [title(own[0]!), para(LINES[0]!), title(own[1]!), para(LINES[2]!), para(LINES[3]!)].join("") }), fakePdf(PRINT), [0, 2].map((index) => ({ index, role: "h1" })));
+      expect(built.outline.map(({ title: one }) => one)).toEqual(own);
+    }
   });
 
   it("lists a title set in two as one, without the printed contents, and settles both halves by the first", async () => {
@@ -256,14 +259,30 @@ describe("a book from InDesign", () => {
   });
 
   it("tells of a logo drawn in one path, but not of a speck", async () => {
-    const drawn = async (box: number[]) => {
+    const drawn = async (box: number[], on = [3]) => {
       const pdf = fakePdf(PRINT);
       const plain = pdf.pictures!;
-      pdf.pictures = async (number) => ({ ...(await plain(number)), ...(number === 3 && { drawings: [box] }) });
+      pdf.pictures = async (number) => ({ ...(await plain(number)), ...(on.includes(number) && { drawings: [box] }) });
       return item(await make(book(), pdf), "pdf-only-picture");
     };
     expect(await drawn([100, 200, 200, 300])).toMatchObject({ pages: [3], detail: "PDF 第 3 頁：圖形或標誌" });
     expect(await drawn([100, 200, 120, 220])).toBeUndefined();
+    // One on every page dresses them.
+    expect(await drawn([100, 200, 200, 300], [1, 2, 3])).toBeUndefined();
+  });
+
+  it("knows a picture that shows in part for the one the PDF has whole", async () => {
+    const pdf = fakePdf(PRINT, { images: { 3: [{ box: [50, 200, 350, 500], size: [900, 900] }] } });
+    const of = async (change: (idml: string) => string) => {
+      const zip = await JSZip.loadAsync(await makeIdml(book({ items: [{ page: 2, id: "p", file: "a.jpg", box: [50, 200, 350, 500] }] })));
+      zip.file("Spreads/2.xml", change(await zip.file("Spreads/2.xml")!.async("string")));
+      return await readIdml({ idml: await zip.generateAsync({ type: "uint8array" }), pdf });
+    };
+    const frame = `<Rectangle Self="f"><Properties><PathGeometry><GeometryPathType><PathPointArray>${["100 250", "100 350", "200 350", "200 250"].map((at) => `<PathPointType Anchor="${at}"/>`).join("")}</PathPointArray></GeometryPathType></PathGeometry></Properties>`;
+    expect(await of((xml) => xml.replace(/<Rectangle Self="p".*?<\/Rectangle>/s, (one) => `${frame}${one}</Rectangle>`))).toMatchObject({ stray: [] });
+    const shown = (await pageCandidates(await of((xml) => xml.replace(/<Rectangle Self="p".*?<\/Rectangle>/s, (one) => `${frame}${one}</Rectangle>`)), pdf, 3)).candidates.filter(({ kind }) => kind !== "text");
+    expect(shown.map(({ box }) => [box.x1 - box.x0, box.y1 - box.y0].map(Math.round))).toEqual([[100, 100]]);
+    expect(await of((xml) => xml.replace(/<Rectangle Self="p".*?<\/Rectangle>/s, ""))).toMatchObject({ stray: [{ number: 3 }] });
   });
 
   it("halves the spreads of a PDF", async () => {
@@ -667,8 +686,9 @@ describe("checkIdml", () => {
       expect(cutOut([{}])).toEqual([]);
       // Nor where the running text is outlined on that page, whatever it is on others.
       expect(cutOut([{}], ["", ""], 3, [{ page: 0, place: null }, { page: 1, place: {} }])).toEqual([]);
+      expect(cutOut([{}], ["", ""], 3, [{ page: -1, place: {} }, { page: -1, place: null }, { page: 1, place: {} }])).toEqual([]);
       expect(cutOut([{}], ["", ""], 3, [{ page: 0, place: null }, { page: 0, place: {} }])).toEqual(["g0"]);
-      expect(cutOut([{}], ["", ""], 3, [{ page: 1, place: null }])).toEqual(["g0"]);
+      expect(cutOut([{}], ["", ""], 3, [{ page: -1, place: null }, { page: -1, place: {} }, { page: 1, place: {} }, { page: 1, place: null }])).toEqual(["g0"]);
     });
 
     it("cuts out no picture that one from the page beside it runs over", () => {

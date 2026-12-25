@@ -2,7 +2,7 @@ import JSZip from "jszip";
 import { describe, expect, it, vi } from "vitest";
 import { buildIdmlWith, type IdmlBuildResult } from "../../src/idml/build.js";
 import { pageCandidates, pagesToJudge, type PageCandidates } from "../../src/idml/candidates.js";
-import { judgeItems, settle } from "../../src/idml/judge.js";
+import { judgeItems, largerOf, settle } from "../../src/idml/judge.js";
 import { judgedScale, numberedPage } from "../../src/idml/numbered.js";
 import { cutPlates, placeOf, type JudgedPage, type Plates } from "../../src/idml/plates.js";
 import { originsOf, type Origin } from "../../src/idml/origins.js";
@@ -30,17 +30,18 @@ describe("the letters of a paragraph on the page it begins on", () => {
     ["all, with the number of a note among them", `前文${words.slice(0, -2)}12${words.slice(-2)}圖中標籤`, words.length],
     ["those before it goes on over the page", `前文${words.slice(0, 16)}圖中標籤和別的字`, 16],
     ["all there are, where the page ends with it", `前文${words.slice(0, 16)}`, 16],
+    ["those before the folio, where it goes on", `前文${words.slice(0, 16)}125`, 16],
   ])("are %s", (_, printed, expected) => expect(reachOf(printed, 2, words)).toBe(expected));
 });
 
 describe("a picture pasted into a frame", () => {
   const shape = (id: string, [x0, y0, x1, y1]: number[], inner: string): string =>
     `<Rectangle Self="${id}"><Properties><PathGeometry><GeometryPathType><PathPointArray>${[[x0, y0], [x0, y1], [x1, y1], [x1, y0]].map((at) => `<PathPointType Anchor="${at.join(" ")}"/>`).join("")}</PathPointArray></GeometryPathType></PathGeometry></Properties>${inner}</Rectangle>`;
-  const boxesOf = (items: string) => readLayout({ designmap: "<Document/>", masters: [], preferences: "", spreads: [`<x><Spread><Page Name="1" GeometricBounds="0 0 600 400"/>${items}</Spread></x>`] } as unknown as Parameters<typeof readLayout>[0]).graphics.map((one) => one.box);
+  const boxesOf = (items: string) => readLayout({ designmap: "<Document/>", masters: [], preferences: "", spreads: [`<x><Spread><Page Name="1" GeometricBounds="0 0 600 400"/>${items}</Spread></x>`] } as unknown as Parameters<typeof readLayout>[0]).graphics.map(({ box: seen, whole }) => (whole ? [seen, whole] : seen));
   const picture = (box: number[]): string => shape("p", box, `<Image><Link LinkResourceURI="file:/x/a.jpg"/></Image>`);
   it("is as large as what shows of it", () => {
-    expect(boxesOf(shape("f", [100, 100, 200, 200], picture([0, 0, 400, 600])))).toEqual([{ x0: 100, y0: 100, x1: 200, y1: 200 }]);
-    expect(boxesOf(shape("f", [100, 100, 200, 200], `<Group>${picture([0, 0, 150, 600])}</Group>`))).toEqual([{ x0: 100, y0: 100, x1: 150, y1: 200 }]);
+    expect(boxesOf(shape("f", [100, 100, 200, 200], picture([0, 0, 400, 600])))).toEqual([[{ x0: 100, y0: 100, x1: 200, y1: 200 }, { x0: 0, y0: 0, x1: 400, y1: 600 }]]);
+    expect(boxesOf(shape("f", [100, 100, 200, 200], `<Group>${picture([0, 0, 150, 600])}</Group>`))).toEqual([[{ x0: 100, y0: 100, x1: 150, y1: 200 }, { x0: 0, y0: 0, x1: 150, y1: 600 }]]);
     expect(boxesOf(shape("f", [100, 100, 200, 200], picture([210, 100, 300, 200])))).toEqual([]);
     expect(boxesOf(`<Group>${picture([0, 0, 400, 600])}</Group>`)).toEqual([{ x0: 0, y0: 0, x1: 400, y1: 600 }]);
   });
@@ -72,12 +73,11 @@ describe("what a model says of a page", () => {
     expect(got.unsure).toEqual([{ ids: ["P5"], reason: "unsure" }, { ids: ["P2"], reason: "table" }]);
   });
 
-  it("takes a picture chosen whole and by its half once, and counts those in doubt by picture", () => {
+  it("knows a picture chosen whole and by its half for one, and counts those in doubt by picture", () => {
     const half = { x0: 0, y0: 0, x1: 50, y1: 100 };
     const page = pageOf({ id: "P1", kind: "picture", box: half }, { id: "P2", kind: "picture" }, { id: "P3", kind: "picture", box: { x0: 200, y0: 0, x1: 300, y1: 100 } });
     const got = settle(page, saying([{ parts: ["P1"], kind: "photo" }, { parts: ["P2"], kind: "photo" }, { parts: ["P3"], kind: "photo" }]));
-    expect(got.judged.map(({ parts }) => parts)).toEqual([["P2"], ["P3"]]);
-    expect(got.unsure).toEqual([{ ids: ["P1"], reason: "taken" }]);
+    expect(got.judged.map((one) => largerOf(one, got.judged).map(({ parts }) => parts))).toEqual([[["P2"]], [], []]);
     expect(settle(page, saying([], [], ["P1", "P2", "P3"])).unsure).toEqual([{ ids: ["P2", "P1"], reason: "unsure" }, { ids: ["P3"], reason: "unsure" }]);
   });
 
@@ -406,6 +406,30 @@ describe("a chosen picture", () => {
     const { plates, report } = await cut({ ...made, book: { ...made.book } });
     expect(plates).toEqual([]);
     expect(report.map(({ code }) => code)).toContain("pictures-unsure");
+  });
+
+  it("chosen whole and by its half is taken once, the half only where the whole cannot be", async () => {
+    const taken = async (isWholeBad: boolean) => {
+      const made = await make({ images: [LARGE], reply: all("plate") });
+      const { page } = made.judged[0]!;
+      const own = page.candidates.find(({ kind }) => kind !== "text")!;
+      page.candidates = [{ ...own, id: "P1", box: { ...own.box, y1: own.box.y0 + 200 } }, { ...own, id: "P2" }];
+      const judged = [{ page, reply: saying([{ parts: ["P1"], kind: "photo" }, { parts: ["P2"], kind: "photo" }]) }];
+      if (isWholeBad) {
+        const render = made.pdf.renderWithout!.bind(made.pdf);
+        let isFirst = true;
+        made.pdf.renderWithout = async (...args) => {
+          const raster = await render(...args);
+          if (isFirst) raster.data.fill(255);
+          isFirst = false;
+          return raster;
+        };
+      }
+      const { plates, report } = await cut({ ...made, judged, book: { ...made.book } });
+      return [plates.map(({ box: { y0, y1 } }) => Math.round(y1 - y0)), report.find(({ code }) => code === "pictures-unsure")?.detail];
+    };
+    expect(await taken(false)).toEqual([[600], "PDF 第 2 頁：和已放入的圖重疊"]);
+    expect(await taken(true)).toEqual([[200], "PDF 第 2 頁：在 PDF 的位置是空白"]);
   });
 
   it("is offered as cut when it goes on over the page, and as no ornament for want of a file", async () => {

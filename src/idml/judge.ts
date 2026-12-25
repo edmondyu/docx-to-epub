@@ -75,12 +75,11 @@ export function settle({ candidates }: PageCandidates, reply: unknown): PageJudg
     else if (own.length < named.length || taken.some((one) => overlap(one.box, box) > SAME * Math.min(areaOf(one.box), areaOf(box)))) unsure.push({ ids: parts, reason: "taken" });
     else judged.push({ kind, parts, box, caption });
   }
-  // A spread is offered whole and by its pages, and a reply may choose both.
-  const isAgain = (one: Judged, at: number): boolean => judged.some((other, i) => {
-    const [own, its] = [areaOf(one.box), areaOf(other.box)];
-    return i !== at && (its > own || (its === own && i < at)) && overlap(one.box, other.box) > SAME * own;
-  });
-  const again = new Set(judged.filter(isAgain));
-  for (const { parts } of again) unsure.push({ ids: parts, reason: "taken" });
-  return { judged: judged.filter((one) => !again.has(one)), decoration, unsure };
+  return { judged, decoration, unsure };
+}
+
+/** The larger pictures among `judged` that show one of them too, as a spread is offered whole and by its pages, and a reply may choose both. */
+export function largerOf(one: Judged, judged: Judged[]): Judged[] {
+  const [at, own] = [judged.indexOf(one), areaOf(one.box)];
+  return judged.filter((other, i) => i !== at && (areaOf(other.box) > own || (areaOf(other.box) === own && i < at)) && overlap(one.box, other.box) > SAME * own);
 }

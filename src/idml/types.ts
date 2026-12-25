@@ -76,6 +76,8 @@ export interface Graphic {
   pages: number[];
   /** Its visible box, from the top left of `page`. */
   box: Box;
+  /** All of it, where the shape it is pasted into shows less. */
+  whole?: Box;
   /** The name of the file it was placed from. */
   file: string;
 }

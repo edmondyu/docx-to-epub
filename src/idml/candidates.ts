@@ -118,8 +118,14 @@ export async function pageCandidates(book: IdmlBook, source: PdfSource, number: 
     return own.length ? own.reduce(around) : box;
   };
   const isThere = (box: Box): boolean => box.x1 > box.x0 - 0.01 && box.y1 > box.y0 - 0.01 && box.x1 - box.x0 + box.y1 - box.y0 > 1;
+  /** Of an image pasted into a smaller shape, which the PDF gives whole, the part that shows. */
+  const pasted = layout.graphics.flatMap(({ page, box, whole }) => {
+    const half = whole && halves.find(({ at }) => at === page + match.offset);
+    return half ? [{ whole: clipped(shifted(whole, half.page.left, half.page.top), trim), seen: shifted(box, half.page.left, half.page.top) }] : [];
+  });
+  const seenOf = (box: Box): Box => pasted.find(({ whole }) => likeness(whole, box) >= SAME)?.seen ?? box;
   const shapesOf = (boxes: number[][] | undefined, kind: "images" | "drawings" | "rules"): Shape[] =>
-    (boxes ?? []).map(placed).filter(isThere).map((box) => ({ images: 0, drawings: 0, rules: 0, box: onPages(box), [kind]: 1 }));
+    (boxes ?? []).map(placed).map((box) => (kind === "images" ? seenOf(box) : box)).filter(isThere).map((box) => ({ images: 0, drawings: 0, rules: 0, box: onPages(box), [kind]: 1 }));
   // A line or two by themselves part the text, and belong to no picture they come near.
   const isLine = ({ box }: Shape): boolean => Math.min(box.x1 - box.x0, box.y1 - box.y0) < THIN;
   const rules = joined(shapesOf(found?.rules, "rules").filter((one) => !isGround(one))).filter((one) => one.rules >= RULES || !isLine(one));

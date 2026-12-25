@@ -18,6 +18,12 @@ describe("where a PDF is to be cut", () => {
     expect(await pdfTrims(data)).toEqual(new Map([[8, [1, 2, 3, 4]]]));
   });
 
+  it("is told from the colour its line is shown in", async () => {
+    const page = "20 0 <</BoxColorInfo<</TrimBox<</C[0 0 1]/W 1>>>>/TrimBox[10 10 410 610]/Type/Page>>";
+    const packed = deflateSync(Buffer.from(page));
+    expect((await pdfTrims(bytes(`3 0 obj\n<</Type/ObjStm/Filter/FlateDecode/N 1/First 5/Length ${packed.length}>>stream\n`, packed, "\nendstream\nendobj\n"))).get(20)).toEqual([10, 10, 410, 610]);
+  });
+
   it("is read from a stream that holds the word that closes one, and says it has more than it does", async () => {
     const text = "20 0 <</Note(endstream)/TrimBox[5 6 105 206]>>";
     const stored = deflateSync(Buffer.from(text), { level: 0 });

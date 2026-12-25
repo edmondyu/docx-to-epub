@@ -2,7 +2,7 @@ import type { ImageProcessor, ImageRef, ReportItem } from "../types.js";
 import type { PdfSource } from "../tables/pdf.js";
 import type { PageCandidates } from "./candidates.js";
 import { cutter, pictureFile, type Without } from "./capture.js";
-import { settle, type Judged } from "./judge.js";
+import { largerOf, settle, type Judged } from "./judge.js";
 import { areaOf, around, clipped, overlap, shifted } from "./layout.js";
 import { originsOf, type Origin } from "./origins.js";
 import { PROBE_MIN, lettersOf, reachOf } from "./print.js";
@@ -172,9 +172,13 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       kept.push(number);
       return null;
     };
-    for (const one of result.judged) {
-      const why = await make(one);
+    // What a larger one shows too waits for it, and is wanted only when that cannot be cut out.
+    const larger = new Map(result.judged.map((one) => [one, largerOf(one, result.judged)]));
+    const made = new Set<Judged>();
+    for (const one of [...result.judged].sort((a, b) => larger.get(a)!.length - larger.get(b)!.length)) {
+      const why = larger.get(one)!.some((other) => made.has(other)) ? "taken" : await make(one);
       if (why) doubt(why);
+      else made.add(one);
     }
     for (const id of result.decoration) {
       const one = byId.get(id)!;

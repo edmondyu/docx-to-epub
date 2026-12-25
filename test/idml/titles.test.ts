@@ -66,6 +66,16 @@ describe("the titles of a style named for them", () => {
     suggestTitles(infos, infos.map((_, index) => String(index + 1)));
     expect(infos.map(({ headingLevel }) => headingLevel)).toEqual([1, 1, 1, 1, 0]);
   });
+
+  it("may be long in English, and ask something in a style of any name", () => {
+    const levels = (styleName: string, lines: string[]) => {
+      const infos = [...lines, LINE.repeat(9)].map((text, index) => ({ index, text, styleName: index < lines.length ? styleName : "body", headingLevel: 0, fontSizePt: index < lines.length ? 20 : 10, bold: false, centered: false, inTable: false, pageBreakBefore: false }) as unknown as Parameters<typeof suggestTitles>[0][number]);
+      suggestTitles(infos, infos.map((_, index) => String(index + 1)));
+      return infos.map(({ headingLevel }) => headingLevel);
+    };
+    expect(levels("Heading 1", ["Rain", "Bells", "Bridge", "Forest", "The Political Economy of a Valley in the Late Nineteenth Century"])).toEqual([1, 1, 1, 1, 1, 0]);
+    expect(levels("章名", ["山谷", "鐘聲", "細雨", "木橋", "誰在敲鐘？"])).toEqual([1, 1, 1, 1, 1, 0]);
+  });
 });
 
 describe("titleInfos", () => {

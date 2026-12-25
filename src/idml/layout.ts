@@ -162,7 +162,10 @@ function readSpread(spread: Element, layout: Layout, threads: Map<string, { fram
         continue;
       }
       const file = placedFile(item);
-      if (file !== null) layout.graphics.push({ id, ...placed, file });
+      if (file !== null) {
+        const { left, top } = layout.pages[placed.page]!;
+        layout.graphics.push({ id, ...placed, file, ...(seen !== whole && { whole: shifted(whole!, -left, -top) }) });
+      }
       // What is pasted into a shape is shown through it.
       walk(item, inner, seen!);
     }

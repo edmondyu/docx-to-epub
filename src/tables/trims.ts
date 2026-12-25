@@ -77,7 +77,8 @@ export async function pdfTrims(data: Uint8Array): Promise<Map<number, number[]>>
     const held = Math.min(Number(count), Math.floor(index.length / 2));
     for (let i = 0; i < held; i += 1) {
       const object = text.slice(Number(first) + index[i * 2 + 1]!, i + 1 < held ? Number(first) + index[i * 2 + 3]! : undefined);
-      const trim = trimIn(object.slice(Math.max(0, object.indexOf("/TrimBox"))));
+      // The colours a page's boxes are shown in go by the same names.
+      const trim = [...object.matchAll(/\/TrimBox/g)].map((one) => trimIn(object.slice(one.index))).find(Boolean);
       if (trim) trims.set(index[i * 2]!, trim);
     }
   }

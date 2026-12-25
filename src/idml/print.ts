@@ -108,7 +108,7 @@ export function reachOf(printed: string, at: number, letters: string): number {
   let end = all;
   while (end > PROBE_MIN && !letters.includes(printed.slice(at + end - PROBE_MIN, at + end))) end -= 1;
   // The last word may only be spelt another way.
-  return end <= PROBE_MIN || all - end < PROBE_MIN ? all : end;
+  return end <= PROBE_MIN || (all === letters.length && all - end < PROBE_MIN) ? all : end;
 }
 const SURE = 12;
 /** Far off, a piece this long is looked for. */
