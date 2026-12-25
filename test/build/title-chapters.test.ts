@@ -22,7 +22,7 @@ describe("Word's Title style within the text", () => {
   });
 
   it("opens one with any new words once the chapters have begun", async () => {
-    expect(await contents([title("渡口紀事"), h1("第一章"), body, title("燈塔"), body, title("渡口紀事"), body])).toEqual(["第一章", "燈塔"]);
+    expect(await contents([title("渡口紀事"), h1("第一章"), body, title("燈塔"), body, title("渡口紀事"), body, title("《渡口紀事》"), body])).toEqual(["第一章", "燈塔"]);
   });
 
   it("still names the book on its title page, and after a preface", async () => {
@@ -104,6 +104,16 @@ describe("lines that read as titles", () => {
   it("lists the few of a book without headings, but not a list of contents or a sentence", async () => {
     expect((await listed([{ runs: "序" }, body, { runs: "最終回" }, body]))?.detail).toBe("「序」\n「最終回」");
     expect(await listed([{ runs: "序" }, { runs: "第一章" }, { runs: "後記" }, body, h1("第一章"), body, { runs: "後記裡提過燈塔。" }])).toBeUndefined();
+  });
+
+  it("lists no end mark, and points at no paragraph that is settled", async () => {
+    expect(await listed([h1("第一章"), body, h1("第二章"), body, { runs: "後記 完" }, body, { runs: "《番外篇 完》" }])).toBeUndefined();
+    const line = (text: string): ParaSpec => ({ runs: [{ text, bold: true }], align: "center", pageBreakBefore: true });
+    const docx = await makeDocx({ paragraphs: [h1("第一章"), body, line("燈塔"), body, line("渡口"), body] });
+    const paragraphOf = async (structure: { index: number; role: "h1" }[]) =>
+      (await build({ docx, meta: { title: "書", author: "某" }, structure })).report.find(({ code }) => code === "headings-inconsistent")?.paragraph;
+    expect(await paragraphOf([])).toBe(2);
+    expect(await paragraphOf([{ index: 2, role: "h1" }])).toBe(4);
   });
 
   it("lists a single chapter number that has no style", async () => {

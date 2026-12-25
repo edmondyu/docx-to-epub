@@ -80,7 +80,7 @@ export function headingReport(
       level: "yellow",
       code: "headings-inconsistent",
       message: "章節標題樣式不齊全，請確認目錄",
-      paragraph: suspects[0]?.index ?? missed[0]?.index,
+      paragraph: [...suspects, ...missed].find(({ index }) => !settled.has(index))?.index,
       detail: open.length ? `有 ${open.length} 段像章名，但沒有標題樣式：\n${listed(open, paragraphs, headings)}` : undefined,
     });
   }

@@ -1,6 +1,6 @@
 import { withoutTitleMarks } from "../text/title-marks.js";
 import type { ParaInfo } from "../types.js";
-import { CONTENTS_ENTRY, chapterNumber, type HeadingLevel } from "./chapter-numbers.js";
+import { CONTENTS_ENTRY, chapterNumber, isEndMark, type HeadingLevel } from "./chapter-numbers.js";
 
 const OPENERS = [
   "推薦序", "推荐序", "代序", "自序", "序章", "序言", "序幕", "前言", "導言", "导言", "導讀", "导读", "引子", "引言", "楔子",
@@ -34,7 +34,7 @@ export function unnumberedLines(paragraphs: ParaInfo[], headings: HeadingLevel[]
   const firstNumbered = Math.min(...headings.filter(({ index }) => chapterNumber(texts.get(index) ?? "")).map(({ index }) => index));
   return lines.filter((line, at) => {
     const text = line.text.trim();
-    if (line.inTable || isHeading.has(line.index) || !opensPart(withoutTitleMarks(text)) || isListed(lines[at - 1]) || isListed(lines[at + 1])) return false;
+    if (line.inTable || isHeading.has(line.index) || !opensPart(withoutTitleMarks(text)) || isEndMark(withoutTitleMarks(text)) || isListed(lines[at - 1]) || isListed(lines[at + 1])) return false;
     // Ahead of the chapters, a heading's own words are its entry in a list of contents.
     return line.index > firstNumbered || !headings.some(({ index }) => index > line.index && texts.get(index) === text);
   });

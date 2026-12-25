@@ -74,9 +74,9 @@ export function titleChapters(elements: Element[], styles: StyleResolver, textOf
       hasNumbered ||= number !== null;
       continue;
     }
-    const isNew = !names.has(text) && Array.from(text).length <= TITLE_MAX_CHARS;
+    const isNew = !names.has(name) && Array.from(text).length <= TITLE_MAX_CHARS;
     if (hasHeading && isNew && !isSecondLine) ((hasNumbered || names.size) && !isUnderHeading ? found.chapters : found.unsure).push(index);
-    names.add(text);
+    names.add(name);
   }
   return found;
 }
