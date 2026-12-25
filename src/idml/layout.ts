@@ -173,14 +173,19 @@ function readSpread(spread: Element, layout: Layout, threads: Map<string, { fram
   /** Notes what an item draws of itself: its ground, or the line around it. */
   const draw = (item: Element, placed: { page: number; pages: number[]; box: Box }): void => {
     const set = new Map([...styles.of(item.getAttribute("AppliedObjectStyle") ?? ""), ...propertiesOf(item)]);
-    const colour = [set.get("FillColor"), Number(set.get("StrokeWeight")) > 0 ? set.get("StrokeColor") : undefined].find((one) => one && one !== "Swatch/None" && one !== "Color/Paper");
+    const fill = set.get("FillColor");
+    const colour = [fill, Number(set.get("StrokeWeight")) > 0 ? set.get("StrokeColor") : undefined].find((one) => one && one !== "Swatch/None" && one !== "Color/Paper");
     const { x0, y0, x1, y1 } = placed.box;
     const from = layout.pages[placed.page]!;
+    // A tint under 0 is that of the colour itself.
+    const percent = Number(set.get("FillTint") ?? -1);
+    const isFilled = colour === fill && !childElements(item).some(isItem);
+    const filled = isFilled && { fill: { tint: percent >= 0 ? percent / 100 : 1, story: FRAMES.has(item.localName!) ? (item.getAttribute("ParentStory") ?? "") : null } };
     // One over the fold is on both pages.
     if (colour) for (const page of placed.pages) {
       const { left, top, width, height } = layout.pages[page]!;
       const box = clipped(shifted(placed.box, from.left - left, from.top - top), { x0: 0, y0: 0, x1: width, y1: height });
-      layout.shapes.push({ page, box, isLine: Math.min(x1 - x0, y1 - y0) <= LINE, colour });
+      layout.shapes.push({ page, box, isLine: Math.min(x1 - x0, y1 - y0) <= LINE, colour, ...filled });
     }
   };
 

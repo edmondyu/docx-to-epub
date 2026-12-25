@@ -220,6 +220,8 @@ export interface Cut {
 /** What was read of the pictures on a book's pages, as reading a page takes long. */
 const pages = new WeakMap<IdmlBook, Map<number, Promise<PdfPictures>>>();
 export async function picturesOn(book: IdmlBook, pdf: PdfSource, number: number): Promise<PdfPictures | undefined> {
+  const cleared = book.cleared.get(number);
+  if (cleared) return cleared;
   const known = pages.get(book) ?? new Map<number, Promise<PdfPictures>>();
   pages.set(book, known);
   const own = known.get(number) ?? pdf.pictures?.(number);

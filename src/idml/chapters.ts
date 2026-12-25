@@ -13,6 +13,7 @@ import { inlinesHtml, type InlineContext } from "./inline.js";
 import { TYPED } from "./foot.js";
 import { append } from "./lists.js";
 import { titleColour, unkeptItems } from "./unkept.js";
+import { groundItems } from "./grounds.js";
 import { boxesOf, isLongBox, type BookBoxes } from "./boxes.js";
 import { MarkedList, withMark, typed } from "./marks.js";
 import { placeOf, type Plate } from "./plates.js";
@@ -154,6 +155,9 @@ class Builder {
     this.notesToEnd(order, imprint);
     let imprintFrom = this.imprintToEnd(order, imprint);
     const isTitle = ([index]: number[]): boolean => this.levels[index!]! > 0 && titleOf(paragraphs[index!]!) !== "";
+    const boxes = this.setting(order.filter(([index]) => !tables.has(index!)), imprint, isTitle);
+    this.notesUnder(boxes.grounded, order);
+    const notesUnder = boxes.grounded.flatMap(({ notes }) => notes);
     const placed = new Map<number, Plate[]>();
     for (let at = 0; at < order.length; ) {
       const table = tables.get(order[at]![0]!);
@@ -163,10 +167,13 @@ class Builder {
         if (at < imprintFrom) imprintFrom -= 1;
       } else at += 1;
     }
+    const unmoved = notesUnder.length ? order.filter(([index]) => !notesUnder.includes(paragraphs[index!]!)) : order;
     for (const plate of plates) {
       for (const index of plate.words) this.leave("in-picture", paragraphs[index]!);
       if (plate.isTable) continue;
-      const own = placeOf(plate, order, this.book, isTitle, imprint);
+      // The notes moved are on other pages than what is beside them.
+      const near = placeOf(plate, unmoved, this.book, isTitle, imprint);
+      const own = near < unmoved.length ? order.indexOf(unmoved[near]!) : order.length;
       const isAfter = own === order.length && imprintFrom >= 0 && paragraphs[order[imprintFrom]![0]!]!.page !== plate.page;
       const at = isAfter ? imprintFrom : own;
       // What is printed before a table, or over it, comes before it.
@@ -174,8 +181,7 @@ class Builder {
       if (under >= 0) placed.get(at)!.splice(under, 0, plate);
       else append(placed, at, plate);
     }
-    const boxes = this.setting(order, imprint, isTitle);
-    this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint, boxes, moved), ...this.titleSigns(order.filter(isTitle).flat()));
+    this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint, boxes, moved), ...groundItems({ count: boxes.grounded.length, pages: this.printedPages(boxes.grounded.map(({ own }) => own[0]!)), notes: notesUnder.length, notePages: this.printedPages(notesUnder) }, boxes.isGroundDesign), ...this.titleSigns(order.filter(isTitle).flat()));
     let isImprint = false;
     let tableNumber = 0;
     const spacings: Spacing[] = [];
@@ -560,6 +566,16 @@ class Builder {
     else this.push(line);
   }
 
+  /** Puts the notes printed under the ground of a text, which are not on it, after the text. */
+  private notesUnder(grounded: BookBoxes["grounded"], order: number[][]): void {
+    const { paragraphs } = this.book;
+    const at = (para: BookPara): number => order.findIndex(([index]) => paragraphs[index!] === para);
+    for (const { own, notes } of grounded) {
+      const moved = notes.map((note) => order.splice(at(note), 1)[0]!);
+      order.splice(at(own.at(-1)!) + 1, 0, ...moved);
+    }
+  }
+
   /** Opens the list or the box of some paragraphs. */
   private begin(own: BookPara[]): void {
     this.closeOpen();
@@ -610,7 +626,9 @@ class Builder {
     // A picture and its caption are in the box that goes on after them.
     let last: BookPara[] | null = null;
     let between: BookPara[] = [];
+    const notes = new Set(boxes.grounded.flatMap((one) => one.notes));
     for (const para of order.map(([index]) => paragraphs[index!]!)) {
+      if (notes.has(para)) continue;
       const own = this.boxed.get(para);
       if (!own && last && (para.isPicture || para.isCaption)) {
         between.push(para);
