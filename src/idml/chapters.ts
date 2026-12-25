@@ -157,6 +157,7 @@ class Builder {
     const isTitle = ([index]: number[]): boolean => this.levels[index!]! > 0 && titleOf(paragraphs[index!]!) !== "";
     const boxes = this.setting(order.filter(([index]) => !tables.has(index!)), imprint, isTitle);
     this.notesUnder(boxes.grounded, order);
+    const under = boxes.grounded.flatMap(({ notes }) => notes);
     const placed = new Map<number, Plate[]>();
     for (let at = 0; at < order.length; ) {
       const table = tables.get(order[at]![0]!);
@@ -177,7 +178,7 @@ class Builder {
       if (under >= 0) placed.get(at)!.splice(under, 0, plate);
       else append(placed, at, plate);
     }
-    this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint, boxes, moved), ...groundItems({ count: boxes.grounded.length, notes: boxes.grounded.reduce((sum, { notes }) => sum + notes.length, 0), pages: this.printedPages(boxes.grounded.map(({ own }) => own[0]!)) }, boxes.isGroundDesign), ...this.titleSigns(order.filter(isTitle).flat()));
+    this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint, boxes, moved), ...groundItems({ count: boxes.grounded.length, pages: this.printedPages(boxes.grounded.map(({ own }) => own[0]!)), notes: under.length, notePages: this.printedPages(under) }, boxes.isGroundDesign), ...this.titleSigns(order.filter(isTitle).flat()));
     let isImprint = false;
     let tableNumber = 0;
     const spacings: Spacing[] = [];

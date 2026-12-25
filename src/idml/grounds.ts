@@ -135,12 +135,12 @@ export async function findGrounds(pdf: PdfSource, found: PdfPictures[], { layout
   return { cleared, grounds: [...grounds] };
 }
 
-/** Tells of the text whose ground the book has as boxes, by the page of the PDF each begins on, and of how many notes went after it. */
-export function groundItems({ count, notes, pages }: { count: number; notes: number; pages: number[] }, isDesign: boolean): ReportItem[] {
+/** Tells of the text whose ground the book has as boxes, by the page of the PDF each begins on, and of the notes that went after it, by theirs. */
+export function groundItems({ count, pages, notes, notePages }: { count: number; pages: number[]; notes: number; notePages: number[] }, isDesign: boolean): ReportItem[] {
   if (isDesign) return [{ level: "green", code: "grounds-design", message: "幾乎每頁都有的底色是版面設計，沒有放入 EPUB" }];
   if (!count) return [];
-  return [{
-    level: "green", code: "grounds-boxed", message: `有 ${count} 段有底色的文字已放入淺底框`,
-    detail: `起始頁：PDF 第 ${pages.join("、")} 頁${notes ? `\n當中各頁底色以外的 ${notes} 段註文，已放在框之後` : ""}`, pages,
-  }];
+  return [
+    { level: "green", code: "grounds-boxed", message: `有 ${count} 段有底色的文字已放入淺底框`, detail: `起始頁：PDF 第 ${pages.join("、")} 頁`, pages },
+    ...(notes ? [{ level: "yellow" as const, code: "grounds-notes", message: `有 ${notes} 段印在底色以外的註文，已按次序移到淺底框之後，請核對`, pages: notePages }] : []),
+  ];
 }

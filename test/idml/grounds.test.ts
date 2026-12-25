@@ -61,12 +61,13 @@ describe("a ground that the PDF has as images", () => {
     const { book, report, boxes } = await make();
     expect(pagesToJudge(book)).toEqual([]);
     expect(boxes).toEqual([["友人：", ...LETTER, "父"].join("")]);
-    expect(report.find(({ code }) => code === "grounds-boxed")).toMatchObject({ level: "green", message: "有 1 段有底色的文字已放入淺底框", detail: "起始頁：PDF 第 2 頁\n當中各頁底色以外的 1 段註文，已放在框之後", pages: [2] });
+    expect(report.find(({ code }) => code === "grounds-boxed")).toMatchObject({ level: "green", message: "有 1 段有底色的文字已放入淺底框", detail: "起始頁：PDF 第 2 頁", pages: [2] });
     expect(report.map(({ code }) => code)).not.toContain("pdf-only-picture");
   });
 
   it("has the notes printed under it after it", async () => {
-    const { html } = await make();
+    const { html, report } = await make();
+    expect(report.find(({ code }) => code === "grounds-notes")).toMatchObject({ level: "yellow", pages: [3] });
     expect(html.indexOf(NOTE)).toBeGreaterThan(html.indexOf("父"));
     expect(html.indexOf(NOTE)).toBeLessThan(html.indexOf(TOLD[3]!));
   });
