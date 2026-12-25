@@ -56,6 +56,8 @@ describe("the paper around a drawing", () => {
   it("does not hide that there is nothing but one colour, nor look for ever beside the page", () => {
     expect(drawingIn(pageOf([[40, 40, 60, 60]]), box, most, 1)).toMatchObject({ width: 20, height: 20 });
     expect(drawingIn(pageOf([[40, 40, 59, 60], [59, 50, 60, 60]]), box, most, 1)).toMatchObject({ width: 28, height: 28 });
+    // A coloured page is not cut down to what is on it, though the colour goes on past its edge.
+    expect(drawingIn(pageOf([[45, 45, 55, 55]], 60), { x0: 10, y0: 10, x1: 90, y1: 90 }, { x0: 10, y0: 10, x1: 90, y1: 90 }, 1)).toMatchObject({ width: 80, height: 80 });
     expect(drawingIn(pageOf([]), { x0: -30, y0: 40, x1: -4, y1: 60 }, most, 1)).toMatchObject({ width: 0 });
   });
 });
@@ -73,6 +75,11 @@ describe("what is left of the pages", () => {
   });
   it("knows an ornament of every page by its place, whatever is drawn beside it", () => {
     expect(pagesOf([4, 6, 11].map((width) => ({ bare: [at(200, 500, 30, 30), at(235, 510, width, 9)] })))).toEqual([[], [], [1, 2, 3]]);
+  });
+  it("tells at the least of a shape among words the book has", () => {
+    const said = [{ x0: 0, y0: 0, x1: 400, y1: 600 }];
+    expect(pagesOf([{ said, bare: [at(100, 100, 40, 41)] }])).toEqual([[], [], [1]]);
+    expect(pagesOf([{ said, bare: [first, at(140, 100, 31, 26), last] }])).toEqual([[], [], []]);
   });
   it("is told by where it is on the page of the PDF", () => {
     expect(sortLeftovers([pageWith(1, { bare: [at(100, 100, 40, 40)] })]).slight).toEqual([{ number: 1, box: { x0: 110, y0: 120, x1: 150, y1: 160 } }]);

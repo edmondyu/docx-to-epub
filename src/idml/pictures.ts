@@ -157,7 +157,7 @@ export async function strayPictures({ layout, print, offset, pdf, paragraphs }: 
   if (!pdf.pictures) return { stray: [], lettering: [], ornaments: [] };
   // Words turned into outlines are drawings too.
   const outlined = new Set(paragraphs.filter((para) => !para.place && lettersOf(textOf(para))).map(({ page }) => page + offset));
-  const isUnfound = unfoundPages(paragraphs, layout.frames);
+  const isUnfound = unfoundPages(paragraphs, layout.frames, (page) => print[page + offset]?.letters ?? "");
   const leftovers: Leftovers[] = [];
   const pages = new Map<number, string>();
   /** Small pictures by their size: one on many pages decorates them. */

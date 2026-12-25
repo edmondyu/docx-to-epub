@@ -314,6 +314,9 @@ describe("a book from InDesign", () => {
     const lost = book({ body: [para("第一章　山谷"), para(LINES[0]!), para("山高水長"), para(LINES[1]!), para("第二章　鐘聲"), para(LINES[2]!), para("第三章　細雨"), para(LINES[3]!)].join("") });
     expect(await of(lost, [1])).toBeUndefined();
     expect(await of(lost)).toMatchObject({ pages: [3] });
+    // One too short to be looked for is printed all the same.
+    const short = book({ body: [para("第一章　山谷"), para(LINES[0]!), para(LINES[1]!), para("第二章　鐘聲"), para(LINES[2]!), para("第三章　細雨"), para("細雨"), para("＊＊＊"), para(LINES[3]!)].join("") });
+    expect(await of(short)).toMatchObject({ pages: [3] });
   });
 
   it("knows a picture that shows in part for the one the PDF has whole", async () => {

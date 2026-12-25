@@ -121,9 +121,12 @@ export function drawingIn(page: Raster, box: Box, trim: Box, scale: number): Ras
   // One colour is blank, which paper around it would hide, and a code to scan has its own.
   if (!plain.data.length || isBlank(plain) || isBlackOnWhite(whole)) return plain;
   const ring = (MARGIN + STROKE) * scale;
-  const ground = groundOf(page, inPage(box), inPage({ x0: box.x0 - ring, y0: box.y0 - ring, x1: box.x1 + ring, y1: box.y1 + ring }));
-  const ink = inkOf(page, inPage(box), ground);
-  return !ink ? plain : cropped(page, widened(page, ink, inPage(trim), scale, ground));
+  const [own, most] = [inPage(box), inPage(trim)];
+  // At the edge of its page, the colour beyond may be its own ground going on.
+  const isAtEdge = own.x0 <= most.x0 || own.y0 <= most.y0 || own.x1 >= most.x1 || own.y1 >= most.y1;
+  const ground = isAtEdge ? WHITE : groundOf(page, own, inPage({ x0: box.x0 - ring, y0: box.y0 - ring, x1: box.x1 + ring, y1: box.y1 + ring }));
+  const ink = inkOf(page, own, ground);
+  return !ink ? plain : cropped(page, widened(page, ink, most, scale, ground));
 }
 
 /** The white kept around a picture in black on white, to its longer side. */

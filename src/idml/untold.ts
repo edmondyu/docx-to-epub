@@ -1,6 +1,7 @@
 import { areaOf, around, joinedBy, overlap, shifted, type Layout } from "./layout.js";
 import { letteringIn, type Drawn } from "./lettering.js";
 import { append } from "./lists.js";
+import { PROBE_MIN, lettersOf } from "./print.js";
 import { textOf } from "./stories.js";
 import type { ReportItem } from "../types.js";
 import type { Box, StoryPara } from "./types.js";
@@ -56,20 +57,31 @@ export function sift<T extends { number: number }>(byLook: Map<string, T[]>, onc
   for (const own of byLook.values()) own.forEach(new Set(own.map(({ number }) => number)).size >= REPEATED ? often : once);
 }
 
-/** The pages on which words of each story may stand that are not found in print: from the last found before them to the next after. */
-export function unfoundPages(paragraphs: { page: number; story: string; place: unknown; inlines: StoryPara["inlines"] }[], frames: Layout["frames"]): (story: string, page: number) => boolean {
+/**
+ * The pages on which words of each story may stand that are not found in print: from the last found before them to the next after.
+ * `lettersOn` gives what a page prints, as words too short to be looked for may be there all the same.
+ */
+export function unfoundPages(paragraphs: { page: number; story: string; place: unknown; inlines: StoryPara["inlines"] }[], frames: Layout["frames"], lettersOn: (page: number) => string): (story: string, page: number) => boolean {
   const stories = new Map<string, typeof paragraphs>();
   for (const para of paragraphs) append(stories, para.story, para);
   const spans = new Map<string, [number, number][]>();
+  const pagesOfStory = new Map<string, number[]>();
+  for (const { story, page } of frames) append(pagesOfStory, story, page);
   for (const [story, own] of stories) {
     let from = -Infinity;
     own.forEach((para, i) => {
-      if (para.place) from = para.page;
-      else if (textOf(para).trim()) append(spans, story, [from, own.slice(i).find(({ place }) => place)?.page ?? Infinity]);
+      if (para.place) {
+        from = para.page;
+        return;
+      }
+      const letters = lettersOf(textOf(para));
+      if (!letters) return;
+      const to = own.slice(i).find(({ place }) => place)?.page ?? Infinity;
+      const isPrinted = letters.length < PROBE_MIN && pagesOfStory.get(story)?.some((page) => page >= from && page <= to && lettersOn(page).includes(letters));
+      if (!isPrinted) append(spans, story, [from, to]);
     });
   }
-  const known = new Set(frames.map(({ story, page }) => `${story} ${page}`));
-  return (story, page) => known.has(`${story} ${page}`) && !!spans.get(story)?.some(([from, to]) => page >= from && page <= to);
+  return (story, page) => !!spans.get(story)?.some(([from, to]) => page >= from && page <= to);
 }
 
 interface Group {
@@ -90,8 +102,11 @@ export function sortLeftovers(pages: Leftovers[]): { lettering: Mark[]; slight: 
 
   for (const page of pages) {
     const { bare, images, plain, said, isStray, area } = page;
-    const unsaid = [...bare, ...plain.map((box): Drawn => ({ box, parts: 0 }))].filter(({ box }) => !said.some((frame) => overlap(frame, box) > 0.5 * areaOf(box)));
-    const found = letteringIn(unsaid);
+    const isSaid = ({ box }: Drawn): boolean => said.some((frame) => overlap(frame, box) > 0.5 * areaOf(box));
+    const found = letteringIn([...bare, ...plain.map((box): Drawn => ({ box, parts: 0 }))].filter((one) => !isSaid(one)));
+    // Among words the book has, what is no line of them is told of at the least.
+    const among = letteringIn(bare.filter((one) => isSaid(one) && isStray(one.box))).rest.map(({ box }) => box);
+    for (const { box } of groupsOf(among)) if (Math.min(box.x1 - box.x0, box.y1 - box.y0) >= MARK) ornaments.push(markOf(page, box));
     // Titles alike in size differ in their letters.
     for (const line of found.lines) append(lines, [placeOf(line.box), ...line.letters.map(({ box, parts }) => `${sizeOf(box)}/${parts}`)].join(" "), markOf(page, line.box));
     const boxes: Box[] = [];

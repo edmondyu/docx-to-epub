@@ -192,7 +192,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       // A spread offered whole and by its pages is one thing.
       if (result.judged.some(({ box }) => overlap(box, one.box) >= 0.9 * Math.min(areaOf(box), areaOf(one.box)))) continue;
       // Told of as lettering.
-      if (isLetteringAt(one.box, book.lettering.flatMap((line) => (line.number === number ? [line.box] : [])))) continue;
+      if (!one.image && isLetteringAt(one.box, book.lettering.flatMap((line) => (line.number === number ? [line.box] : [])))) continue;
       if (one.share >= NOTICED) decoration.large.push({ number, text: `約佔版面 ${Math.round(one.share * 100)}%` });
       else decoration.small.push(number);
     }
