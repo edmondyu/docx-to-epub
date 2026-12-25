@@ -2,7 +2,7 @@ import { encodePng } from "../tables/png.js";
 import type { PdfPictures, PdfSource, Raster } from "../tables/pdf.js";
 import { IMAGE_BOX } from "../image/processor.js";
 import type { ImageProcessor, ImageRef, ReportItem } from "../types.js";
-import { around, boxOn, clipped, fromPdf, overlap, shifted } from "./layout.js";
+import { areaOf, around, boxOn, clipped, fromPdf, overlap, shifted } from "./layout.js";
 import { usualSize } from "./print.js";
 import type { IdmlBook } from "./read.js";
 import type { Box, Graphic } from "./types.js";
@@ -10,6 +10,8 @@ import type { Box, Graphic } from "./types.js";
 /** Pixels to the point, 432 to the inch, past which a page takes too much memory to draw. */
 const SCALE_MAX = 6;
 const SCALE_MIN = 1.5;
+/** Finer by less than this is not worth drawing a page again. */
+const FINER = 1.05;
 /** 150 pixels to the inch. */
 const SCALE_LOW = 150 / 72;
 const EDGE_LOW = 600;
@@ -263,32 +265,40 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
     const each = await Promise.all(pieces.map(async (one) => resolution(await picturesOn(book, pdf, one.number), print.find((page) => page.number === one.number)!.view, one.box)));
     const known = each.filter((one) => one !== null);
     // Words are as sharp as they are drawn, whatever picture is under them.
-    const own = known.length && !isTable ? Math.min(...known) : null;
+    const own = known.length && !isTable ? { main: Math.min(...known.map(({ main }) => main)), finest: Math.min(...known.map(({ finest }) => finest)) } : null;
     const isDrawn = own === null && !!found?.sizes;
     const extra = isDrawn ? 2 * (MARGIN + STROKE) : 0;
-    const scale = Math.min(SCALE_MAX, IMAGE_BOX.maxWidth / (width + extra), IMAGE_BOX.maxHeight / (height + extra), Math.max(SCALE_MIN, own ?? Infinity));
-    let picture: Raster;
-    if (pieces.length > 1) {
+    const scaleOf = (wide: number, high: number): number => Math.min(SCALE_MAX, IMAGE_BOX.maxWidth / (wide + extra), IMAGE_BOX.maxHeight / (high + extra), Math.max(SCALE_MIN, own?.finest ?? Infinity));
+    const scale = scaleOf(width, height);
+    const drawnAt = async (by: number): Promise<Raster> => {
+      const at = scaled(box, by);
+      if (pieces.length === 1) {
+        const page = await draw(number, by, without);
+        return isDrawn ? drawingIn(page, at, trimOf(number, by), by) : tightened(cropped(page, at));
+      }
       const halves: Raster[] = [];
       for (const one of pieces) {
-        const at = scaled(one.box, scale);
+        const own = scaled(one.box, by);
         // As many rows of each, however their pages lie.
-        const y0 = Math.round(at.y0);
-        halves.push(cropped(await draw(one.number, scale, without), { ...at, y0, y1: y0 + Math.floor(height * scale) }));
+        const y0 = Math.round(own.y0);
+        halves.push(cropped(await draw(one.number, by, without), { ...own, y0, y1: y0 + Math.floor(height * by) }));
       }
-      picture = tightened(sideBySide(halves));
-    } else {
-      const at = scaled(box, scale);
-      const page = await draw(number, scale, without);
-      picture = isDrawn ? drawingIn(page, at, trimOf(number, scale), scale) : tightened(cropped(page, at));
-    }
+      return tightened(sideBySide(halves));
+    };
+    let picture = await drawnAt(scale);
+    // Without the paper around, what is left may be drawn finer.
+    const finer = own && picture.data.length ? scaleOf(picture.width / scale, picture.height / scale) : 0;
+    if (finer > scale * FINER) picture = await drawnAt(finer);
     if (!picture.data.length || isBlank(picture)) return { data: null, low: null };
     // The grounds of a table may sort it by colours as faint as the cast of black ink.
     const { data } = await processor.toSrgbJpeg(await encodePng(isTable ? picture : untinted(picture)));
-    const isLow = own !== null && (own < SCALE_LOW || Math.max(width, height) * own < EDGE_LOW);
-    return { data, low: isLow ? `${Math.round(width * own)} × ${Math.round(height * own)}` : null };
+    const isLow = own !== null && (own.main < SCALE_LOW || Math.max(width, height) * own.main < EDGE_LOW);
+    return { data, low: isLow ? `${Math.round(width * own!.main)} × ${Math.round(height * own!.main)}` : null };
   };
 }
+
+/** Files that are pixels and nothing else. */
+const PIXELS = /\.(?:psd|tiff?|jpe?g|png|bmp|gif)$/i;
 
 /** A part of a picture on one page of the PDF, from the top left of that. */
 export interface Piece {
@@ -338,11 +348,19 @@ export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor:
   const low: { number: number; size: string }[] = [];
   const failed: number[] = [];
   const cut = pageCutter(book, pdf, processor);
+  /** Whether words or signs of the text reach into a picture that is pixels alone, as a long dash does, and nothing drawn is within it. */
+  const isBesideText = async ({ file, page, box }: Graphic): Promise<boolean> => {
+    if (!PIXELS.test(file) || !pdf.renderWithout || !book.layout.frames.some((frame) => frame.page === page && overlap(frame.box, box) > 0)) return false;
+    const { number, view, left, top } = book.print[page + book.match.offset]!;
+    const found = await picturesOn(book, pdf, number);
+    const own = shifted(box, left, top);
+    return !!found && ![...found.drawings, ...(found.rules ?? [])].map((one) => fromPdf(one, view)).some((one) => one.x0 >= own.x0 && one.x1 <= own.x1 && one.y0 >= own.y0 && one.y1 <= own.y1);
+  };
   let done = 0;
   for (const [id, graphic] of [...book.pictures].sort(([, a], [, b]) => a.page - b.page)) {
     onPicture?.(done += 1, book.pictures.size);
     const page = book.print[graphic.page + book.match.offset]!;
-    const { data, low: size } = await cut(piecesOf(book, graphic), graphic.isUnderCaption ? "all-but-images" : undefined);
+    const { data, low: size } = await cut(piecesOf(book, graphic), graphic.isUnderCaption || (await isBesideText(graphic)) ? "all-but-images" : undefined);
     if (!data) {
       failed.push(page.number);
       continue;
@@ -370,16 +388,21 @@ function density([across, down]: number[], width: number, height: number): numbe
   return Math.min(...ways.sort((a, b) => unevenness(a) - unevenness(b))[0]!);
 }
 
-/** The pixels to the point of the largest picture the PDF has there, null for a drawing or when not known. */
-function resolution(found: PdfPictures | undefined, view: number[], box: Box): number | null {
+/** The finest of the pictures in a box takes at least this share of it to tell how it is drawn. */
+const FINE_SHARE = 0.1;
+
+/** The pixels to the point of the largest picture the PDF has there, and of the finest, as line art is over a wash; null for a drawing or when not known. */
+function resolution(found: PdfPictures | undefined, view: number[], box: Box): { main: number; finest: number } | null {
   if (!found?.sizes) return null;
-  let best: { share: number; scale: number } | null = null;
-  found.images.forEach((image, i) => {
+  const there = found.images.flatMap((image, i) => {
     const size = found.sizes![i];
-    if (!size) return;
     const own = fromPdf(image, view);
     const share = overlap(own, box);
-    if (share > 0 && (!best || share > best.share)) best = { share, scale: density(size, own.x1 - own.x0, own.y1 - own.y0) };
-  });
-  return (best as { scale: number } | null)?.scale ?? null;
+    return size && share > 0 ? [{ share, scale: density(size, own.x1 - own.x0, own.y1 - own.y0) }] : [];
+  }).sort((a, b) => b.share - a.share);
+  if (!there.length) return null;
+  const main = there[0]!.scale;
+  let share = 0;
+  const finest = [...there].sort((a, b) => b.scale - a.scale).find((one) => (share += one.share) >= FINE_SHARE * areaOf(box));
+  return { main, finest: Math.max(main, finest?.scale ?? 0) };
 }

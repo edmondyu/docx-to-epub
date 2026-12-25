@@ -111,6 +111,8 @@ export const fromPdf = ([x0, y0, x1, y1]: number[], view: number[]): Box => ({ x
 
 /** A picture that only bleeds over the fold, by about 3 mm, is not on the page there. */
 const FOLD_BLEED = 14;
+/** Nor is one that goes over the fold about as far as it does over the other side of its page. */
+const BLEED_ALIKE = 1.5;
 
 /** Whether an object is not printed, by its own setting or its layer's. */
 export const isHidden = (item: Element, layers: Set<string>): boolean =>
@@ -159,8 +161,12 @@ function readSpread(spread: Element, layout: Layout, threads: Map<string, { fram
     // A frame without an area is a line.
     const at = most > 0 ? shares.indexOf(most) : -1;
     if (at < 0) return null;
-    const { x0, y0 } = boxes[at]!;
-    const covers = (page: Box): boolean => Math.min(box.x1, page.x1) - Math.max(box.x0, page.x0) > FOLD_BLEED && overlap(box, page) > 0;
+    const main = boxes[at]!;
+    const { x0, y0 } = main;
+    const covers = (page: Box): boolean => {
+      const outside = page.x0 > main.x0 ? main.x0 - box.x0 : box.x1 - main.x1;
+      return Math.min(box.x1, page.x1) - Math.max(box.x0, page.x0) > Math.max(FOLD_BLEED, BLEED_ALIKE * outside) && overlap(box, page) > 0;
+    };
     const pages = boxes.flatMap((page, i) => (i === at || covers(page) ? [first + i] : []));
     return { page: first + at, pages, box: { x0: box.x0 - x0, y0: box.y0 - y0, x1: box.x1 - x0, y1: box.y1 - y0 } };
   };

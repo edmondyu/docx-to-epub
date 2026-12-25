@@ -96,4 +96,33 @@ describe("tables of an InDesign book", () => {
       expect(html).not.toContain("<img");
     }
   });
+
+  describe("whose PDF lacks letters", () => {
+    // As a font that is cut down may leave out a letter said before.
+    const lacking = [["村口木橋", "三座", "木"], ["黃昏鐘聲", "四", "銅"], ["清晨細雨", "五場", "水"]];
+    const lines = [[38, 185, 300, 186], [38, 250, 300, 251], [38, 185, 39, 251]];
+
+    it("are cut out between what stands before and after them", async () => {
+      const { html, report } = await make({ body: para(LONG) + para(table(ROWS)) + para(LAST), rows: lacking, rules: lines });
+      expect(html).toMatch(new RegExp(`${LONG}</p>.*<img[^>]*alt="${ALT}"[^>]*/?>.*${LAST}`));
+      expect(has(report, "tables-as-text")).toBe(false);
+    });
+
+    it("stay text where nothing is drawn, or something else is there", async () => {
+      const body = para(LONG) + para(table(ROWS)) + para(LAST);
+      expect((await make({ body, rows: lacking })).html).not.toContain("<img");
+      expect((await make({ body, rows: lacking, rules: lines, more: [[40, 300, "旁邊另有一句說話不屬表格"]] })).html).not.toContain("<img");
+    });
+
+    it("have the notes whose numbers are in them right after, with their numbers", async () => {
+      const rows = ROWS.map((row, i) => (i ? row : [row[0]!, `${row[1]}12`, row[2]!]));
+      const { html, report } = await make({
+        body: para(LONG) + para(table(rows)) + para(LAST), rows: lacking.map((row, i) => (i ? row : [row[0]!, "三座12", row[2]!])), rules: lines,
+        stories: { foot: para("12｜ 山谷裏最舊的一座。", { size: 7 }) + para("13｜ 另一條註釋的文字。", { size: 7 }) }, items: [{ page: 0, box: [40, 550, 360, 590], story: "foot" }],
+        more: [[40, 560, "12｜ 山谷裏最舊的一座。"], [40, 575, "13｜ 另一條註釋的文字。"]],
+      });
+      expect(html).toMatch(new RegExp(`<img[^>]*data-table="1"[^>]*/?></p><p[^>]*>12｜ 山谷裏最舊的一座。</p>.*${LAST}.*13｜`));
+      expect(report.find(({ code }) => code === "table-notes")).toMatchObject({ level: "yellow", pages: [1] });
+    });
+  });
 });

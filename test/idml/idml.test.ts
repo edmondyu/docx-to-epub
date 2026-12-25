@@ -233,6 +233,30 @@ describe("a book from InDesign", () => {
     }
   });
 
+  it.each([["that bleeds on both sides alike", [-33, 200, 433, 640], [0]], ["that goes on over the fold", [-5, 200, 433, 640], [0, 1]]])("tells the pages of a picture %s", async (_, box, pages) => {
+    const spec = book({ isFacing: true, items: [{ page: 0, box: box as [number, number, number, number], file: "a.psd" }] });
+    const { layout } = await readIdml({ idml: await makeIdml(spec), pdf: fakePdf(PRINT) });
+    expect(layout.graphics[0]!.pages).toEqual(pages);
+  });
+
+  it("cuts a picture out as fine as the finest of what it is made of", async () => {
+    const box = [100, 200, 300, 400] as [number, number, number, number];
+    const spec = book({ items: [{ page: 0, box, file: "a.psd" }] });
+    const pdf = fakePdf(PRINT, { images: { 1: [{ box: [...box], size: [500, 500] }, { box: [120, 220, 220, 320], size: [420, 420] }] } });
+    const { built } = await make(spec, pdf);
+    const data = await (await JSZip.loadAsync(built.epub)).file(/image_001\.jpg$/)[0]!.async("uint8array");
+    expect((await sharp(data).metadata()).width).toBe(840);
+  });
+
+  it("writes the triangle that a font of signs has for a letter, and tells of the letters it does not know", async () => {
+    const own = (font: string): string => para(`<Properties><AppliedFont type="string">${font}</AppliedFont></Properties><Content>\uf07d${LINES[0]}</Content>`);
+    const known = await make(book({ stories: { body: own("Wingdings 3") } }), fakePdf(PRINT));
+    expect(known.html.join("")).toContain(`\u25bc${LINES[0]}`);
+    expect(known.codes).not.toContain("private-signs");
+    const other = await make(book({ stories: { body: own("Other Signs") } }), fakePdf(PRINT));
+    expect(item(other, "private-signs")).toMatchObject({ level: "yellow", message: expect.stringContaining("U+F07D") });
+  });
+
   it("cuts a picture out whole where the four sides are cut unevenly", async () => {
     const box = [100, 200, 300, 400] as [number, number, number, number];
     const spec = book({ items: [{ page: 0, box, file: "a.jpg" }] });

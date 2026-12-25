@@ -1,6 +1,7 @@
 import type { PdfSource } from "../tables/pdf.js";
 import type { ImageProcessor, ReportItem } from "../types.js";
 import { cutter, pictureFile, picturesOn } from "./capture.js";
+import { startOf } from "./foot.js";
 import { imprintOf } from "./imprint.js";
 import { areaOf, around, clipped, fromPdf, overlap, shifted } from "./layout.js";
 import { pagesOf } from "./lists.js";
@@ -64,6 +65,10 @@ function cellsOf({ inlines, columnsAt = [] }: BookPara): string[] {
 /** Whether it has what a picture of the words would lose. */
 const hasMore = ({ inlines }: BookPara): boolean => inlines.some(({ kind }) => kind === "note" || kind === "graphic");
 
+/** What a letter takes of its page, told of by where it stands. */
+const letterBox = (x: number, y: number, em: number, isVertical: boolean): Box =>
+  isVertical ? { x0: x - 0.6 * em, y0: y - em, x1: x + 0.6 * em, y1: y + 1.1 * em } : { x0: x, y0: y - em, x1: x + em, y1: y + 0.3 * em };
+
 /** Where rows are printed on their page of the PDF, with the lines and grounds of their table; null where anything else is among them. */
 async function boxOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: Map<number, Map<number, number>>): Promise<Box | null> {
   const { paragraphs, print, match, layout, isVertical } = book;
@@ -89,7 +94,7 @@ async function boxOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: Ma
     const em = cell.size ?? 10;
     for (let i = place.at; i < place.at + letters.length; i += 1) {
       const [x, y] = [page.x[i]!, page.y[i]!];
-      boxes.push(isVertical ? { x0: x - 0.6 * em, y0: y - em, x1: x + 0.6 * em, y1: y + 1.1 * em } : { x0: x, y0: y - em, x1: x + em, y1: y + 0.3 * em });
+      boxes.push(letterBox(x, y, em, isVertical));
     }
   }
   if (!boxes.length) return null;
@@ -137,6 +142,109 @@ async function boxOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: Ma
   return hasPicture ? null : box;
 }
 
+/** A shape or a letter this far over the edge of a band is of it still, in points. */
+const EDGE = 6;
+/** Of the letters of a table, the least that the PDF must have, as it may lack those said twice. */
+const FOUND = 0.6;
+/** Of the letters in the band of a table, the most that may be of nothing it says, as a sign the PDF names otherwise. */
+const FOREIGN = 0.05;
+
+/** How many of some letters others have, each counted once. */
+function sharedWith(letters: string, others: string): number {
+  const counts = new Map<string, number>();
+  for (const one of others) counts.set(one, (counts.get(one) ?? 0) + 1);
+  let shared = 0;
+  for (const one of letters) {
+    const left = counts.get(one) ?? 0;
+    if (left) shared += 1;
+    counts.set(one, left - 1);
+  }
+  return shared;
+}
+
+/**
+ * Where a table is printed whose rows are not found letter by letter: between the paragraphs before and after it in their frame, as far as its lines and grounds go.
+ * Null where those do not tell, or where what is printed there is not what the table says.
+ */
+async function bandOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: Map<number, Map<number, number>>): Promise<Box | null> {
+  const { paragraphs, print, match, layout, isVertical } = book;
+  const on = paragraphs[words[0]!]!.page;
+  const at = on + match.offset;
+  const page = print[at];
+  const size = layout.pages[on];
+  if (!page || !size) return null;
+  const { table, isPlaced } = paragraphs[words[0]!]!;
+  if (table === null) return null;
+  const isOwn = (index: number): boolean => paragraphs[index]?.table === table;
+  let [before, after] = [words[0]! - 1, words.at(-1)! + 1];
+  // A note or a frame beside the text is not of its lines.
+  const isBeside = (index: number): boolean => isOwn(index) || !!paragraphs[index]?.isLooseNote || (!isPlaced && !!paragraphs[index]?.isPlaced);
+  while (isBeside(before)) before -= 1;
+  while (isBeside(after)) after += 1;
+  // Another table right beside has no text between to part them.
+  if ([before, after].some((index) => paragraphs[index]?.table != null && paragraphs[index]!.page === on)) return null;
+  const own = owners.get(at) ?? new Map<number, number>();
+  // A table's text is a story of its own where it was read so, and the frame is of the text around.
+  const stories = new Set([words[0]!, before, after].flatMap((index) => (paragraphs[index] ? [paragraphs[index]!.story] : [])));
+  const frames = layout.frames.filter((frame) => frame.page === on && stories.has(frame.story)).map(({ box }) => box);
+  if (!frames.length) return null;
+  const whole = clipped(frames.reduce(around), { x0: 0, y0: 0, x1: size.width, y1: size.height });
+  const across = isVertical ? page.x : page.y;
+  const inFrame = across.flatMap((_, i) => (page.x[i]! > whole.x0 - 1 && page.x[i]! < whole.x1 && page.y[i]! > whole.y0 && page.y[i]! < whole.y1 + EDGE ? [i] : []));
+  /** Where the lines of a paragraph are. As the PDF lacks letters, it may seem to have some of a line that is mostly the table's. */
+  const linesOf = (index: number): number[] => inFrame.flatMap((i) => {
+    if (own.get(i) !== index) return [];
+    const line = inFrame.filter((one) => Math.abs(across[one]! - across[i]!) < 0.4 * (paragraphs[index]!.size ?? 10));
+    return line.filter((one) => own.get(one) === index).length * 2 > line.length ? [across[i]!] : [];
+  });
+  const [above, below] = [linesOf(before), linesOf(after)];
+  // A neighbour of this page that is not found leaves the band open.
+  if ((paragraphs[after]?.page === on && !below.length) || (paragraphs[before]?.page === on && !above.length)) return null;
+  const [upper, lower] = [paragraphs[before], paragraphs[after]];
+  const [upperEm, lowerEm] = [upper?.size ?? 10, lower?.size ?? 10];
+  // Upright lines go from right to left, each letter told of by its middle.
+  const band: Box = isVertical
+    ? { ...whole, x0: below.length ? Math.max(...below) + 0.6 * lowerEm : whole.x0, x1: above.length ? Math.min(...above) - 0.6 * upperEm : whole.x1 }
+    : { ...whole, y0: above.length ? Math.max(...above) + 0.3 * upperEm : whole.y0, y1: below.length ? Math.min(...below) - lowerEm : whole.y1 };
+  if (band.x1 <= band.x0 || band.y1 <= band.y0) return null;
+
+  const within = page.x.flatMap((x, i) => (x > band.x0 - 1 && x < band.x1 && page.y[i]! > band.y0 && page.y[i]! < band.y1 + EDGE ? [i] : []));
+  // A letter or two may pass for those of a note at the edge of the page.
+  if (!within.length || within.filter((i) => own.has(i) && !isOwn(own.get(i)!) && own.get(i) !== before && own.get(i) !== after).length > FOREIGN * within.length) return null;
+  const said = words.map((index) => lettersOf(textOf(paragraphs[index]!))).join("");
+  const there = within.map((i) => page.letters[i]).join("");
+  const shared = sharedWith(there, said);
+  // Between two paragraphs that are found there is nothing else, however few of its letters the PDF has.
+  const isClosed = above.length > 0 && below.length > 0 && shared === there.length;
+  if ((!isClosed && shared < said.length * FOUND) || there.length - shared > there.length * FOREIGN) return null;
+
+  const found = await picturesOn(book, pdf, page.number);
+  const shapes = [...(found?.rules ?? []), ...(found?.drawings ?? [])]
+    .map((one) => shifted(fromPdf(one, page.view), -page.left, -page.top))
+    .filter((one) => one.x0 > band.x0 - EDGE && one.x1 < band.x1 + EDGE && one.y0 > band.y0 - EDGE && one.y1 < band.y1 + EDGE);
+  // Only lines or grounds tell a table from columns of words.
+  if (!shapes.length) return null;
+  const em = Math.max(...words.map((index) => paragraphs[index]!.size ?? 10));
+  const box = clipped([...shapes, ...within.map((i) => letterBox(page.x[i]!, page.y[i]!, em, isVertical))].reduce(around), { x0: 0, y0: 0, x1: size.width, y1: size.height });
+  const hasPicture = [...book.pictures.values()].some((one) => one.page === on && overlap(one.box, box) > SHARED * areaOf(one.box));
+  return hasPicture ? null : box;
+}
+
+/** The typed notes beside a table whose numbers are in it, and so in its picture, where no link can be. */
+export function notesOfTable({ paragraphs }: IdmlBook, { page, words }: Plate): BookPara[] {
+  const said = words.map((index) => textOf(paragraphs[index]!)).join("\n");
+  const out: BookPara[] = [];
+  let story: string | null = null;
+  for (const para of paragraphs) {
+    if (para.page !== page || !(para.isPlaced || para.isLooseNote) || para.isPicture || para.isCaption || para.table !== null) continue;
+    const n = startOf(para)?.n;
+    if (n !== undefined) story = new RegExp(`(?<!\\d)${n}(?!\\d)`).test(said.normalize("NFKC")) ? para.story : null;
+    // One may go on over more paragraphs.
+    if (story === para.story) out.push(para);
+  }
+  return out;
+}
+
 /** Cuts the tables out of the PDF as they are printed, one picture for each page; what cannot be told apart from the text around stays text. */
 export async function cutTables(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, titles: ReadonlySet<number>, count: number): Promise<{ plates: Plate[]; report: ReportItem[] }> {
   const { paragraphs, contents, print, match } = book;
@@ -160,7 +268,7 @@ export async function cutTables(book: IdmlBook, pdf: PdfSource, processor: Image
     const pages = new Set(rows.map((row) => row.page));
     for (const page of pages) {
       const words = rows.filter((row) => row.page === page).map((row) => indexOf.get(row)!);
-      const box = await boxOf(book, pdf, words, owners);
+      const box = (await boxOf(book, pdf, words, owners)) ?? (await bandOf(book, pdf, words, owners));
       if (!box) break;
       parts.push({ page, words, box });
     }

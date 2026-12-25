@@ -5,7 +5,7 @@ import { append } from "./lists.js";
 import { lookOf } from "./looks.js";
 import { Counter, runningLists, withMark, typed, unmarked } from "./marks.js";
 import { child, childrenOf, propertiesOf, type IdmlPackage } from "./package.js";
-import { alignOf, isBold, marksOf, opensPage, paragraphStyle, sizeOf, type IdmlStyles } from "./styles.js";
+import { alignOf, isBold, marksOf, opensPage, paragraphStyle, sizeOf, withSigns, type IdmlStyles } from "./styles.js";
 import type { Inline, Marks, StoryPara } from "./types.js";
 import { UNSEEN } from "./unseen.js";
 
@@ -295,7 +295,7 @@ class StoryReader {
     for (const { index } of raw.matchAll(/\t/g)) noteColumns(draft, raw.slice(0, index));
     if (draft.tab === undefined && raw.includes("\t")) draft.tab = textOf(draft).length + cleaned(raw.slice(0, raw.indexOf("\t"))).length;
     const { marks, whole } = marksOf(draft.properties, this.styles.of(run.get("AppliedCharacterStyle") ?? ""), run, link);
-    text.split(/[\u2028\n]/).forEach((line, i) => {
+    withSigns(text, whole).split(/[\u2028\n]/).forEach((line, i) => {
       if (i) {
         draft.inlines.push({ kind: "break" });
         draft.lines.push(new Map());

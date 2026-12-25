@@ -53,7 +53,7 @@ const UNIT = /(?<![A-Za-z])[A-Za-z]{1,2}$/;
 const BARRED = /^\s*([0-9０-９]{1,3})\s*[｜|︱]\s*(?=\S)/;
 
 /** The number a paragraph opens with as a note does. */
-function startOf(para: BookPara): ReturnType<typeof noteStart> {
+export function startOf(para: BookPara): ReturnType<typeof noteStart> {
   const barred = BARRED.exec(runsOf(para));
   if (barred) return { n: Number(barred[1]!.normalize("NFKC")), prefix: barred[0] };
   const start = noteStart(runsOf(para));
