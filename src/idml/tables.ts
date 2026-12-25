@@ -5,6 +5,7 @@ import { UNIT, startOf } from "./foot.js";
 import { imprintOf } from "./imprint.js";
 import { areaOf, around, clipped, fromPdf, overlap, shifted } from "./layout.js";
 import { append, pagesOf } from "./lists.js";
+import { byReading } from "./order.js";
 import { typed } from "./marks.js";
 import type { Plate } from "./plates.js";
 import { lettersOf, ownersOf, reachIn } from "./print.js";
@@ -249,29 +250,40 @@ async function bandOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: M
 function marksOf(cell: Inline[]): number[] {
   const parts = cell.map((one) => (isRun(one) ? one : { text: "\n", marks: null, isLifted: undefined }));
   const text = parts.map((one) => one.text).join("");
-  const hasWordAt = (at: number): boolean => /^[^\S\n]*[\p{L}\p{N}]/u.test(text.slice(at));
+  const hasWordAt = (at: number): boolean => /^[^\S\n]*[\p{L}\p{Nd}]/u.test(text.slice(at));
   let end = 0;
   const raised = parts.flatMap((one) => {
     end += one.text.length;
-    const isMark = one.text.trim() !== "" && (one.marks?.position === "super" || !!one.isLifted || (/^\s*[0-9０-９]{1,3}\s*$/.test(one.text) && !hasWordAt(end)));
+    // Those in a ring are known by it.
+    const isMark = /[0-9０-９]/.test(one.text) && (one.marks?.position === "super" || !!one.isLifted || (/^\s*[0-9０-９]{1,3}\s*$/.test(one.text) && !hasWordAt(end)));
     return Array<boolean>(one.text.length).fill(isMark);
   });
-  const isAfterWords = (at: number): boolean => text.slice(0, at).trim() !== "" && !UNIT.test(text.slice(0, at));
+  const isAfterWords = (at: number): boolean => text.slice(0, at).trim() !== "";
+  /** Whether it is the power of the unit or the figure before it. */
+  const isPower = (at: number, mark: string): boolean => /^[0-9０-９⁰¹²³⁴-⁹]+$/.test(mark) && (/[0-9０-９]$/.test(text.slice(0, at)) || (/^[23２３²³]$/.test(mark) && UNIT.test(text.slice(0, at))));
   const several = [...text.matchAll(/[0-9０-９]{1,3}(?:\s*[,，、]\s*[0-9０-９]{1,3})+/g)].filter(({ index, 0: own }) => isAfterWords(index) && raised.slice(index, index + own.length).every(Boolean));
   return [
-    ...noteMarks(text, raised).flatMap(({ n, at, mark, style }) => ((SURE_STYLES.includes(style) || (style === "circled" && !hasWordAt(at + mark.length))) && isAfterWords(at) ? [n] : [])),
+    ...noteMarks(text, raised).flatMap(({ n, at, mark, style }) => ((SURE_STYLES.includes(style) || (style === "circled" && !hasWordAt(at + mark.length))) && isAfterWords(at) && !isPower(at, mark) ? [n] : [])),
     ...several.flatMap(([own]) => own.split(/[,，、]/).map((n) => Number(n.normalize("NFKC")))),
   ];
 }
 
+/** The last note told of, and the table it is of. */
+interface Counted {
+  story: string;
+  page: number;
+  table: Plate;
+  n: number;
+}
+
 /** The typed notes beside tables whose numbers are in them, and so in their pictures, where no link can be; each is of the nearest table that has its number. */
-export function notesOfTables({ paragraphs, usual, layout, print, match }: IdmlBook, tables: Plate[]): Map<Plate, BookPara[]> {
+export function notesOfTables({ paragraphs, usual, layout, print, match, isVertical }: IdmlBook, tables: Plate[]): Map<Plate, BookPara[]> {
   const marked = tables.map((table) => ({ table, marks: new Set(table.words.flatMap((index) => (paragraphs[index]!.cells ?? [paragraphs[index]!]).flatMap(cellsIn).flatMap(marksOf))) })).filter(({ marks }) => marks.size);
   const out = new Map<Plate, BookPara[]>();
   if (!marked.length) return out;
   const isNote = (para: BookPara): boolean => !!para.isLooseNote || (para.isPlaced && !!para.size && para.size <= SMALL * usual.size);
   const gap = (a: Box, b: Box): number => Math.max(0, a.x0 - b.x1, b.x0 - a.x1) + Math.max(0, a.y0 - b.y1, b.y0 - a.y1);
-  let last: { story: string; page: number; table: Plate } | null = null;
+  let last = null as Counted | null;
   for (const para of paragraphs) {
     if (!isNote(para) || para.isPicture || para.isCaption || para.table !== null) continue;
     const { story, page } = para;
@@ -281,8 +293,12 @@ export function notesOfTables({ paragraphs, usual, layout, print, match }: IdmlB
       const at = para.place?.page === page + match.offset ? print[page + match.offset] : undefined;
       const [x, y] = [at?.x[para.place!.at], at?.y[para.place!.at]];
       const frame = x !== undefined && y !== undefined ? { x0: x, y0: y, x1: x, y1: y } : layout.frames.find((one) => one.story === story && one.page === page)?.box;
-      const near = marked.filter(({ table, marks }) => table.page === page && marks.has(n)).map(({ table }) => ({ table, off: frame ? gap(table.box, frame) : 0 })).sort((a, b) => a.off - b.off)[0];
-      last = near ? { story, page, table: near.table } : null;
+      const own = marked.filter(({ table, marks }) => table.page === page && marks.has(n)).map(({ table }) => table);
+      // Notes that go on counting are of one table, which is printed before them.
+      const isAfter = ({ box }: Plate): number => Number(byReading(box, frame!, isVertical) > 0);
+      const nearest = frame ? own.sort((a, b) => isAfter(a) - isAfter(b) || gap(a.box, frame) - gap(b.box, frame))[0] : own[0];
+      const table = last?.story === story && last.page === page && n > last.n && own.includes(last.table) ? last.table : nearest;
+      last = table ? { story, page, table, n } : null;
     }
     // One may go on over more paragraphs.
     if (last?.story === story && last.page === page) append(out, last.table, para);

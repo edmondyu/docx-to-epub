@@ -135,7 +135,7 @@ describe("tables of an InDesign book", () => {
       expect(has(report, "table-notes")).toBe(false);
     });
 
-    it.each([["a mark at the end of a line", "三座^12", true], ["a circled mark", "三座⑫", true], ["the power of a unit", "30m^12", false], ["an amount of something", "共12座", false]])("know %s for what it is", async (_, text, isMark) => {
+    it.each([["a mark at the end of a line", "三座^12", true], ["a circled mark", "三座⑫", true], ["one after a short word", "UK^12", true], ["the power of a figure", "10^12", false], ["an amount of something", "共12座", false]])("know %s for what it is", async (_, text, isMark) => {
       const rows = ROWS.map((row, i) => (i ? row : [row[0]!, text, row[2]!]));
       const { report } = await make({
         body: para(LONG) + para(table(rows)) + para(LAST), rows: rows.map((row) => row.map((one) => one.replace("^", ""))),
