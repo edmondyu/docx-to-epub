@@ -80,6 +80,14 @@ export async function makeIdml({ pages, stories, items, masterStories = [], styl
   return zip.generateAsync({ type: "uint8array" });
 }
 
+/** Draws a page in the colours that `at` gives from its left to its right. */
+export const paintedRender = (at: (x: number) => number[]): PdfSource["render"] => (_, scale) => {
+  const [width, height] = [Math.ceil(PAGE.width * scale), Math.ceil(PAGE.height * scale)];
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0; i < width * height; i += 1) data.set([...at(i % width), 255], i * 4);
+  return Promise.resolve({ width, height, data });
+};
+
 /** A PDF as pdf.js reads it: the lines of each page with where they stand from its top left, `margins` being what is outside the cut. */
 export function fakePdf(pages: [x: number, y: number, text: string, length?: number][][], { images = {}, isSpread = false, bleed = 0, margins, origin = [0, 0] }: { images?: Record<number, { box: number[]; size: number[]; isPlain?: boolean }[]>; isSpread?: boolean; bleed?: number; margins?: { left: number; top: number; right: number; bottom: number }; origin?: [number, number] } = {}): PdfSource {
   const { left, top, right, bottom } = margins ?? { left: bleed, top: bleed, right: bleed, bottom: bleed };

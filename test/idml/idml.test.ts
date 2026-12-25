@@ -16,7 +16,7 @@ import { uprightPdf } from "../../src/idml/upright.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
 import type { PdfSource } from "../../src/tables/pdf.js";
 import type { StructureLabel } from "../../src/types.js";
-import { PAGE, fakePdf, makeIdml, note, para, run, type BookSpec, type ItemSpec } from "../helpers/make-idml.js";
+import { PAGE, fakePdf, makeIdml, note, para, paintedRender, run, type BookSpec, type ItemSpec } from "../helpers/make-idml.js";
 
 const LINES = ["晨霧籠罩山谷，牧人趕着羊群走過木橋。", "村口的老榕樹下，孩子圍坐聽故事。", "黃昏時分，遠處傳來悠長的鐘聲。", "夜裡下起細雨，屋簷滴滴答答作響。"];
 const meta = { title: "測試書", author: "作者" } as Parameters<typeof buildIdmlWith>[0]["meta"];
@@ -555,12 +555,7 @@ describe("a book from InDesign", () => {
   it("draws a black and white picture in pure greys, and leaves colours alone", async () => {
     const painted = (at: (x: number) => [number, number, number]): PdfSource => ({
       ...fakePdf(PRINT),
-      render: (_, scale) => {
-        const [width, height] = [Math.ceil(PAGE.width * scale), Math.ceil(PAGE.height * scale)];
-        const data = new Uint8ClampedArray(width * height * 4);
-        for (let i = 0; i < width * height; i += 1) data.set([...at(i % width), 255], i * 4);
-        return Promise.resolve({ width, height, data });
-      },
+      render: paintedRender(at),
     });
     const first = async (pdf: PdfSource): Promise<number[]> => {
       const read = await readIdml({ idml: await makeIdml(book({ items: [{ page: 0, box: [100, 200, 200, 300], file: "a.jpg", id: "a" }] })), pdf });
@@ -571,8 +566,9 @@ describe("a book from InDesign", () => {
     const [r, g, b] = await first(painted((x) => (x % 2 ? [44, 46, 53] : [200, 202, 208])));
     expect([g, b]).toEqual([r, r]);
     expect(new Set(await first(painted((x) => (x % 2 ? [44, 46, 53] : [200, 120, 60])))).size).toBeGreaterThan(1);
-    // Beige beside the grey of black ink, as the headings of a table.
-    expect(new Set(await first(painted((x) => ([[242, 238, 237], [240, 242, 243], [34, 31, 33]] as const)[x % 3] as [number, number, number]))).size).toBeGreaterThan(1);
+    // A ground of beige beside the grey of black ink.
+    const beside: [number, number, number][] = [[242, 238, 237], [240, 242, 243], [34, 31, 33]];
+    expect(new Set(await first(painted((x) => beside[x % 3]!))).size).toBeGreaterThan(1);
     const [pr, pg, pb] = await first(painted((x) => (x % 2 ? [34, 31, 33] : [240, 242, 243])));
     expect([pg, pb]).toEqual([pr, pr]);
   });

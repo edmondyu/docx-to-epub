@@ -5,7 +5,7 @@ import { buildIdmlWith } from "../../src/idml/build.js";
 import { readIdml } from "../../src/idml/read.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
 import type { ReportItem } from "../../src/types.js";
-import { fakePdf, makeIdml, para, type ItemSpec } from "../helpers/make-idml.js";
+import { fakePdf, makeIdml, paintedRender, para, type ItemSpec } from "../helpers/make-idml.js";
 
 const meta = { title: "測試書", author: "作者" } as Parameters<typeof buildIdmlWith>[0]["meta"];
 const LONG = "黃昏時分，遠處傳來悠長的鐘聲，牧人趕着羊群慢慢走過村口的老木橋，孩子圍坐在樹下聽老人說故事。".repeat(2);
@@ -21,14 +21,7 @@ async function make({ body, rows = ROWS, more = [], rules, stories = {}, items =
   // The image only draws something there.
   const own = pdf.pictures!.bind(pdf);
   pdf.pictures = async (number) => ({ ...(await own(number)), images: [], sizes: [], rules: (rules ?? []).map(([x0, y0, x1, y1]) => [x0!, 600 - y1!, x1!, 600 - y0!]) });
-  if (paint) {
-    pdf.render = (_, scale) => {
-      const [width, height] = [Math.ceil(400 * scale), Math.ceil(600 * scale)];
-      const data = new Uint8ClampedArray(width * height * 4);
-      for (let i = 0; i < width * height; i += 1) data.set([...paint[Math.floor((i % width) / 40) % paint.length]!, 255], i * 4);
-      return Promise.resolve({ width, height, data });
-    };
-  }
+  if (paint) pdf.render = paintedRender((x) => paint[Math.floor(x / 40) % paint.length]!);
   const read = await readIdml({ idml: await makeIdml({ pages, stories: { body, ...stories }, items: [{ page: 0, box: [40, 60, 360, 540], story: "body" }, ...items] }), pdf });
   const { epub, report } = await buildIdmlWith({ book: read, pdf, meta }, await nodeImageProcessor());
   const zip = await JSZip.loadAsync(epub);
@@ -59,7 +52,7 @@ describe("tables of an InDesign book", () => {
   it("keep a pale blue ground, which is as faint as the cast of black ink", async () => {
     const { pictures } = await make({ body: para(LONG) + para(table(ROWS)) + para(LAST), paint: [[234, 237, 240], [30, 30, 30]] });
     expect(pictures).toHaveLength(1);
-    const { data } = await sharp(pictures[0]).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const data = await sharp(pictures[0]).removeAlpha().raw().toBuffer();
     let blue = 0;
     for (let i = 0; i < data.length; i += 3) if (data[i]! > 200 && data[i + 2]! - data[i]! >= 4) blue += 1;
     expect(blue).toBeGreaterThan(data.length / 12);
