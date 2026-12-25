@@ -598,7 +598,7 @@ describe("a chosen picture", () => {
   });
 
   describe("in its book", () => {
-    const build = async (pages: { lines: [number, string][]; images?: number[][] }[], titles: number[], extra = "", isFlow = false, isOwnPage = false): Promise<{ built: IdmlBuildResult; files: string[] }> => {
+    const build = async (pages: { lines: [number, string][]; images?: number[][]; isPlain?: boolean }[], titles: number[], extra = "", isFlow = false, isOwnPage = false): Promise<{ built: IdmlBuildResult; files: string[] }> => {
       const idml = await makeIdml({
         pages: pages.length, stories: Object.fromEntries(pages.map(({ lines }, i) => [`s${i}`, (isOwnPage && i ? lines.map(([, text]) => para(text)).join("").replace("<ParagraphStyleRange ", '<ParagraphStyleRange StartParagraph="NextPage" ') : lines.map(([, text]) => para(text)).join("")) + (i ? "" : extra)])),
         // A story over three frames is running text.
@@ -606,7 +606,7 @@ describe("a chosen picture", () => {
           ? [0, 1, 2].map((k) => ({ page, story: `s${page}`, id: `f${page}${k}`, previous: k ? `f${page}${k - 1}` : "n", next: k < 2 ? `f${page}${k + 1}` : "n", box: [40, 40 + k * 175, 360, 210 + k * 175] }))
           : [{ page, story: `s${page}`, box: [40, 40, 360, 560] }])),
       });
-      const pdf = fakePdf(pages.map(({ lines }) => lines.map(([y, text]) => [40, y, text])), { images: Object.fromEntries(pages.map(({ images = [] }, i) => [i + 1, images.map((own) => ({ box: own, size: [1600, 2400] }))])) });
+      const pdf = fakePdf(pages.map(({ lines }) => lines.map(([y, text]) => [40, y, text])), { images: Object.fromEntries(pages.map(({ images = [], isPlain }, i) => [i + 1, images.map((own) => ({ box: own, size: [1600, 2400], isPlain }))])) });
       const book = await readIdml({ idml, pdf });
       const judged = await Promise.all(pagesToJudge(book).map(async (number) => {
         const page = await pageCandidates(book, pdf, number);
@@ -630,12 +630,16 @@ describe("a chosen picture", () => {
     const IMPRINT: [number, string][] = ["山谷的書", "作　者　甲", "出　版　某某出版社", "出版日期　二〇二五年一月", "國際書號　ISBN 978-0-00-000000-0", "版權所有　翻印必究"].map((text, i) => [80 + i * 20, text]);
     const CHAPTER: [number, string][] = [[80, "第一章"], [110, LINES[0]!]];
 
-    it("is none where it fills an empty page before the text or after its imprint, which is told of", async () => {
-      const paper = { lines: [], images: [[0, 0, 400, 600]] };
+    it("is none where it is plain and fills an empty page before the text or after its imprint, which is told of", async () => {
+      const paper = { lines: [], images: [[0, 0, 400, 600]], isPlain: true };
       const { built, files } = await build([paper, { lines: CHAPTER }, paper, { lines: [[80, "第二章"], [110, LINES[1]!]] }, { lines: IMPRINT }, paper], [0, 2]);
       expect(files.filter((html) => html.includes("<img"))).toHaveLength(1);
       expect(find(built, "pictures-outside")?.pages).toEqual([1, 6]);
       expect(files.at(-1)).toContain("翻印必究");
+      // A photograph is a picture there as elsewhere.
+      const photo = await build([{ ...paper, isPlain: false }, { lines: CHAPTER }], [0]);
+      expect(photo.built.counts.pictures).toBe(1);
+      expect(find(photo.built, "pictures-outside")).toBeUndefined();
     });
 
     it("stands before an imprint that ends the book", async () => {

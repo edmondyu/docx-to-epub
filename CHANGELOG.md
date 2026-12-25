@@ -10,7 +10,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 - `@likecoin/docx-to-epub/idml` makes an EPUB of a mostly textual book from its InDesign file, as IDML, and its PDF.
   `readIdml` puts the text in the order it is read and suggests titles; `buildIdml` makes the EPUB, always set horizontally.
-  Pictures that stand on their own are cut out of the PDF; all others, and tables, are listed by page.
+  Pictures that stand on their own, and tables, are cut out of the PDF; all others are listed by page.
   The text is checked against the IDML by a second reader, and against the PDF.
   Notes typed at the foot of the pages or the end of the chapters become footnotes where each has one mark, and a printed list of contents with its page numbers apart gives the titles.
   Paragraphs keep how print sets them: signs and numbers InDesign draws, indents, hanging lines, alignment, sizes, the space between them, a line on their left and the boxes around them.

@@ -81,7 +81,7 @@ export async function makeIdml({ pages, stories, items, masterStories = [], styl
 }
 
 /** A PDF as pdf.js reads it: the lines of each page with where they stand from its top left, `margins` being what is outside the cut. */
-export function fakePdf(pages: [x: number, y: number, text: string, length?: number][][], { images = {}, isSpread = false, bleed = 0, margins, origin = [0, 0] }: { images?: Record<number, { box: number[]; size: number[] }[]>; isSpread?: boolean; bleed?: number; margins?: { left: number; top: number; right: number; bottom: number }; origin?: [number, number] } = {}): PdfSource {
+export function fakePdf(pages: [x: number, y: number, text: string, length?: number][][], { images = {}, isSpread = false, bleed = 0, margins, origin = [0, 0] }: { images?: Record<number, { box: number[]; size: number[]; isPlain?: boolean }[]>; isSpread?: boolean; bleed?: number; margins?: { left: number; top: number; right: number; bottom: number }; origin?: [number, number] } = {}): PdfSource {
   const { left, top, right, bottom } = margins ?? { left: bleed, top: bleed, right: bleed, bottom: bleed };
   const [ox, oy] = origin;
   const width = PAGE.width * (isSpread ? 2 : 1) + left + right;
@@ -108,9 +108,9 @@ export function fakePdf(pages: [x: number, y: number, text: string, length?: num
     },
     render: (number, scale) => {
       const raster = { width: Math.ceil(width * scale), height: Math.ceil(height * scale), data: new Uint8ClampedArray(Math.ceil(width * scale) * Math.ceil(height * scale) * 4).fill(255) };
-      for (const { box } of images[number] ?? []) {
+      for (const { box, isPlain } of images[number] ?? []) {
         const [x0, y0, x1, y1] = box.map((value, i) => Math.round((value + (i % 2 ? top : left)) * scale)) as [number, number, number, number];
-        for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) raster.data.set([200, (x * 7) % 200, (y * 5) % 200, 255], (y * raster.width + x) * 4);
+        for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) raster.data.set(isPlain ? [200, 180 + (x % 4) * 4, 160, 255] : [200, (x * 7) % 200, (y * 5) % 200, 255], (y * raster.width + x) * 4);
       }
       return Promise.resolve(raster);
     },

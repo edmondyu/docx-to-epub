@@ -14,7 +14,7 @@ const SCALE_MIN = 1.5;
 const SCALE_LOW = 150 / 72;
 const EDGE_LOW = 600;
 
-const scaled = ({ x0, y0, x1, y1 }: Box, scale: number): Box => ({ x0: x0 * scale, y0: y0 * scale, x1: x1 * scale, y1: y1 * scale });
+export const scaled = ({ x0, y0, x1, y1 }: Box, scale: number): Box => ({ x0: x0 * scale, y0: y0 * scale, x1: x1 * scale, y1: y1 * scale });
 
 /** A box in whole pixels, kept to the raster. */
 function within({ width, height }: Raster, { x0, y0, x1, y1 }: Box): Box {
@@ -164,6 +164,32 @@ const isBlank = ({ data }: Raster): boolean => {
   return true;
 };
 
+/** A page is looked at in so many squares across and down, as the grain of paper is no picture. */
+const SQUARES = [60, 84] as const;
+/** The most the squares of plain paper stray from each other in any colour, which a photograph does four times as much. */
+const PLAIN = 12;
+
+/** Whether a page is of nearly one colour from edge to edge, as the papers of a binding are. */
+export function isPlainPaper(page: Raster, box: Box): boolean {
+  const { data, width, height } = cropped(page, box);
+  const [across, down] = [Math.min(SQUARES[0], width), Math.min(SQUARES[1], height)];
+  if (!across || !down) return true;
+  const sums = new Float64Array(across * down * 3);
+  const counts = new Float64Array(across * down);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const at = Math.floor((y * down) / height) * across + Math.floor((x * across) / width);
+      counts[at]! += 1;
+      for (let c = 0; c < 3; c += 1) sums[at * 3 + c]! += data[(y * width + x) * 4 + c]!;
+    }
+  }
+  return [0, 1, 2].every((c) => {
+    const means = Array.from(counts, (count, i) => sums[i * 3 + c]! / count);
+    const mean = means.reduce((sum, one) => sum + one, 0) / means.length;
+    return Math.sqrt(means.reduce((sum, one) => sum + (one - mean) ** 2, 0) / means.length) < PLAIN;
+  });
+}
+
 /** Draws a page once for all that is cut out of it at one scale, and keeps one at a time, as each takes much memory. */
 function drawer(pdf: PdfSource): (number: number, scale: number, without?: Without) => Promise<Raster> {
   let last: { key: string; raster?: Raster } = { key: "" };
@@ -198,35 +224,36 @@ export async function picturesOn(book: IdmlBook, pdf: PdfSource, number: number)
 /** What was cut out of a book, kept however often it is built, as that takes longest and no choice changes it. */
 const cuts = new WeakMap<IdmlBook, Map<string, Promise<Cut>>>();
 
-/** Cuts what is in a box, from the top left of the PDF's page, out of the page as it is drawn, or gives what was cut before. */
-export function cutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): (number: number, box: Box, without?: Without) => Promise<Cut> {
+/** Cuts what is in a box, words if `isText`, from the top left of the PDF's page, out of the page as it is drawn, or gives what was cut before. */
+export function cutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): (number: number, box: Box, without?: Without, isText?: boolean) => Promise<Cut> {
   const known = cuts.get(book) ?? new Map<string, Promise<Cut>>();
   cuts.set(book, known);
   const cut = pageCutter(book, pdf, processor);
-  return (number, box, without) => {
-    const key = [number, box.x0, box.y0, box.x1, box.y1, without].join();
-    const made = known.get(key) ?? cut([{ number, box }], without);
+  return (number, box, without, isText = false) => {
+    const key = [number, box.x0, box.y0, box.x1, box.y1, without, isText].join();
+    const made = known.get(key) ?? cut([{ number, box }], without, isText);
     known.set(key, made);
     made.catch(() => known.delete(key));
     return made;
   };
 }
 
-function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): (pieces: Piece[], without?: Without) => Promise<Cut> {
+function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): (pieces: Piece[], without?: Without, isText?: boolean) => Promise<Cut> {
   const { print, layout } = book;
   const draw = drawer(pdf);
   /** The page as trimmed, both of a spread, in pixels. */
   const { width: across, height: down } = usualSize(layout.pages);
   const trimOf = (number: number, scale: number): Box =>
     scaled(print.filter((one) => one.number === number).map(({ left, top }) => shifted({ x0: 0, y0: 0, x1: across, y1: down }, left, top)).reduce(around), scale);
-  return async (pieces, without) => {
+  return async (pieces, without, isText = false) => {
     const { number, box } = pieces[0]!;
     const [width, height] = [pieces.reduce((sum, one) => sum + one.box.x1 - one.box.x0, 0), Math.max(...pieces.map((one) => one.box.y1 - one.box.y0))];
     const found = await picturesOn(book, pdf, number);
     // The halves of a picture may be stored apart, one coarser than the other.
     const each = await Promise.all(pieces.map(async (one) => resolution(await picturesOn(book, pdf, one.number), print.find((page) => page.number === one.number)!.view, one.box)));
     const known = each.filter((one) => one !== null);
-    const own = known.length ? Math.min(...known) : null;
+    // Words are as sharp as they are drawn, whatever picture is under them.
+    const own = known.length && !isText ? Math.min(...known) : null;
     const isDrawn = own === null && !!found?.sizes;
     const extra = isDrawn ? 2 * (MARGIN + STROKE) : 0;
     const scale = Math.min(SCALE_MAX, IMAGE_BOX.maxWidth / (width + extra), IMAGE_BOX.maxHeight / (height + extra), Math.max(SCALE_MIN, own ?? Infinity));

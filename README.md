@@ -256,8 +256,8 @@ Text comes from the IDML alone. The PDF tells which page each paragraph is on, p
 
 - The EPUB is always set horizontally.
 - Only pictures that stand on their own are put in. Those over a whole page or two, under text or over one another are listed in `pictures-skipped`, and pictures that only the PDF has in `pdf-only-picture`; their text stays in the book.
-- Tables become lines of text (`tables-as-text`).
-- Pictures over a whole page before the first title or after the imprint, such as endpapers, are left out and listed in `pictures-outside`; those there without words to say what they are, in `pictures-wordless`.
+- Tables of two columns or more, and lines set in three columns or more, are cut out of the PDF with their words for alternative text (`tables-pictured`). Those that cannot be told from what is around them, or have notes or pictures in them, become lines of text (`tables-as-text`, `format-not-kept`).
+- Pages of nearly one colour before the first title or after the imprint, which are endpapers, are left out and listed in `pictures-outside`; those there without words to say what they are, in `pictures-wordless`.
 - Notes typed at the foot of a page or the end of a chapter are linked where each has one mark. The others are listed in `typed-notes-loose` and `typed-notes-kept`.
 - Lines broken by hand because they are full in print are joined (`lines-joined`); those of English that may be verse are kept (`lines-unsure`).
 - Paragraphs are set as in print. Titles keep a colour that can be read on white; columns of text and other colours are not kept, and are listed in `format-not-kept`. Notes without a number in the margin follow a paragraph of their page, and are listed in `margin-notes`.

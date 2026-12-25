@@ -9,7 +9,7 @@ import { areaOf, around, clipped, fromPdf, overlap, readLayout, shifted, turned,
 import { isAddress } from "./inline.js";
 import { append, middleOf, pagesOf } from "./lists.js";
 import { PLAIN_LOOK } from "./looks.js";
-import { TOUCH, inReadingOrder, printedBox, type Placed } from "./order.js";
+import { TOUCH, betweenArrows, inReadingOrder, joinedByLines, printedBox, type Placed } from "./order.js";
 import { originsOf } from "./origins.js";
 import { oversetFrom } from "./overset.js";
 import { markCells, typed as typedRuns, unmarked, writeNumbers } from "./marks.js";
@@ -443,7 +443,8 @@ function inOrder(flows: BookPara[][], placed: Map<number, Placed[]>, layout: Lay
       const at = text.findIndex((para) => (startOf(para) ?? -Infinity) > start);
       return at < 0 ? text.length : at;
     };
-    const { order, isUnsure } = inReadingOrder(placed.get(page) ?? [], print, isVertical);
+    const lines = layout.shapes.flatMap((shape) => (shape.isLine && shape.page === page ? [shape.box] : []));
+    const { order, isUnsure } = inReadingOrder(joinedByLines(placed.get(page) ?? [], lines, isVertical), print, isVertical);
     if (isUnsure) unsure.push(page);
     const apart = order.map((one) => ({ ...one, at: before(one) }));
     const own: BookPara[] = [];
@@ -452,6 +453,7 @@ function inOrder(flows: BookPara[][], placed: Map<number, Placed[]>, layout: Lay
       if (text[i]) own.push(text[i]!);
     }
     bindCaptions(own, apart);
+    betweenArrows(own, apart, layout.frames.filter((frame) => frame.page === page), print, isVertical);
     if (own[0]) {
       const isNew = own[0].isPlaced || own[0].startsPage || out.at(-1)?.story !== own[0].story;
       own[0] = { ...own[0], opensPage: isNew };
