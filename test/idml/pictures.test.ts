@@ -70,13 +70,13 @@ describe("the letters of a page that no paragraph beginning there has", () => {
   const text = (words: string, page: number, more: object = {}): object => ({ story, page, place: null, inlines: [{ kind: "text", text: words, marks: {} }], ...more });
   const GOING_ON = "這一段由上一頁開始，一直寫到這一頁才完結，說的是山谷的往事。";
   /** Each piece on page 12 with where it stands. */
-  const origins = (pieces: [string, number, number][], paragraphs: object[] = [text(GOING_ON, 0)], { head = "山谷鐘聲", notes = [] as [string, object[]][], owned = [] as [number, number][] } = {}): Origin[] => {
+  const origins = (pieces: [string, number, number][], paragraphs: object[] = [text(GOING_ON, 0)], { head = "山谷鐘聲", notes = [] as [string, object[]][], owned = [] as [number, number][], names = ["11", "12", "13"], frames = [] as object[] } = {}): Origin[] => {
     const at = pieces.flatMap(([words, x, y]) => [...lettersOf(words)].map(() => [x, y] as const));
     const letters = pieces.map(([words]) => lettersOf(words)).join("");
     const size = { width: 400, height: 600 };
     const found = originsOf({
       paragraphs, notes: new Map(notes), leftOut: [{ reason: "running-head", text: head, page: "12" }], match: { offset: 0 },
-      layout: { pages: [{ name: "11", ...size }, { name: "12", ...size }, { name: "13", ...size }], frames: [{ story, page: 1, box: { x0: 150, y0: 40, x1: 360, y1: 560 } }] },
+      layout: { pages: names.map((name) => ({ name, ...size })), frames: [...frames, { story, page: 1, box: { x0: 150, y0: 40, x1: 360, y1: 560 } }] },
       print: [{}, { letters, x: at.map(([x]) => x), y: at.map(([, y]) => y) }],
     } as unknown as Parameters<typeof originsOf>[0], 1, new Map(owned));
     let i = 0;
@@ -105,6 +105,16 @@ describe("the letters of a page that no paragraph beginning there has", () => {
   it("tells a head with a number of its own, and a folio with noughts before it", () => {
     expect(origins([["Chapter3", 200, 20], ["012", 200, 580]], undefined, { head: "Chapter 3" })).toEqual(["head", "head"]);
     expect(origins([["012", 200, 580]])).toEqual(["head"]);
+    expect(origins([["007", 200, 580]], undefined, { names: ["006", "007", "008"] })).toEqual(["head"]);
+    expect(origins([["012013", 200, 580]])).toEqual(["head"]);
+    expect(origins([["099", 200, 580]])).toEqual(["file"]);
+  });
+
+  it("tells a short line in a frame over the fold, or in one within the text", () => {
+    const other = { ...text("是的。", 1), story: "other" };
+    expect(origins([["是的", 60, 300]], [other], { frames: [{ story: "other", page: 0, box: { x0: 300, y0: 280, x1: 500, y1: 320 } }] })).toEqual(["text"]);
+    expect(origins([["是的", 60, 300]], [other], { frames: [{ story: "other", page: 0, box: { x0: 100, y0: 280, x1: 300, y1: 320 } }] })).toEqual(["file"]);
+    expect(origins([["是的", 60, 300]], [other])).toEqual(["text"]);
   });
 
   it("tells a note said on another page", () => {

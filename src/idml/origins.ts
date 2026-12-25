@@ -1,3 +1,4 @@
+import { shifted } from "./layout.js";
 import { EDGE, PROBE_MIN, lettersOf } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { notesOf, textOf } from "./stories.js";
@@ -29,7 +30,8 @@ export function originsOf({ paragraphs, notes, leftOut, layout, print, match }: 
   // Print may set the folios of both pages of a spread one after the other.
   const [before, own, after] = [on - 1, on, on + 1].map((one) => lettersOf(layout.pages[one]?.name ?? ""));
   const bare = (number: string): string => number.replace(/^0+(?=\d)/, "");
-  const folios = new Set([own, before! + own!, own! + after!].filter(Boolean));
+  const isBoth = (text: string, first: string, second: string): boolean => !!first && !!second && [...text].some((_, i) => i > 0 && bare(text.slice(0, i)) === bare(first) && bare(text.slice(i)) === bare(second));
+  const isFolio = (text: string): boolean => !!own && (bare(text) === bare(own) || isBoth(text, before!, own) || isBoth(text, own, after!));
 
   const lettersIn = (paras: Pick<BookPara, "inlines">[]): string[] => paras.map((para) => lettersOf(textOf(para))).filter(Boolean);
   const frames = layout.frames.filter((frame) => frame.page === on);
@@ -40,7 +42,14 @@ export function originsOf({ paragraphs, notes, leftOut, layout, print, match }: 
   const reaching = lettersIn([...goingOn, ...here.filter(({ place }) => !place), ...noted]);
   // Those too short to be looked for in print have letters there all the same.
   const shorts = paragraphs.filter((para) => !para.place && Math.abs(para.page - on) <= 1).map((para) => ({ story: para.story, text: lettersOf(textOf(para)) })).filter(({ text }) => text && text.length < PROBE_MIN).sort((a, b) => b.text.length - a.text.length);
-  const isIn = (story: string, i: number): boolean => frames.some(({ story: one, box }) => one === story && x[i]! >= box.x0 - OUT && x[i]! <= box.x1 + OUT && y[i]! >= box.y0 - OUT && y[i]! <= box.y1 + OUT);
+  const width = (at: number): number => layout.pages[at]?.width ?? 0;
+  // A frame over the fold is of one page only, on whichever side of the other. One within the text has none.
+  const near = [
+    ...frames,
+    ...layout.frames.filter((frame) => Math.abs(frame.page - on) === 1).flatMap(({ story, box, page: at }) => [-width(at), width(on)].map((by) => ({ story, box: shifted(box, by, 0) }))),
+  ];
+  const framed = new Set(layout.frames.map(({ story }) => story));
+  const isIn = (story: string, i: number): boolean => !framed.has(story) || near.some(({ story: one, box }) => one === story && x[i]! >= box.x0 - OUT && x[i]! <= box.x1 + OUT && y[i]! >= box.y0 - OUT && y[i]! <= box.y1 + OUT);
   /** Whether a stretch is short paragraphs and nothing else, each said as often as the book does. */
   const isShorts = (from: number, text: string): boolean => {
     const used = new Set<(typeof shorts)[number]>();
@@ -85,7 +94,7 @@ export function originsOf({ paragraphs, notes, leftOut, layout, print, match }: 
     }
     // A number within a head, as in Chapter 3, is of it.
     for (const { from: start, text } of open(from, to, /\d+/g)) if ((out.get(start - 1) === "head" || out.get(start + text.length) === "head") && isAllAtEdge(start, text.length)) mark(start, text.length, "head");
-    for (const { from: start, text } of [...open(from, to), ...open(from, to, /\d+/g)]) if (folios.has(bare(text)) && isAllAtEdge(start, text.length)) mark(start, text.length, "head");
+    for (const { from: start, text } of [...open(from, to), ...open(from, to, /\d+/g)]) if (isFolio(text) && isAllAtEdge(start, text.length)) mark(start, text.length, "head");
 
     let hasText = false;
     const setText = (start: number, length: number): void => {

@@ -37,7 +37,8 @@ describe("pdfPictures", () => {
     const path = ["constructPath", 9, [[0, 0, 0, 1, 9, 9]], [0, 0, 9, 9]] as const;
     const mask = ["beginGroup", { smask: { subtype: "Luminosity" } }] as const;
     expect(read([...mask], [...path], ["endGroup"])).toMatchObject({ hasDrawnMask: true });
-    expect(read([...mask], ["shadingFill"], ["endGroup"])).toMatchObject({ hasDrawnMask: true });
+    // A gradient is drawn whatever is left out.
+    expect(read([...mask], ["shadingFill"], ["endGroup"])).not.toHaveProperty("hasDrawnMask");
     expect(read([...mask], ["showText"], ["endGroup"])).toMatchObject({ hasDrawnMask: true, hasDrawnText: true });
     expect(read([...mask], ["paintImageXObject", "a", 4, 6], ["endGroup"], [...path], ["showText"])).not.toHaveProperty("hasDrawnMask");
   });

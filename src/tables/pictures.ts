@@ -90,7 +90,6 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
         hasDrawnText ||= pattern.fill || pattern.stroke || masks.includes(true);
         hasDrawnMask ||= masks.includes(true);
         break;
-      case "shadingFill": hasDrawnMask ||= masks.includes(true); break;
       case "transform": matrix = times(matrix, args as unknown as Matrix); break;
       case "paintFormXObjectBegin":
         open();
