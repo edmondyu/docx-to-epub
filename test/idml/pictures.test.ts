@@ -5,6 +5,8 @@ import { pageCandidates, pagesToJudge, type PageCandidates } from "../../src/idm
 import { judgeItems, settle } from "../../src/idml/judge.js";
 import { judgedScale, numberedPage } from "../../src/idml/numbered.js";
 import { cutPlates, placeOf, type JudgedPage, type Plates } from "../../src/idml/plates.js";
+import { originsOf, type Origin } from "../../src/idml/origins.js";
+import { lettersOf } from "../../src/idml/print.js";
 import { readIdml, type IdmlBook } from "../../src/idml/read.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
 import { parsePictureResponse, pictureContents } from "../../src/rules/index.js";
@@ -60,6 +62,41 @@ describe("what a model says of a page", () => {
     expect([shown.width, shown.height]).toEqual([683, 1024]);
     const colours = new Set(Array.from({ length: shown.width }, (_, x) => shown.data[(100 * shown.width + x) * 4 + 1]));
     expect(colours).toEqual(new Set([0, 255]));
+  });
+});
+
+describe("the letters of a page that no paragraph beginning there has", () => {
+  const story = "body";
+  const text = (words: string, page: number, more: object = {}): object => ({ story, page, place: null, inlines: [{ kind: "text", text: words, marks: {} }], ...more });
+  const GOING_ON = "這一段由上一頁開始，一直寫到這一頁才完結，說的是山谷的往事。";
+  /** Each piece on page 12 with where it stands. */
+  const origins = (pieces: [string, number, number][], paragraphs: object[] = [text(GOING_ON, 0)]): Origin[] => {
+    const at = pieces.flatMap(([words, x, y]) => [...lettersOf(words)].map(() => [x, y] as const));
+    const letters = pieces.map(([words]) => lettersOf(words)).join("");
+    const size = { width: 400, height: 600 };
+    const found = originsOf({
+      paragraphs, notes: new Map(), leftOut: [{ reason: "running-head", text: "山谷鐘聲", page: "12" }], match: { offset: 0 },
+      layout: { pages: [{ name: "11", ...size }, { name: "12", ...size }, { name: "13", ...size }], frames: [{ story, page: 1 }] },
+      print: [{}, { letters, x: at.map(([x]) => x), y: at.map(([, y]) => y) }],
+    } as unknown as Parameters<typeof originsOf>[0], 1);
+    let i = 0;
+    return pieces.map(([words]) => {
+      const own = new Set([...lettersOf(words)].map(() => found.get(i++)!));
+      expect(own.size).toBe(1);
+      return [...own][0]!;
+    });
+  };
+  it.each<[string, [string, number, number][], Origin[], object[]?]>([
+    ["text that goes on, between a head and a folio", [["山谷鐘聲", 200, 20], ["一直寫到這一頁才完結說的是山谷的往事", 200, 60], ["12", 200, 580]], ["head", "text", "head"]],
+    ["the last letters of it", [["往事", 200, 60]], ["text"]],
+    ["text around the number of a note", [["一直寫到這一頁才完結", 200, 100], ["3", 200, 100], ["說的是山谷的往事", 200, 100]], ["text", "text", "text"]],
+    ["the folios of a spread", [["1213", 200, 580]], ["head"]],
+    ["the numbers of a chart at the edge", [["10", 40, 200], ["2025", 200, 580]], ["file", "file"]],
+    ["a label of letters that a head has too", [["山", 30, 300]], ["file"]],
+    ["a label said elsewhere in the book", [["香港特別行政區", 200, 300]], ["file"], [text("香港特別行政區的山谷。", 0), text(GOING_ON, 0), text(GOING_ON, 0), text(GOING_ON, 0)]],
+    ["lines too short to be looked for", [["是的", 200, 300], ["不", 200, 320]], ["text", "text"], [text("是的。", 1), text("不！", 1)]],
+  ])("tells %s", (_, pieces, expected, paragraphs) => {
+    expect(origins(pieces, paragraphs)).toEqual(expected);
   });
 });
 
@@ -281,6 +318,15 @@ describe("a chosen picture", () => {
     expect(drawn.mock.calls).toEqual([["all-but-images"]]);
   });
 
+  it("is drawn with its page as it is where only a line too short to be looked for has no place", async () => {
+    const drawn = vi.fn();
+    const made = await make({ images: [LARGE], reply: all("plate") });
+    made.book.paragraphs.push({ ...made.book.paragraphs[2]!, place: null, inlines: [{ kind: "text", text: "是的。", marks: {} as never }] });
+    made.pdf.renderWithout = (number, scale, how) => (drawn(how), made.pdf.render(number, scale));
+    await cut({ ...made, book: { ...made.book } });
+    expect(drawn.mock.calls).toEqual([["text"]]);
+  });
+
   it("is offered as cut when it goes on over the page, and as no ornament for want of a file", async () => {
     const { book, pdf } = await make({ items: [0, 1, 2].map((page) => ({ page, box: [100, 200, 160, 260], file: "a.jpg" })), images: [], reply: () => null });
     const [first] = (await pageCandidates(book, pdf, 2)).candidates;
@@ -329,6 +375,12 @@ describe("a chosen picture", () => {
       const own = files.find((html) => html.includes("<h1") && html.includes("第二章"))!;
       expect(own).toContain("木橋鎮");
       expect(own).toContain("<img");
+    });
+
+    it("stays with the last line of the chapter before, under it", async () => {
+      const { files } = await build([{ lines: [[80, "第一章"], [110, LINES[0]!]] }, { lines: [[300, "他終於回家了。"], [340, "第二章"], [380, LINES[1]!]], images: [[100, 80, 300, 250]] }], [0, 3], "", true);
+      const own = files.find((html) => html.includes("<h1") && html.includes("第二章"))!;
+      expect(own).not.toContain("他終於回家了");
     });
 
     it("goes with the first title of the book too", async () => {

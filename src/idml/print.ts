@@ -92,7 +92,8 @@ export interface Place {
 
 const NEAR = 8;
 const FAR = 32;
-const PROBE_MIN = 4;
+/** Text with fewer letters is not looked for. */
+export const PROBE_MIN = 4;
 const SURE = 12;
 /** Far off, a piece this long is looked for. */
 const LONG = 16;

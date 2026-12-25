@@ -4,7 +4,8 @@ import type { PageCandidates } from "./candidates.js";
 import { cutter, pictureFile, type Without } from "./capture.js";
 import { settle, type Judged } from "./judge.js";
 import { areaOf, around, clipped, overlap, shifted } from "./layout.js";
-import { lettersOf } from "./print.js";
+import { originsOf, type Origin } from "./origins.js";
+import { PROBE_MIN, lettersOf } from "./print.js";
 import { byReading, type BookPara, type IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
 import type { Box } from "./types.js";
@@ -42,12 +43,6 @@ export interface Plates {
 const FULL = 0.6;
 /** A page of running text has more letters than this, whatever its folio and head. */
 const FEW_LETTERS = 20;
-/** The share of a page at its edges where folios and running heads stand. */
-const EDGE = 0.16;
-/** This many letters on either side of what a picture catches tell whose text it is. */
-const CONTEXT = 6;
-/** Fewer letters than this together may be of anything. */
-const TELLING = 4;
 /** A picture this much of which is an image has nothing else to lose when only images are drawn. */
 const IMAGE = 0.5;
 /** A frame of text this much of which is within a picture stands in it. */
@@ -59,7 +54,6 @@ const SENTENCES = /[。！？!?].*[。！？!?]/s;
 /** Of its page, what is taken for decoration must take this much to be told of page by page. */
 const NOTICED = 0.1;
 
-type Origin = "text" | "head" | "file";
 type Why = "unsure" | "no-reply" | "table" | "taken" | "cut" | "words" | "blank" | "no-page";
 const WHY: Record<Why, string> = {
   unsure: "AI 沒有把握",
@@ -95,23 +89,11 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     owners.set(place.page, own);
     for (let i = 0; i < lettersOf(textOf(para)).length; i += 1) own.set(place.at + i, index);
   });
-  const said = [...paragraphs, ...[...book.notes.values()].flat()].map((para) => lettersOf(textOf(para))).join("\n");
-  const heads = book.leftOut.filter(({ reason }) => reason === "running-head" || reason === "master").map(({ text }) => lettersOf(text)).join("\n");
-  /** What a letter is of that no paragraph beginning on its page has: text that goes on from the page before or a note, a running head, or a placed file. */
+  const origins = new Map<number, Map<number, Origin>>();
   const originOf = (at: number, i: number): Origin => {
-    const { letters, x, y } = print[at]!;
-    const page = layout.pages[at - match.offset]!;
-    // Numbers further in are of a chart.
-    const isAtEdge = Math.min(x[i]! / page.width, 1 - x[i]! / page.width, y[i]! / page.height, 1 - y[i]! / page.height) < EDGE;
-    const own = owners.get(at);
-    let [from, to] = [i, i + 1];
-    while (from > 0 && i - from < CONTEXT && !own?.has(from - 1)) from -= 1;
-    while (to < letters.length && to - i <= CONTEXT && !own?.has(to)) to += 1;
-    const near = letters.slice(from, to);
-    // A folio runs on into the head beside it.
-    const words = near.replace(/\d/g, "");
-    if (isAtEdge && (!words || heads.includes(words))) return "head";
-    return near.length >= TELLING && said.includes(near) ? "text" : "file";
+    const own = origins.get(at) ?? originsOf(book, at, owners.get(at));
+    origins.set(at, own);
+    return own.get(i) ?? "file";
   };
   /** Whether a paragraph can be taken from where it stands. */
   const isFree = (index: number): boolean => {
@@ -130,7 +112,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     const halves = print.flatMap((printed, at) => (printed.number === number && layout.pages[at - match.offset] ? [{ printed, at: at - match.offset, own: layout.pages[at - match.offset]! }] : []));
 
     /** The pages with running text that the PDF has no letters of, while it may have those of the rest. */
-    const outlined = new Set(paragraphs.filter((para) => !para.place && flowing.has(para.story) && textOf(para).trim()).map(({ page: on }) => on));
+    const outlined = new Set(paragraphs.filter((para) => !para.place && flowing.has(para.story) && lettersOf(textOf(para)).length >= PROBE_MIN).map(({ page: on }) => on));
 
     const make = async ({ box: drawn, kind, parts, caption }: Judged): Promise<Why | null> => {
       if (!halves.some(({ printed: { left, top }, own }) => overlap(drawn, { x0: left, y0: top, x1: left + own.width, y1: top + own.height }) > 0)) return "no-page";

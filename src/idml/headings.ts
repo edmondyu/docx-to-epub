@@ -107,7 +107,10 @@ export function titleInfos({ infos, contents, joined }: { infos: ParaInfo[]; con
   return infos.flatMap((info) => {
     if (contents.has(info.index) || seconds.has(info.index)) return [];
     const second = joined.get(info.index);
-    return second === undefined ? [info] : [{ ...info, text: joinedTitle([info.text.trim(), infos[second]!.text.trim()]) }];
+    const text = second === undefined ? info.text : joinedTitle([info.text.trim(), infos[second]!.text.trim()]);
+    // As the book has it, without the marks print sets around it.
+    const ornament = info.headingLevel ? titleOrnament(text.trim()) : null;
+    return [{ ...info, text: ornament ? text.trim().slice(ornament[0].length, -ornament[1].length).trim() : text }];
   });
 }
 

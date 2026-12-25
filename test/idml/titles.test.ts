@@ -1,7 +1,7 @@
 import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import { buildIdmlWith, type IdmlBuildResult } from "../../src/idml/build.js";
-import { hasChapterSequence, suggestTitles, titleOrnament } from "../../src/idml/headings.js";
+import { hasChapterSequence, suggestTitles, titleInfos, titleOrnament } from "../../src/idml/headings.js";
 import { readIdml } from "../../src/idml/read.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
 import { fakePdf, makeIdml, para, run } from "../helpers/make-idml.js";
@@ -56,6 +56,13 @@ describe("a style named for titles", () => {
   it("tells none of whole paragraphs, nor does another style", () => {
     expect(levels("Heading 1", ASKING.map((text) => text + LINE.repeat(3)))).toEqual([0, 0, 0, 0]);
     expect(levels("dialogue", ASKING)).toEqual([0, 0, 0, 0]);
+  });
+});
+
+describe("titleInfos", () => {
+  it("shows a title without the marks around it, and other lines as they are", () => {
+    const infos = [["\\一\\", 1], ["～鐘聲～", 0]].map(([text, headingLevel], index) => ({ index, text, headingLevel })) as unknown as Parameters<typeof titleInfos>[0]["infos"];
+    expect(titleInfos({ infos, contents: new Set(), joined: new Map() }).map(({ text }) => text)).toEqual(["一", "～鐘聲～"]);
   });
 });
 

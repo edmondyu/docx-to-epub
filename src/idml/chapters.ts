@@ -167,7 +167,8 @@ class Builder {
           if (blanks && this.opts.sceneBreaks?.includes(index!)) this.push(ADDED_BREAK);
         }
         // Under a picture the chapter before may go on to its end.
-        if (this.opened?.isPicture && !para.isPlaced && !para.startsPage) this.opened = null;
+        const isLast = this.opened?.isPicture || (this.opened?.isPlate && SENTENCE_END.test(textOf(para).trim()));
+        if (isLast && !para.isPlaced && !para.startsPage) this.opened = null;
         this.paragraph(para, ornaments);
         before = para;
       }
@@ -418,6 +419,9 @@ class Builder {
     this.opened = null;
   }
 }
+
+/** What stands over a title is no sentence. */
+const SENTENCE_END = /[。．！？!?⋯…][」』”’）)]*$/;
 
 /** One or two asterisks alone on a line part scenes in print, where Word's rules ask for three. */
 const SINGLE_MARK = /^[*＊✽❋●○◯•‧]{1,2}$/;
