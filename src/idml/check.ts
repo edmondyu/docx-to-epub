@@ -20,7 +20,7 @@ interface Source {
   notes: NoteUse[];
 }
 
-const TOKEN = /<\?[^>]*\?>|<!\[CDATA\[(.*?)\]\]>|<(\/?)([\w:]+)((?:\s+[\w:]+="[^"]*")*)\s*(\/?)>|([^<]+)/gs;
+const TOKEN = /<!--.*?-->|<\?[^>]*\?>|<!\[CDATA\[(.*?)\]\]>|<(\/?)([\w:]+)((?:\s+[\w:]+="[^"]*")*)\s*(\/?)>|([^<]+)/gs;
 const BEFORE = 8;
 
 const attribute = (attributes: string, name: string): string => unescapeXml(new RegExp(`\\b${name}="([^"]*)"`).exec(attributes)?.[1] ?? "");

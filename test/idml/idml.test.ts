@@ -253,6 +253,17 @@ describe("a book from InDesign", () => {
     expect(made.built.counts).toMatchObject({ pictures: 0, skipped: 1 });
   });
 
+  it("draws a page once for all the pictures cut out of it at one scale", async () => {
+    const boxes: [number, number, number, number][] = [[40, 200, 140, 300], [200, 200, 300, 300]];
+    const pdf = fakePdf(PRINT, { images: { 1: boxes.map((box) => ({ box, size: [400, 400] as [number, number] })) } });
+    const drawn: number[] = [];
+    const render = pdf.render.bind(pdf);
+    pdf.render = (number, scale) => { drawn.push(number); return render(number, scale); };
+    const { built } = await make(book({ items: boxes.map((box, i) => ({ page: 0, box, file: `${i}.jpg`, id: `p${i}` })) }), pdf);
+    expect(built.counts.pictures).toBe(2);
+    expect(drawn).toEqual([1]);
+  });
+
   it("goes by the coarser way of a picture for its resolution", async () => {
     const made = await make(book({ items: [{ page: 0, box: [100, 200, 300, 400], file: "a.jpg" }] }), fakePdf(PRINT, { images: { 1: [{ box: [100, 200, 300, 400], size: [2000, 100] }] } }));
     expect(item(made, "picture-low-resolution")).toMatchObject({ pages: [1] });
@@ -452,6 +463,12 @@ describe("checkIdml", () => {
     expect(made.html.join("")).toContain("晨霧籠罩山谷");
     expect(item(made, "left-out-hidden")).toMatchObject({ detail: "藏起" });
     expect(made.codes).not.toContain("conservation-failed");
+  });
+
+  it("takes no comment in the file for text", async () => {
+    const { built, codes } = await make(book({ body: para("<Content>晨霧<!-- <Content>編者</Content> > -->籠罩山谷</Content>") + para(LINES[1]!) }), fakePdf(PRINT));
+    expect(built.report.filter(({ level }) => level === "red").map(({ code }) => code)).not.toContain("conservation-failed");
+    expect(codes).not.toContain("conservation-failed");
   });
 
   it("does not take the reader's word for what the file holds", async () => {

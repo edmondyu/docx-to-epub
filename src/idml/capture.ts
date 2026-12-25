@@ -78,6 +78,16 @@ const isBlank = ({ data }: Raster): boolean => {
   return true;
 };
 
+/** Draws a page once for all that is cut out of it at one scale, and keeps one at a time, as each takes much memory. */
+function drawer(pdf: PdfSource): PdfSource["render"] {
+  let last: { key: string; raster?: Raster } = { key: "" };
+  return async (number, scale) => {
+    const key = `${number}@${scale}`;
+    if (last.key !== key) last = { key };
+    return (last.raster ??= await pdf.render(number, scale));
+  };
+}
+
 /**
  * Cuts the pictures out of the PDF as it draws them, never the files inside it,
  * which may be cropped, masked, sliced or in the colours of print.
@@ -86,6 +96,7 @@ export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor:
   const images = new Map<string, ImageRef>();
   const low: { number: number; size: string }[] = [];
   const failed: number[] = [];
+  const draw = drawer(pdf);
   for (const [id, graphic] of [...book.pictures].sort(([, a], [, b]) => a.page - b.page)) {
     const page = book.print[graphic.page + book.match.offset]!;
     const { box } = graphic;
@@ -93,7 +104,7 @@ export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor:
     const own = await resolution(pdf, page, graphic);
     const scale = Math.min(SCALE_MAX, IMAGE_BOX.maxWidth / width, IMAGE_BOX.maxHeight / height, Math.max(SCALE_MIN, own ?? Infinity));
     const at = { x0: (page.left + box.x0) * scale, y0: (page.top + box.y0) * scale, x1: (page.left + box.x1) * scale, y1: (page.top + box.y1) * scale };
-    const picture = tightened(cropped(await pdf.render(page.number, scale), at));
+    const picture = tightened(cropped(await draw(page.number, scale), at));
     if (!picture.data.length || isBlank(picture)) {
       failed.push(page.number);
       continue;
