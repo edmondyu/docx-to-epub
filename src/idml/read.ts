@@ -5,7 +5,7 @@ import { linkTypedNotes } from "./foot.js";
 import { LARGER, PROSE, TITLE_CHARS, authorAt, bodyLook, printedContents, suggestTitles } from "./headings.js";
 import { pagedContents, type PagedContents } from "./toc.js";
 import { breakAtTabs, joinFullLines, widenDashes } from "./typeset.js";
-import { areaOf, around, fromPdf, overlap, readLayout, shifted, type Layout } from "./layout.js";
+import { areaOf, around, clipped, fromPdf, overlap, readLayout, shifted, turned, type Layout } from "./layout.js";
 import { isAddress } from "./inline.js";
 import { append, middleOf, pagesOf } from "./lists.js";
 import { PLAIN_LOOK } from "./looks.js";
@@ -16,9 +16,9 @@ import { markCells, typed as typedRuns, unmarked, writeNumbers } from "./marks.j
 import { readColours } from "./colours.js";
 import { openIdml } from "./package.js";
 import { EDGE, GRAM, compareWithPrint, findPlace, gramsOf, nearestPage, hiddenIn, lettersOf, matchPages, ownersOf, pageAt, readPrint, uncovered, usualSize, type PageMatch, type Place, type PrintedPage } from "./print.js";
-import { isRun, readStories, notesOf, textOf } from "./stories.js";
+import { excerptOn, isRun, readStories, notesOf, textOf } from "./stories.js";
 import { uprightPdf } from "./upright.js";
-import { usualOf, type Usual } from "./setting.js";
+import { SMALL, usualOf, type Usual } from "./setting.js";
 import { IdmlStyles } from "./styles.js";
 import type { Box, Graphic, Inline, LeftOut, StoryPara, TextFrame, TypedNote } from "./types.js";
 
@@ -678,8 +678,7 @@ function sideItems(pages: number[], numberOf: (page: number) => number | null): 
   return [{ level: "yellow", code: "columns-unsure", message: `有 ${own.length} 頁的文字並排，未能確定是逐欄還是逐行讀，EPUB 逐欄排列，請核對`, detail: own.map((number) => `PDF 第 ${number} 頁`).join("\n"), pages: own }];
 }
 
-/** A note in the margin is set this much smaller than the text, and is this narrow, of the width of the page. */
-const MARGIN_SIZE = 0.92;
+/** A note in the margin is this narrow, of the width of the page. */
 const MARGIN_WIDTH = 0.35;
 /** What a label of a picture begins with. */
 const LABEL = /^\s*[（(【]?\s*(?:圖|图|表|照片|fig)/i;
@@ -687,22 +686,23 @@ const LABEL = /^\s*[（(【]?\s*(?:圖|图|表|照片|fig)/i;
 /** Tells of the notes without a number that stand in the margin, as a book can only have them after a paragraph of their page. */
 function marginItems({ paragraphs, layout, usual, isVertical }: Pick<IdmlBook, "paragraphs" | "layout" | "usual" | "isVertical">, contents: Set<number>, numberOf: (page: number) => number | null): ReportItem[] {
   const flowing = new Set(paragraphs.filter((para) => !para.isPlaced && textOf(para).trim()).map(({ story }) => story));
-  const along = ({ x0, y0, x1, y1 }: Box): [number, number] => (isVertical ? [y0, y1] : [x0, x1]);
-  const across = ({ x0, y0, x1, y1 }: Box): [number, number] => (isVertical ? [x0, x1] : [y0, y1]);
-  const shared = ([a, b]: [number, number], [c, d]: [number, number]): number => Math.min(b, d) - Math.max(a, c);
+  const flat = (box: Box): Box => (isVertical ? turned(box) : box);
   const own = paragraphs.filter((para, index) => {
     const text = textOf(para);
-    if (!para.isPlaced || para.isPicture || para.isCaption || para.isLooseNote || para.table !== null || contents.has(index) || !text.trim() || LABEL.test(text) || !para.size || para.size > MARGIN_SIZE * usual.size) return false;
+    if (!para.isPlaced || para.isPicture || para.isCaption || para.isLooseNote || para.table !== null || contents.has(index) || !text.trim() || LABEL.test(text) || !para.size || para.size > SMALL * usual.size) return false;
     const { width, height } = layout.pages[para.page]!;
     const frames = layout.frames.filter(({ page }) => page === para.page);
     const box = frames.find(({ story }) => story === para.story)?.box;
-    if (!box || along(box)[1] - along(box)[0] > MARGIN_WIDTH * (isVertical ? height : width)) return false;
-    return frames.some((one) => flowing.has(one.story) && shared(along(one.box), along(box)) <= 0 && shared(across(one.box), across(box)) > 0);
+    if (!box || flat(box).x1 - flat(box).x0 > MARGIN_WIDTH * (isVertical ? height : width)) return false;
+    return frames.some((one) => {
+      const both = clipped(flat(one.box), flat(box));
+      return flowing.has(one.story) && both.x1 <= both.x0 && both.y1 > both.y0;
+    });
   });
   if (!own.length) return [];
   return [{
     level: "yellow", code: "margin-notes", message: `頁邊有 ${own.length} 段沒有註號的文字，已放在同頁的段落之後，請核對位置`,
-    detail: own.map((para) => `PDF 第 ${numberOf(para.page) ?? "?"} 頁：${textOf(para).trim().slice(0, 40)}`).join("\n"), pages: pagesOf(own.flatMap(({ page }) => numberOf(page) ?? [])),
+    detail: own.map((para) => excerptOn(numberOf(para.page), para)).join("\n"), pages: pagesOf(own.flatMap(({ page }) => numberOf(page) ?? [])),
   }];
 }
 
@@ -750,7 +750,7 @@ function readItems(unread: Set<string>, paragraphs: BookPara[], notes: Map<strin
   if (labels.length) {
     items.push({
       level: "yellow", code: "label-with-text", message: `有 ${labels.length} 段用定位點把標籤和內文分開，EPUB 沒有分段，請核對`,
-      detail: labels.map((para) => `PDF 第 ${numberOf(para.page) ?? "?"} 頁：${textOf(para).trim().slice(0, 40)}`).join("\n"),
+      detail: labels.map((para) => excerptOn(numberOf(para.page), para)).join("\n"),
       pages: pagesOf(labels.flatMap(({ page }) => numberOf(page) ?? [])),
     });
   }

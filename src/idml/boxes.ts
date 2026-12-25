@@ -1,4 +1,4 @@
-import { areaOf, around, holds, likeness, overlap } from "./layout.js";
+import { areaOf, around, holds, likeness, overlap, turned } from "./layout.js";
 import { append } from "./lists.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
@@ -23,7 +23,7 @@ const LONG_BOX = 200;
 
 /** The boxes print draws around text. */
 export interface BookBoxes {
-  /** The pages that have any. */
+  /** The pages that have any, but for those around pictures with their captions or titles of chapters alone. */
   pages: number[];
   /** The paragraphs of each, which may go on over several pages. */
   made: BookPara[][];
@@ -35,7 +35,6 @@ const isAbove = (a: Box, b: Box): boolean => Math.abs(a.x0 - b.x0) < PAIRED && M
 /** Whether a frame is as wide as a box and right above or below it. */
 const isNext = (frame: Box, box: Box): boolean =>
   Math.abs(frame.x0 - box.x0) < NEAR && Math.abs(frame.x1 - box.x1) < NEAR && !overlap(frame, box) && Math.min(Math.abs(frame.y1 - box.y0), Math.abs(frame.y0 - box.y1)) < NEAR;
-const turned = ({ x0, y0, x1, y1 }: Box): Box => ({ x0: y0, y0: x0, x1: y1, y1: x1 });
 
 /** What is drawn on each page as a box around text: a ground or a line around it, or a line on either side. */
 function drawnBoxes({ pages, shapes }: IdmlBook["layout"], frames: { page: number; box: Box }[]): Map<number, Box[]> {
@@ -80,16 +79,21 @@ export function boxesOf({ paragraphs, layout, print }: Pick<IdmlBook, "paragraph
   /** The box a paragraph begins in. */
   const boxAt = (para: BookPara): Box | undefined => {
     const { place, page, story } = para;
-    const [x, y] = place ? [print[place.page]!.x[place.at]!, print[place.page]!.y[place.at]!] : [];
+    const own = drawn.get(page);
+    if (place) {
+      const { x, y } = print[place.page]!;
+      return own?.find((box) => holds(box, x[place.at]!, y[place.at]!, OUT));
+    }
     // Where its letters are not found, its frame tells.
-    const frames = place ? [] : layout.frames.filter((one) => one.story === story && one.page === page);
-    const frame = frames.length === 1 ? frames[0]!.box : undefined;
-    return drawn.get(page)?.find((box) => (frame ? overlap(frame, box) >= COVERED * areaOf(frame) : x !== undefined && holds(box, x, y!, OUT)));
+    const [frame, ...more] = layout.frames.filter((one) => one.story === story && one.page === page);
+    return frame && !more.length ? own?.find((box) => overlap(frame.box, box) >= COVERED * areaOf(frame.box)) : undefined;
   };
   const made: BookPara[][] = [];
+  const adorned = new Set<Box>();
   for (const { title, own } of runs) {
     // What is around the title of a chapter is there to adorn it.
     const adorning = title && boxAt(title);
+    if (adorning) adorned.add(adorning);
     let last: { para: BookPara; box: Box } | null = null;
     for (const para of own) {
       const found = boxAt(para);
@@ -100,7 +104,11 @@ export function boxesOf({ paragraphs, layout, print }: Pick<IdmlBook, "paragraph
       last = box ? { para, box } : null;
     }
   }
-  return { pages: [...drawn.keys()], made };
+  for (const para of paragraphs) if (para.isCaption) {
+    const own = boxAt(para);
+    if (own && !made.some((paras) => paras.some((one) => boxAt(one) === own))) adorned.add(own);
+  }
+  return { pages: [...drawn].flatMap(([page, own]) => (own.every((box) => adorned.has(box)) ? [] : [page])), made };
 }
 
 /** Whether a box is so long that it may go on over the page. */

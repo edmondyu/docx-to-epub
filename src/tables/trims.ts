@@ -94,7 +94,8 @@ export async function pdfTrims(data: Uint8Array): Promise<Map<number, number[]>>
     // The file may say it has more than it does.
     const held = Math.min(Number(count), Math.floor(index.length / 2));
     for (let i = 0; i < held; i += 1) {
-      const object = withoutStrings(text.slice(Number(first) + index[i * 2 + 1]!, i + 1 < held ? Number(first) + index[i * 2 + 3]! : undefined));
+      const written = text.slice(Number(first) + index[i * 2 + 1]!, i + 1 < held ? Number(first) + index[i * 2 + 3]! : undefined);
+      const object = written.includes("/TrimBox") ? withoutStrings(written) : "";
       // The colours a page's boxes are shown in go by the same names.
       const trim = [...object.matchAll(/\/TrimBox/g)].map((one) => trimIn(object.slice(one.index))).find(Boolean);
       tell(index[i * 2]!, at, trim ?? null);

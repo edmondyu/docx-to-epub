@@ -179,22 +179,24 @@ describe("how paragraphs are set", () => {
 
 describe("what print has and the EPUB does not", () => {
   const unkept = ({ report }: Made): string | undefined => report.find(({ code }) => code === "format-not-kept")?.detail;
-  it("is told of with its pages, as a ground under the title of a chapter", async () => {
+  it("is not told of where it only adorns, as a ground under the title of a chapter", async () => {
     const styles = `<ParagraphStyle Self="ParagraphStyle/h" Name="Heading 1"/>`;
     const stories = { t: para("山谷", { style: "h", size: 20 }) + para("牧人甲在黃昏的木橋旁邊寫下這些故事，獻給遠方的朋友。"), b: para(LONG) };
     const items: ItemSpec[] = [{ page: 0, box: [40, 60, 360, 200], story: "t" }, { page: 0, box: [40, 260, 360, 540], story: "b" }, { page: 0, box: [30, 50, 370, 210], drawn: 'FillColor="Color/grey"' }];
     const pdf = fakePdf([[[40, 80, "山谷"], [40, 120, "牧人甲在黃昏的木橋旁邊寫下這些故事，獻給遠方的朋友。"], [40, 280, LONG]]]);
     const read = await readIdml({ idml: await makeIdml({ pages: 1, styles, stories, items }), pdf });
     const { report } = await buildIdmlWith({ book: read, pdf, meta }, await nodeImageProcessor());
-    expect(unkept({ report } as Made)).toBe("有底色、框線或上下線的方框：PDF 第 1 頁");
+    expect(unkept({ report } as Made)).toBeUndefined();
   });
 
   it("tells shaded paragraphs and coloured words", async () => {
     const made = await make([[LONG], ["山谷", 'ParagraphShadingOn="true"'], ["鐘聲", 'FillColor="Color/C=0 M=90 Y=100 K=0"'], [LONG]]);
     expect(unkept(made)).toMatch(/段落底色：PDF 第 1 頁\n有顏色的文字/);
-    const rows = await make([[LONG], ["村口的木橋\t三座"], ["黃昏的鐘聲\t四次"], ["清晨的細雨\t五場"], [LONG], ["谷中的晨光\t一道"], [LONG]]);
+    const rows = await make([[LONG], ["村口的木橋\t三座\t木"], ["黃昏的鐘聲\t四次\t銅"], ["清晨的細雨\t五場\t水"], [LONG], ["谷中的晨光\t一道\t光"], [LONG]]);
     expect(unkept(rows)).toBe("表格或分欄的文字（欄與欄之間只有空格）：PDF 第 1 頁");
-    expect(unkept(await make([[LONG], ["村口的木橋\t三座"], ["黃昏的鐘聲\t四次"], [LONG]]))).toBeUndefined();
+    // Words with what they mean are a list of pairs, and two rows no table.
+    expect(unkept(await make([[LONG], ["村口的木橋\t三座"], ["黃昏的鐘聲\t四次"], ["清晨的細雨\t五場"], [LONG]]))).toBeUndefined();
+    expect(unkept(await make([[LONG], ["村口的木橋\t三座\t木"], ["黃昏的鐘聲\t四次\t銅"], [LONG]]))).toBeUndefined();
     expect(["Color/Black", "Color/Paper", "Color/C=0 M=0 Y=0 K=50", "Color/R=9 G=9 B=9", "Swatch/None", ""].map(isColour)).toEqual(Array(6).fill(false));
     expect(["Color/C=0 M=90 Y=100 K=0", "Color/R=9 G=200 B=9"].map(isColour)).toEqual([true, true]);
   });

@@ -48,7 +48,7 @@ const NEXT_LINE = 0.7;
 /** So many paragraphs of a style tell how print sets it. */
 const MEASURED = 3;
 /** Of the running text's size, more than this is no smaller print. */
-const SMALL = 0.92;
+export const SMALL = 0.92;
 /** Gaps this much alike, in letters, are the same. */
 const SAME_GAP = 0.3;
 /** First lines set in by less than this take one letter, and others two. */
@@ -114,10 +114,12 @@ export function usualOf(paragraphs: BookPara[], { print, layout, match, isVertic
   const hangs = new Map<BookPara, number>();
   const alone = new Set<BookPara>();
   for (const para of paragraphs) {
-    if (!para.place || !para.size || !(para.isSetInHere || para.look.first >= FAR_IN * para.size)) continue;
+    // Where its letters are not found in print, what stands before the sign tells.
+    if (!para.place && para.setInHere?.trim()) hangs.set(para, wideOf(para.setInHere));
+    if (!para.place || !para.size || !(para.setInHere !== undefined || para.look.first >= FAR_IN * para.size)) continue;
     const [first, second] = linesOf(para, print[para.place.page]!, isVertical);
     if (!second) alone.add(para);
-    else if (para.isSetInHere && second.start - first!.start >= HALF * para.size) hangs.set(para, (second.start - first!.start) / para.size);
+    else if (para.setInHere !== undefined && second.start - first!.start >= HALF * para.size) hangs.set(para, (second.start - first!.start) / para.size);
   }
   const { look, size } = own[0] ?? { look: null, size: null };
   const letter = size || 10;
@@ -219,23 +221,27 @@ export function settingsOf(runs: BookPara[][], usual: Usual): Map<BookPara, Sett
   return settings;
 }
 
+/** How many letters wide some text is, a Latin one or a number taking half the room. */
+const wideOf = (text: string): number => [...text].reduce((sum, letter) => sum + (letter.charCodeAt(0) < 0x2e80 ? HALF : 1), 0);
+
+/** What a class for the space between paragraphs says, "" for any other. */
+const spaceRule = (name: string): string => {
+  const [, side, whole, part] = SPACE.exec(name) ?? [];
+  return side ? `margin-${side}: ${whole}${part ? `.${part}` : ""}em;` : "";
+};
+
 /** The rules of the paragraphs that have no class of their own to say so, and of those in a box, which has its own. */
-export function usualCss({ first, gap }: Usual, settings: Iterable<Setting>, inBoxes: Setting[] = []): string {
+export function usualCss({ first, gap }: Usual, settings: Iterable<Setting>, inBoxes: Setting[]): string {
   const rules = [
     ...(first < TWO_LETTERS ? [`text-indent: ${first < HALF ? "0" : "1em"};`] : []),
     ...(gap >= SAME_GAP ? [`margin-bottom: ${Math.min(BLANK_LINE, Math.round(gap * 20) / 20)}em;`] : []),
   ];
   const spaces = new Set([...settings].flatMap(({ isRuled, classes }) => (isRuled ? classes.filter((name) => SPACE.test(name)) : [])));
-  const boxed = [...spaces].map((name) => {
-    const [, side, whole, part = ""] = SPACE.exec(name)!;
-    return `div.quote > p.${name} { margin-${side}: ${whole}${part && `.${part}`}em; }\n`;
-  });
+  const boxed = [...spaces].map((name) => `div.quote > p.${name} { ${spaceRule(name)} }\n`);
   // In a box the sheet sets every paragraph alike, so what is set in there has to say so again.
   for (const name of new Set(inBoxes.flatMap(({ classes }) => classes))) {
     const [, side, share] = /^m-(left|right)-(\d+)per$/.exec(name) ?? [];
-    const [, hanging] = /^h-indent-(\d)em$/.exec(name) ?? [];
-    const [, space, whole, part = ""] = SPACE.exec(name) ?? [];
-    const rule = side ? `margin-${side}: ${Number(share)}%;` : hanging ? `text-indent: -${hanging}em; padding-left: ${hanging}em;` : space ? `margin-${space}: ${whole}${part && `.${part}`}em;` : "";
+    const rule = side ? `margin-${side}: ${Number(share)}%;` : spaceRule(name);
     if (rule) boxed.push(`div.box > p.${name} { ${rule} }\n`);
   }
   return `\n${rules.length ? `/* 內文段落照印刷：首行和段距 */\nbody > p,\ndiv > p { ${rules.join(" ")} }\n` : ""}${boxed.join("")}`;

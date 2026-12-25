@@ -3,7 +3,7 @@ import type { ReportItem } from "../types.js";
 import { append, pagesOf } from "./lists.js";
 import { lettersOf } from "./print.js";
 import type { BookPara } from "./read.js";
-import { isRun, replaced, runsBefore, runsOf, textOf } from "./stories.js";
+import { excerptOn, isRun, replaced, runsBefore, runsOf, textOf } from "./stories.js";
 import type { LeftOut, StoryPara, TypedNote } from "./types.js";
 
 /** Notes are set this much smaller than the text. */
@@ -15,7 +15,7 @@ const NAMED = /[註注]/;
 /** A number that nothing parts from the words after it, as in 3個, which is one of them. */
 const JOINED = /[0-9０-９]$/;
 /** The title of the notes at the end of a chapter. */
-const NOTES_TITLE = /^\s*[〔【［[（(]?\s*(?:本章)?(?:[註注][釋釈解脚腳]?|附[註注]|尾[註注]|(?:end)?notes)\s*[〕】］\])）]?\s*[:：]?\s*$/i;
+const NOTES_TITLE = /^\s*(?:[〔【［[（(]\s*)?(?:本章)?(?:[註注][釋釈解脚腳]?|附[註注]|尾[註注]|(?:end)?notes)(?:\s*[〕】］\])）])?(?:\s*[:：])?\s*$/i;
 /** The ids of the notes made here begin so. */
 export const TYPED = "typed-";
 
@@ -211,7 +211,7 @@ export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryP
     if (!list.length) return;
     report.push({
       level: "yellow", code, message: `有 ${list.length} 條手打註釋未能配對唯一的註號，${where}，請核對`,
-      detail: list.map(({ page, paragraphs: [first] }) => `PDF 第 ${numberOf(page) ?? "?"} 頁：${textOf(first!).trim().slice(0, 40)}`).join("\n"), pages: pages(list),
+      detail: list.map(({ page, paragraphs: [first] }) => excerptOn(numberOf(page), first!)).join("\n"), pages: pages(list),
     });
   };
   tell("typed-notes-loose", loose, "已移到該章末尾");

@@ -26,6 +26,10 @@ export const PROSE = /[。！？]\s*$/;
 const ENTRY = /[^\d\s].*\d\s*$/;
 /** What a style's name says of its level, as in H1 or Heading 2. */
 const NAMED = /(?:^|[^a-z])h(?:eading)?\s*-?\s*([1-3])(?!\d)|標題\s*([1-3])/i;
+const namedLevel = (styleName: string): Level | null => {
+  const found = NAMED.exec(styleName);
+  return found && (Number(found[1] ?? found[2]) as Level);
+};
 /** A section numbered under its chapter, as 1.2 or 1.2.3. */
 const SECTION = /^\s*\d{1,3}\s*[.．]\s*\d{1,3}(\s*[.．]\s*\d{1,3})?(?!\d)/;
 /** How far below a chapter's number its name may stand, with a picture or an epigraph between. */
@@ -293,9 +297,11 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
   const tops = new Set<string>();
   for (const { own, level, isSmall } of places.sort((a, b) => a.at - b.at)) {
     if (level === 1 && !isSmall && !isMatter(infos[own[0]!]!)) above = sizeAt(own[0]!);
-    const look = (at: number): string => `${infos[at]!.styleName}|${sizeAt(at)}`;
-    const isLower = isSmall && above !== null && !(tops.has(look(own[0]!)) && sizeAt(own[0]!) >= above);
-    if (level === 1 && !isLower && infos[own[0]!]!.styleName) tops.add(look(own[0]!));
+    const first = own[0]!;
+    const { styleName } = infos[first]!;
+    const look = `${styleName}|${sizeAt(first)}`;
+    const isLower = isSmall && above !== null && !(tops.has(look) && sizeAt(first) >= above);
+    if (level === 1 && !isLower && styleName) tops.add(look);
     for (const at of own) {
       set(at, isLower ? 2 : level);
       isListed.add(at);
@@ -328,14 +334,17 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
   });
   const deepest = (): Level => Math.max(1, ...infos.map(({ headingLevel }) => headingLevel)) as Level;
   const least = deepest() + 1;
-  const named = [...looks.values()].map((own) => infos[own[0]!]!).flatMap(({ styleName, fontSizePt }) => (NAMED.test(styleName) ? [{ level: Number(NAMED.exec(styleName)!.slice(1).find(Boolean)), size: fontSizePt ?? 0 }] : []));
+  const namedLooks = [...looks.values()].map((own) => infos[own[0]!]!).flatMap(({ styleName, fontSizePt }) => {
+    const level = namedLevel(styleName);
+    return level ? [{ level, size: fontSizePt ?? 0 }] : [];
+  });
   /** The level of titles that nothing names: under all that the list has, and under those of larger styles that say what they are. */
-  const belowAt = (size: number): Level => Math.min(3, Math.max(least, ...named.flatMap((one) => (one.size > size ? [one.level + 1] : [])))) as Level;
+  const belowAt = (size: number): Level => Math.min(3, Math.max(least, ...namedLooks.flatMap((one) => (one.size > size ? [one.level + 1] : [])))) as Level;
   const hasTitles = isListed.size > 0;
 
   for (const own of looks.values()) {
     const lines = own.map((at) => infos[at]!);
-    const named = NAMED.exec(lines[0]!.styleName);
+    const named = namedLevel(lines[0]!.styleName);
     // A style that says it is of titles may be of titles that ask something, but not of whole paragraphs.
     const isLikely = named ? ({ text }: ParaInfo): boolean => text.length <= TITLE_CHARS : isTitleLike;
     // One as long as a paragraph is none, whatever the others are, while a title may well ask something.
@@ -345,7 +354,7 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
     const first = lines[0]!;
     const below = belowAt(first.fontSizePt ?? 0);
     const numbers = lines.map(({ text }) => numberOf(text));
-    if (named) for (const at of open) set(at, Number(named[1] ?? named[2]) as Level);
+    if (named) for (const at of open) set(at, named);
     else if (listed.length >= own.length * 0.8) for (const at of open.filter((one) => isTitleLike(infos[one]!))) set(at, usual(listed.map((one) => infos[one]!.headingLevel as Level)));
     else if (listed.length > 1 && listed.length * 2 >= own.length) for (const at of open.filter((one) => isTitleLike(infos[one]!))) set(at, below);
     else if (own.length < ALIKE || numbers.every((n) => n !== null)) continue;

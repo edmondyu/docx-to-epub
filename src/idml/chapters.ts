@@ -102,8 +102,7 @@ class Builder {
   private settings = new Map<BookPara, Setting>();
   /** The paragraphs of each list or box, by any of them. */
   private readonly together = new Map<BookPara, BookPara[]>();
-  /** The boxes of print, and the one each of their paragraphs is in. */
-  private boxes: BookBoxes = { pages: [], made: [] };
+  /** The box of print a paragraph is in. */
   private readonly boxed = new Map<BookPara, BookPara[]>();
   /** The box that is open, which may have lists in it. */
   private box: BookPara[] | null = null;
@@ -160,8 +159,8 @@ class Builder {
       append(placed, at, plate);
       for (const index of plate.words) this.leave("in-picture", paragraphs[index]!);
     }
-    this.setting(order, imprint, isTitle);
-    this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint, this.boxes), ...this.titleSigns(order.filter(isTitle).flat()));
+    const boxes = this.setting(order, imprint, isTitle);
+    this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint, boxes), ...this.titleSigns(order.filter(isTitle).flat()));
     let isImprint = false;
     const spacings: Spacing[] = [];
     let isFront = true;
@@ -316,9 +315,10 @@ class Builder {
     const { paragraphs } = this.book;
     const from = order.findIndex(([index]) => imprint.has(index!));
     if (from < 0 || order.slice(from).some(([index]) => !imprint.has(index!) && !paragraphs[index!]!.isPicture)) return -1;
-    const own = order.splice(from).sort(([a], [b]) => Number(imprint.has(a!)) - Number(imprint.has(b!)));
-    order.push(...own);
-    return order.findIndex(([index]) => imprint.has(index!));
+    const own = order.splice(from);
+    const pictures = own.filter(([index]) => !imprint.has(index!));
+    order.push(...pictures, ...own.filter(([index]) => imprint.has(index!)));
+    return from + pictures.length;
   }
 
   /** Moves the typed notes that no mark in the text refers to, to the end of their chapter. */
@@ -440,7 +440,7 @@ class Builder {
       id = ` id="nav${this.anchors}"`;
       this.page().subnav.push({ id: id.slice(5, -1), title, level });
     }
-    if (level > this.splitLevel) this.enter(paragraphs[0]!);
+    this.enter(paragraphs[0]!);
     for (const para of paragraphs) this.noteSigns(para, true);
     const align = paragraphs[0]!.align;
     const inner = paragraphs.map((para) => inlinesHtml(this.withoutOrnament(para), this.context(true))).reduce((title, part, i) => title + (wholeLines(paragraphs[i - 1]!) ? "<br/>" : gapAfter(titleOf(paragraphs[i - 1]!), titleOf(paragraphs[i]!))) + part);
@@ -558,7 +558,7 @@ class Builder {
   }
 
   /** Works out how each paragraph of the text is set apart, and which of them make a list. */
-  private setting(order: number[][], imprint: Set<number>, isTitle: (one: number[]) => boolean): void {
+  private setting(order: number[][], imprint: Set<number>, isTitle: (one: number[]) => boolean): BookBoxes {
     const { paragraphs, usual } = this.book;
     const runs: BookPara[][] = [];
     let run: BookPara[] = [];
@@ -583,8 +583,21 @@ class Builder {
       else if (!para.isPicture && !para.isCaption) inChapters.at(-1)!.own.push(para);
     }
     const titles = new Set(paragraphs.filter((_, index) => this.levels[index]! > 0));
-    this.boxes = boxesOf(this.book, inChapters, (para) => titles.has(para));
-    for (const own of this.boxes.made) for (const para of own) this.boxed.set(para, own);
+    const boxes = boxesOf(this.book, inChapters, (para) => titles.has(para));
+    for (const own of boxes.made) for (const para of own) this.boxed.set(para, own);
+    // A picture and its caption are in the box that goes on after them.
+    let last: BookPara[] | null = null;
+    let between: BookPara[] = [];
+    for (const para of order.map(([index]) => paragraphs[index!]!)) {
+      const own = this.boxed.get(para);
+      if (!own && last && (para.isPicture || para.isCaption)) {
+        between.push(para);
+        continue;
+      }
+      if (own && own === last) for (const one of between) this.boxed.set(one, own);
+      last = own ?? null;
+      between = [];
+    }
     for (const same of runs) {
       let own: BookPara[] = [];
       for (const para of same) {
@@ -598,6 +611,7 @@ class Builder {
         this.together.set(para, own);
       }
     }
+    return boxes;
   }
 
   private isListed(para: BookPara): boolean {
@@ -618,7 +632,7 @@ class Builder {
   private enter(para: BookPara): void {
     const own = this.boxed.get(para);
     if (!own || this.box === own) return;
-    this.push(`<div class="box${isLongBox(own) ? " long-box" : ""}">`);
+    this.push(`<div class="box${isLongBox(own) || [...this.boxed].some(([one, box]) => box === own && one.isPicture) ? " long-box" : ""}">`);
     this.box = own;
   }
 
