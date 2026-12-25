@@ -69,6 +69,14 @@ const hasMore = ({ inlines }: BookPara): boolean => inlines.some(({ kind }) => k
 const letterBox = (x: number, y: number, em: number, isVertical: boolean): Box =>
   isVertical ? { x0: x - 0.6 * em, y0: y - em, x1: x + 0.6 * em, y1: y + 1.1 * em } : { x0: x, y0: y - em, x1: x + em, y1: y + 0.3 * em };
 
+/** The lines and grounds drawn on a page. */
+async function shapesOn(book: IdmlBook, pdf: PdfSource, page: IdmlBook["print"][number]): Promise<Box[]> {
+  const found = await picturesOn(book, pdf, page.number);
+  return [...(found?.rules ?? []), ...(found?.drawings ?? [])].map((one) => shifted(fromPdf(one, page.view), -page.left, -page.top));
+}
+
+const hasPicture = (book: IdmlBook, on: number, box: Box): boolean => [...book.pictures.values()].some((one) => one.page === on && overlap(one.box, box) > SHARED * areaOf(one.box));
+
 /** Where rows are printed on their page of the PDF, with the lines and grounds of their table; null where anything else is among them. */
 async function boxOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: Map<number, Map<number, number>>): Promise<Box | null> {
   const { paragraphs, print, match, layout, isVertical } = book;
@@ -105,9 +113,7 @@ async function boxOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: Ma
   const lettered = boxes.reduce(around);
   let box = lettered;
   if (!isAlone(box)) return null;
-  const found = await picturesOn(book, pdf, page.number);
-  let shapes = [...(found?.rules ?? []), ...(found?.drawings ?? [])]
-    .map((one) => shifted(fromPdf(one, page.view), -page.left, -page.top))
+  let shapes = (await shapesOn(book, pdf, page))
     .filter((one) => areaOf(one) < GROUND * size.width * size.height)
     .sort((a, b) => areaOf(a) - areaOf(b));
   // One shape may lead to the next, as the grounds of the cells do.
@@ -138,8 +144,7 @@ async function boxOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: Ma
     loose = loose.replace(letters, "\n");
   }
   if (!loose.split("\n").every((one) => said.join("").includes(one))) return null;
-  const hasPicture = [...book.pictures.values()].some((one) => one.page === on && overlap(one.box, box) > SHARED * areaOf(one.box));
-  return hasPicture ? null : box;
+  return hasPicture(book, on, box) ? null : box;
 }
 
 /** A shape or a letter this far over the edge of a band is of it still, in points. */
@@ -156,7 +161,8 @@ function sharedWith(letters: string, others: string): number {
   let shared = 0;
   for (const one of letters) {
     const left = counts.get(one) ?? 0;
-    if (left) shared += 1;
+    if (!left) continue;
+    shared += 1;
     counts.set(one, left - 1);
   }
   return shared;
@@ -173,7 +179,8 @@ async function bandOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: M
   const page = print[at];
   const size = layout.pages[on];
   if (!page || !size) return null;
-  const { table, isPlaced } = paragraphs[words[0]!]!;
+  const first = paragraphs[words[0]!]!;
+  const { table, isPlaced } = first;
   if (table === null) return null;
   const isOwn = (index: number): boolean => paragraphs[index]?.table === table;
   let [before, after] = [words[0]! - 1, words.at(-1)! + 1];
@@ -181,16 +188,18 @@ async function bandOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: M
   const isBeside = (index: number): boolean => isOwn(index) || !!paragraphs[index]?.isLooseNote || (!isPlaced && !!paragraphs[index]?.isPlaced);
   while (isBeside(before)) before -= 1;
   while (isBeside(after)) after += 1;
+  const [upper, lower] = [paragraphs[before], paragraphs[after]];
   // Another table right beside has no text between to part them.
-  if ([before, after].some((index) => paragraphs[index]?.table != null && paragraphs[index]!.page === on)) return null;
+  if ([upper, lower].some((one) => one && one.table !== null && one.page === on)) return null;
   const own = owners.get(at) ?? new Map<number, number>();
   // A table's text is a story of its own where it was read so, and the frame is of the text around.
-  const stories = new Set([words[0]!, before, after].flatMap((index) => (paragraphs[index] ? [paragraphs[index]!.story] : [])));
+  const stories = new Set([first, upper, lower].flatMap((one) => (one ? [one.story] : [])));
   const frames = layout.frames.filter((frame) => frame.page === on && stories.has(frame.story)).map(({ box }) => box);
   if (!frames.length) return null;
   const whole = clipped(frames.reduce(around), { x0: 0, y0: 0, x1: size.width, y1: size.height });
+  const lettersIn = (box: Box): number[] => page.x.flatMap((x, i) => (x > box.x0 - 1 && x < box.x1 && page.y[i]! > box.y0 && page.y[i]! < box.y1 + EDGE ? [i] : []));
   const across = isVertical ? page.x : page.y;
-  const inFrame = across.flatMap((_, i) => (page.x[i]! > whole.x0 - 1 && page.x[i]! < whole.x1 && page.y[i]! > whole.y0 && page.y[i]! < whole.y1 + EDGE ? [i] : []));
+  const inFrame = lettersIn(whole);
   /** Where the lines of a paragraph are. As the PDF lacks letters, it may seem to have some of a line that is mostly the table's. */
   const linesOf = (index: number): number[] => inFrame.flatMap((i) => {
     if (own.get(i) !== index) return [];
@@ -199,8 +208,7 @@ async function bandOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: M
   });
   const [above, below] = [linesOf(before), linesOf(after)];
   // A neighbour of this page that is not found leaves the band open.
-  if ((paragraphs[after]?.page === on && !below.length) || (paragraphs[before]?.page === on && !above.length)) return null;
-  const [upper, lower] = [paragraphs[before], paragraphs[after]];
+  if ((lower?.page === on && !below.length) || (upper?.page === on && !above.length)) return null;
   const [upperEm, lowerEm] = [upper?.size ?? 10, lower?.size ?? 10];
   // Upright lines go from right to left, each letter told of by its middle.
   const band: Box = isVertical
@@ -208,7 +216,7 @@ async function bandOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: M
     : { ...whole, y0: above.length ? Math.max(...above) + 0.3 * upperEm : whole.y0, y1: below.length ? Math.min(...below) - lowerEm : whole.y1 };
   if (band.x1 <= band.x0 || band.y1 <= band.y0) return null;
 
-  const within = page.x.flatMap((x, i) => (x > band.x0 - 1 && x < band.x1 && page.y[i]! > band.y0 && page.y[i]! < band.y1 + EDGE ? [i] : []));
+  const within = lettersIn(band);
   // A letter or two may pass for those of a note at the edge of the page.
   if (!within.length || within.filter((i) => own.has(i) && !isOwn(own.get(i)!) && own.get(i) !== before && own.get(i) !== after).length > FOREIGN * within.length) return null;
   const said = words.map((index) => lettersOf(textOf(paragraphs[index]!))).join("");
@@ -218,16 +226,12 @@ async function bandOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: M
   const isClosed = above.length > 0 && below.length > 0 && shared === there.length;
   if ((!isClosed && shared < said.length * FOUND) || there.length - shared > there.length * FOREIGN) return null;
 
-  const found = await picturesOn(book, pdf, page.number);
-  const shapes = [...(found?.rules ?? []), ...(found?.drawings ?? [])]
-    .map((one) => shifted(fromPdf(one, page.view), -page.left, -page.top))
-    .filter((one) => one.x0 > band.x0 - EDGE && one.x1 < band.x1 + EDGE && one.y0 > band.y0 - EDGE && one.y1 < band.y1 + EDGE);
+  const shapes = (await shapesOn(book, pdf, page)).filter((one) => one.x0 > band.x0 - EDGE && one.x1 < band.x1 + EDGE && one.y0 > band.y0 - EDGE && one.y1 < band.y1 + EDGE);
   // Only lines or grounds tell a table from columns of words.
   if (!shapes.length) return null;
   const em = Math.max(...words.map((index) => paragraphs[index]!.size ?? 10));
   const box = clipped([...shapes, ...within.map((i) => letterBox(page.x[i]!, page.y[i]!, em, isVertical))].reduce(around), { x0: 0, y0: 0, x1: size.width, y1: size.height });
-  const hasPicture = [...book.pictures.values()].some((one) => one.page === on && overlap(one.box, box) > SHARED * areaOf(one.box));
-  return hasPicture ? null : box;
+  return hasPicture(book, on, box) ? null : box;
 }
 
 /** The typed notes beside a table whose numbers are in it, and so in its picture, where no link can be. */

@@ -572,25 +572,27 @@ class Builder {
     else this.push(line);
   }
 
+  /** Moves notes right after a paragraph, and gives where that is. */
+  private moveAfter(order: number[][], notes: BookPara[], anchor: BookPara): number {
+    const at = (para: BookPara): number => order.findIndex(([index]) => this.book.paragraphs[index!] === para);
+    const moved = notes.map((note) => order.splice(at(note), 1)[0]!);
+    const place = at(anchor);
+    order.splice(place + 1, 0, ...moved);
+    return place;
+  }
+
   /** Puts the notes printed under the ground of a text, which are not on it, after the text. */
   private notesUnder(grounded: BookBoxes["grounded"], order: number[][]): void {
-    const { paragraphs } = this.book;
-    const at = (para: BookPara): number => order.findIndex(([index]) => paragraphs[index!] === para);
-    for (const { own, notes } of grounded) {
-      const moved = notes.map((note) => order.splice(at(note), 1)[0]!);
-      order.splice(at(own.at(-1)!) + 1, 0, ...moved);
-    }
+    for (const { own, notes } of grounded) this.moveAfter(order, notes, own.at(-1)!);
   }
 
   /** Puts the notes whose numbers are in the picture of a table right after it, in the box it is in. */
   private notesAfter(tableNotes: { index: number; notes: BookPara[] }[], order: number[][]): void {
     const { paragraphs } = this.book;
     for (const { index, notes } of tableNotes) {
-      const moved = notes.map((note) => order.splice(order.findIndex(([own]) => paragraphs[own!] === note), 1)[0]!);
-      const at = order.findIndex(([own]) => own === index);
-      const [before, after] = [order[at - 1], order[at + 1]].map((one) => one && this.boxed.get(paragraphs[one[0]!]!));
+      const at = this.moveAfter(order, notes, paragraphs[index]!);
+      const [before, after] = [order[at - 1], order[at + 1 + notes.length]].map((one) => one && this.boxed.get(paragraphs[one[0]!]!));
       if (before && before === after) for (const note of notes) this.boxed.set(note, before);
-      order.splice(at + 1, 0, ...moved);
     }
     const all = tableNotes.flatMap(({ notes }) => notes);
     if (all.length) this.report.push({ level: "yellow", code: "table-notes", message: `有 ${all.length} 段註文的註號在表格圖內，不能連結，已連同號碼放在表格之後，請核對`, pages: this.printedPages(all) });

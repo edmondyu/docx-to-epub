@@ -271,17 +271,17 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
     const scaleOf = (wide: number, high: number): number => Math.min(SCALE_MAX, IMAGE_BOX.maxWidth / (wide + extra), IMAGE_BOX.maxHeight / (high + extra), Math.max(SCALE_MIN, own?.finest ?? Infinity));
     const scale = scaleOf(width, height);
     const drawnAt = async (by: number): Promise<Raster> => {
-      const at = scaled(box, by);
       if (pieces.length === 1) {
+        const at = scaled(box, by);
         const page = await draw(number, by, without);
         return isDrawn ? drawingIn(page, at, trimOf(number, by), by) : tightened(cropped(page, at));
       }
       const halves: Raster[] = [];
       for (const one of pieces) {
-        const own = scaled(one.box, by);
+        const at = scaled(one.box, by);
         // As many rows of each, however their pages lie.
-        const y0 = Math.round(own.y0);
-        halves.push(cropped(await draw(one.number, by, without), { ...own, y0, y1: y0 + Math.floor(height * by) }));
+        const y0 = Math.round(at.y0);
+        halves.push(cropped(await draw(one.number, by, without), { ...at, y0, y1: y0 + Math.floor(height * by) }));
       }
       return tightened(sideBySide(halves));
     };
@@ -293,7 +293,7 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
     // The grounds of a table may sort it by colours as faint as the cast of black ink.
     const { data } = await processor.toSrgbJpeg(await encodePng(isTable ? picture : untinted(picture)));
     const isLow = own !== null && (own.main < SCALE_LOW || Math.max(width, height) * own.main < EDGE_LOW);
-    return { data, low: isLow ? `${Math.round(width * own!.main)} × ${Math.round(height * own!.main)}` : null };
+    return { data, low: isLow ? `${Math.round(width * own.main)} × ${Math.round(height * own.main)}` : null };
   };
 }
 
