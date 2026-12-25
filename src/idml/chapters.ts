@@ -17,7 +17,7 @@ import { groundItems } from "./grounds.js";
 import { boxesOf, isLongBox, type BookBoxes } from "./boxes.js";
 import { MarkedList, withMark, typed } from "./marks.js";
 import { placeOf, type Plate } from "./plates.js";
-import { notesOfTable } from "./tables.js";
+import { notesOfTables } from "./tables.js";
 import { byReading } from "./order.js";
 import { lettersOf, pageAt } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
@@ -158,13 +158,9 @@ class Builder {
     const isTitle = ([index]: number[]): boolean => this.levels[index!]! > 0 && titleOf(paragraphs[index!]!) !== "";
     const boxes = this.setting(order.filter(([index]) => !tables.has(index!)), imprint, isTitle);
     const inOrder = new Set(order.filter((group) => !isTitle(group) && !imprint.has(group[0]!)).map(([index]) => paragraphs[index!]!));
-    const withTables = new Set<BookPara>();
-    const tableNotes = [...tables].flatMap(([index, one]) => {
-      // A note is of the first table that has its number.
-      const notes = notesOfTable(this.book, one).filter((para) => inOrder.has(para) && !withTables.has(para));
-      for (const para of notes) withTables.add(para);
-      return notes.length ? [{ index, notes }] : [];
-    });
+    const ofTables = notesOfTables(this.book, [...tables.values()]);
+    const tableNotes = [...tables].map(([index, one]) => ({ index, notes: (ofTables.get(one) ?? []).filter((para) => inOrder.has(para)) })).filter(({ notes }) => notes.length);
+    const withTables = new Set(tableNotes.flatMap(({ notes }) => notes));
     for (const one of boxes.grounded) one.notes = one.notes.filter((para) => !withTables.has(para));
     this.notesUnder(boxes.grounded, order);
     this.notesAfter(tableNotes, order);

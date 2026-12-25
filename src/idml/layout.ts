@@ -165,13 +165,9 @@ function readSpread(spread: Element, layout: Layout, threads: Map<string, { fram
     if (at < 0) return null;
     const main = boxes[at]!;
     const { x0, y0 } = main;
-    const [left, right] = [Math.min(...boxes.map((page) => page.x0)), Math.max(...boxes.map((page) => page.x1))];
     const over = (page: Box): number => (overlap(box, page) > 0 ? Math.min(box.x1, page.x1) - Math.max(box.x0, page.x0) : 0);
-    /** Whether it only bleeds over the fold, as it does off the other side of the spread. */
-    const bleedsOn = (page: Box): boolean => {
-      const outside = page.x0 > main.x0 ? left - box.x0 : box.x1 - right;
-      return outside <= BLEED_MAX && over(page) <= BLEED_ALIKE * outside;
-    };
+    /** Whether it only bleeds over the fold, as it does over the other side of its page. */
+    const bleedsOn = (page: Box): boolean => over(page) <= BLEED_ALIKE * Math.min(BLEED_MAX, page.x0 > main.x0 ? main.x0 - box.x0 : box.x1 - main.x1);
     const pages = boxes.flatMap((page, i) => (i === at || (over(page) > FOLD_BLEED && !bleedsOn(page)) ? [first + i] : []));
     const bled = boxes.flatMap((page, i) => (i !== at && over(page) > FOLD_BLEED && bleedsOn(page) ? [first + i] : []));
     return { page: first + at, pages, ...(bled.length && { bled }), box: { x0: box.x0 - x0, y0: box.y0 - y0, x1: box.x1 - x0, y1: box.y1 - y0 } };

@@ -126,9 +126,9 @@ describe("tables of an InDesign book", () => {
     });
 
     it("leave what opens with an amount of theirs where it is", async () => {
-      const rows = ROWS.map((row, i) => (i ? row : [row[0]!, `${row[1]}12`, row[2]!]));
+      const rows = ROWS.map((row, i) => (i ? row : [row[0]!, `${row[1]}12`, "12"]));
       const { report } = await make({
-        body: para(LONG) + para(table(rows)) + para(LAST), rows: lacking.map((row, i) => (i ? row : [row[0]!, "三座12", row[2]!])), rules: lines,
+        body: para(LONG) + para(table(rows)) + para(LAST), rows: lacking.map((row, i) => (i ? row : [row[0]!, "三座12", "12"])), rules: lines,
         stories: { foot: para("12｜ 山谷裏最舊的一座。", { size: 7 }) }, items: [{ page: 0, box: [40, 550, 360, 590], story: "foot" }], more: [[40, 560, "12｜ 山谷裏最舊的一座。"]],
       });
       expect(has(report, "tables-pictured")).toBe(true);

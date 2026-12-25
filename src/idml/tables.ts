@@ -4,13 +4,14 @@ import { cutter, pictureFile, picturesOn } from "./capture.js";
 import { startOf } from "./foot.js";
 import { imprintOf } from "./imprint.js";
 import { areaOf, around, clipped, fromPdf, overlap, shifted } from "./layout.js";
-import { pagesOf } from "./lists.js";
+import { append, pagesOf } from "./lists.js";
 import { typed } from "./marks.js";
 import type { Plate } from "./plates.js";
 import { lettersOf, ownersOf, reachIn } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { SMALL } from "./setting.js";
-import { excerptOn, textOf } from "./stories.js";
+import { excerptOn, isRun, textOf } from "./stories.js";
+import { noteMarks } from "../text/note-marks.js";
 import type { Box, Inline } from "./types.js";
 
 /** So many lines in columns are rows of a table, each no longer than this and parted by a tab or the space between frames. */
@@ -46,13 +47,16 @@ export function tablesOf(text: BookPara[]): BookPara[][] {
   return tables;
 }
 
-/** The words of a row, cell by cell, each with the number InDesign draws before it. */
-function cellsOf({ inlines, columnsAt = [] }: BookPara): string[] {
-  const cells: Inline[][] = [[]];
-  for (const one of inlines) {
+const cellsIn = ({ inlines }: Pick<BookPara, "inlines">): Inline[][] =>
+  inlines.reduce<Inline[][]>((cells, one) => {
     if (one.kind === "gap") cells.push([]);
     else cells.at(-1)!.push(one);
-  }
+    return cells;
+  }, [[]]);
+
+/** The words of a row, cell by cell, each with the number InDesign draws before it. */
+function cellsOf({ inlines, columnsAt = [] }: BookPara): string[] {
+  const cells = cellsIn({ inlines });
   return cells.flatMap((own) => {
     const auto = textOf({ inlines: own.filter((one) => one.kind === "text" && one.isAuto) });
     // Where the tabs of a row stand was told before its number was written in.
@@ -241,31 +245,40 @@ async function bandOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: M
   return hasPicture(book, on, box) ? null : box;
 }
 
-/** The numbers set apart from the words before them in a cell, as those of notes are and amounts are not. */
-function marksOf({ inlines }: Pick<BookPara, "inlines">): number[] {
-  let isAfter = false;
-  return inlines.flatMap((one) => {
-    if (one.kind !== "text" || !one.text.trim()) return [];
-    const own = one.text.trim().normalize("NFKC");
-    const isMark = isAfter && /^\d{1,3}$/.test(own);
-    isAfter = true;
-    return isMark ? [Number(own)] : [];
+/** The numbers in a cell that refer to notes: those raised or in a mark of their own, and one set apart with no word right after it. An amount stands alone, or before what it counts. */
+function marksOf(cell: Inline[]): number[] {
+  const runs = cell.filter(isRun).filter(({ text }) => text.trim());
+  const raised = runs.flatMap((one, i) => {
+    const isMark = one.marks.position === "super" || !!one.isLifted || (/^\s*[0-9０-９]{1,3}\s*$/.test(one.text) && !/^\s*[\p{L}\p{N}]/u.test(runs[i + 1]?.text ?? ""));
+    return Array<boolean>(one.text.length).fill(isMark);
   });
+  const text = runs.map((one) => one.text).join("");
+  const several = [...text.matchAll(/[0-9０-９]{1,3}(?:\s*[,，、]\s*[0-9０-９]{1,3})+/g)].filter((one) => text.slice(0, one.index).trim() && raised.slice(one.index, one.index + one[0].length).every(Boolean));
+  return [
+    ...noteMarks(text, raised).flatMap(({ n, at, style }) => (style !== "bare" && style !== "parenthesised" && text.slice(0, at).trim() ? [n] : [])),
+    ...several.flatMap(([own]) => own.split(/[,，、]/).map((n) => Number(n.normalize("NFKC")))),
+  ];
 }
 
-/** The typed notes beside a table whose numbers are in it, and so in its picture, where no link can be. */
-export function notesOfTable({ paragraphs, usual }: IdmlBook, { page, words }: Plate): BookPara[] {
-  const marks = new Set(words.flatMap((index) => (paragraphs[index]!.cells ?? [paragraphs[index]!]).flatMap(marksOf)));
-  if (!marks.size) return [];
+/** The typed notes beside tables whose numbers are in them, and so in their pictures, where no link can be; each is of the nearest table that has its number. */
+export function notesOfTables({ paragraphs, usual, layout }: IdmlBook, tables: Plate[]): Map<Plate, BookPara[]> {
+  const marked = tables.map((table) => ({ table, marks: new Set(table.words.flatMap((index) => (paragraphs[index]!.cells ?? [paragraphs[index]!]).flatMap(cellsIn).flatMap(marksOf))) })).filter(({ marks }) => marks.size);
+  const out = new Map<Plate, BookPara[]>();
+  if (!marked.length) return out;
   const isNote = (para: BookPara): boolean => !!para.isLooseNote || (para.isPlaced && !!para.size && para.size <= SMALL * usual.size);
-  const out: BookPara[] = [];
-  let story: string | null = null;
+  const gap = (a: Box, b: Box): number => Math.max(0, a.x0 - b.x1, b.x0 - a.x1) + Math.max(0, a.y0 - b.y1, b.y0 - a.y1);
+  let last: { story: string; page: number; table: Plate } | null = null;
   for (const para of paragraphs) {
-    if (para.page !== page || !isNote(para) || para.isPicture || para.isCaption || para.table !== null) continue;
+    if (!isNote(para) || para.isPicture || para.isCaption || para.table !== null) continue;
+    const { story, page } = para;
     const n = startOf(para)?.n;
-    if (n !== undefined) story = marks.has(n) ? para.story : null;
+    if (n !== undefined) {
+      const frame = layout.frames.find((one) => one.story === story && one.page === page)?.box;
+      const near = marked.filter(({ table, marks }) => table.page === page && marks.has(n)).map(({ table }) => ({ table, off: frame ? gap(table.box, frame) : 0 })).sort((a, b) => a.off - b.off)[0];
+      last = near ? { story, page, table: near.table } : null;
+    }
     // One may go on over more paragraphs.
-    if (story === para.story) out.push(para);
+    if (last?.story === story && last.page === page) append(out, last.table, para);
   }
   return out;
 }
