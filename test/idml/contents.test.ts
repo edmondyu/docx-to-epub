@@ -180,6 +180,19 @@ describe("notes typed at the foot of the pages", () => {
     expect(loose(codes)).toEqual(["typed-notes-linked"]);
   });
 
+  it("may be at the end of each chapter under a title, numbered anew", async () => {
+    const chapter = (title: string, at: number, ...notes: string[]): Frame => [[title, line(at, 1), line(at + 1, 2), "註釋", ...notes].join("|"), 40, 40];
+    const pages = [[chapter("木橋", 0, "1 橋在村口。", "2 鐘在塔上。")], [chapter("麥田", 2, "1 船在湖邊。", "2 羊在山上。")]];
+    const all = await chapters(pages);
+    expect(all.read.typedNotes.map(({ before, body }) => [before, body[0]])).toEqual([0, 1, 2, 3].map((i) => [LINES[i]!.slice(0, 6), ["1 橋在村口。", "2 鐘在塔上。", "1 船在湖邊。", "2 羊在山上。"][i]]));
+    expect(loose(all.codes)).toEqual(["typed-notes-linked"]);
+    expect(all.html).not.toContain("註釋");
+    // One without a mark stays under the title, where it was.
+    const some = await chapters([[chapter("木橋", 0, "1 橋在村口。", "2 鐘在塔上。", "3 船在湖邊。")], pages[1]!]);
+    expect(some.html).toMatch(/註釋<[^]*3 船在湖邊。/);
+    expect(loose(some.codes).sort()).toEqual(["typed-notes-kept", "typed-notes-linked"]);
+  });
+
   it("do not make a note of InDesign's own beside them seem wrong", async () => {
     const own = `<Footnote Self="fn1">${para("鐘在塔上。")}</Footnote>`;
     const both = `<Content>${LINES[0]!.slice(0, 6)}</Content>${run("1", 'Position="Superscript"')}${run("", "")}<Content>${LINES[0]!.slice(6, 8)}</Content>${own}<Content>${LINES[0]!.slice(8)}</Content>`;

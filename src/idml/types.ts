@@ -66,14 +66,14 @@ export interface StoryPara {
 
 /** Text of the file that is not in the EPUB, and why. */
 export interface LeftOut {
-  reason: "master" | "hidden" | "pasteboard" | "no-frame" | "not-in-pdf" | "running-head" | "endnote-story" | "contents" | "note-number" | "in-picture" | "title-ornament" | "overset";
+  reason: "master" | "hidden" | "pasteboard" | "no-frame" | "not-in-pdf" | "running-head" | "endnote-story" | "contents" | "note-number" | "note-title" | "in-picture" | "title-ornament" | "overset";
   /** One paragraph. */
   text: string;
   /** The page it is on as InDesign names it, null when on none. */
   page: string | null;
 }
 
-/** A note typed at the foot of a page, as the file has it, which became one of the book: what the check works out the rest from. */
+/** A note typed at the foot of a page or the end of a chapter, as the file has it, which became one of the book: what the check works out the rest from. */
 export interface TypedNote {
   /** The paragraph its mark is in, with what stands before the mark and the mark itself. */
   paragraph: string;
