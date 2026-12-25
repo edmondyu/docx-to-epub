@@ -7,14 +7,15 @@ import { chapterFile } from "../epub/chapter.js";
 import { panguSpace } from "../text/pangu.js";
 import { ADDED_BREAK, SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
 import type { BlankLines, Chapter, FontClass, ImageRef, PanguOptions, ReportItem, StructureLabel } from "../types.js";
-import { NUMBER_REACH, SECOND_NAME, isNextTitle, isNumber, joinedTitle, titleGap, titleOrnament, withoutMarks } from "./headings.js";
+import { NUMBER_REACH, SECOND_NAME, isNextTitle, isNumber, gapAfter, joinedTitle, titleOrnament, withoutMarks } from "./headings.js";
 import { findImprint, imprintTitle } from "./imprint.js";
 import { inlinesHtml, type InlineContext } from "./inline.js";
+import { TYPED } from "./foot.js";
 import { append } from "./lists.js";
 import { placeOf, type Plate } from "./plates.js";
-import { lettersOf, reachIn } from "./print.js";
+import { lettersOf, pageAt } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
-import { notesOf, textOf } from "./stories.js";
+import { notesOf, replaced, textOf } from "./stories.js";
 import type { Inline, LeftOut, StoryPara } from "./types.js";
 
 export interface IdmlOptions {
@@ -94,7 +95,7 @@ class Builder {
     this.isBoldUsual = isMostlyBold(book.paragraphs);
     // The notes of a list of contents that goes are not numbered.
     const gone = new Set([...book.contents].flatMap((index) => notesOf(book.paragraphs[index]!)));
-    this.footnotes = new Footnotes(new Map([...book.notes].filter(([id]) => !gone.has(id)).map(([id, paragraphs]) => [id, this.note(paragraphs)])));
+    this.footnotes = new Footnotes(new Map([...book.notes].filter(([id]) => !gone.has(id)).map(([id, paragraphs]) => [id, this.note(paragraphs, id.startsWith(TYPED))])));
   }
 
   build(): IdmlChapters {
@@ -110,6 +111,7 @@ class Builder {
     }
 
     const imprint = this.imprint();
+    this.notesToEnd(order, imprint);
     const isTitle = ([index]: number[]): boolean => this.levels[index!]! > 0 && titleOf(paragraphs[index!]!) !== "";
     const placed = new Map<number, Plate[]>();
     for (const plate of plates) {
@@ -190,9 +192,14 @@ class Builder {
       return !text && at < 0;
     });
     if (alone.length) {
+      const pages = [...new Set(alone.map(({ page }) => page))];
       this.report.push({
         level: "yellow", code: "picture-between-text", message: `有 ${alone.length} 處文字段落之間有圖，沒有放入 EPUB，請按頁碼核對；如需要，請自行補圖`,
-        detail: alone.map(({ page }) => `PDF 第 ${page} 頁`).join("\n"), pages: [...new Set(alone.map(({ page }) => page))],
+        detail: pages.map((page) => {
+          const count = alone.filter((one) => one.page === page).length;
+          return `PDF 第 ${page} 頁${count > 1 ? `：${count} 處` : ""}`;
+        }).join("\n"),
+        pages,
       });
     }
     const among = this.signs.filter(({ text }) => text);
@@ -251,6 +258,23 @@ class Builder {
     }
   }
 
+  /** Moves the typed notes that no mark in the text refers to, to the end of their chapter. */
+  private notesToEnd(order: number[][], imprint: Set<number>): void {
+    const { paragraphs } = this.book;
+    const isLoose = ([index]: number[]): boolean => !!paragraphs[index!]!.isLooseNote && !this.levels[index!];
+    for (const own of order.filter(isLoose)) {
+      const from = order.indexOf(own);
+      const next = order.findIndex(([index], at) => at > from && (imprint.has(index!) || (this.levels[index!]! > 0 && this.levels[index!]! <= this.splitLevel)));
+      // What stands above the title on the page it opens is of its chapter.
+      const at = (one: number): BookPara => paragraphs[order[one]![0]!]!;
+      let to = next;
+      while (to > from + 1 && !at(to).opensPage && at(to - 1).page === at(next).page && (at(to - 1).isPicture || textOf(at(to - 1)).length <= EYEBROW_CHARS)) to -= 1;
+      if (next >= 0 && !at(to).opensPage) to = next;
+      order.splice(from, 1);
+      order.splice(next < 0 ? order.length : to - 1, 0, own);
+    }
+  }
+
   /** Joins the two paragraphs of one title, as a chapter's number and its name. */
   private joinNumbers(order: number[][]): number[][] {
     const { paragraphs } = this.book;
@@ -294,9 +318,10 @@ class Builder {
     return { dominantFont: this.dominantFont, isBoldUsual: this.isBoldUsual, pangu: this.opts.pangu, note: (id) => this.footnotes.ref(id), isHeading };
   }
 
-  private note(paragraphs: StoryPara[]): string[] {
+  /** The paragraphs of a note, without the number it was typed with unless that is gone already. */
+  private note(paragraphs: StoryPara[], isBare: boolean): string[] {
     const ctx: InlineContext = { ...this.context(), note: () => "" };
-    return paragraphs.map(({ inlines }, i) => inlinesHtml(i ? inlines : this.withoutNumber(inlines), ctx).replaceAll("<br/>", " ")).filter(Boolean);
+    return paragraphs.map(({ inlines }, i) => inlinesHtml(i || isBare ? inlines : this.withoutNumber(inlines), ctx).replaceAll("<br/>", " ")).filter(Boolean);
   }
 
   private withoutNumber(inlines: Inline[]): Inline[] {
@@ -305,13 +330,7 @@ class Builder {
     // All of a text such as "3." would be gone.
     if (!typed || typed.length === text.length) return inlines;
     this.leftOut.push({ reason: "note-number", text: typed.trim(), page: null });
-    let rest = typed.length;
-    return inlines.map((one) => {
-      if (one.kind !== "text" || !rest) return one;
-      const cut = Math.min(rest, one.text.length);
-      rest -= cut;
-      return { ...one, text: one.text.slice(cut) };
-    });
+    return replaced(inlines, 0, typed.length);
   }
 
   /** The runs of a title less the marks print sets around it, which are named as left out. */
@@ -357,7 +376,7 @@ class Builder {
     }
     for (const para of paragraphs) this.noteSigns(para, true);
     const align = paragraphs[0]!.align;
-    const inner = paragraphs.map((para) => inlinesHtml(this.withoutOrnament(para), this.context(true))).reduce((title, part, i) => title + titleGap(titleOf(paragraphs[i]!)) + part);
+    const inner = paragraphs.map((para) => inlinesHtml(this.withoutOrnament(para), this.context(true))).reduce((title, part, i) => title + gapAfter(titleOf(paragraphs[i - 1]!), titleOf(paragraphs[i]!)) + part);
     this.push(`<h${level}${id}${align ? ` class="${align}"` : ""}>${inner}</h${level}>`);
   }
 
@@ -377,14 +396,7 @@ class Builder {
   /** The number of the PDF's page on which a letter of a paragraph is, which may go on over the page. */
   private numberAt(para: BookPara, letter: number): number {
     const { print, match } = this.book;
-    let [at, left] = [para.page + match.offset, letter];
-    if (para.place) {
-      const { page } = para.place;
-      const here = reachIn(print, para.place, para);
-      // What stands right at the turn of the page is on either.
-      if (left > here && print[page + 1]) [at, left] = [page + 1, left - here];
-    }
-    return print[at]?.number ?? 0;
+    return print[pageAt(print, para, letter) ?? para.page + match.offset]?.number ?? 0;
   }
 
   private noteSigns(para: BookPara, isTitle: boolean): void {

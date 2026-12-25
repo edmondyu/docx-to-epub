@@ -25,7 +25,9 @@ export function originsOf({ paragraphs, notes, leftOut, layout, print, match }: 
   if (!page) return out;
 
   const isAtEdge = (i: number): boolean => Math.min(x[i]! / page.width, 1 - x[i]! / page.width, y[i]! / page.height, 1 - y[i]! / page.height) < EDGE;
-  const heads = [...new Set(leftOut.filter(({ reason }) => reason === "running-head" || reason === "master").map(({ text }) => lettersOf(text).replace(/\d/g, "")))].filter((head) => head && letters.includes(head)).sort((a, b) => b.length - a.length);
+  // Its number may be a folio, which the file does not know, or one of its own, as in Chapter 1.
+  const said = leftOut.filter(({ reason }) => reason === "running-head" || reason === "master").map(({ text }) => lettersOf(text));
+  const heads = [...new Set(said.flatMap((text) => (/\D/.test(text) ? [text, text.replace(/\d/g, "")] : [])))].filter((head) => letters.includes(head)).sort((a, b) => b.length - a.length);
   // Print may set the folios of both pages of a spread one after the other.
   const [before, own, after] = [on - 1, on, on + 1].map((one) => lettersOf(layout.pages[one]?.name ?? ""));
   const bare = (number: string): string => number.replace(/^0+(?=\d)/, "");

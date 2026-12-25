@@ -13,6 +13,7 @@ describe("lettering drawn as shapes", () => {
     ["letters of several strokes", [at(100, 100, 10, 4), at(102, 103, 7, 9), at(114, 100, 11, 12), at(129, 101, 9, 11)], [{ x0: 100, y0: 100, x1: 138, y1: 112 }]],
     ["kerned capitals", [at(100, 100, 18, 20), at(120, 100, 17, 20), at(136, 100, 20, 20), at(154, 100, 20, 20), at(176, 100, 14, 20)], [{ x0: 100, y0: 100, x1: 190, y1: 120 }]],
     ["letters some of which are straight strokes", [at(100, 100, 12, 20, 0), at(116, 100, 14, 20), at(134, 100, 4, 20, 0)], [{ x0: 100, y0: 100, x1: 138, y1: 120 }]],
+    ["a line in one path with a sign after it", [at(100, 100, 85, 13, 20), at(186, 101, 8, 11, 2)], [{ x0: 100, y0: 100, x1: 194, y1: 113 }]],
     ["a line in one path", [at(100, 100, 9, 120, 40)], [{ x0: 100, y0: 100, x1: 109, y1: 220 }]],
   ])("is known in %s", (_, drawn, lines) => {
     const found = letteringIn(drawn);
@@ -21,6 +22,7 @@ describe("lettering drawn as shapes", () => {
 
   it.each([
     ["one mark over and over", [at(100, 100, 8, 8), at(114, 100, 8, 8), at(128, 100, 8, 8), at(142, 100, 8, 8)]],
+    ["a dotted line between two corners of a frame", [at(43, 74, 12, 12, 6), at(60, 74, 306, 1, 103), at(371, 74, 12, 12, 6)]],
     ["a logo", [at(100, 100, 35, 34)]],
     ["two shapes", [at(100, 100, 20, 20), at(130, 100, 18, 20)]],
     ["shapes far apart", [at(100, 100, 20, 20), at(160, 100, 18, 20), at(220, 100, 19, 20)]],

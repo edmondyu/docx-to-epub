@@ -807,6 +807,8 @@ describe("checkIdml", () => {
       const made = await of(para(LINES[0]!) + para(picture), { stories: { own: para(picture) }, items: [{ page: 1, box: [40, 60, 360, 540], story: "own" }] });
       expect(item(made, "picture-between-text")).toMatchObject({ message: expect.stringContaining("2 處"), detail: expect.stringMatching(/^PDF 第 \d 頁\nPDF 第 \d 頁$/) });
       expect(made.codes).not.toContain("picture-in-text");
+      const twice = await of(para(LINES[0]!) + para(picture) + para(picture));
+      expect(item(twice, "picture-between-text")).toMatchObject({ message: expect.stringContaining("2 處"), detail: "PDF 第 1 頁：2 處" });
     });
   });
 

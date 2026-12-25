@@ -40,6 +40,8 @@ const ALIGNED = 0.8;
 const GUTTER = 2.5;
 /** Of the labels' height, what stands beside them takes this much at the least. */
 const BESIDE = 0.5;
+/** A frame that shares this much of the narrower one's width stands over it, not beside it. */
+const OVER = 0.5;
 /** Lines less than this apart, to the size of their letters, are one. */
 const LINE = 0.6;
 
@@ -116,7 +118,15 @@ export function inReadingOrder(all: Placed[], print: PrintedPage[], isVertical: 
     return { rows: { box: [labels, ...columns].map(({ box }) => box).reduce(around), paragraphs: lines.map(({ own }) => joinedPara(own)) }, columns };
   };
 
-  const sorted = (own: Placed[]): Placed[] => [...own].sort((a, b) => byReading(boxOf(a), boxOf(b), isVertical));
+  const isAbove = ({ box: a }: Placed, { box: b }: Placed): boolean => a !== b && a.y1 <= b.y0 + TOUCH && Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > OVER * Math.min(a.x1 - a.x0, b.x1 - b.x0);
+  const sorted = (own: Placed[]): Placed[] => {
+    const rest = [...own].sort((a, b) => byReading(boxOf(a), boxOf(b), isVertical));
+    if (!isVertical) return rest;
+    // Three frames may each come before the next by two, so what stands over another is read first whatever is beside them.
+    const out: Placed[] = [];
+    while (rest.length) out.push(...rest.splice(Math.max(0, rest.findIndex((one) => !rest.some((other) => isAbove(other, one)))), 1));
+    return out;
+  };
 
   const bands: { own: Placed[]; hasHeads: boolean }[] = [];
   for (const own of parted(all, along)) {

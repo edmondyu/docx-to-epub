@@ -12,6 +12,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `readIdml` puts the text in the order it is read and suggests titles; `buildIdml` makes the EPUB, always set horizontally.
   Pictures that stand on their own are cut out of the PDF; all others, and tables, are listed by page.
   The text is checked against the IDML by a second reader, and against the PDF.
+  Notes typed at the foot of the pages become footnotes where each has one mark, and a printed list of contents with its page numbers apart gives the titles.
 - `ReportItem.pages` gives the pages of the PDF an item is about, for these books.
 - `PdfPictures.sizes` gives the size of each image in pixels.
 - Links within the document, by a bookmark, a `HYPERLINK \l` field or a cross-reference with `\h`, lead to their place in the EPUB;

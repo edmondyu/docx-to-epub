@@ -160,6 +160,7 @@ describe("the letters of a page that no paragraph beginning there has", () => {
 
   it("tells a head with a number of its own, and a folio with noughts before it", () => {
     expect(origins([["Chapter3", 200, 20], ["012", 200, 580]], undefined, { head: "Chapter 3" })).toEqual(["head", "head"]);
+    expect(origins([["Chapter3山谷鐘聲", 200, 20], ["12", 200, 580]], undefined, { head: "Chapter 3 山谷鐘聲" })).toEqual(["head", "head"]);
     expect(origins([["012", 200, 580]])).toEqual(["head"]);
     expect(origins([["007", 200, 580]], undefined, { names: ["006", "007", "008"] })).toEqual(["head"]);
     expect(origins([["012013", 200, 580]])).toEqual(["head"]);

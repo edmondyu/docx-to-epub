@@ -56,10 +56,13 @@ function isLettering(line: Drawn[], { from, to, low, high }: Way): boolean {
   const own = boxOf(line);
   const size = own[high] - own[low];
   if (size < HEIGHT_MIN || size > HEIGHT_MAX) return false;
-  if (line.length === 1) {
-    const length = own[to] - own[from];
-    return length >= LONG * size && line[0]!.parts >= length / size;
-  }
+  // Words in one shape, which may have a sign after them in another.
+  const isWords = ({ box, parts }: Drawn): boolean => {
+    const [length, height] = [box[to] - box[from], box[high] - box[low]];
+    return height >= HEIGHT_MIN && length >= LONG * height && parts >= length / height;
+  };
+  if (line.some(isWords)) return true;
+  if (line.length === 1) return false;
   const letters: Box[] = [];
   for (const { box } of line) {
     const last = letters.at(-1);

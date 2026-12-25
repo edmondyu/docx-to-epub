@@ -1,0 +1,268 @@
+import JSZip from "jszip";
+import { describe, expect, it } from "vitest";
+import { buildIdmlWith } from "../../src/idml/build.js";
+import { titleInfos } from "../../src/idml/headings.js";
+import { readIdml, type IdmlBook } from "../../src/idml/read.js";
+import { textOf } from "../../src/idml/stories.js";
+import { nodeImageProcessor } from "../../src/image/node.js";
+import type { StoryPara, TypedNote } from "../../src/idml/types.js";
+import { fakePdf, makeIdml, para, run, type BookSpec } from "../helpers/make-idml.js";
+
+const LINES = ["晨霧籠罩山谷，牧人趕着羊群走過木橋。", "細雨落在屋簷，孩子數着鐘聲等候天亮。", "林間小路通向湖邊，船夫收起了漁網。", "夜色漸深，燈塔的光掃過平靜的海面。", "春風吹過麥田，農夫在田埂上歇息。", "雪停之後，郵差踏着腳印走進村口。"];
+const meta = { title: "測試書", author: "作者" } as Parameters<typeof buildIdmlWith>[0]["meta"];
+
+/** A page of a book: its frames, each with its text, size and where it stands. */
+type Frame = [text: string, x: number, y: number, size?: number, width?: number];
+async function make(pages: Frame[][], print = pages) {
+  const spec: BookSpec = { pages: pages.length, stories: {}, items: [] };
+  pages.forEach((frames, page) =>
+    frames.forEach(([text, x, y, size = 10, width = 380 - x], i) => {
+      const story = `s${page}x${i}`;
+      const lines = text.split("|");
+      spec.stories[story] = lines.map((line) => para(line, { size })).join("");
+      spec.items.push({ page, story, box: [x, y - 10, x + width, y + 20 * lines.length] });
+    }),
+  );
+  const bare = (text: string): string => text.replace(/<[^>]*>/g, "");
+  const pdf = fakePdf(print.map((frames) => frames.flatMap(([text, x, y]) => text.split("|").map((line, i): [number, number, string] => [x, y + 20 * i, bare(line)]))));
+  const read = await readIdml({ idml: await makeIdml(spec), pdf });
+  return { read, pdf };
+}
+const titles = (read: IdmlBook) => titleInfos(read).filter(({ headingLevel }) => headingLevel).map(({ text, headingLevel }) => `${headingLevel} ${text}`);
+const listed = (read: IdmlBook) => [...read.contents].map((index) => textOf(read.paragraphs[index]!));
+
+/** Pages 1 to 7: the list, then a part, two pieces of it, another part and two of its own. */
+const LIST: Frame[] = [["甲部", 40, 60, 14], ["木橋|漁網", 40, 100], ["3|4", 200, 100], ["乙部", 40, 200, 14], ["麥田|郵差", 40, 240], ["6|7", 200, 240]];
+const BOOK: Frame[][] = [
+  LIST,
+  [["甲部", 100, 200, 20]],
+  [["木橋", 40, 60, 12], [LINES[0]!, 40, 100]],
+  [["漁網", 40, 60, 12], [LINES[2]!, 40, 100]],
+  [["乙部", 100, 200, 20]],
+  [["麥田", 40, 60, 12], [LINES[4]!, 40, 100]],
+  [["郵差", 40, 60, 12], [LINES[5]!, 40, 100]],
+];
+
+describe("a printed list of contents with its page numbers apart", () => {
+  it("is known by the pages it names, and gives the titles and the parts they are under", async () => {
+    const { read } = await make(BOOK);
+    expect(titles(read)).toEqual(["1 甲部", "2 木橋", "2 漁網", "1 乙部", "2 麥田", "2 郵差"]);
+    expect(listed(read)).toHaveLength(10);
+    expect(read.report.map(({ code }) => code)).not.toContain("columns-unsure");
+  });
+
+  it("has all on one level where a part is only what one piece is called by", async () => {
+    const list: Frame[] = [["甲部", 40, 60, 14], ["木橋", 40, 100], ["3", 200, 100], ["乙部", 40, 200, 14], ["漁網", 40, 240], ["5", 200, 240], ["丙部", 40, 300, 14], ["郵差", 40, 340], ["7", 200, 340]];
+    const { read } = await make([list, BOOK[1]!, BOOK[2]!, BOOK[4]!, BOOK[3]!, [["丙部", 100, 200, 20]], BOOK[6]!]);
+    expect(titles(read)).toEqual(["1 甲部", "1 木橋", "1 乙部", "1 漁網", "1 丙部", "1 郵差"]);
+  });
+
+  it("finds a title that is set on two lines, or has its author after it", async () => {
+    const pages = BOOK.map((page) => [...page]);
+    pages[0] = [["甲部", 40, 60, 14], ["走過木橋：|到湖邊去", 40, 100], ["3", 200, 100], ["漁網", 40, 160], ["4", 200, 160], ["牧人", 280, 160], ["乙部", 40, 200, 14], ...LIST.slice(4)];
+    pages[2] = [["走過木橋：|到湖邊去", 40, 60, 12], [LINES[0]!, 40, 120]];
+    pages[3] = [["漁網｜牧人", 40, 60, 12], [LINES[2]!, 40, 100]];
+    const { read } = await make(pages);
+    expect(titles(read).slice(0, 3)).toEqual(["1 甲部", "2 走過木橋：到湖邊去", "2 漁網｜牧人"]);
+  });
+
+  it("takes along the name of a part that ends in a question", async () => {
+    const { read } = await make([[...LIST, ["誰在敲鐘？", 40, 300, 14]], ...BOOK.slice(1)]);
+    expect(listed(read)).toContain("誰在敲鐘？");
+  });
+
+  it("is none where the pages say something else, and then gives no titles and is told of", async () => {
+    const list: Frame[] = [["湖水|山石|雲影|鐘樓|石階|水井", 40, 100, 14], ["2|3|4|5|6|7", 200, 100]];
+    const { read } = await make([list, ...BOOK.slice(1)]);
+    expect(read.contents.size).toBe(0);
+    expect(read.report.find(({ code }) => code === "contents-unsure")).toMatchObject({ level: "yellow", pages: [1] });
+    expect(titles(read).filter((one) => /湖水|山石|雲影|鐘樓|石階|水井/.test(one))).toEqual([]);
+  });
+
+  it("tells the author's name from a title in one paragraph with it", async () => {
+    const { read } = await make([[["目錄|新序 2|漁網 3|麥田 4", 40, 60]], [["新序　牧人", 40, 60], [LINES[0]!, 40, 100]], [["漁網", 40, 60], [LINES[2]!, 40, 100]], [["麥田", 40, 60], [LINES[4]!, 40, 100], ["作者　牧人", 40, 500]]]);
+    expect(titles(read)).toEqual(["1 新序", "1 漁網", "1 麥田"]);
+    expect(read.paragraphs.map((one) => textOf(one))).toContain("牧人");
+  });
+
+  it("keeps the rest of a title that is not known for a name", async () => {
+    const { read } = await make([[["目錄|新序 2|漁網 3|麥田 4", 40, 60]], [["新序", 40, 60], [LINES[0]!, 40, 100]], [["漁網　湖邊的一夜", 40, 60], [LINES[2]!, 40, 100]], [["麥田", 40, 60], [LINES[4]!, 40, 100]]]);
+    expect(titles(read)).toEqual(["1 新序", "1 漁網　湖邊的一夜", "1 麥田"]);
+  });
+
+  it("has no titles of the authors' names, though they look like the titles", async () => {
+    const names = ["牧人", "船夫", "農夫"];
+    const { read } = await make([[["目錄|木橋 2|漁網 3|麥田 4", 40, 60]], ...["木橋", "漁網", "麥田"].map((one, i): Frame[] => [[`${one}　${names[i]}`, 40, 60, 14], [LINES[i]!, 40, 100]]), [["作者　牧人|作者　船夫|作者　農夫", 40, 60]]]);
+    expect(titles(read)).toEqual(["1 木橋", "1 漁網", "1 麥田"]);
+  });
+
+  it("goes on over the next page, which has few numbers or has them on one line", async () => {
+    for (const second of [[["麥田|郵差", 40, 100], ["7|8", 200, 100]], [["麥田 7|郵差 8", 40, 100]]] as Frame[][]) {
+      const { read } = await make([[["甲部", 40, 60, 14], ["木橋|漁網|燈塔", 40, 100], ["4|5|6", 200, 100]], second, [["甲部", 100, 200, 20]], ...["木橋", "漁網", "燈塔", "麥田", "郵差"].map((one, i): Frame[] => [[one, 40, 60, 12], [LINES[i]!, 40, 100]])]);
+      expect(titles(read)).toEqual(["1 甲部", "2 木橋", "2 漁網", "2 燈塔", "2 麥田", "2 郵差"]);
+      expect(listed(read)).toEqual(expect.arrayContaining(second.flatMap(([text]) => text.split("|"))));
+    }
+  });
+
+  it("takes its own title from the page before, and tells of an entry whose page says something else", async () => {
+    const { read } = await make([[["目錄", 40, 60, 14]], [["木橋|漁網|燈塔|麥田", 40, 100], ["3|4|5|6", 200, 100]], ...["木橋", "漁網", "燈塔", "郵差"].map((one, i): Frame[] => [[i === 3 ? LINES[5]! : one, 40, 60, 10], [LINES[i]!, 40, 100]])]);
+    expect(listed(read)).toEqual(expect.arrayContaining(["目錄", "麥田"]));
+    expect(read.report.find(({ code }) => code === "contents-missed")).toMatchObject({ level: "yellow", pages: [2], detail: "PDF 第 2 頁的目次：6" });
+  });
+
+  it("does not take a part of another title for a name", async () => {
+    const { read } = await make([[["目錄|新序 2|漁網 3|湖邊小鎮 4", 40, 60]], [["新序", 40, 60], [LINES[0]!, 40, 100]], [["漁網　湖邊", 40, 60], [LINES[2]!, 40, 100]], [["湖邊小鎮", 40, 60], [LINES[4]!, 40, 100]]]);
+    expect(titles(read)).toEqual(["1 新序", "1 漁網　湖邊", "1 湖邊小鎮"]);
+  });
+
+  it("leaves the text that begins under the list", async () => {
+    const { read } = await make([[...LIST, ["前言", 40, 300, 14], ["「早安。」", 40, 340], [LINES.slice(0, 3).join(""), 40, 380]], ...BOOK.slice(1)]);
+    expect(listed(read)).toHaveLength(10);
+  });
+
+  it("leaves its title to a page that has numbers like a list", async () => {
+    const page: Frame[] = [["附錄　各站距離", 40, 40, 14], ["湖水|山石|雲影|鐘樓|石階|水井", 40, 100], ["2|3|4|5|6|7", 200, 100]];
+    const { read } = await make([[["目錄|漁網 2|麥田 3|附錄　各站距離 4", 40, 60]], [["漁網", 40, 60], [LINES[2]!, 40, 100]], [["麥田", 40, 60], [LINES[4]!, 40, 100]], page]);
+    expect(titles(read)).toEqual(["1 漁網", "1 麥田", "1 附錄　各站距離"]);
+  });
+
+  it("joins a title that the list has on two lines without a number", async () => {
+    const { read } = await make([[["目錄", 40, 40], ["走過木橋|到湖邊去", 40, 80, 12], ["漁網 3|麥田 4|郵差 5", 40, 140]], [["走過木橋|到湖邊去", 40, 60, 20]], ...[2, 4, 5].map((i): Frame[] => [[["", "", "漁網", "", "麥田", "郵差"][i]!, 40, 60, 12], [LINES[i]!, 40, 100]])]);
+    expect(titles(read)).toEqual(["1 走過木橋　到湖邊去", "2 漁網", "2 麥田", "2 郵差"]);
+  });
+});
+
+describe("notes typed at the foot of the pages", () => {
+  const mark = (n: number): string => run(String(n), 'Position="Superscript"') + run("", "");
+  const line = (at: number, n: number): string => `<Content>${LINES[at]!.slice(0, 6)}</Content>${mark(n)}<Content>${LINES[at]!.slice(6)}</Content>`;
+  const chapters = async (pages: Frame[][]) => {
+    const { read, pdf } = await make(pages);
+    const built = await buildIdmlWith({ book: read, pdf, meta, structure: [{ index: 0, role: "h1" }] }, await nodeImageProcessor());
+    const zip = await JSZip.loadAsync(built.epub);
+    const html = await Promise.all(Object.keys(zip.files).filter((one) => /chapter_\d+\.xhtml$/.test(one)).sort().map((one) => zip.file(one)!.async("string")));
+    return { read, built, html: html.join("\n"), codes: built.report.map(({ code }) => code) };
+  };
+
+  it("are notes of the book where each has its own mark", async () => {
+    const { html, built, codes } = await chapters([[["木橋", 40, 40, 14], [line(0, 1), 40, 80], [line(1, 2), 40, 120], ["1　橋在村口。|2　鐘在塔上。", 40, 500, 7]], [[LINES[2]!, 40, 80], [LINES[3]!, 40, 120]]]);
+    expect(html.match(/epub:type="noteref"/g)).toHaveLength(2);
+    expect(html).toMatch(/id="note_1">.*橋在村口。/);
+    expect(html).not.toContain("1　橋在村口");
+    expect(built.report.find(({ code }) => code === "typed-notes-linked")).toMatchObject({ level: "green", pages: [1] });
+    expect(codes).not.toContain("conservation-failed");
+  });
+
+  it("may have their numbers in frames of their own", async () => {
+    const { html } = await chapters([[["木橋", 40, 40, 14], [line(0, 1), 40, 80], [line(1, 2), 40, 120], ["1", 40, 400, 7], ["2", 40, 420, 7], ["橋在村口。|鐘在塔上。", 60, 400, 7]], [[LINES[2]!, 40, 80], [LINES[3]!, 40, 120]]]);
+    expect(html).toMatch(/id="note_2">.*鐘在塔上。/);
+  });
+
+  it("are proved from the file and not from what the build says", async () => {
+    const { read, pdf } = await make([[["木橋", 40, 40, 14], [line(0, 1), 40, 80], [line(1, 2), 40, 120], ["1　橋在村口。|2　鐘在塔上。", 40, 500, 7]], [[LINES[2]!, 40, 80], [LINES[3]!, 40, 120]]]);
+    const codes = async (typedNotes: IdmlBook["typedNotes"], notes = read.notes): Promise<string[]> => (await buildIdmlWith({ book: { ...read, typedNotes, notes }, pdf, meta }, await nodeImageProcessor())).report.flatMap(({ level, code }) => (level === "red" && code !== "cover-missing" ? [code] : []));
+    const [a, b] = read.typedNotes as [TypedNote, TypedNote];
+    expect(await codes([a, b])).toEqual([]);
+    // The two notes the other way round, in the book alone and in what is said of them too.
+    const [[one, first], [two, second]] = [...read.notes] as [[string, StoryPara[]], [string, StoryPara[]]];
+    const crossed = new Map([[one, second], [two, first]]);
+    expect(await codes([a, b], crossed)).toContain("note-mismatch");
+    expect(await codes([{ ...a, body: b.body, number: b.number }, { ...b, body: a.body, number: a.number }], crossed)).toContain("note-mismatch");
+    expect(await codes([a, { ...b, before: a.before }])).toContain("note-mismatch");
+    expect(await codes([a, { ...b, body: ["2　船在湖邊。"] }])).toContain("note-mismatch");
+  });
+
+  const loose = (codes: string[]): string[] => codes.filter((code) => /^typed-notes|conservation|mismatch/.test(code));
+  const ONE: Frame[] = [["木橋", 40, 40, 14], [line(0, 1), 40, 80], [line(1, 2), 40, 120]];
+
+  it("are known in whatever way their numbers are written", async () => {
+    const wide = `<Content>${LINES[0]!.slice(0, 6)}</Content>${run("１", 'Position="Superscript"')}${run("", "")}<Content>${LINES[0]!.slice(6)}</Content>`;
+    const { codes } = await chapters([[["木橋", 40, 40, 14], [wide, 40, 80], ["１　橋在村口。", 40, 500, 7]]]);
+    expect(loose(codes)).toEqual(["typed-notes-linked"]);
+  });
+
+  it("do not make a note of InDesign's own beside them seem wrong", async () => {
+    const own = `<Footnote Self="fn1">${para("鐘在塔上。")}</Footnote>`;
+    const both = `<Content>${LINES[0]!.slice(0, 6)}</Content>${run("1", 'Position="Superscript"')}${run("", "")}<Content>${LINES[0]!.slice(6, 8)}</Content>${own}<Content>${LINES[0]!.slice(8)}</Content>`;
+    const { html, codes } = await chapters([[["木橋", 40, 40, 14], [both, 40, 80], ["1　橋在村口。", 40, 500, 7]]]);
+    expect(html.match(/epub:type="noteref"/g)).toHaveLength(2);
+    expect(loose(codes)).toEqual(["typed-notes-linked"]);
+  });
+
+  it("keep the number their own words begin with", async () => {
+    const { html, codes } = await chapters([[["木橋", 40, 40, 14], [line(0, 1), 40, 80], ["1　3、4月間他住在湖邊。", 40, 500, 7]]]);
+    expect(html).toMatch(/3、4 ?月間他住在湖邊。/);
+    expect(loose(codes)).toEqual(["typed-notes-linked"]);
+  });
+
+  it("are not seen in a caption that begins with how many", async () => {
+    const { html, codes } = await chapters([[["木橋", 40, 40, 14], [line(0, 3), 40, 80], ["3個孩子在湖邊玩耍", 40, 500, 7]]]);
+    expect(html).toMatch(/3 ?個孩子在湖邊玩耍/);
+    expect(loose(codes)).toEqual([]);
+  });
+
+  it("may have their numbers in one frame beside the notes", async () => {
+    // Side by side they are read as rows, and one over the other as two frames.
+    for (const width of [18, 340]) {
+      const { html, codes } = await chapters([[["木橋", 40, 40, 14], [line(0, 10), 40, 80], [line(1, 11), 40, 120], [line(2, 12), 40, 160], ["10|11|12", 40, 400, 7, width], ["橋在村口。|鐘在塔上。|船在湖邊。", 60, 400, 7]]]);
+      expect(html.match(/epub:type="noteref"/g)).toHaveLength(3);
+      expect(loose(codes)).toEqual(["typed-notes-linked"]);
+    }
+  });
+
+  it("are right where the book has one paragraph twice", async () => {
+    const same = `<Content>資料來源</Content>${mark(1)}<Content>：村史</Content>`;
+    const page = (note: string): Frame[] => [[LINES[0]!, 40, 40], [same, 40, 80], [note, 40, 500, 7]];
+    const { html, codes } = await chapters([page("1　橋在村口。"), page("1　鐘在塔上。")]);
+    expect(html.match(/epub:type="noteref"/g)).toHaveLength(2);
+    expect(loose(codes)).toEqual(["typed-notes-linked"]);
+  });
+
+  it("are told of where they are named in Chinese numbers and have no mark", async () => {
+    const { codes } = await chapters([[["木橋", 40, 40, 14], [LINES[0]!, 40, 80], ["註一：橋在村口。", 40, 500, 7]]]);
+    expect(loose(codes)).toEqual(["typed-notes-loose"]);
+  });
+
+  it("are not taken for one on the page after, which has lost its mark", async () => {
+    const { html, built } = await chapters([[...ONE, ["1　橋在村口。|2　鐘在塔上。", 40, 500, 7]], [[LINES[2]!, 40, 80], ["1　船在湖邊。", 40, 500, 7]]]);
+    expect(html.match(/epub:type="noteref"/g)).toHaveLength(2);
+    expect(built.report.find(({ code }) => code === "typed-notes-linked")).toMatchObject({ pages: [1] });
+  });
+
+  it("begin again within one frame where a new piece does", async () => {
+    const { html, codes } = await chapters([[["木橋", 40, 40, 14], [line(0, 8), 40, 80], [line(1, 9), 40, 120], [line(2, 1), 40, 160], ["8　橋在村口。|9　鐘在塔上。|1　船在湖邊。", 40, 500, 7]]]);
+    expect(html.match(/epub:type="noteref"/g)).toHaveLength(3);
+    expect(loose(codes)).toEqual(["typed-notes-linked"]);
+  });
+
+  it("are told of too where their numbers are in frames of their own", async () => {
+    const { html, codes } = await chapters([[...ONE, [LINES[2]!, 40, 160], ["1", 40, 400, 7], ["2", 40, 420, 7], ["3", 40, 440, 7], ["橋在村口。|鐘在塔上。|船在湖邊。", 60, 400, 7]], [[LINES[3]!, 40, 80]]]);
+    expect(html.match(/epub:type="noteref"/g)).toHaveLength(2);
+    expect(html.indexOf("船在湖邊")).toBeGreaterThan(html.indexOf(LINES[3]!));
+    expect(loose(codes).sort()).toEqual(["typed-notes-linked", "typed-notes-loose"]);
+  });
+
+  it("leave what stands above the next title to its chapter", async () => {
+    const { read, pdf } = await make([[["木橋", 40, 40, 14], [line(0, 1), 40, 80], ["註3　橋在村口。", 40, 500, 7]], [["湖邊小鎮", 40, 40], ["漁網", 40, 80, 14], [LINES[2]!, 40, 120]]]);
+    const at = read.paragraphs.findIndex((one) => textOf(one) === "漁網");
+    const { epub } = await buildIdmlWith({ book: read, pdf, meta, structure: [{ index: 0, role: "h1" }, { index: at, role: "h1" }] }, await nodeImageProcessor());
+    const zip = await JSZip.loadAsync(epub);
+    const html = (await Promise.all(Object.keys(zip.files).filter((one) => /chapter_\d+\.xhtml$/.test(one)).sort().map((one) => zip.file(one)!.async("string"))));
+    expect(html.find((one) => one.includes("橋在村口"))).toContain("木橋");
+    expect(html.find((one) => one.includes("湖邊小鎮"))).toContain("漁網");
+    expect(html.find((one) => one.includes("湖邊小鎮"))).not.toContain("橋在村口");
+  });
+
+  it("go to the end of the chapter, and are told of, where no mark or two may be theirs", async () => {
+    const { html, built, codes } = await chapters([[["木橋", 40, 40, 14], [line(0, 1), 40, 80], [line(1, 1), 40, 120], ["註1　橋在村口。", 40, 500, 7]], [[LINES[2]!, 40, 80], [LINES[3]!, 40, 120]]]);
+    expect(html).not.toContain("noteref");
+    expect(html.indexOf("橋在村口")).toBeGreaterThan(html.indexOf(LINES[3]!));
+    expect(built.report.find(({ code }) => code === "typed-notes-loose")).toMatchObject({ level: "yellow", pages: [1] });
+    expect(codes).not.toContain("conservation-failed");
+  });
+
+  it("are not seen in a small list that is numbered", async () => {
+    const { html, codes } = await chapters([[["木橋", 40, 40, 14], [LINES[0]!, 40, 80], [LINES[1]!, 40, 120], ["1　兩杯水。|2　一匙鹽。", 40, 500, 7]], [[LINES[2]!, 40, 80], [LINES[3]!, 40, 120]]]);
+    expect(html).toContain("兩杯水");
+    expect(codes.filter((code) => code.startsWith("typed-notes"))).toEqual([]);
+  });
+});

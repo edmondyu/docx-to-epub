@@ -1,18 +1,20 @@
 import type { PdfPictures, PdfSource } from "../tables/pdf.js";
 import type { ParaInfo, ReportItem } from "../types.js";
 import { CAPTION_GAP, byCaption, captionOf, isShort, wayOf, shownImages, sortPictures, strayPictures, type SkippedPicture, type Stray } from "./pictures.js";
-import { suggestTitles } from "./headings.js";
+import { linkTypedNotes } from "./foot.js";
+import { LARGER, PROSE, TITLE_CHARS, authorAt, bodyLook, printedContents, suggestTitles } from "./headings.js";
+import { pagedContents, type PagedContents } from "./toc.js";
 import { areaOf, around, fromPdf, overlap, readLayout, shifted, type Layout } from "./layout.js";
 import { append, pagesOf } from "./lists.js";
 import { TOUCH, inReadingOrder, printedBox, type Placed } from "./order.js";
 import { originsOf } from "./origins.js";
 import { oversetFrom } from "./overset.js";
 import { openIdml } from "./package.js";
-import { EDGE, compareWithPrint, findPlace, hiddenIn, lettersOf, matchPages, ownersOf, readPrint, usualSize, type PageMatch, type Place, type PrintedPage } from "./print.js";
+import { EDGE, GRAM, compareWithPrint, findPlace, gramsOf, hiddenIn, lettersOf, matchPages, ownersOf, pageAt, readPrint, uncovered, usualSize, type PageMatch, type Place, type PrintedPage } from "./print.js";
 import { readStories, notesOf, textOf } from "./stories.js";
 import { uprightPdf } from "./upright.js";
 import { IdmlStyles } from "./styles.js";
-import type { Box, Graphic, LeftOut, StoryPara, TextFrame } from "./types.js";
+import type { Box, Graphic, Inline, LeftOut, StoryPara, TextFrame, TypedNote } from "./types.js";
 
 /** A paragraph of the text, in the order the book is read. */
 export interface BookPara extends StoryPara {
@@ -28,6 +30,8 @@ export interface BookPara extends StoryPara {
   isPicture: boolean;
   /** Whether it is the caption of the picture before it. */
   isCaption: boolean;
+  /** Whether it is the author's name, set apart from the title it was one paragraph with. */
+  isByline?: boolean;
   /** What it was put together from, when that is printed apart. */
   cells?: BookPara[];
 }
@@ -42,6 +46,8 @@ export interface IdmlBook {
   notes: Map<string, StoryPara[]>;
   /** Text of the file that is not in the book. */
   leftOut: LeftOut[];
+  /** What became of notes typed at the foot of the pages, for the check to look up in the file. */
+  typedNotes: TypedNote[];
   /** The positions in `paragraphs` of the printed list of contents. */
   contents: Set<number>;
   /** Titles set in two paragraphs, by their positions, the first to the second. */
@@ -135,7 +141,7 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
     if (rest.length) {
       const { page } = own.at(-1)!;
       leave("overset", rest, page);
-      overset.push({ page, text: textOf(rest[0]!).trim(), count: rest.reduce((sum, para) => sum + lettersOf(textOf(para)).length, 0) });
+      overset.push({ page, texts: rest.map((para) => textOf(para).trim()) });
     }
     if (isFlow) flows.push(shown);
     else for (const [page, one] of onPages(shown, own)) append(placed, page, one);
@@ -189,20 +195,25 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
   const { paragraphs, unsure } = inOrder(flows, placed, layout, isVertical, print);
   const pictures = new Map(single.map((one) => [one.id, one]));
   bindRows(paragraphs, pictures, layout);
+  const numberOf = (page: number): number | null => print[page + match.offset]?.number ?? null;
+  const typed = linkTypedNotes(paragraphs, stories.notes, { body: bodyLook(infosOf(paragraphs)).size, pageOf: (para, letter) => (pageAt(print, para, letter) ?? para.page + match.offset) - match.offset, nameOf: (page) => layout.pages[page]!.name, numberOf });
+  leftOut.push(...typed.leftOut);
+  const namesOf = (): string[] => paragraphs.map(({ page }) => layout.pages[page]!.name);
+  splitAuthors(paragraphs, namesOf());
   const infos = infosOf(paragraphs);
-  const { contents, joined } = suggestTitles(infos, paragraphs.map(({ page }) => layout.pages[page]!.name));
+  const paged = pagedContents(infos, paragraphs, print, layout.pages.map(({ name }) => name), { body: bodyLook(infos).size, isVertical });
+  const { contents, joined } = suggestTitles(infos, namesOf(), paged, new Set(paragraphs.flatMap(({ isByline }, at) => (isByline ? [at] : []))));
   const book = { paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical };
   const only = strayPictures({ layout, print, offset: match.offset, paragraphs, found });
-  const numberOf = (page: number): number | null => print[page + match.offset]?.number ?? null;
-  const report = [...oversetItems(overset, numberOf), ...sideItems(unsure, numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...compareWithPrint(book)];
-  return { data: idml, ...book, infos, contents, joined, pictures, skipped, ...only, report };
+  const matched = new Set(paged.titles.flatMap(({ own }) => own));
+  // A title may stand on the page that faces the one named, if it is not of another entry.
+  const isTitled = (page: number): boolean => infos.some(({ headingLevel }, at) => headingLevel > 0 && (paragraphs[at]!.page === page || (Math.abs(paragraphs[at]!.page - page) === 1 && !matched.has(at))));
+  const report = [...typed.report, ...oversetItems(overset, said, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...compareWithPrint(book)];
+  return { data: idml, ...book, typedNotes: typed.typedNotes, infos, contents, joined, pictures, skipped, ...only, report };
 }
 
 /** About as wide and as high as a letter of a caption. */
 const WORD = 12;
-
-/** What is set this much larger than the text is a title. */
-const LARGER = 1.15;
 
 /** Of a running head, no more than this is within the type area. */
 const INSIDE = 0.3;
@@ -507,6 +518,31 @@ function bindRows(paragraphs: BookPara[], graphics: Map<string, Graphic>, layout
   }
 }
 
+/**
+ * Sets the author's name apart from a title that the printed contents lists without it, where both are one paragraph.
+ * Only what another short line has by itself or after a label, as under a preface or in the imprint, is known for a name and not the rest of the title.
+ */
+function splitAuthors(paragraphs: BookPara[], names: string[]): void {
+  const infos = infosOf(paragraphs);
+  const { paragraphs: contents, entries } = printedContents(infos, names);
+  if (!entries.size) return;
+  const short = paragraphs.map((para) => textOf(para)).map((text) => (text.length <= TITLE_CHARS && !PROSE.test(text) ? [text, ...text.split(/[\s：:／/]+/)].map(lettersOf) : []));
+  for (let index = paragraphs.length - 1; index >= 0; index -= 1) {
+    const para = paragraphs[index]!;
+    if (!para.opensPage || contents.has(index) || para.inlines.length !== 1 || para.inlines[0]!.kind !== "text") continue;
+    const [run] = para.inlines as [Inline & { kind: "text" }];
+    const from = run.text.length - run.text.trimStart().length;
+    const at = authorAt(run.text.trim(), entries);
+    if (at === null) continue;
+    const name = lettersOf(run.text.slice(from + at));
+    if (!short.some((letters, one) => one !== index && letters.includes(name) && letters[0] !== short[index]![0])) continue;
+    const cut = (text: string): Inline[] => [{ ...run, text }];
+    const title = run.text.slice(from, from + at).trimEnd();
+    const author = { ...para, inlines: cut(run.text.slice(from + at)), isByline: true, opensPage: false, startsPage: false, blanks: 0, place: para.place && { ...para.place, at: para.place.at + lettersOf(title).length } };
+    paragraphs.splice(index, 1, { ...para, inlines: cut(title) }, author);
+  }
+}
+
 function infosOf(paragraphs: BookPara[]): ParaInfo[] {
   return paragraphs.map((para, index): ParaInfo => ({
     index,
@@ -526,17 +562,80 @@ function infosOf(paragraphs: BookPara[]): ParaInfo[] {
 /** What a story has past the end of its last frame. */
 interface Overset {
   page: number;
-  text: string;
-  count: number;
+  texts: string[];
 }
 
-function oversetItems(overset: Overset[], numberOf: (page: number) => number | null): ReportItem[] {
+/** An earlier draft of a text, which differs in a few words here and there, shares this much of its letters in a row. */
+const AGAIN = 0.75;
+/** So many letters in a row that the book has nowhere are no change of wording. */
+const NEW = 20;
+
+/** Finds where a text is said, or nearly so, by the position of the paragraph, however it is parted into two. */
+function sayerOf(said: BookPara[]): (letters: string) => { at: number; fresh: string[] } | undefined {
+  const own = said.map((para) => lettersOf(textOf(para)));
+  const all = own.join("");
+  const grams = new Map<string, number[]>();
+  let from = 0;
+  own.forEach(({ length }, index) => {
+    // The last ones run on into the next paragraph.
+    for (const gram of gramsOf(all.slice(from, from + length + GRAM - 1))) append(grams, gram, index);
+    from += length;
+  });
+  return (letters) => {
+    const count = letters.length - GRAM + 1;
+    const met = new Map<number, number>();
+    for (let i = 0; i < count; i += 1) for (const index of new Set(grams.get(letters.slice(i, i + GRAM))?.flatMap((one) => [one, one - 1]))) met.set(index, (met.get(index) ?? 0) + 1);
+    const [best] = [...met].sort((a, b) => b[1] - a[1]);
+    const fresh = uncovered(letters, grams);
+    if (!best || best[1] < AGAIN * count || fresh.some(({ length }) => length >= NEW)) return undefined;
+    // The first of the two has some of it, unless it is all in the second.
+    return { at: grams.get(letters.slice(0, GRAM))?.includes(best[0] + 1) || best[0] < 0 ? best[0] + 1 : best[0], fresh };
+  };
+}
+
+/** Tells of the text no page has room for: what `said`, the paragraphs of the book, has elsewhere, and what is nowhere. */
+function oversetItems(overset: Overset[], said: BookPara[], numberOf: (page: number) => number | null): ReportItem[] {
   if (!overset.length) return [];
-  return [{
-    level: "yellow", code: "left-out-overset", message: `INDD 有 ${overset.length} 處文字超出文字框，PDF 沒有印出，EPUB 也沒有放入，共 ${overset.reduce((sum, { count }) => sum + count, 0)} 字，請確認`,
-    detail: overset.map(({ page, text, count }) => `PDF 第 ${numberOf(page) ?? "?"} 頁之後：「${text.replace(/\s+/g, " ").slice(0, 40)}⋯⋯」（${count} 字）`).join("\n"),
-    pages: pagesOf(overset.flatMap(({ page }) => numberOf(page) ?? [])),
-  }];
+  const sayer = sayerOf(said);
+  const again: string[] = [];
+  const againOn: number[] = [];
+  const lost: { page: number; text: string; count: number }[] = [];
+  const countOf = (rows: { count: number }[]): number => rows.reduce((sum, { count }) => sum + count, 0);
+  const told = (rows: { text: string; count: number }[]): string => `：「${rows[0]!.text.replace(/\s+/g, " ").slice(0, 40)}⋯⋯」（${countOf(rows)} 字）`;
+  for (const { page, texts } of overset) {
+    const own = texts.map((text) => {
+      const letters = lettersOf(text);
+      const found = sayer(letters);
+      return { text, count: letters.length, at: found && said[found.at]?.page, fresh: found?.fresh ?? [] };
+    });
+    const place = `PDF 第 ${numberOf(page) ?? "?"} 頁之後`;
+    const [there, gone] = [own.filter(({ at }) => at !== undefined), own.filter(({ at, count }) => at === undefined && count)];
+    if (there.length) {
+      const pages = pagesOf(there.flatMap(({ at }) => numberOf(at!) ?? []));
+      const words = there.flatMap(({ fresh }) => fresh);
+      againOn.push(...pages);
+      again.push(`${place}${told(there)}，正文在 PDF 第 ${pages.join("、")} 頁${words.length ? `；正文沒有的字句：${words.map((one) => `「${one}」`).join("")}` : ""}`);
+    }
+    if (gone.length) lost.push({ page, text: `${place}${told(gone)}`, count: countOf(gone) });
+  }
+  return [
+    ...(lost.length ? [{ level: "yellow" as const, code: "left-out-overset", message: `INDD 有 ${lost.length} 處文字超出文字框，PDF 沒有印出，EPUB 也沒有放入，共 ${countOf(lost)} 字，請確認`, detail: lost.map(({ text }) => text).join("\n"), pages: pagesOf(lost.flatMap(({ page }) => numberOf(page) ?? [])) }] : []),
+    ...(again.length ? [{ level: "green" as const, code: "overset-repeated", message: `INDD 有 ${again.length} 處超出文字框的文字，和書中另一處的正文相同或只差幾個字，已略去重複的一份`, detail: again.join("\n"), pages: pagesOf(againOn) }] : []),
+  ];
+}
+
+/** Tells of pages that look like a list of contents and could not be proved one, which stay in the book. */
+function contentsItems(unsure: number[], numberOf: (page: number) => number | null): ReportItem[] {
+  const pages = pagesOf(unsure.flatMap((page) => numberOf(page) ?? []));
+  if (!pages.length) return [];
+  return [{ level: "yellow", code: "contents-unsure", message: `有 ${pages.length} 頁可能是印刷目次，但頁碼和書中標題對不上，EPUB 保留了這些文字，請核對`, detail: pages.map((number) => `PDF 第 ${number} 頁`).join("\n"), pages }];
+}
+
+/** Tells of the entries of a list of contents, which is left out, that no title was found for, on their pages or facing them. */
+function missedItems(missed: PagedContents["missed"], numberOf: (page: number) => number | null): ReportItem[] {
+  if (!missed.length) return [];
+  const pages = pagesOf(missed.flatMap(({ page }) => numberOf(page) ?? []));
+  return [{ level: "yellow", code: "contents-missed", message: `印刷目次有 ${missed.length} 項，在所列頁碼找不到相同的標題，請核對章節標題`, detail: missed.map(({ page, text }) => `PDF 第 ${numberOf(page) ?? "?"} 頁的目次：${text}`).join("\n"), pages }];
 }
 
 function sideItems(pages: number[], numberOf: (page: number) => number | null): ReportItem[] {

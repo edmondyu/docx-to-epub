@@ -379,3 +379,30 @@ function splitAt(inlines: Inline[], at: number): [Inline[], Inline[]] {
   }
   return [before, after];
 }
+
+export const isRun = (one: Inline): one is Inline & { kind: "text" } => one.kind === "text";
+
+/** The runs with one stretch of their text replaced. */
+export function replaced(inlines: Inline[], from: number, length: number, by: Inline[] = []): Inline[] {
+  let start = 0;
+  return inlines.flatMap((one): Inline[] => {
+    if (!isRun(one)) return [one];
+    const [a, b] = [from - start, from + length - start];
+    const isFirst = a >= 0 && a < one.text.length;
+    start += one.text.length;
+    if (b <= 0 || a >= one.text.length) return [one];
+    return [{ ...one, text: one.text.slice(0, Math.max(0, a)) }, ...(isFirst ? by : []), { ...one, text: one.text.slice(b) }].filter((part) => !isRun(part) || part.text);
+  });
+}
+
+/** What stands before a letter, counted in the runs of text alone. */
+export function runsBefore(inlines: Inline[], at: number): Inline[] {
+  const out: Inline[] = [];
+  let left = at;
+  for (const one of inlines) {
+    if (isRun(one) && one.text.length >= left) return [...out, { ...one, text: one.text.slice(0, left) }];
+    out.push(one);
+    if (isRun(one)) left -= one.text.length;
+  }
+  return out;
+}

@@ -3,7 +3,8 @@ import { charLedger } from "../conservation/compare.js";
 import { epubBlocks, norm, normalOf, type Block } from "../conservation/blocks.js";
 import { stripTags, unescapeHtml } from "../text/html.js";
 import type { ReportItem } from "../types.js";
-import type { LeftOut } from "./types.js";
+import type { LeftOut, TypedNote } from "./types.js";
+import { parseChineseNumber } from "../rules/chapter-numbers.js";
 import { UNSEEN } from "./unseen.js";
 
 // Reads the IDML by its tags alone, never through the reader the build uses,
@@ -151,11 +152,53 @@ function without(text: string, hidden: string[]): string[] {
   return [...ways];
 }
 
+/** The one number in a mark or before a note, however it is written, as 1, １, ¹, ① or 註一. */
+function numberIn(text: string): number | null {
+  const found = text.normalize("NFKC").match(/\d+|[一二三四五六七八九十百]+/g) ?? [];
+  return found.length === 1 ? parseChineseNumber(found[0]!) : null;
+}
+
+/**
+ * What the book must have where the build made notes of what is typed in the text, worked out from the file's own words: how each
+ * paragraph reads without its marks and numbers, up to each mark too, and where each note goes. What is not in the file, or has other than one number, is `false`.
+ */
+function readTyped(typed: TypedNote[], blocks: string[], hidden: string[]): { changed: [from: string, to: string][]; heads: [from: string, to: string][]; uses: NoteUse[]; false: NoteUse[] } {
+  const own = typed.map((one) => ({ ...one, paragraph: kept(one.paragraph), before: kept(one.before), mark: kept(one.mark), body: one.body.map(kept) }));
+  const plain = blocks.map(normalOf).flatMap((text) => [text, ...without(text, hidden)]).join("\n");
+  const isInFile = (text: string): boolean => plain.includes(normalOf(text));
+  const out: ReturnType<typeof readTyped> = { changed: [], heads: [], uses: [], false: [] };
+  const cuts = new Map<string, { from: number; to: number }[]>();
+  for (const { paragraph, before, mark, body: [first = "", ...rest], number, isNumberApart } of own) {
+    const isTrue = [paragraph, first, ...rest, ...(isNumberApart ? [number] : [])].every(isInFile) && paragraph.startsWith(before + mark) && (isNumberApart || first.startsWith(number)) && numberIn(mark) !== null && numberIn(mark) === numberIn(number);
+    const text = [isNumberApart ? first : first.slice(number.length), ...rest];
+    if (!isTrue) {
+      out.false.push({ before: norm(before), text: norm(text.join("")) });
+      continue;
+    }
+    // The book may have the same paragraph twice.
+    const at = cuts.get(paragraph) ?? [];
+    if (!at.some(({ from }) => from === before.length)) cuts.set(paragraph, [...at, { from: before.length, to: before.length + mark.length }]);
+    if (!isNumberApart) out.changed.push([normalOf(first), normalOf(text[0]!)]);
+  }
+  const cut = (text: string, at: { from: number; to: number }[]): string => [...at].sort((a, b) => b.from - a.from).reduce((left, { from, to }) => left.slice(0, from) + left.slice(to), text);
+  for (const [paragraph, at] of cuts) {
+    out.changed.push([normalOf(paragraph), normalOf(cut(paragraph, at))]);
+    for (const { to } of at) out.heads.push([norm(paragraph.slice(0, to)), norm(cut(paragraph.slice(0, to), at.filter((one) => one.to <= to)))]);
+  }
+  // The longest first, which has the others in it.
+  out.heads.sort((a, b) => b[0].length - a[0].length);
+  for (const { paragraph, before, body: [first = "", ...rest], number, isNumberApart } of own) {
+    const at = cuts.get(paragraph)?.filter(({ to }) => to <= before.length);
+    if (at) out.uses.push({ before: norm(cut(before, at)), text: norm([isNumberApart ? first : first.slice(number.length), ...rest].join("")) });
+  }
+  return out;
+}
+
 const EXCERPT = 40;
 const LISTED = 20;
 
 /** Proves that the EPUB has all the text of the IDML but what is named in `leftOut`, nothing more, and each note where it belongs. */
-export async function checkIdml(idml: Uint8Array, built: Uint8Array, omitted: LeftOut[]): Promise<{ notes: number; report: ReportItem[] }> {
+export async function checkIdml(idml: Uint8Array, built: Uint8Array, omitted: LeftOut[], typedNotes: TypedNote[] = []): Promise<{ notes: number; report: ReportItem[] }> {
   const epub = await readable(built);
   const leftOut = omitted.map((one) => ({ ...one, text: kept(one.text) }));
   const [source, book, uses] = await Promise.all([readSource(idml), epubBlocks(epub), readNotes(epub)]);
@@ -171,11 +214,12 @@ export async function checkIdml(idml: Uint8Array, built: Uint8Array, omitted: Le
   const typed = new Set(leftOut.filter(({ reason }) => reason === "note-number").map(({ text }) => normalOf(text)));
   const isNoteThere = (n: string): boolean => [...typed].some((number) => n.startsWith(number) && isThere(n.slice(number.length)));
   const hidden = leftOut.filter(({ reason }) => reason === "hidden" || reason === "title-ornament").map(({ text }) => norm(text));
+  const typedIn = typedNotes.length ? readTyped(typedNotes, source.blocks, hidden) : { changed: [], heads: [], uses: [], false: [] };
   const lost = source.blocks.filter((text, at) => {
     const plain = normalOf(text);
     // Nearly all are there as they stand, and the other ways take long to tell.
     if (isThere(plain)) return false;
-    const ways = [plain, ...without(plain, hidden)];
+    const ways = [plain, ...without(plain, hidden)].flatMap((way) => [way, ...typedIn.changed.flatMap(([from, to]) => (way.includes(from) ? [way.replace(from, () => to)] : []))]);
     return !ways.some(isThere) && !(source.heads.has(at) && ways.some(isNoteThere));
   });
   if (ledger.deleted || ledger.added || lost.length) {
@@ -186,9 +230,10 @@ export async function checkIdml(idml: Uint8Array, built: Uint8Array, omitted: Le
   }
   const left = [...uses];
   const hiddenText = hidden.join("");
-  const wrong = source.notes.filter(({ before, text }) => {
+  const wrong = [...source.notes, ...typedIn.uses].filter(({ before, text }) => {
     // A number typed at the head of a note is left out.
-    const near = [before, ...without(before, hidden)].map((way) => way.slice(-BEFORE));
+    const head = typedIn.heads.find(([from]) => before.startsWith(from));
+    const near = [before, ...(head ? [head[1] + before.slice(head[0].length)] : [])].flatMap((way) => [way, ...without(way, hidden)]).map((way) => way.slice(-BEFORE));
     const bodies = [text, ...without(text, hidden)];
     const at = left.findIndex((use) => near.some((way) => use.before.endsWith(way)) && bodies.some((body) => body.endsWith(use.text) && /^\p{N}*\p{P}*\p{S}*$/u.test(body.slice(0, body.length - use.text.length))));
     if (at >= 0) left.splice(at, 1);
@@ -196,7 +241,7 @@ export async function checkIdml(idml: Uint8Array, built: Uint8Array, omitted: Le
   });
   // A story that is left out takes its notes along, and so do hidden words.
   const outside = leftOut.map(({ text }) => norm(text)).join("");
-  const real = wrong.filter(({ before, text }) => !(outside.includes(before.slice(-BEFORE)) && outside.includes(text)) && !(text && hiddenText.includes(text)));
+  const real = [...typedIn.false, ...wrong].filter(({ before, text }) => !(outside.includes(before.slice(-BEFORE)) && outside.includes(text)) && !(text && hiddenText.includes(text)));
   if (real.length || left.length) {
     report.push({
       level: "red", code: "note-mismatch", message: `有 ${real.length + left.length} 個註號與註釋內容對不上，請檢查`,
