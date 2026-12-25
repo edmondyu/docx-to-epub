@@ -104,6 +104,7 @@ describe("the chapters found", () => {
     ["names alone", titles(["山谷", 1], ["鐘聲", 1], ["細雨", 1])],
     ["one missing", titles(["一", 1], ["二", 1], ["四", 1])],
     ["the first missing", titles(["二", 1], ["三", 1], ["四", 1])],
+    ["a long next one not found", titles(["Chapter 1 Rain", 1], ["Chapter 2 Bells", 1], ["Chapter 3 Sheep", 1], ["Chapter 4: The Political Economy of a Valley in the Late Nineteenth Century", 0])],
     ["the next one not found", titles(["第一章", 1], ["第二章", 1], ["第三章", 1], ["第四章　細雨", 0])],
     ["the next one a number alone", titles(["一", 1], ["二", 1], ["三", 1], ["四", 0])],
     ["the next one before its name", titles(["一、山谷", 1], ["二、鐘聲", 1], ["三、細雨", 1], ["四、木橋", 0])],

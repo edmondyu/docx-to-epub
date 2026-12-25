@@ -61,8 +61,17 @@ const TRIM = new RegExp(`^/TrimBox\\s*\\[${NUMBER}${NUMBER}${NUMBER}${NUMBER}\\s
 /** The dictionary of a page is no longer than this on either side of its trim box. */
 const REACH = 65536;
 
-/** What is written, with a space for each letter of its strings, which may say anything; one that is still open has all of the rest. */
-const withoutStrings = (text: string): string => text.replace(/\((?:\\[^]|[^\\()]|\((?:\\[^]|[^\\()])*\))*(?:\)|$)/g, (string) => " ".repeat(string.length));
+/** What is written, with a space for each letter of its strings and comments, which may say anything; a string that is still open has all of the rest. */
+const withoutStrings = (text: string): string => text.replace(/%[^\r\n]*|\((?:\\[^]|[^\\()]|\((?:\\[^]|[^\\()])*\))*(?:\)|$)/g, (string) => " ".repeat(string.length));
+
+/** The object that was opened last in what is written before some place: its number, and where its header ends. */
+function openedIn(before: string): { number: number; start: number } | null {
+  for (let at = before.lastIndexOf("obj"); at >= 0; at = at ? before.lastIndexOf("obj", at - 1) : -1) {
+    const [, number] = /(\d+)\s+\d+\s+$/.exec(before.slice(Math.max(0, at - 32), at)) ?? [];
+    if (number) return { number: Number(number), start: at + 3 };
+  }
+  return null;
+}
 
 /** The trim box `text` opens with. */
 function trimIn(text: string): number[] | null {
@@ -103,20 +112,18 @@ export async function pdfTrims(data: Uint8Array): Promise<Map<number, number[]>>
   }
   for (const at of placesOf(data, "/TrimBox")) {
     const before = latin1(data.subarray(Math.max(0, at - REACH), at));
-    const [, number] = /(\d+)\s+\d+\s+obj(?![^]*\sobj\b)/.exec(before.slice(Math.max(0, before.lastIndexOf(" obj") - 24))) ?? [];
+    const opened = openedIn(before);
     const trim = trimIn(latin1(data.subarray(at, at + 200)));
-    const isSaid = !withoutStrings(`${before.slice(Math.max(0, before.lastIndexOf(" obj")))}/`).endsWith("/");
-    if (isSaid) continue;
-    if (number && trim) tell(Number(number), at, trim);
+    if (opened && trim && withoutStrings(`${before.slice(opened.start)}/`).endsWith("/")) tell(opened.number, at, trim);
   }
   // A page that is written anew may no longer say, or only where else to look.
   for (const at of placesOf(data, "/Page")) {
     if (!/^\/Page(?![A-Za-z])/.test(latin1(data.subarray(at, at + 6)))) continue;
     const before = latin1(data.subarray(Math.max(0, at - REACH), at));
-    const start = before.lastIndexOf(" obj");
-    const [, number] = /(\d+)\s+\d+$/.exec(before.slice(Math.max(0, start - 24), Math.max(0, start))) ?? [];
-    const own = withoutStrings(before.slice(start) + latin1(data.subarray(at, at + REACH)).split("endobj")[0]!);
-    if (number && start >= 0 && /\/Type\s*\/Page(?![A-Za-z])/.test(own) && !own.includes("endobj") && ![...own.matchAll(/\/TrimBox/g)].some((one) => trimIn(own.slice(one.index)))) tell(Number(number), at, null);
+    const opened = openedIn(before);
+    if (!opened) continue;
+    const own = withoutStrings(before.slice(opened.start) + latin1(data.subarray(at, at + REACH)).split("endobj")[0]!);
+    if (/\/Type\s*\/Page(?![A-Za-z])/.test(own) && !own.includes("endobj") && ![...own.matchAll(/\/TrimBox/g)].some((one) => trimIn(own.slice(one.index)))) tell(opened.number, at, null);
   }
   return new Map([...found].flatMap(([number, { trim }]) => (trim ? [[number, trim] as const] : [])));
 }

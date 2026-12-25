@@ -32,6 +32,8 @@ describe("pdfPictures", () => {
     const drawn = (x: number) => ["constructPath", OPS.fill, [curve], [x, 0, x + 3, 2]] as [(typeof NAMES)[number], ...unknown[]];
     const frame = ["constructPath", OPS.endPath, [[0, 0, 0, 1, 9, 9]], [0, 0, 9, 9]] as [(typeof NAMES)[number], ...unknown[]];
     expect(read(["save"], ["clip"], frame, drawn(2), drawn(20), ["restore"], drawn(30)).drawings).toEqual([[2, 0, 5, 2], [30, 0, 33, 2]]);
+    // Nothing shows within two that do not meet.
+    expect(read(["clip"], frame, ["transform", [1, 0, 0, 1, 50, 0]], ["clip"], frame, ["transform", [1, 0, 0, 1, -50, 0]], ["paintImageXObject", ["i", 9, 9]]).images).toEqual([]);
     expect(read(["paintFormXObjectBegin", null, [0, 0, 9, 9]], drawn(20), ["paintFormXObjectEnd"], drawn(20)).drawings).toEqual([[20, 0, 23, 2]]);
   });
 

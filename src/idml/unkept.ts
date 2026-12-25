@@ -32,14 +32,14 @@ function tabledPages(text: BookPara[]): number[] {
   for (const para of [...text, null]) {
     if (para && para.table !== null) pages.push(para.page);
     const own = para && textOf(para).trim();
-    if (para && own && (para.columnsAt || para.inlines.some(({ kind }) => kind === "gap")) && own.length <= ROW_CHARS && (!rows.length || rows[0]!.story === para.story)) {
-      rows.push(para);
-      continue;
+    const isRow = para && own && (para.columnsAt || para.inlines.some(({ kind }) => kind === "gap")) && own.length <= ROW_CHARS;
+    if (!isRow || (rows.length && rows[0]!.story !== para.story)) {
+      // Words with what they mean, or years with what happened, are a list of pairs.
+      const isTable = rows.some((row) => (row.columnsAt?.length ?? 0) + row.inlines.filter(({ kind }) => kind === "gap").length > 1);
+      if (rows.length >= ROWS && isTable) pages.push(...rows.map(({ page }) => page));
+      rows = [];
     }
-    // Words with what they mean, or years with what happened, are a list of pairs.
-    const isTable = rows.some((row) => (row.columnsAt?.length ?? 0) + row.inlines.filter(({ kind }) => kind === "gap").length > 1);
-    if (rows.length >= ROWS && isTable) pages.push(...rows.map(({ page }) => page));
-    rows = [];
+    if (isRow) rows.push(para);
   }
   return pages;
 }
