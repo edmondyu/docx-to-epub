@@ -2,7 +2,7 @@ import type { PdfPictures, PdfSource } from "../tables/pdf.js";
 import type { ParaInfo, ReportItem } from "../types.js";
 import { CAPTION_GAP, byCaption, captionOf, isShort, wayOf, shownImages, sortPictures, strayPictures, type SkippedPicture, type Stray } from "./pictures.js";
 import { linkTypedNotes } from "./foot.js";
-import { LARGER, PROSE, TITLE_CHARS, authorAt, bodyLook, printedContents, suggestTitles } from "./headings.js";
+import { isEntry, LARGER, PROSE, TITLE_CHARS, authorAt, bodyLook, printedContents, suggestTitles } from "./headings.js";
 import { pagedContents, type PagedContents } from "./toc.js";
 import { breakAtTabs, joinFullLines, widenDashes } from "./typeset.js";
 import { areaOf, around, clipped, fromPdf, overlap, readLayout, shifted, turned, type Layout } from "./layout.js";
@@ -222,9 +222,11 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
   widenDashes(paragraphs, stories.notes, { print, match });
   const namesOf = (): string[] => paragraphs.map(({ page }) => layout.pages[page]!.name);
   splitAuthors(paragraphs, namesOf());
+  splitLines(paragraphs, namesOf());
   const infos = infosOf(paragraphs);
-  const paged = pagedContents(infos, paragraphs, print, layout.pages.map(({ name }) => name), { body: bodyLook(infos).size, isVertical });
-  const { contents, joined } = suggestTitles(infos, namesOf(), paged, new Set(paragraphs.flatMap(({ isByline }, at) => (isByline ? [at] : []))));
+  const body = bodyLook(infos).size;
+  const paged = pagedContents(infos, paragraphs, print, layout.pages.map(({ name }) => name), { body, isVertical });
+  const { contents, joined } = suggestTitles(infos, namesOf(), paged, new Set(paragraphs.flatMap((para, at) => (para.isByline || isSigned(para, body) ? [at] : []))));
   // Only now, as the list of contents may well have the titles without their numbers.
   const numbered = writeNumbers(paragraphs, print, numberOf, unsureCells);
   for (const info of infos) info.text = textOf(paragraphs[info.index]!).trim();
@@ -595,6 +597,24 @@ function splitAuthors(paragraphs: BookPara[], names: string[]): void {
     paragraphs.splice(index, 1, { ...para, inlines: cut(title) }, author);
   }
 }
+
+/** Sets a title the printed contents lists apart from what is set smaller on the lines under it in one paragraph, as the book it is about. */
+function splitLines(paragraphs: BookPara[], names: string[]): void {
+  const { paragraphs: contents, entries } = printedContents(infosOf(paragraphs), names);
+  for (let index = paragraphs.length - 1; index >= 0; index -= 1) {
+    const para = paragraphs[index]!;
+    if (!para.opensPage || contents.has(index) || (para.firstSize ?? 0) < (para.size ?? Infinity) * LARGER) continue;
+    const at = para.inlines.findIndex(({ kind }) => kind === "break");
+    const [title, rest] = [para.inlines.slice(0, at), para.inlines.slice(at + 1)];
+    const text = textOf({ inlines: title });
+    if (!lettersOf(textOf({ inlines: rest })) || !isEntry(entries, text)) continue;
+    const under = { ...unmarked(para), inlines: rest, firstSize: undefined, opensPage: false, startsPage: false, blanks: 0, place: para.place && { ...para.place, at: para.place.at + lettersOf(text).length } };
+    paragraphs.splice(index, 1, { ...para, inlines: title, size: para.firstSize!, firstSize: undefined }, under);
+  }
+}
+
+/** Whether a line has the name or the office of who wrote the text above it. */
+const isSigned = ({ align, size, opensPage }: BookPara, body: number): boolean => align === "align-right" && !opensPage && size !== null && size <= body;
 
 function infosOf(paragraphs: BookPara[]): ParaInfo[] {
   return paragraphs.map((para, index): ParaInfo => ({

@@ -59,6 +59,16 @@ describe("a style named for titles", () => {
   });
 });
 
+describe("a style named for small titles", () => {
+  it("has titles under those the contents lists, and none in a text or a letter set in it", () => {
+    const small = ["・漁網・", "・燈塔在哪？・", "致牧人：", LINE, "父", LINE.repeat(3)];
+    const lines = ["目錄", "山林 5", "鐘聲 9", LINE.repeat(3), "山林", ...small, LINE.repeat(3), "鐘聲", LINE.repeat(9)];
+    const infos = lines.map((text, index) => ({ index, text, styleName: small.includes(text) ? "信件_小標" : "body", headingLevel: 0, fontSizePt: small.includes(text) ? 11 : 10, bold: false, centered: false, inTable: false, pageBreakBefore: false }) as unknown as Parameters<typeof suggestTitles>[0][number]);
+    suggestTitles(infos, infos.map((_, index) => String(index + 1)));
+    expect(infos.slice(4, 11).map(({ headingLevel }) => headingLevel)).toEqual([1, 2, 2, 0, 0, 0, 0]);
+  });
+});
+
 describe("the titles of a style named for them", () => {
   it("are those that read like one, and no paragraph set in it", () => {
     const lines = ["山谷", "鐘聲", "細雨", "木橋", LINE.repeat(9)];
