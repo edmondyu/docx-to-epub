@@ -38,6 +38,9 @@ describe("the chapters found", () => {
   it.each([
     ["numbers alone among other titles", titles(["序", 1], ["\\\\一\\\\", 1], ["對白。", 0], ["二", 1], ["1", 2], ["三", 1], ["後記", 1])],
     ["第 and a counter", titles(["第一章　山谷", 1], ["第二章　鐘聲", 1], ["第三章　細雨", 1])],
+    ["numbers between other marks", titles(["～一～", 1], ["～二～", 1], ["～三～", 1])],
+    ["Chapter", titles(["Chapter 1", 1], ["Chapter 2: Rain", 1], ["Chapter 3", 1])],
+    ["chapters, whatever sections are in them", titles(["第一章", 1], ["第二章", 1], ["第三章", 1], ["第四節", 0])],
     ["numbers before their names", titles(["一、山谷", 2], ["二、鐘聲", 2], ["三、細雨", 2])],
   ])("are all there by %s", (_, own) => expect(hasChapterSequence(own)).toBe(true));
   it.each([
@@ -47,6 +50,8 @@ describe("the chapters found", () => {
     ["the first missing", titles(["二", 1], ["三", 1], ["四", 1])],
     ["the next one not found", titles(["第一章", 1], ["第二章", 1], ["第三章", 1], ["第四章　細雨", 0])],
     ["the next one a number alone", titles(["一", 1], ["二", 1], ["三", 1], ["四", 0])],
+    ["the next one before its name", titles(["一、山谷", 1], ["二、鐘聲", 1], ["三、細雨", 1], ["四、木橋", 0])],
+    ["parts, which hold chapters", titles(["第一部", 1], ["第二部", 1], ["第三部", 1])],
     ["too few", titles(["一", 1], ["二", 1])],
     ["sections under chapters without numbers", titles(["山谷", 1], ["一", 2], ["二", 2], ["三", 2])],
     ["sections that begin again", titles(["一", 1], ["二", 1], ["三", 1], ["一", 1], ["二", 1])],

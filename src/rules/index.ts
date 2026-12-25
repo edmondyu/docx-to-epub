@@ -10,6 +10,7 @@ export type { ParaInfo, StructureLabel } from "../types.js";
 export {
   chapterNumber,
   isEndMark,
+  isNumberedTitle,
   parseChineseNumber,
   reviewChapterNumbers,
   type ChapterGap,

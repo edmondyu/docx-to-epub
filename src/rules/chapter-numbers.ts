@@ -98,6 +98,15 @@ export function chapterNumber(text: string): ChapterNumber | null {
   return n === null || n > NUMBER_MAX ? null : { unit: match[2]!, n };
 }
 
+const NUMBERED_NAME = new RegExp(`^(?:第\\s*${NUMERALS}\\s*${COUNTERS}|chapter\\s+\\d+)(?=$|[\\s:：、.．—–\\-·・|｜])`, "iu");
+const LISTED_NAME = new RegExp(`^${NUMERALS}(?:[、:：]|[.．](?![0-9０-９])).*[^。．.]$`, "su");
+
+/** Whether a line opens as a numbered title does, however its name reads: 第二章 誰在敲鐘？ or 二、誰在敲鐘？, but not 第一回見面是甚麼時候？ or 二、我不同意。 */
+export function isNumberedTitle(text: string): boolean {
+  const line = text.trim();
+  return Array.from(line).length <= TITLE_MAX_CHARS && (NUMBERED_NAME.test(line) || LISTED_NAME.test(line));
+}
+
 // 「書名──第五章──題目」 or 《第五回》: the counter stands between separators or brackets.
 const SEPARATORS = "\\s─—–―－\\-~～：:｜|·・•／/";
 const PREFIXED = new RegExp(
