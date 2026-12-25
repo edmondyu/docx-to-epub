@@ -101,7 +101,8 @@ class Builder {
       if (isLeft(index)) this.leave("contents", paragraphs[index]!);
     }
     if (contents.size && !this.opts.keepContents) {
-      this.report.push({ level: "green", code: "contents-dropped", message: "已刪去印刷目次，EPUB 有自己的目錄", pages: this.printedPages([...contents].map((index) => paragraphs[index]!)) });
+      const pictures = [...contents].flatMap((index) => paragraphs[index]!.inlines).filter((one) => one.kind === "graphic" && this.book.pictures.has(one.id)).length;
+      this.report.push({ level: "green", code: "contents-dropped", message: `已刪去印刷目次${pictures ? `和當中 ${pictures} 張圖` : ""}，EPUB 有自己的目錄`, pages: this.printedPages([...contents].map((index) => paragraphs[index]!)) });
     }
 
     const imprint = this.imprint();

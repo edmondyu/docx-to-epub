@@ -117,6 +117,18 @@ describe("a book from InDesign", () => {
     expect(made.codes).not.toContain("note-mismatch");
   });
 
+  it("drops the pictures among the printed contents, and says so", async () => {
+    const stories = { first: para("目錄", { size: 14 }) + para("山谷 1"), rest: para("鐘聲 2") + para("細雨 3") };
+    const spec = book({ pages: 4, stories, items: [{ page: 3, box: [40, 60, 360, 120], story: "first" }, { page: 3, box: [40, 300, 360, 360], story: "rest" }, { page: 3, box: [100, 200, 140, 240], file: "a.jpg", id: "ornament" }] });
+    const pdf = fakePdf([...PRINT, [[40, 80, "目錄"], [40, 110, "山谷 1"], [40, 320, "鐘聲 2"], [40, 350, "細雨 3"]]], { images: { 4: [{ box: [100, 200, 140, 240], size: [40, 40] }] } });
+    const made = await make(spec, pdf);
+    const files = Object.keys((await JSZip.loadAsync(made.built.epub)).files);
+    expect(made.read.contents.size).toBe(5);
+    expect(files.filter((path) => /image_\d+/.test(path))).toEqual([]);
+    expect(made.codes).not.toContain("picture-low-resolution");
+    expect(item(made, "contents-dropped")!.message).toContain("1 張圖");
+  });
+
   it("joins a chapter's number to the title in the next paragraph", async () => {
     const title = (text: string) => para(text, { style: "title", size: 20 });
     const body = [title("一"), title("山谷"), para(LINES[0]!), title("二"), title("鐘聲"), para(LINES[2]!), para(LINES[3]!)].join("");

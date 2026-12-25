@@ -70,20 +70,27 @@ function leftOutItems(leftOut: LeftOut[]): ReportItem[] {
 /** Builds the EPUB of a book read by `readIdml`, with its report. */
 export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProcessor): Promise<IdmlBuildResult> {
   const { book, options = {} } = input;
+  const shown = options.keepContents ? book : withoutContentsPictures(book);
   const pdf = uprightPdf(input.pdf);
   const meta = fixMeta(input.meta);
-  const pictures = await capturePictures(book, pdf, processor, input.onPicture);
+  const pictures = await capturePictures(shown, pdf, processor, input.onPicture);
   const built = buildIdmlChapters(book, meta.title, input.structure ?? [], pictures.images, { ...options, pangu: options.pangu === false ? undefined : PANGU, language: meta.lang });
   const { epub, report: finished } = await packageBook({
     meta, chapters: built.chapters, images: built.images, cover: input.cover, dominantFont: built.dominantFont, autolink: options.autolink !== false, processor,
   });
   const check = await checkIdml(book.data, epub, built.leftOut);
   const tables: ReportItem[] = tableItems(book);
-  const report = mergeReport(check.report, book.report, tables, built.report, pictures.report, skippedItems(book.skipped), orderItems(book, pictures.images), leftOutItems(built.leftOut), finished);
+  const report = mergeReport(check.report, book.report, tables, built.report, pictures.report, skippedItems(book.skipped), orderItems(shown, pictures.images), leftOutItems(built.leftOut), finished);
   return {
     epub, report, outline: outlineOf(built.chapters), blankLines: built.blankLines, leftOut: built.leftOut,
-    counts: { pictures: pictures.images.size, skipped: book.skipped.length + book.pictures.size - pictures.images.size, notes: check.notes },
+    counts: { pictures: pictures.images.size, skipped: book.skipped.length + shown.pictures.size - pictures.images.size, notes: check.notes },
   };
+}
+
+/** The pictures among the printed list of contents go with it. */
+function withoutContentsPictures(book: IdmlBook): IdmlBook {
+  const gone = new Set([...book.contents].flatMap((index) => book.paragraphs[index]!.inlines.flatMap((one) => (one.kind === "graphic" ? [one.id] : []))));
+  return { ...book, pictures: new Map([...book.pictures].filter(([id]) => !gone.has(id))) };
 }
 
 /** Print shows several pictures at once, but an EPUB one after another. */
