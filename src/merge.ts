@@ -1,4 +1,5 @@
 import JSZip from "jszip";
+import { fieldLink } from "./build/links.js";
 import { XMLSerializer, type Document, type Element } from "@xmldom/xmldom";
 import { FILE_START, docxBody } from "./docx/body.js";
 import { readMain, readRels, readXml, targetOfType, type Relationship } from "./docx/package.js";
@@ -231,7 +232,7 @@ function renameReference(instruction: string, names: (name: string) => string): 
     );
   if (/^\s*(?:REF|PAGEREF|NOTEREF)\s/i.test(instruction)) return rename(/^(\s*\w+\s+)(?:"([^"]*)"|([^\s"\\]+))/);
   // After an address, \l names a part of that other document.
-  if (/^\s*HYPERLINK\s+\\/i.test(instruction) && !instruction.includes("://")) return rename(/(\\l\s+)(?:"([^"]*)"|([^\s"\\]+))/i);
+  if (/^\s*HYPERLINK\s/i.test(instruction) && fieldLink(instruction)?.bookmark !== undefined) return rename(/(\\l\s+)(?:"([^"]*)"|([^\s"\\]+))/i);
   return instruction;
 }
 

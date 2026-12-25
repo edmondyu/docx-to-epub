@@ -49,7 +49,7 @@ function listed(found: ParaInfo[], paragraphs: ParaInfo[], headings: HeadingLeve
 export function headingReport(
   paragraphs: ParaInfo[],
   unsure: number[],
-  labels: StructureLabel[] = [],
+  labels: ReadonlyMap<number, StructureLabel["role"]>,
 ): { isConsistent: boolean; items: ReportItem[] } {
   const known = paragraphs.flatMap(({ index, headingLevel, text }) => (headingLevel && text.trim() ? [{ index, level: headingLevel }] : []));
   // Several Heading 2s with no Heading 1 are chapters styled one level down, while a lone one says little.
@@ -62,16 +62,15 @@ export function headingReport(
   const hasMissed = missed.length >= MISSED_MIN;
   const isConsistent = hasChapters && suspects.length === 0 && !hasMissed && !isTooFew;
 
-  const settled = new Set(labels.map(({ index }) => index));
   const levels = new Map(known.map(({ index, level }) => [index, level]));
-  for (const { index, role } of labels) {
+  for (const [index, role] of labels) {
     if (role === "body") levels.delete(index);
     else levels.set(index, Number(role[1]) as HeadingLevel["level"]);
   }
   const headings = [...levels].map(([index, level]) => ({ index, level }));
   const pick = (lines: { index: number }[]): ParaInfo[] => {
     const indexes = new Set(lines.map(({ index }) => index));
-    return paragraphs.filter(({ index }) => indexes.has(index) && !settled.has(index));
+    return paragraphs.filter(({ index }) => indexes.has(index) && !labels.has(index));
   };
   const items: ReportItem[] = [];
   const open = pick([...suspects, ...(hasMissed ? missed : [])]);
@@ -80,7 +79,7 @@ export function headingReport(
       level: "yellow",
       code: "headings-inconsistent",
       message: "章節標題樣式不齊全，請確認目錄",
-      paragraph: [...suspects, ...missed].find(({ index }) => !settled.has(index))?.index,
+      paragraph: [...suspects, ...missed].find(({ index }) => !labels.has(index))?.index,
       detail: open.length ? `有 ${open.length} 段像章名，但沒有標題樣式：\n${listed(open, paragraphs, headings)}` : undefined,
     });
   }

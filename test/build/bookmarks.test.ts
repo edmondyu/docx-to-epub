@@ -171,6 +171,15 @@ describe("links within the book", () => {
     expect((await validateEpub(epub)).filter(({ level }) => level === "red")).toEqual([]);
   });
 
+  it("leaves the bookmark of another document as it is when files are joined", async () => {
+    const codes = [' HYPERLINK \\l "Map" "other.docx" ', ' HYPERLINK "other.docx" \\l "Map" '];
+    const docx = await makeDocx({ paragraphs: [h1("第一章"), { runs: "", raw: codes.map((code) => field(code, "見別冊")).join("") + field(' HYPERLINK \\h \\l "Gone" ', "見無") }] });
+    const xml = await (await JSZip.loadAsync(await mergeDocx([{ name: "1.docx", data: docx }]))).file("word/document.xml")!.async("string");
+    const written = [...xml.matchAll(/<w:instrText[^>]*>([^<]*)/g)].map(([, code]) => code!.replaceAll("&quot;", '"'));
+    expect(written.slice(0, 2)).toEqual(codes);
+    expect(written[2]).toMatch(/^ HYPERLINK \\h \\l "_Merged\d+" $/);
+  });
+
   it("leads into a note, and to a paragraph of note references alone", async () => {
     const paragraphs: ParaSpec[] = [
       h1("第一章"),

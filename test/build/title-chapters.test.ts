@@ -106,6 +106,11 @@ describe("lines that read as titles", () => {
     expect(await listed([{ runs: "序" }, { runs: "第一章" }, { runs: "後記" }, body, h1("第一章"), body, { runs: "後記裡提過燈塔。" }])).toBeUndefined();
   });
 
+  it("goes by the labels the build applies: the first of a paragraph, and none it cannot", async () => {
+    const labels = [{ index: 4, role: "body" }, { index: 4, role: "h1" }, { index: 2, role: "h9" }] as { index: number; role: "h1" | "body" }[];
+    expect((await listed(paragraphs, labels))?.detail).toBe("〈第一章〉「番外篇」\n〈第一章〉「《後記》」");
+  });
+
   it("lists no end mark, and points at no paragraph that is settled", async () => {
     expect(await listed([h1("第一章"), body, h1("第二章"), body, { runs: "後記 完" }, body, { runs: "《番外篇 完》" }])).toBeUndefined();
     const line = (text: string): ParaSpec => ({ runs: [{ text, bold: true }], align: "center", pageBreakBefore: true });

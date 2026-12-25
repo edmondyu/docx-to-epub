@@ -23,7 +23,7 @@ function linkTo(target: string, fragment: string | null): Link {
 }
 
 /** The arguments and switches of a field, such as `HYPERLINK "https://…" \l "part"`. */
-function fieldLink(instruction: string): Link | null {
+export function fieldLink(instruction: string): Link | null {
   const [name, ...rest] = [...instruction.matchAll(/"((?:\\.|[^"\\])*)"|(\S+)/g)].map(
     ([, quoted, bare]) => ({ text: (quoted ?? bare!).replace(/\\(["\\])/g, "$1"), isSwitch: quoted === undefined && bare!.startsWith("\\") }),
   );

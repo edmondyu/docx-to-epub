@@ -3,6 +3,7 @@ import { captionAlts } from "./build/alt-captions.js";
 import { bodyParagraphs, docxBody, outerTables, startsFile } from "./docx/body.js";
 import { unwrapFrames } from "./docx/frames.js";
 import { stripHidden } from "./docx/hidden.js";
+import { structureLabels } from "./build/structure.js";
 import { headingReport } from "./heading-report.js";
 import { openDocx } from "./docx/package.js";
 import { stripContents } from "./docx/contents.js";
@@ -144,7 +145,7 @@ export async function analyze(docx: Uint8Array | ArrayBuffer): Promise<AnalyzeRe
 }
 
 /** As `analyze`, on an opened package whose `structure` settles some headings, which it leaves through stripContents, unwrapSdt, unwrapFrames and stripHidden. */
-export function analyzePackage(pkg: DocxPackage, structure?: StructureLabel[]): AnalyzeResult {
+export function analyzePackage(pkg: DocxPackage, structure: StructureLabel[] = []): AnalyzeResult {
   const styles = new StyleResolver(pkg.styles);
   const body = docxBody(pkg);
 
@@ -242,9 +243,10 @@ export function analyzePackage(pkg: DocxPackage, structure?: StructureLabel[]): 
   const outline = paragraphs.flatMap(({ index, headingLevel, text }) =>
     headingLevel && text.trim() ? [{ index, level: headingLevel, text }] : [],
   );
-  const headings = headingReport(paragraphs, titles.unsure, structure);
+  const inTable = paragraphs.map((para) => para.inTable);
+  // The builder reports the labels it leaves aside.
+  const headings = headingReport(paragraphs, titles.unsure, structureLabels(structure, elements, inTable, pkg, []));
   report.push(...headings.items);
 
-  const inTable = paragraphs.map((para) => para.inTable);
   return { paragraphs, outline, headingsConsistent: headings.isConsistent, captionAlts: captionAlts(elements, inTable, pkg, styles), report };
 }
