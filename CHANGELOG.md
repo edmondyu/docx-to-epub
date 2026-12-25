@@ -19,9 +19,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `mergeDocx` keeps a link within its own file where two files name a bookmark alike but for the case, or where its bookmark is missing.
+- A note on a `[gap]` line keeps its number, which its link back leads to.
 - A picture cropped in Word is output as cropped; it was output whole, with what the author had cut off.
   `image-not-cropped` lists those that cannot be, and `image-crop-unsure` photographs to check.
-- A paragraph in the Title style that reads as a preface or a numbered chapter, or has new words after the first chapter,
+- A paragraph in the Title style that reads as a preface or a numbered chapter, or has new words after the first numbered chapter,
   starts a chapter; it was taken for the book's title and left out of the contents.
 
 ## [0.6.1] - 2026-12-24

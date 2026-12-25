@@ -156,7 +156,8 @@ export function analyzePackage(pkg: DocxPackage, structure?: StructureLabel[]): 
   const hidden = stripHidden(body, styles);
   const elements = bodyParagraphs(body);
   const paragraphs = elements.map((p, index) => paraInfo(p, index, styles));
-  for (const index of titleChapters(elements, styles, (_, i) => paragraphs[i]!.text)) paragraphs[index]!.headingLevel = 1;
+  const titles = titleChapters(elements, styles, (_, i) => paragraphs[i]!.text);
+  for (const index of titles.chapters) paragraphs[index]!.headingLevel = 1;
   const indexOf = new Map(elements.map((p, index) => [p, index]));
 
   // A removed paragraph maps to the next surviving one, else to the last.
@@ -241,7 +242,7 @@ export function analyzePackage(pkg: DocxPackage, structure?: StructureLabel[]): 
   const outline = paragraphs.flatMap(({ index, headingLevel, text }) =>
     headingLevel && text.trim() ? [{ index, level: headingLevel, text }] : [],
   );
-  const headings = headingReport(paragraphs, structure);
+  const headings = headingReport(paragraphs, titles.unsure, structure);
   report.push(...headings.items);
 
   const inTable = paragraphs.map((para) => para.inTable);

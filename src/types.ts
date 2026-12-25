@@ -377,7 +377,7 @@ export interface ImageProcessor {
   /** Recompressed to fit the box, with the media type of the bytes returned. */
   fit(data: Uint8Array, mediaType: string, box: ImageBox): Promise<{ data: Uint8Array; mediaType: string }>;
   /**
-   * What is left inside the crop, of the picture as displayed, without loss.
+   * What is left inside the crop, of the picture as displayed, in a lossless format.
    * Without it, cropped pictures are output whole and reported.
    */
   crop?(data: Uint8Array, crop: ImageCrop): Promise<Uint8Array>;

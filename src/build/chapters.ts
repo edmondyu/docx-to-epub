@@ -39,7 +39,7 @@ import { captionAlts, hasCaptionStyle, writtenAlt } from "./alt-captions.js";
 import { droppedBlankLines, unusualBlankLines, type Spacing } from "./blank-lines.js";
 import { isAltCaption, altCaptionHtml, groupFigures, isPicture, isTitleAbove, maybeCaption } from "./figures.js";
 import { Footnotes, noteParagraphs, loadFootnotes, type NoteUse } from "./footnotes.js";
-import { ImageStore, imageHtml, paragraphImages, pictureRelId, tableHtml, type ParagraphImage } from "./images.js";
+import { ImageStore, imageHtml, withId, paragraphImages, pictureRelId, tableHtml, type ParagraphImage } from "./images.js";
 import { collectLinks, pictureLinks } from "./links.js";
 import { Bookmarks } from "./bookmarks.js";
 import { ListBuilder, itemLabels, paraListInfo, type ListItemInfo } from "./lists.js";
@@ -182,7 +182,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   const alts = captionAlts(elements, inTable, pkg, styles);
   const builder = new ChapterBuilder(pkg, opts, ctx, footnotes, review, new Set(opts.altCaptions ? alts : []));
   const labels = structureLabels(opts.structure ?? [], elements, inTable, pkg, review);
-  for (const index of titleChapters(elements, styles, paragraphText)) if (!labels.has(index)) labels.set(index, "h1");
+  for (const index of titleChapters(elements, styles, paragraphText).chapters) if (!labels.has(index)) labels.set(index, "h1");
 
   const colourUses: ColourUse[] = [...ctx.colours].map((colour) => ({ colour, place: "註腳" }));
   const linkIssues = ctx.linkIssues.splice(0).map((issue): LinkIssue & Place => ({ ...issue, place: "註腳" }));
@@ -584,7 +584,8 @@ class ChapterBuilder {
       this.push(rowsHtml(plan!, info.number, (p) => runsHtml(p, this.ctx)));
       return;
     }
-    for (const { data, mediaType, alt } of captured!.pictures) this.push(tableHtml(this.images.addTable(data, mediaType, alt, info.paragraph), info.number));
+    const pictures = captured!.pictures.map(({ data, mediaType, alt }) => tableHtml(this.images.addTable(data, mediaType, alt, info.paragraph), info.number));
+    for (const picture of withId(pictures, this.ctx.bookmarks!.idOf(...elements))) this.push(picture);
     // The numbers in the picture are no links, so the notes are listed after it.
     this.push(elements.map((p) => this.noteRefs(p)).filter(Boolean).join("").replaceAll("</p><p>", ""));
   }
@@ -700,7 +701,7 @@ class ChapterBuilder {
       // Rendered only now, so its note references land in the chapter it opens.
       this.cur.parts.push(
         headingHtml(`h${kind}`, strips ? stripTitleMarks(this.headingInner(p, text)) : this.headingInner(p, text), align),
-        ...this.headingPictures(headingImages, index),
+        ...this.headingPictures(p, headingImages, index),
       );
       return;
     }
@@ -714,14 +715,14 @@ class ChapterBuilder {
         id = `nav${this.nextAnchor++}`;
         page.subnav.push({ id, title: this.navTitle(text), level: kind });
       }
-      page.parts.push(headingHtml(`h${kind}`, inner, align, id), ...this.headingPictures(headingImages, index));
+      page.parts.push(headingHtml(`h${kind}`, inner, align, id), ...this.headingPictures(p, headingImages, index));
       return;
     }
     if (kind === "title") {
       this.closeBlock();
       this.ensurePage().parts.push(
         headingHtml("h1", this.headingInner(p, text), "title"),
-        ...this.headingPictures(headingImages, index),
+        ...this.headingPictures(p, headingImages, index),
       );
       return;
     }
@@ -928,8 +929,8 @@ class ChapterBuilder {
   }
 
   /** The pictures of a heading paragraph, after the heading. */
-  private headingPictures(images: ParagraphImage[], index: number): string[] {
-    return this.imageParts(images, index, [], "");
+  private headingPictures(p: Element, images: ParagraphImage[], index: number): string[] {
+    return this.imageParts(p, images, index, [], "");
   }
 
   /** The current chapter's title for the report, none for a page without a heading. */
@@ -967,7 +968,7 @@ class ChapterBuilder {
     const stays = (rest !== "" && !isCaption) || isUnderTitle;
     // Unlike the Python, body text never stands in for the alt text, which only the author can give; a caption may.
     const parts = (at: PicturePlace): string[] =>
-      this.imageParts(images.filter((_, i) => (layout?.places[i] ?? "before") === at), index, classes, isCaption ? rest : "");
+      this.imageParts(p, images.filter((_, i) => (layout?.places[i] ?? "before") === at), index, classes, isCaption ? rest : "");
     const addPictures = (at: PicturePlace): void => {
       const pictures = parts(at);
       if (isKept) this.pendingKeep.push(...pictures);
@@ -1001,7 +1002,7 @@ class ChapterBuilder {
   }
 
   /** The pictures' markup, each missing file reported red; `caption` is the alt of one without its own. */
-  private imageParts(images: ParagraphImage[], index: number, classes: string[], caption: string): string[] {
+  private imageParts(p: Element, images: ParagraphImage[], index: number, classes: string[], caption: string): string[] {
     const parts: string[] = [];
     for (const { relId, path, data, description, shown } of images) {
       if (!data || path === undefined) {
@@ -1019,7 +1020,7 @@ class ChapterBuilder {
       parts.push(imageHtml(this.images.add(data, path, text, { paragraph: index, relId }, shown), classes, text));
       if (this.shownAlts.has(description)) parts.push(altCaptionHtml(this.spaced(description)));
     }
-    return parts;
+    return parts.length ? withId(parts, this.ctx.bookmarks!.idOf(p)) : parts;
   }
 
   /** Moves into the box of a paragraph's frame, or out of the last one; `holding` is null for an empty paragraph. */

@@ -40,6 +40,9 @@ function sniff(data: Uint8Array): string | null {
   return null;
 }
 
+/** Whether the bytes are text such as SVG. */
+const isMarkup = (data: Uint8Array): boolean => /^\s*</.test(new TextDecoder().decode(data.subarray(0, 100)));
+
 /** Whether an ICC profile's description names it sRGB. */
 function isSrgbProfile(icc: Uint8Array): boolean {
   const view = new DataView(icc.buffer, icc.byteOffset, icc.byteLength);
@@ -79,8 +82,8 @@ export function createImageProcessor(codec: ImageCodec): ImageProcessor {
     size: codec.size,
 
     async crop(data, crop): Promise<Uint8Array> {
-      // One frame would stand for the whole animation.
-      if (sniff(data) === "image/gif") throw new UnsupportedImageError();
+      // One frame would stand for the whole animation, and pixels for vector art.
+      if (sniff(data) === "image/gif" || isMarkup(data)) throw new UnsupportedImageError();
       return codec.crop(data, crop);
     },
 
@@ -88,7 +91,7 @@ export function createImageProcessor(codec: ImageCodec): ImageProcessor {
       const type = sniff(data);
       // Animations and vector art are passed through.
       if (type === "image/gif") return { data, mediaType: type };
-      if (mediaType === "image/svg+xml" && /^\s*</.test(new TextDecoder().decode(data.subarray(0, 100)))) {
+      if (mediaType === "image/svg+xml" && isMarkup(data)) {
         return { data, mediaType };
       }
       const jpeg = await codec.toJpeg(data, box);

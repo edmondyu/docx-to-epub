@@ -2,6 +2,9 @@ import type { ImageProcessor } from "../types.js";
 import { cropBox } from "./crop.js";
 import { JPEG_QUALITY, UnsupportedImageError, createImageProcessor } from "./processor.js";
 
+/** Safari on iOS draws nothing on a canvas of more than 16,777,216 pixels, and an illustration needs far fewer. */
+const CANVAS_MAX_PIXELS = 8_000_000;
+
 /** Decoded upright, and converted from any embedded profile when drawn. */
 async function decode(data: Uint8Array): Promise<ImageBitmap> {
   // Node has neither, and the image is not at fault there.
@@ -47,10 +50,18 @@ export const browserImageProcessor: ImageProcessor = createImageProcessor({
       throw new UnsupportedImageError();
     }
     const { left, top, width, height } = box;
-    const canvas = new OffscreenCanvas(width, height);
-    canvas.getContext("2d")!.drawImage(bitmap, left, top, width, height, 0, 0, width, height);
-    bitmap.close();
-    const blob = await canvas.convertToBlob({ type: "image/png" });
-    return new Uint8Array(await blob.arrayBuffer());
+    const scale = Math.min(1, Math.sqrt(CANVAS_MAX_PIXELS / (width * height)));
+    try {
+      const canvas = new OffscreenCanvas(Math.max(1, Math.floor(width * scale)), Math.max(1, Math.floor(height * scale)));
+      const context = canvas.getContext("2d")!;
+      context.imageSmoothingQuality = "high";
+      context.drawImage(bitmap, left, top, width, height, 0, 0, canvas.width, canvas.height);
+      const blob = await canvas.convertToBlob({ type: "image/png" });
+      return new Uint8Array(await blob.arrayBuffer());
+    } catch (cause) {
+      throw new UnsupportedImageError(cause);
+    } finally {
+      bitmap.close();
+    }
   },
 });

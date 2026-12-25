@@ -1,31 +1,74 @@
-import { chapterNumber } from "../rules/chapter-numbers.js";
-import { opensPart } from "../rules/unnumbered-headings.js";
-import { styleHeadingKind, type StyleResolver } from "./styles.js";
-import { ancestor, paraStyleId } from "./xml.js";
 import type { Element } from "@xmldom/xmldom";
+import { CHAPTER_WORDING, chapterNumber, isEndMark } from "../rules/chapter-numbers.js";
+import { opensPart } from "../rules/unnumbered-headings.js";
+import { withoutTitleMarks } from "../text/title-marks.js";
+import { styleHeadingKind, type HeadingKind, type StyleResolver } from "./styles.js";
+import { isTabName } from "./tab-names.js";
+import { A, VML, ancestor, contentElements, isNs, isPageBreak, paraStyleId } from "./xml.js";
 
 const TITLE_MAX_CHARS = 40;
+/** Counters of chapters, while a lone other, as 「第一集」 by itself, may number the book in a series. */
+const CHAPTER_UNITS = new Set(["章", "回", "話", "话"]);
+
+const holdsPageBreak = (p: Element): boolean => [...contentElements(p)].some(isPageBreak);
+
+const holdsPicture = (p: Element): boolean =>
+  [...contentElements(p)].some((element) => isNs(element, A, "blip") || isNs(element, VML, "imagedata"));
+
+export interface TitleChapters {
+  /** Those that open a chapter, as Heading 1 does. */
+  chapters: number[];
+  /** Those that may, or are the book's title after other pages, or a second line of the heading above. */
+  unsure: number[];
+}
 
 /**
- * The positions of paragraphs in Word's Title style that open a chapter, as Heading 1 does, and do not name the book:
+ * The positions of paragraphs in Word's Title style that open a chapter and do not name the book:
  * those worded as a preface or a numbered chapter, and any new one after the chapters have begun.
  */
-export function titleChapters(elements: Element[], styles: StyleResolver, textOf: (p: Element, index: number) => string): number[] {
+export function titleChapters(elements: Element[], styles: StyleResolver, textOf: (p: Element, index: number) => string): TitleChapters {
+  const found: TitleChapters = { chapters: [], unsure: [] };
   const kinds = elements.map((p) => (ancestor(p, "tbl") ? null : styleHeadingKind(styles, paraStyleId(p))));
-  if (!kinds.includes("title")) return [];
+  if (!kinds.includes("title")) return found;
+  const startsPage = (p: Element): boolean => styles.pageBreakBefore(p) || holdsPageBreak(p);
+  const lines = elements.flatMap((p, index) => {
+    const text = textOf(p, index).trim();
+    if (!text || (kinds[index] === "title" && isTabName(p, styles))) return [];
+    const name = withoutTitleMarks(text);
+    return [{ index, kind: kinds[index]!, text, name, number: kinds[index] === null ? null : chapterNumber(name) }];
+  });
+  const isNumbered = ({ name, number }: (typeof lines)[number]): boolean =>
+    number !== null &&
+    (CHAPTER_UNITS.has(number.unit) ||
+      name.replace(CHAPTER_WORDING, "").trim() !== "" ||
+      lines.some((other) => other.kind === "title" && other.number?.unit === number.unit && other.number.n !== number.n));
   const names = new Set<string>();
-  let hasBegun = false;
-  return elements.flatMap((p, index) => {
-    const kind = kinds[index]!;
-    const text = kind === null ? "" : textOf(p, index).trim();
-    if (!text) return [];
+  let hasHeading = false;
+  let hasNumbered = false;
+  let last: { index: number; kind: HeadingKind } | null = null;
+  for (const line of lines) {
+    const { index, kind, text, name, number } = line;
+    // Two together, with no picture or new page between them, are lines of one title.
+    const isNext: boolean = last !== null && !startsPage(elements[index]!) && !elements.slice(last.index + 1, index).some((p) => startsPage(p) || holdsPicture(p));
+    const isSecondLine = isNext && last!.kind === "title";
+    const isUnderHeading = isNext && last!.kind !== null && last!.kind !== "title";
+    last = line;
+    if (kind === null) continue;
     if (kind !== "title") {
       // The book's own title may come after a preface.
-      hasBegun ||= !opensPart(text);
-      return [];
+      hasHeading ||= !opensPart(name);
+      hasNumbered ||= number !== null;
+      continue;
     }
-    const isNew = !names.has(text) && Array.from(text).length <= TITLE_MAX_CHARS;
+    if (opensPart(name) || isNumbered(line)) {
+      found.chapters.push(index);
+      hasHeading ||= number !== null;
+      hasNumbered ||= number !== null;
+      continue;
+    }
+    const isNew = !names.has(text) && Array.from(text).length <= TITLE_MAX_CHARS && !isEndMark(text);
+    if (hasHeading && isNew && !isSecondLine) ((hasNumbered || names.size) && !isUnderHeading ? found.chapters : found.unsure).push(index);
     names.add(text);
-    return opensPart(text) || chapterNumber(text) !== null || (hasBegun && isNew) ? [index] : [];
-  });
+  }
+  return found;
 }

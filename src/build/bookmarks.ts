@@ -9,7 +9,7 @@ import type { Page } from "./pages.js";
 const LISTED_MAX = 20;
 /** A link still to be pointed at the file its bookmark ends up in. */
 const PENDING = /<a href="#bookmark:([^"]*)">(.*?)<\/a>/gs;
-const ANCHOR = /<span id="(bookmark_\d+)"><\/span>/g;
+const ANCHOR = / id="(bookmark_\d+)"/g;
 /** Word's own name for the start of the document. */
 const TOP = "_top";
 
@@ -55,17 +55,27 @@ export class Bookmarks {
     this.targets = new Set(this.places.values());
   }
 
-  /** The mark to set at the start of a paragraph, "" when no link leads to it. */
-  anchor(p: Element): string {
-    this.pass(p);
-    const marked = this.waiting.splice(0);
-    if (!marked.length) return "";
-    const id = `bookmark_${this.ids.size + 1}`;
-    for (const one of marked) this.ids.set(one, id);
-    return `<span id="${id}"></span>`;
+  /** The id for what the paragraphs set, null when no link leads to them. */
+  idOf(...elements: Element[]): string | null {
+    for (const p of elements) this.pass(p);
+    return this.mark();
   }
 
-  /** Goes past a paragraph, which may have set nothing, as a picture or one left out does not. */
+  /** The mark to set at the start of a paragraph, "" when no link leads to it. */
+  anchor(p: Element): string {
+    const id = this.idOf(p);
+    return id === null ? "" : `<span id="${id}"></span>`;
+  }
+
+  private mark(): string | null {
+    const marked = this.waiting.splice(0);
+    if (!marked.length) return null;
+    const id = `bookmark_${this.ids.size + 1}`;
+    for (const one of marked) this.ids.set(one, id);
+    return id;
+  }
+
+  /** Goes past a paragraph, which may have set nothing, as an empty one or one left out does not. */
   pass(p: Element): void {
     if (this.targets.has(p) && !this.ids.has(p)) this.waiting.push(p);
   }
@@ -82,6 +92,9 @@ export class Bookmarks {
 
   /** Points the links at the files their bookmarks are in; one without any keeps its words alone. */
   resolve(pages: Page[]): void {
+    // With nothing after them, the end of the book is the nearest.
+    const end = this.mark();
+    if (end !== null) pages.at(-1)?.parts.push(`<div id="${end}"></div>`);
     const files = new Map<string, string>();
     pages.forEach(({ parts }, i) => {
       for (const part of parts) for (const [, id] of part.matchAll(ANCHOR)) files.set(id!, chapterFile(i));

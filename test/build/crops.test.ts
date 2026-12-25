@@ -100,6 +100,21 @@ describe("cropped pictures", () => {
     expect(own.item("image-not-cropped")?.detail).toBe("〈第一章〉第 1 幅圖");
   });
 
+  it("outputs an SVG whole, and asks about a turned picture that is no JPEG", async () => {
+    const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100"/></svg>');
+    const vector = await bookOf([["a.svg", svg]], [blip("f1", '<a:srcRect l="50000"/>')]);
+    expect(new Uint8Array(vector.outputs[0]!)).toEqual(svg);
+    expect(vector.item("image-not-cropped")?.detail).toBe("〈第一章〉第 1 幅圖");
+    for (const format of ["png", "webp", "tiff"] as const) {
+      const turned = new Uint8Array(await (await quarters()).withMetadata({ orientation: 6 }).toFormat(format).toBuffer());
+      expect(exifTurn(turned), format).toBeNull();
+      expect(exifTurn(new Uint8Array(await (await quarters()).toFormat(format).toBuffer())), format).toBe(0);
+      for (let end = 0; end < turned.length; end += 1) expect(() => exifTurn(turned.slice(0, end))).not.toThrow();
+      const { item } = await bookOf([[`a.${format}`, turned]], [blip("f1", '<a:srcRect l="50000"/>')]);
+      expect(item("image-crop-unsure"), format).toBeDefined();
+    }
+  });
+
   it("reports a file that cannot be read once", async () => {
     const { report } = await bookOf([["a.wmf", new Uint8Array([1, 2, 3])]], [blip("f1", '<a:srcRect l="50000"/>')]);
     expect(report.filter(({ code }) => code.startsWith("image-")).map(({ code }) => code)).toEqual(["image-unsupported"]);

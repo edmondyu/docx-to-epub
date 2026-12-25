@@ -150,15 +150,19 @@ export const imageHtml = (image: ImageRef, classes: string[], alt: string): stri
 export const tableHtml = (image: ImageRef, number: number): string =>
   imageHtml(image, ["table-picture"], image.alt).replace("<img ", `<img data-table="${number}" `).replaceAll("\n", "&#10;");
 
-export const isTablePicture = (html: string): boolean => html.includes("<img data-table=");
+/** The pictures, the first given the id of a bookmark that a link leads to. */
+export const withId = ([first, ...rest]: string[], id: string | null): string[] =>
+  first === undefined ? [] : [id === null ? first : first.replace("<img ", `<img id="${id}" `), ...rest];
+
+export const isTablePicture = (html: string): boolean => /<img [^>]*data-table=/.test(html);
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Takes the centred paragraph imageHtml wrote for the picture at `href` out of the markup. */
+/** Takes the centred paragraph imageHtml wrote for the picture at `href` out of the markup, all but the place a link leads to. */
 export const removeImage = (html: string, href: string): string =>
   html.replace(
-    new RegExp(`<p class="align-center"><img [^>]*src="\\.\\./${escapeRegExp(href)}"[^>]*/></p>\\n?`, "g"),
-    "",
+    new RegExp(`<p class="align-center"><img (?:id="([^"]*)" )?[^>]*src="\\.\\./${escapeRegExp(href)}"[^>]*/></p>(\\n?)`, "g"),
+    (_, id: string | undefined, end: string) => (id ? `<div id="${id}"></div>${end}` : ""),
   );
 
 /** Points imageHtml's markup at the pictures' new files, by old href, in one pass. */

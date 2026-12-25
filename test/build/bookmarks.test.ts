@@ -6,6 +6,10 @@ import { buildBook } from "../helpers/book.js";
 import { makeDocx, type DocSpec, type ParaSpec } from "../helpers/make-docx.js";
 import { mergeDocx } from "../../src/merge.js";
 
+/** A valid PNG file's first bytes suffice here, as nothing decodes it. */
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1]);
+const OTHER_PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 2]);
+
 const mark = (name: string): string => `<w:bookmarkStart w:id="1" w:name="${name}"/><w:bookmarkEnd w:id="1"/>`;
 const run = (text: string): string => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
 const to = (name: string, text: string): string => `<w:hyperlink w:anchor="${name}">${run(text)}</w:hyperlink>`;
@@ -67,6 +71,30 @@ describe("links within the book", () => {
     expect(lost(review)).toBeUndefined();
   });
 
+  it("leads to a picture, to the end of the book, and to a [gap]", async () => {
+    const { chapters, review } = await buildBook([
+      h1("第一章"),
+      { runs: "", raw: to("map", "見地圖") + to("spot", "見此") + to("end", "見末頁") + to("next", "見下章圖") },
+      { runs: "", raw: mark("spot") },
+      { runs: "[gap]" },
+      { runs: "到了。" },
+      { runs: "", image: { png: PNG }, raw: mark("map") },
+      { runs: "船來了。" },
+      { runs: "", image: { png: OTHER_PNG }, raw: mark("next") },
+      h1("第二章"),
+      { runs: "完結。" },
+      { runs: "", raw: mark("end") },
+    ]);
+    const [first, second] = chapters.map(({ html }) => html);
+    const [, map, spot, end, next] = /#(\w+)">見地圖.*#(\w+)">見此.*#(\w+)">見末頁.*chapter_002.xhtml#(\w+)">見下章圖/.exec(first!)!;
+    expect(first).toMatch(new RegExp(`<img id="${map}" `));
+    expect(first).toContain(`<p class="height-2em"><span id="${spot}"></span>&#160;</p>`);
+    expect(second).toMatch(new RegExp(`<div id="${end}"></div>$`));
+    // A picture right before a chapter moves to that chapter's page.
+    expect(second).toMatch(new RegExp(`<img id="${next}" `));
+    expect(lost(review)).toBeUndefined();
+  });
+
   it("keeps the words where there is no target, and counts them", async () => {
     const spec = [h1("第一章"), { runs: "見", raw: to("gone", "附表&amp;圖") + to("gone2", "後文") }];
     const { chapters, review } = await buildBook(spec);
@@ -95,6 +123,52 @@ describe("links within the book", () => {
       expect(html.split(`id="${id}"`)).toHaveLength(2);
     }
     expect(lost(review)).toBeUndefined();
+  });
+
+  it("keeps the links of each file joined within it, whatever the case, and none to another's", async () => {
+    const one = await makeDocx({ paragraphs: [h1("第一章"), { runs: "甲", raw: mark("Map") }, { runs: "乙", raw: mark("Old") }] });
+    const two = await makeDocx({ paragraphs: [h1("第二章"), { runs: "", raw: to("map", "見圖") + to("old", "見舊") + to("_top", "見首") + field(" REF Old \\h ", "見欄") }, { runs: "丙", raw: mark("map") }] });
+    const { epub, report } = await build({ docx: await mergeDocx([{ name: "1.docx", data: one }, { name: "2.docx", data: two }]), meta: { title: "書", author: "某" } });
+    const html = await (await JSZip.loadAsync(epub)).file("OEBPS/Text/chapter_002.xhtml")!.async("string");
+    const [, map, top] = /<a href="#(\w+)">見圖<\/a>見舊<a href="#(\w+)">見首<\/a>見欄/.exec(html)!;
+    expect(html).toContain(`<span id="${map}"></span>丙`);
+    expect(html).toContain(`<span id="${top}"></span>第二章`);
+    expect(lost(report)).toBe("〈第二章〉見舊\n〈第二章〉見欄");
+  });
+
+  it("joins files whose names hold a space, differ in case within one file, or start with a contents", async () => {
+    const one = await makeDocx({ paragraphs: [h1("第一章"), { runs: "甲", raw: mark("Fig") }, { runs: "乙", raw: mark("fig") }, { runs: "", raw: to("Fig", "見甲") }] });
+    const two = await makeDocx({
+      styles: [{ id: "TOC1", name: "toc 1" }],
+      paragraphs: [
+        { runs: "", style: "TOC1", raw: field(' TOC \\o "1-3" ', "第二章\t1") },
+        h1("第二章"),
+        { runs: "丙", raw: mark("Part One") },
+        { runs: "", raw: field(' HYPERLINK \\l "Part One" ', "見丙") + to("_top", "見首") + to("FIG", "見無") },
+      ],
+    });
+    const { epub, report } = await build({ docx: await mergeDocx([{ name: "1.docx", data: one }, { name: "2.docx", data: two }]), meta: { title: "書", author: "某" } });
+    const zip = await JSZip.loadAsync(epub);
+    const [first, second] = await Promise.all(["1", "2"].map((n) => zip.file(`OEBPS/Text/chapter_00${n}.xhtml`)!.async("string")));
+    expect(first).toContain(`<span id="${/#(\w+)">見甲/.exec(first!)![1]!}"></span>甲`);
+    expect(second).toContain(`<span id="${/#(\w+)">見丙/.exec(second!)![1]!}"></span>丙`);
+    expect(second).toContain(`<span id="${/#(\w+)">見首/.exec(second!)![1]!}"></span>第二章`);
+    expect(lost(report)).toBe("〈第二章〉見無");
+  });
+
+  it("keeps the place of a picture that cannot be read, and the note of a [gap]", async () => {
+    const paragraphs: ParaSpec[] = [
+      h1("第一章"),
+      { runs: "", raw: to("map", "見地圖") },
+      { runs: "", image: { png: new Uint8Array([1, 2, 3]) }, raw: mark("map") },
+      { runs: "[gap]", footnotes: [{ afterRun: 0, text: "渡口的註" }] },
+      { runs: "到了。" },
+    ];
+    const { epub } = await build({ docx: await makeDocx({ paragraphs }), meta: { title: "書", author: "某" } });
+    const html = await (await JSZip.loadAsync(epub)).file("OEBPS/Text/chapter_001.xhtml")!.async("string");
+    expect(html).toContain(`<div id="${/#(\w+)">見地圖/.exec(html)![1]!}"></div>`);
+    expect(html).toContain("渡口的註");
+    expect((await validateEpub(epub)).filter(({ level }) => level === "red")).toEqual([]);
   });
 
   it("leads each of several files joined to its own bookmarks, in a valid EPUB", async () => {

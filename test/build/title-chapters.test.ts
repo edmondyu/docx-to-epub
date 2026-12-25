@@ -30,6 +30,39 @@ describe("Word's Title style within the text", () => {
     expect(await contents([h1("推薦序"), body, title("渡口紀事"), h1("第一章"), body])).toEqual(["推薦序", "第一章"]);
   });
 
+  it("does not take the book's title after other pages for a chapter, but asks", async () => {
+    const paragraphs = [h1("內容簡介"), body, title("渡口紀事"), title("燈塔之卷"), h1("第一章"), body];
+    expect(await contents(paragraphs)).toEqual(["內容簡介", "第一章"]);
+    const { report } = await analyze(await makeDocx({ paragraphs }));
+    expect(report.find(({ code }) => code === "possible-headings")?.detail).toBe("〈內容簡介〉「渡口紀事」");
+    expect(await contents([h1("《推薦序》"), body, title("渡口紀事"), h1("第一章"), body])).toEqual(["《推薦序》", "第一章"]);
+  });
+
+  it("leaves a lone volume number to the title page, but splits at several", async () => {
+    expect(await contents([title("渡口紀事"), title("第一集"), h1("第一章"), body])).toEqual(["第一章"]);
+    expect(await contents([title("第一部"), h1("第一章"), body, title("第二部"), h1("第二章"), body])).toEqual(["第一部", "第一章", "第二部", "第二章"]);
+  });
+
+  it("opens none at the second line of a title, a tab's name or an end mark", async () => {
+    expect(await contents([title("第一章"), title("燈塔"), body, title("第二章"), title("渡口"), body])).toEqual(["第一章", "第二章"]);
+    expect(await contents([title("分頁 1"), h1("第一章"), body, title("分頁 2"), h1("第二章"), body, title("全書完")])).toEqual(["第一章", "第二章"]);
+  });
+
+  it("tells a lone volume by its own words, and each counter by itself", async () => {
+    expect(await contents([title("第一篇 論風"), body, title("後記"), body])).toEqual(["第一篇 論風", "後記"]);
+    expect(await contents([title("渡口紀事"), title("第三集"), body, title("第一部"), title("第一章"), body])).toEqual(["第一章"]);
+  });
+
+  it("asks about a line right under a heading, and splits past a picture or at a new page", async () => {
+    const paragraphs = [h1("第一部"), title("燈塔"), body, title("渡口"), body];
+    expect(await contents(paragraphs)).toEqual(["第一部", "渡口"]);
+    const { report } = await analyze(await makeDocx({ paragraphs }));
+    expect(report.find(({ code }) => code === "possible-headings")?.detail).toBe("〈第一部〉「燈塔」");
+    const picture: ParaSpec = { runs: "", image: { png: new Uint8Array([0x89, 0x50, 0x4e, 0x47]) } };
+    expect(await contents([h1("第一章"), body, title("燈塔"), picture, title("渡口"), picture])).toEqual(["第一章", "燈塔", "渡口"]);
+    expect(await contents([h1("第一章"), body, title("燈塔"), { ...title("渡口"), breakBeforeProp: true }, body])).toEqual(["第一章", "燈塔", "渡口"]);
+  });
+
   it("gives way to a call on the paragraph", async () => {
     const { chapters } = await buildBook([h1("第一章"), body, title("後記"), body], { structure: [{ index: 2, role: "body" }] });
     expect(chapters.map((chapter) => chapter.title)).toEqual(["第一章"]);
@@ -45,6 +78,13 @@ describe("lines that read as titles", () => {
     expect(await listed(paragraphs)).toMatchObject({ level: "yellow", paragraph: 2, detail: "〈第一章〉「番外篇」\n〈第二章〉「《後記》」" });
     expect((await buildBook(paragraphs)).chapters).toHaveLength(2);
     expect((await analyze(await makeDocx({ paragraphs }))).report.map(({ code }) => code)).toContain("possible-headings");
+  });
+
+  it("lists the bold centred lines that open a page", async () => {
+    const line = (text: string): ParaSpec => ({ runs: [{ text, bold: true }], align: "center", pageBreakBefore: true });
+    const { report } = await analyze(await makeDocx({ paragraphs: [h1("第一章"), body, line("燈塔"), body, line("後記"), body] }));
+    expect(report.find(({ code }) => code === "headings-inconsistent")?.detail).toBe("有 2 段像章名，但沒有標題樣式：\n〈第一章〉「燈塔」\n〈第一章〉「後記」");
+    expect(report.some(({ code }) => code === "possible-headings")).toBe(false);
   });
 
   it("lists none that is settled", async () => {

@@ -278,7 +278,7 @@ const structure = [...labels.values()];
 | `hidden-toc-page-numbers-removed` | yellow | Web-hidden text, such as contents page numbers, was removed |
 | `hidden-paragraph-mark-kept` | yellow | A paragraph with a hidden mark has visible content and was kept |
 | `headings-inconsistent` | yellow | No Heading 1 nor several Heading 2, some lines look like titles without a heading style, or a long text has fewer than three headings; `detail` lists the lines |
-| `possible-headings` | yellow | Lines such as 番外篇 or 後記, or a chapter number, without a heading style; `detail` lists them with their chapters, and none starts one |
+| `possible-headings` | yellow | Lines such as 番外篇 or 後記, a chapter number, or a Title paragraph that may name a chapter, not in the contents; `detail` lists them with their chapters, and none starts one |
 | `no-headings` | yellow | No chapter heading at all, so the book is a single chapter |
 | `only-second-level-headings` | yellow | Heading 2 but no Heading 1 at split level 1, so the book is a single chapter |
 | `possible-missed-heading` | yellow | A short bold and underlined body line may be a subheading |
@@ -350,7 +350,8 @@ Content that is not ordinary Word text is outside the ledger, so the report cove
 - Type chapter numbers as text. Word's automatic numbering on a heading is not output (`numbering-label-dropped`).
 - A picture inside a heading paragraph is placed after the heading.
 - The Title style marks the book title, and Subtitle an introductory block.
-  A Title paragraph that reads as a preface or a numbered chapter, or has new words after the first chapter, starts a chapter.
+  A Title paragraph that reads as a preface or a numbered chapter, or has new words after the first numbered chapter, starts a chapter;
+  one that may be either is listed in `possible-headings`.
 
 **Content**
 
@@ -400,7 +401,8 @@ Content that is not ordinary Word text is outside the ledger, so the report cove
 - 章節編號請直接打字。Word 在標題上的自動編號不會輸出（`numbering-label-dropped`）。
 - 標題段落內的圖片會放在標題之後。
 - 「Title」樣式代表書名，「Subtitle」樣式代表引言區塊。
-  用了「Title」樣式的「前言」「後記」等，或第一章之後另一句用「Title」樣式的文字，會當作章名。
+  用了「Title」樣式的「前言」「後記」等，或第一章之後另一句用「Title」樣式的文字，會當作章名；
+  分不清是書名還是章名的，會列入報告（`possible-headings`）。
 
 **內容**
 

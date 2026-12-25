@@ -224,12 +224,14 @@ function renameRels(root: Element, rels: Relationship[], rename: (id: string) =>
 }
 
 /** A field's instruction with the bookmark it refers to renamed; its command, switches and other arguments stay. */
-function renameReference(instruction: string, names: ReadonlyMap<string, string>): string {
+function renameReference(instruction: string, names: (name: string) => string): string {
   const rename = (pattern: RegExp): string =>
-    instruction.replace(pattern, (_, before: string, name: string) => before + (names.get(name) ?? name));
-  if (/^\s*(?:REF|PAGEREF|NOTEREF)\s/i.test(instruction)) return rename(/^(\s*\w+\s+"?)([^\s"\\]+)/);
+    instruction.replace(pattern, (_, before: string, quoted: string | undefined, bare: string) =>
+      before + (quoted === undefined ? names(bare) : `"${names(quoted)}"`),
+    );
+  if (/^\s*(?:REF|PAGEREF|NOTEREF)\s/i.test(instruction)) return rename(/^(\s*\w+\s+)(?:"([^"]*)"|([^\s"\\]+))/);
   // After an address, \l names a part of that other document.
-  if (/^\s*HYPERLINK\s+\\/i.test(instruction) && !instruction.includes("://")) return rename(/(\\l\s+"?)([^\s"\\]+)/i);
+  if (/^\s*HYPERLINK\s+\\/i.test(instruction) && !instruction.includes("://")) return rename(/(\\l\s+)(?:"([^"]*)"|([^\s"\\]+))/i);
   return instruction;
 }
 
@@ -247,47 +249,69 @@ function fieldInstructions(root: Element): Element[][] {
   return found;
 }
 
+/** Word's own name for the start of a document. */
+const TOP = "_top";
+
 /** The bookmarks of every file, numbered apart, and named apart where two share a name, so that a link leads to its own file's. */
 class BookmarkMerger {
   private count = 0;
+  /** In lower case, as Word takes names in any case. */
   private readonly taken = new Set<string>();
 
-  /** Renames a file's bookmarks in `roots`, its parts, and what refers to them. */
-  merge(roots: Element[]): void {
+  /**
+   * Renames a file's bookmarks in `roots`, its parts, and what refers to them.
+   * Returns the bookmark its links to the top now name, null when it has none.
+   */
+  merge(roots: Element[]): string | null {
+    /** The new names, by the old in lower case. */
     const names = new Map<string, string>();
     const ids = new Map<string, string>();
     const starts = roots.flatMap((root) => all(root, "bookmarkStart"));
-    const own = new Set(starts.map((start) => wAttr(start, "name")));
+    const own = new Set(starts.map((start) => (wAttr(start, "name") ?? "").toLowerCase()));
+    const seen = new Set<string>();
     for (const start of starts) {
       const id = String(++this.count);
       ids.set(wAttr(start, "id") ?? "", id);
       setVal(start, id, "id");
       let name = wAttr(start, "name") ?? "";
-      if (this.taken.has(name)) {
-        let free = `_Merged${id}`;
-        for (let n = 2; this.taken.has(free) || own.has(free); n++) free = `_Merged${id}_${n}`;
-        names.set(name, free);
+      const key = name.toLowerCase();
+      if (this.taken.has(key)) {
+        const free = this.freeName(id, own);
+        // The first of a name in its file is the one a link leads to.
+        if (!seen.has(key)) names.set(key, free);
         setVal(start, free, "name");
         name = free;
       }
-      this.taken.add(name);
+      this.taken.add(name.toLowerCase());
+      seen.add(key);
     }
-    if (!names.size) return this.renumberEnds(roots, ids);
+    let top: string | null = null;
+    /** What a reference is to name: one without a bookmark in its own file must not find another file's. */
+    const renamed = (name: string): string => {
+      const key = name.toLowerCase();
+      if (!names.has(key) && !own.has(key)) {
+        const free = this.freeName(String(++this.count), own);
+        names.set(key, free);
+        if (key === TOP) top = free;
+      }
+      return names.get(key) ?? name;
+    };
     for (const root of roots) {
       for (const link of all(root, "hyperlink")) {
-        const name = names.get(wAttr(link, "anchor") ?? "");
+        const name = wAttr(link, "anchor");
         // With a relationship, the anchor is a part of that other document.
-        if (name && !link.hasAttributeNS(R, "id")) setVal(link, name, "anchor");
+        if (name && !link.hasAttributeNS(R, "id")) setVal(link, renamed(name), "anchor");
       }
-      for (const field of all(root, "fldSimple")) setVal(field, renameReference(wAttr(field, "instr") ?? "", names), "instr");
+      for (const field of all(root, "fldSimple")) setVal(field, renameReference(wAttr(field, "instr") ?? "", renamed), "instr");
       for (const texts of fieldInstructions(root)) {
         const instruction = texts.map((text) => text.textContent ?? "").join("");
-        const renamed = renameReference(instruction, names);
+        const changed = renameReference(instruction, renamed);
         // The first element takes the whole, as the parts no longer line up.
-        if (renamed !== instruction) texts.forEach((text, i) => (text.textContent = i ? "" : renamed));
+        if (changed !== instruction) texts.forEach((text, i) => (text.textContent = i ? "" : changed));
       }
     }
     this.renumberEnds(roots, ids);
+    return top;
   }
 
   private renumberEnds(roots: Element[], ids: ReadonlyMap<string, string>): void {
@@ -296,15 +320,26 @@ class BookmarkMerger {
     }
   }
 
+  private freeName(id: string, own: ReadonlySet<string>): string {
+    let free = `_Merged${id}`;
+    for (let n = 2; this.taken.has(free.toLowerCase()) || own.has(free.toLowerCase()); n++) free = `_Merged${id}_${n}`;
+    this.taken.add(free.toLowerCase());
+    return free;
+  }
+
   /** Marks a paragraph as the first of its file, for the builder. */
   markFileStart(p: Element): void {
+    this.insert(p, `${FILE_START}${this.count + 1}`);
+  }
+
+  insert(p: Element, bookmark: string): void {
     const pPr = wChild(p, "pPr");
     const after = pPr ? pPr.nextSibling : p.firstChild;
     const id = String(++this.count);
     for (const name of ["bookmarkStart", "bookmarkEnd"]) {
       const element = p.ownerDocument!.createElementNS(W, `w:${name}`);
       setVal(element, id, "id");
-      if (name === "bookmarkStart") setVal(element, `${FILE_START}${id}`, "name");
+      if (name === "bookmarkStart") setVal(element, bookmark, "name");
       p.insertBefore(element, after);
     }
   }
@@ -384,7 +419,7 @@ export async function mergeDocx(files: MergeFile[]): Promise<Uint8Array> {
     // At the start of the book the textless ones stay, where the builder reads the front matter's page breaks.
     for (const p of [...notes, ...(index ? textless : [])].reverse()) paragraph!.parentNode!.insertBefore(p, paragraph!.nextSibling);
     const roots = [body, own.footnotes?.documentElement, own.endnotes?.documentElement].filter((root) => !!root) as Element[];
-    bookmarks.merge(roots);
+    const top = bookmarks.merge(roots);
     numbering.merge(await part("numbering"), own.styles?.documentElement ? [...roots, own.styles.documentElement] : roots);
     const isStyled = paragraph !== null && styleHeadingKind(resolver, paraStyleId(paragraph)) === 1;
     if (paragraph && !isStyled) keepHidden(paragraph, resolver);
@@ -397,10 +432,14 @@ export async function mergeDocx(files: MergeFile[]): Promise<Uint8Array> {
       body.insertBefore(heading, body.firstChild);
       setParaStyle(heading, TITLE_STYLE);
       bookmarks.markFileStart(heading);
+      if (top !== null) bookmarks.insert(heading, top);
     } else if (!isStyled) {
       setParaStyle(paragraph, TITLE_STYLE);
     }
-    if (first) bookmarks.markFileStart(first);
+    if (first) {
+      bookmarks.markFileStart(first);
+      if (top !== null) bookmarks.insert(first, top);
+    }
 
     await relationships.merge("document", body, rels, zip, `f${index + 1}`);
     for (const kind of ["footnotes", "endnotes"] as const) {

@@ -135,15 +135,16 @@ export function paragraphHtml(p: Element, ctx: RunContext, block?: string | null
     const cls = opts.bare ? "" : classes.filter(Boolean).join(" ");
     return cls ? `<p class="${cls}">${inner}</p>` : `<p>${inner}</p>`;
   };
-  let inner = runsHtml(p, ctx);
   const align = paraAlign(p, ctx.styles);
+  let inner = runsHtml(p, ctx);
   if (block === "poem") return paragraph(["poem", align], inner);
 
   // [gap] followed by text is no marker, unlike the Python, which would delete that text.
   const marker = opts.marker === undefined ? parseMarker(text).marker : opts.marker;
   if (marker?.kind === "line" && marker.line === "gap") {
     const classes = guideClasses(marker.classes ?? [], ctx);
-    return paragraph(classes.length ? classes : ["height-2em"], "&#160;");
+    // The numbers of its notes stay, and the mark of a link to it.
+    return paragraph(classes.length ? classes : ["height-2em"], `${stripMarker(inner, /\[gap[^\]]*\]/i)}&#160;`);
   }
   if (marker?.kind === "prefix") {
     const classes = guideClasses(marker.classes ?? [], ctx);

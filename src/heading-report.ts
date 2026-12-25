@@ -44,10 +44,11 @@ function listed(found: ParaInfo[], paragraphs: ParaInfo[], headings: HeadingLeve
 
 /**
  * Whether Word's own headings can be trusted, and the report on lines that read as titles but are no heading.
- * `labels` are the calls on paragraphs already made, on which nothing is left to ask.
+ * `unsure` are paragraphs in the Title style that may be titles of chapters, and `labels` the calls on paragraphs already made, on which nothing is left to ask.
  */
 export function headingReport(
   paragraphs: ParaInfo[],
+  unsure: number[],
   labels: StructureLabel[] = [],
 ): { isConsistent: boolean; items: ReportItem[] } {
   const known = paragraphs.flatMap(({ index, headingLevel, text }) => (headingLevel && text.trim() ? [{ index, level: headingLevel }] : []));
@@ -73,22 +74,22 @@ export function headingReport(
     return paragraphs.filter(({ index }) => indexes.has(index) && !settled.has(index));
   };
   const items: ReportItem[] = [];
-  const open = hasMissed ? pick(missed) : [];
+  const open = pick([...suspects, ...(hasMissed ? missed : [])]);
   if (!isConsistent) {
     items.push({
       level: "yellow",
       code: "headings-inconsistent",
       message: "章節標題樣式不齊全，請確認目錄",
       paragraph: suspects[0]?.index ?? missed[0]?.index,
-      detail: open.length ? `有 ${open.length} 段寫法像章名，但沒有標題樣式：\n${listed(open, paragraphs, headings)}` : undefined,
+      detail: open.length ? `有 ${open.length} 段像章名，但沒有標題樣式：\n${listed(open, paragraphs, headings)}` : undefined,
     });
   }
-  const others = pick([...(hasMissed ? [] : numbered), ...unnumberedLines(paragraphs, [...headings, ...numbered])]);
+  const others = pick([...(hasMissed ? [] : numbered), ...unnumberedLines(paragraphs, [...headings, ...numbered]), ...unsure.map((index) => ({ index }))]).filter((line) => !open.includes(line));
   if (others.length) {
     items.push({
       level: "yellow",
       code: "possible-headings",
-      message: `有 ${others.length} 段獨立短句像章名，但沒有標題樣式，現時是內文；如是章名，請在 Word 套用標題樣式`,
+      message: `有 ${others.length} 段獨立短句像章名，但沒有「標題 1」至「標題 3」樣式，現時不在目錄；如是章名，請在 Word 套用`,
       paragraph: others[0]!.index,
       detail: listed(others, paragraphs, headings),
     });
