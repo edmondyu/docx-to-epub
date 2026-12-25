@@ -16,8 +16,8 @@ const ALIKE_SHARE = 0.7;
 /** Two pixels side by side that differ by more than this are of a picture. */
 const STEP = 8;
 const STEP_SHARE = 0.005;
-/** More such steps than this in a square as wide as this, in pixels, are of something drawn there. */
-const [SQUARE, SQUARE_STEPS] = [24, 40];
+/** More such steps than this in a square as wide as this, in pixels, are of something drawn there. A thin line across it has 48. */
+const [SQUARE, SQUARE_STEPS] = [24, 60];
 /** No channel of paper is under this. */
 const PAPER = 250;
 /** How far the colour of a ground in print may be from the one InDesign names, as neither knows the inks. */
@@ -47,12 +47,16 @@ export function smoothColour(page: Raster, box: Box): number[] | null {
   if (Math.max(...colour) >= PAPER) return null;
   const greyAt = (i: number): number => 0.299 * data[i]! + 0.587 * data[i + 1]! + 0.114 * data[i + 2]!;
   let [alike, steps, pairs] = [0, 0, 0];
-  /** The steps in each square of it, which a small drawing on it has many of. */
+  /** The steps in each square of it, which a small drawing on it has many of. The squares lie half over each other, so that one has most of it. */
   const squares = new Map<number, number>();
   const step = (x: number, y: number): void => {
     steps += 1;
-    const square = Math.floor(y / SQUARE) * width + Math.floor(x / SQUARE);
-    squares.set(square, (squares.get(square) ?? 0) + 1);
+    const half = SQUARE / 2;
+    const [column, row] = [Math.floor(x / half), Math.floor(y / half)];
+    for (const down of [0, 1]) for (const across of [0, 1]) {
+      const square = (row + down) * width + column + across;
+      squares.set(square, (squares.get(square) ?? 0) + 1);
+    }
   };
   for (let y = own.y0; y < own.y1; y += 1) {
     for (let x = own.x0; x < own.x1; x += 1) {

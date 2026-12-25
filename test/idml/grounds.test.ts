@@ -143,14 +143,16 @@ describe("the colour of a part of a page", () => {
     expect(paint((x) => (x % 8 ? 230 : 180))).toBeNull();
   });
 
-  it("is none where something small is drawn on it", () => {
+  it("is none where something small is drawn on it, wherever that is, but a line is no drawing", () => {
     const [width, height] = [300, 300];
-    const data = new Uint8ClampedArray(width * height * 4).fill(230);
-    const isEmblem = (x: number, y: number) => x > 100 && x < 120 && y > 100 && y < 120 && (x + y) % 6 === 0;
-    const smooth = () => smoothColour({ width, height, data }, { x0: 0, y0: 0, x1: width, y1: height });
-    expect(smooth()).toEqual([230, 230, 230]);
-    for (let i = 0; i < width * height; i += 1) if (isEmblem(i % width, Math.floor(i / width))) data.set([60, 60, 60, 255], i * 4);
-    expect(smooth()).toBeNull();
+    const seen = (isInk: (x: number, y: number) => boolean) => {
+      const data = new Uint8ClampedArray(width * height * 4);
+      for (let i = 0; i < width * height; i += 1) data.fill(isInk(i % width, Math.floor(i / width)) ? 180 : 230, i * 4, i * 4 + 4);
+      return smoothColour({ width, height, data }, { x0: 0, y0: 0, x1: width, y1: height });
+    };
+    for (const at of [98, 104, 110, 120]) expect(seen((x, y) => x > at && x < at + 20 && y > at && y < at + 20 && (x + y) % 6 === 0)).toBeNull();
+    expect(seen((_, y) => y === 100)).toEqual([230, 230, 230]);
+    expect(seen((x, y) => x > 280 || y > 280)).toEqual([230, 230, 230]);
   });
 });
 

@@ -164,9 +164,9 @@ export function boxesOf({ paragraphs, layout, print, grounds }: Pick<IdmlBook, "
     // A small box on each page is of its text.
     && 2 * charsOf(text.filter((para) => groundOf.has(para))) > charsOf(text);
   if (isGroundDesign) groundOf.clear();
-  /** Whether each page from one to another has a ground. */
+  /** Whether each page with text from one to another has a ground. */
   const isUnbroken = (from: number, to: number): boolean => {
-    for (let page = from; page <= to; page += 1) if (!onGround.has(page)) return false;
+    for (let page = from; page <= to; page += 1) if (textPages.has(page) && !onGround.has(page)) return false;
     return true;
   };
   /** The box a paragraph begins in, or the ground that most of it is on. */
@@ -200,7 +200,7 @@ export function boxesOf({ paragraphs, layout, print, grounds }: Pick<IdmlBook, "
     for (const para of own) {
       const found = boxAt(para);
       // A note under the ground of a text that goes on over the page does not part it.
-      if (!found && last && groundOf.has(last.para) && para.isPlaced && para.story !== last.para.story && isUnbroken(last.para.page, para.page) && !isTitle(para) && (para.size ?? 0) < (last.para.size ?? 0)) {
+      if (!found && last && groundOf.has(last.para) && para.isPlaced && para.story !== last.para.story && isUnbroken(last.para.page, para.page) && !isTitle(para) && para.size !== null && para.size < Math.max(...made.at(-1)!.map(({ size }) => size ?? 0))) {
         between.push(para);
         continue;
       }
