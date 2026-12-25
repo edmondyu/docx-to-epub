@@ -159,11 +159,21 @@ describe("a printed list of contents with words under its entries", () => {
     }
   });
 
-  it("tells a title from the book it is about in one paragraph", async () => {
-    const both = `<Content>燈塔\u2028</Content></CharacterStyleRange><CharacterStyleRange PointSize="12"><Content>—— 甲，《山谷裏的牧人和羊群》</Content>`;
+  it.each([["long", "燈塔", "—— 甲，《山谷裏的牧人和羊群》"], ["short", "燈塔", "甲"], ["under a title on two lines", "燈\u2028塔", "—— 甲，《山谷裏的牧人和羊群》"]])("tells a title from a %s line under it in one paragraph", async (_, title, under) => {
+    const both = `<Content>${title}\u2028</Content></CharacterStyleRange><CharacterStyleRange PointSize="12"><Content>${under}</Content>`;
     const { read } = await make([...book.slice(0, 5), [[both, 40, 60, 20], [LINES[2]!, 40, 140], [LINES[3]!, 40, 180]], ...book.slice(6)]);
-    expect(titles(read)).toContain("2 燈塔");
-    expect(read.infos.map(({ text }) => text)).toContain("—— 甲，《山谷裏的牧人和羊群》");
+    expect(titles(read).map((one) => one.replace("\n", ""))).toEqual(["1 前言", "1 第一章　漁網，湖上時光", "2 木橋", "2 燈塔", "2 麥田", "2 郵差"]);
+    expect(read.infos.map(({ text }) => text)).toContain(under);
+  });
+
+  it("keeps the names of parts in small print, and the last page with one entry", async () => {
+    const parts: Frame[][] = [
+      [["目錄", 40, 40, 14], ["甲部", 40, 70, 10], [`木橋${DOTS}4`, 40, 100, 12], [`燈塔${DOTS}5`, 40, 130, 12], ["乙部", 40, 160, 10], [`麥田${DOTS}7`, 40, 190, 12]],
+      [`郵差${DOTS}8`, "｜ 戊，《雪地》", "　 己，《腳印》", "雪停之後……"].map((text, i): Frame => [text, 40, 40 + i * 24, i ? 9 : 12]),
+    ];
+    const { read } = await make([...parts, [["甲部", 100, 200, 20]], piece("木橋", 1), piece("燈塔", 2), [["乙部", 100, 200, 20]], piece("麥田", 3), piece("郵差", 4)]);
+    expect(titles(read).map((one) => one.slice(2))).toEqual(["甲部", "木橋", "燈塔", "乙部", "麥田", "郵差"]);
+    expect(listed(read)).toContain("雪停之後……");
   });
 });
 
