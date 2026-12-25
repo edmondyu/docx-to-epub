@@ -3,7 +3,7 @@ import type { ReportItem } from "../types.js";
 import { areaOf, around, clipped, likeness, overlap, shifted, type Layout } from "./layout.js";
 import type { Drawn } from "./lettering.js";
 import { append } from "./lists.js";
-import { lettersOf, type Place, type PrintedPage } from "./print.js";
+import { lettersOf, usualSize, type Place, type PrintedPage } from "./print.js";
 import { notesOf, textOf, type Stories } from "./stories.js";
 import type { Box, Graphic, StoryPara } from "./types.js";
 import { REPEATED, sift, sizeOf, sortLeftovers, unfoundPages, type Leftovers, type Mark } from "./untold.js";
@@ -170,8 +170,9 @@ export async function strayPictures({ layout, print, offset, pdf, paragraphs }: 
   for (let number = 1; number <= pdf.numPages; number += 1) {
     const { images, drawings, parts, rules } = await pdf.pictures(number);
     print.forEach((printed, at) => {
-      const page = layout.pages[at - offset];
-      if (printed.number !== number || !page) return;
+      if (printed.number !== number) return;
+      // One only the PDF has, such as a cover, is as large as the rest.
+      const page = layout.pages[at - offset] ?? usualSize(layout.pages);
       const onPage = ([x0, y0, x1, y1]: number[]): Box => {
         const [left, top] = [printed.view[0]! + printed.left, printed.view[3]! - printed.top];
         return { x0: Math.max(0, x0! - left), y0: Math.max(0, top - y1!), x1: Math.min(page.width, x1! - left), y1: Math.min(page.height, top - y0!) };

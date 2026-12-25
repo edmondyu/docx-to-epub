@@ -61,7 +61,10 @@ const joined = (shapes: Shape[]): Shape[] =>
   joinedBy(shapes, (a, b) => ({ box: around(a.box, b.box), images: a.images + b.images, drawings: a.drawings + b.drawings, rules: a.rules + b.rules }));
 
 /** The pages with a picture the build leaves out, which takes judgement, those with small ones alone last, as a caller may send only so many. Tables are left as they are, as lines of text. */
-export function pagesToJudge({ stray, skipped, paragraphs, pictures, print, match }: Pick<IdmlBook, "stray" | "skipped" | "paragraphs" | "pictures" | "print" | "match">): number[] {
+export function pagesToJudge({ stray: all, layout, skipped, paragraphs, pictures, print, match }: Pick<IdmlBook, "stray" | "layout" | "skipped" | "paragraphs" | "pictures" | "print" | "match">): number[] {
+  // A picture has no place in the book where the InDesign file has not its page.
+  const placed = new Set(print.flatMap(({ number }, at) => (layout.pages[at - match.offset] ? [number] : [])));
+  const stray = all.filter(({ number }) => placed.has(number));
   const pages = new Set(stray.filter(({ kind }) => kind !== SLIGHT).map(({ number }) => number));
   for (const { number } of skipped) if (number !== null) pages.add(number);
   const uses = new Map<string, number>();

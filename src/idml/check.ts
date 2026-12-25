@@ -28,7 +28,8 @@ const BEFORE = 8;
 
 const attribute = (attributes: string, name: string): string => unescapeXml(new RegExp(`\\b${name}="([^"]*)"`).exec(attributes)?.[1] ?? "");
 const unescapeXml = (text: string): string =>
-  unescapeHtml(text.replace(/&#(x[\da-f]+|\d+);/gi, (_, code: string) => String.fromCodePoint(/^x/i.test(code) ? parseInt(code.slice(1), 16) : Number(code))));
+  // Both kinds at once, as what one gives may look like the other.
+  text.replace(/&(?:#(x[\da-f]+|\d+)|\w+);/gi, (entity, code?: string) => (code ? String.fromCodePoint(/^x/i.test(code) ? parseInt(code.slice(1), 16) : Number(code)) : unescapeHtml(entity)));
 const isIgnored = (name: string, attributes: string): boolean => name === "Note" || (name === "Change" && attribute(attributes, "ChangeType") === "DeletedText");
 
 // The comparison takes [tip] and the like for marks of a Word manuscript, which here are words of the book.

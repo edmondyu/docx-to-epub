@@ -291,6 +291,10 @@ describe("a book from InDesign", () => {
     const plain = both.pictures!;
     both.pictures = async (number) => ({ ...(await plain(number)), ...(number === 1 && { drawings: [logo] }) });
     expect(pagesToJudge((await make(book(), both)).read)).toEqual([3, 1]);
+    // So is a page only the PDF has, which has no place for a picture.
+    const cover = fakePdf([...PRINT, []], { images: { 4: [{ box: [0, 0, 400, 600], size: [900, 900] }] } });
+    const covered = await make(book(), cover);
+    expect([item(covered, "pdf-only-picture")?.pages, pagesToJudge(covered.read)]).toEqual([[4], []]);
     expect(await drawn([logo], [1, 2, 3])).toEqual([undefined, undefined, [1, 2, 3]]);
     expect(await drawn([[167, 252, 187, 272]])).toEqual([undefined, undefined, [3]]);
     // A ground is told of too.
@@ -648,6 +652,11 @@ describe("checkIdml", () => {
     const codes = async (epub: Uint8Array): Promise<string[]> => (await checkIdml(read.data, epub, built.leftOut)).report.map(({ code }) => code);
     expect(await codes(built.epub)).toEqual([]);
     expect(await codes(await change(built.epub, (html) => html.replace("[tip]", "")))).toEqual(["conservation-failed"]);
+  });
+
+  it("reads what looks like an entity once decoded as the words it is", async () => {
+    const { read, built } = await make(book({ body: para("寫作&#38;lt;或&amp;#65;即可") + para(LINES[1]!) }), fakePdf(PRINT));
+    expect((await checkIdml(read.data, built.epub, built.leftOut)).report).toEqual([]);
   });
 
   it("keeps the note of a line that parts scenes", async () => {
