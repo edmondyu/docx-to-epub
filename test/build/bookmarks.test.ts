@@ -42,6 +42,20 @@ describe("links within the book", () => {
     expect(lost(review)).toBeUndefined();
   });
 
+  it("tells a list of contents whose entries lead to the chapters from one whose entries lead nowhere", async () => {
+    const titles = ["渡口", "燈塔", "歸航"];
+    const run = async (count: number, prefix = "part") => {
+      const lines = titles.map((title, i) => ({ runs: "", raw: i < count ? to(`${prefix}${i}`, `${title}\t${i + 3}`) : field(' HYPERLINK "https://example.com" ', `${title}\t${i + 3}`) }));
+      const docx = await makeDocx({ paragraphs: [{ runs: "目錄" }, ...lines, ...titles.flatMap((title, i) => [h1(title, mark(`part${i}`)), { runs: "船來了。" }])] });
+      const { report, contentsPages } = await build({ docx, meta: { title: "書", author: "某" }, options: {} });
+      return [contentsPages.map(({ hasLinks }) => hasLinks), report.find(({ code }) => code === "contents-page-kept")?.message.includes("可以點按")];
+    };
+    expect(await run(3)).toEqual([[true], true]);
+    expect(await run(2)).toEqual([[true], true]);
+    expect(await run(1)).toEqual([[false], false]);
+    expect(await run(3, "gone")).toEqual([[false], false]);
+  });
+
   it("marks nothing that no link leads to", async () => {
     const { chapters } = await buildBook([h1("第一章", mark("a")), { runs: "正文", raw: mark("b") }]);
     expect(chapters[0]!.html).toBe("<h1>第一章</h1>\n<p>正文</p>");
