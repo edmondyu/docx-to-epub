@@ -39,13 +39,13 @@ const EXCERPT = 24;
 const EYEBROW = 2;
 const EYEBROW_CHARS = 60;
 const excerpt = (text: string): string => `「${text.replace(/\s+/g, " ").slice(0, EXCERPT)}${text.length > EXCERPT ? "⋯⋯" : ""}」`;
-const titleOf = (para: StoryPara): string => textOf(para).trim().replace(/\s*\n\s*/g, "");
+const titleOf = (para: StoryPara): string => textOf(para).trim().replace(/(?<=[\p{Script=Latin}\d,.:;!?])\s*\n\s*(?=[\p{Script=Latin}\d])/gu, " ").replace(/\s*\n\s*/g, "");
 
 /** The deepest titles that the table of contents lists. */
 const NAV_LEVEL = 2;
 
-/** The number a note's text was typed with, which the EPUB sets itself. */
-const TYPED_NUMBER = /^\s*[\d０-９]{1,3}\s*[｜|.．、)）:：]\s*/;
+/** The number a note's text was typed with, which the EPUB sets itself; 3.5 and 10:30 are of the text. */
+const TYPED_NUMBER = /^\s*[\d０-９]{1,3}\s*(?:[｜|)）]|[.．、:：](?![\d０-９]))\s*/;
 
 /** A drawing this common, alone on its line, parts scenes. */
 const ORNAMENT_USES = 3;
@@ -123,7 +123,8 @@ class Builder {
       } else {
         // Before the first chapter each printed page is one of its own, as a title page or a dedication.
         if (isFront && !isImprint && para.page !== lastPage && (para.opensPage || para.isPlaced)) this.endPage();
-        if (before && !para.isPlaced && before.story === para.story) {
+        // No scene ends in an imprint or a caption.
+        if (before && before.story === para.story && !isImprint && !para.isCaption) {
           const { blanks } = para;
           spacings.push({ paragraph: index!, blanks, at: excerpt(textOf(para).trim()), chapter: this.pages.length });
           if (blanks && this.opts.sceneBreaks?.includes(index!)) this.push(ADDED_BREAK);
@@ -140,11 +141,19 @@ class Builder {
     if (!this.opts.sceneBreaks) {
       this.report.push(...droppedBlankLines(blankLines, ""));
     }
-    if (this.signs.length) {
+    const alone = this.signs.filter(({ text }) => !text);
+    if (alone.length) {
       this.report.push({
-        level: "yellow", code: "picture-in-text", message: `有 ${this.signs.length} 行文字中間有小圖，可能代替一個字或符號，EPUB 沒有這些小圖，請核對`,
-        detail: this.signs.map(({ page, text, isTitle }) => `PDF 第 ${page} 頁${isTitle ? "標題" : ""}${excerpt(text)}`).join("\n"),
-        pages: [...new Set(this.signs.map(({ page }) => page))],
+        level: "yellow", code: "picture-between-text", message: `有 ${alone.length} 處文字段落之間有圖，沒有放入 EPUB，請按頁碼核對；如需要，請自行補圖`,
+        pages: [...new Set(alone.map(({ page }) => page))],
+      });
+    }
+    const among = this.signs.filter(({ text }) => text);
+    if (among.length) {
+      this.report.push({
+        level: "yellow", code: "picture-in-text", message: `有 ${among.length} 行文字中間有小圖，可能代替一個字或符號，EPUB 沒有這些小圖，請核對`,
+        detail: among.map(({ page, text, isTitle }) => `PDF 第 ${page} 頁${isTitle ? "標題" : ""}${excerpt(text)}`).join("\n"),
+        pages: [...new Set(among.map(({ page }) => page))],
       });
     }
     classifyPages(this.pages, this.bookTitle);
@@ -219,13 +228,16 @@ class Builder {
   /** The drawings that part scenes: the same small shape over and over, alone on its line. */
   private ornaments(): Set<BookPara> {
     const alike = new Map<string, BookPara[]>();
-    for (const para of this.book.paragraphs) {
+    const { paragraphs } = this.book;
+    paragraphs.forEach((para, index) => {
       const { inlines } = para;
       const shapes = inlines.flatMap((one) => (one.kind === "graphic" ? [one.ornament] : []));
-      if (para.isPlaced || !shapes.length || shapes.includes(null) || textOf(para).trim() || inlines.some(({ kind }) => kind === "note")) continue;
+      // In a frame of its own, only between paragraphs there.
+      const isWithin = !para.isPlaced || [paragraphs[index - 1], paragraphs[index + 1]].every((one) => one?.story === para.story);
+      if (!isWithin || !shapes.length || shapes.includes(null) || textOf(para).trim() || inlines.some(({ kind }) => kind === "note")) return;
       const key = shapes.join();
       append(alike, key, para);
-    }
+    });
     return new Set([...alike.values()].filter((same) => same.length >= ORNAMENT_USES).flat());
   }
 
@@ -276,12 +288,13 @@ class Builder {
     this.push(`<h${level}${id}${align ? ` class="${align}"` : ""}>${inner}</h${level}>`);
   }
 
-  /** Takes back the short lines set above a title on the page it opens, such as the name of a place. */
+  /** Takes back what is set above a title on the page it opens: pictures, and short lines such as the name of a place. */
   private eyebrow({ page }: BookPara): string[] {
     const { cur, opened } = this;
     if (!cur || !opened || opened.page !== page || opened.at === 0) return [];
     const above = cur.parts.slice(opened.at);
-    if (above.length > EYEBROW || above.some((html) => html.length > EYEBROW_CHARS || /noteref|<img|<h/.test(html))) return [];
+    const lines = above.filter((html) => !/<img|^<p class="caption"/.test(html));
+    if (lines.length > EYEBROW || lines.some((html) => html.length > EYEBROW_CHARS) || above.some((html) => /noteref|<h/.test(html))) return [];
     return cur.parts.splice(opened.at);
   }
 
@@ -298,7 +311,7 @@ class Builder {
     const pictures = para.inlines.flatMap((one) => (one.kind === "graphic" ? (this.images.get(one.id) ?? []) : []));
     for (const image of pictures) this.push(imageHtml(image, [], ""));
     if (!text && !para.inlines.some(({ kind }) => kind === "note")) {
-      if (!pictures.length && !para.isPlaced) this.noteSigns(para, false);
+      if (!pictures.length && !para.isPicture) this.noteSigns(para, false);
       return;
     }
     if (!pictures.length) this.noteSigns(para, false);
@@ -329,6 +342,7 @@ class Builder {
     this.footnotes.flush(chapterFile(this.pages.length), this.cur.parts);
     this.pages.push(this.cur);
     this.cur = null;
+    this.opened = null;
   }
 }
 

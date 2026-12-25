@@ -10,7 +10,7 @@ import type { LeftOut } from "./types.js";
 // all text of the file is counted, and what the build left out must be named by it, word for word.
 
 interface NoteUse {
-  /** The letters right before the reference in its paragraph. */
+  /** The letters before the reference in its paragraph. */
   before: string;
   text: string;
 }
@@ -102,7 +102,7 @@ async function readSource(idml: Uint8Array): Promise<Source> {
     }
     end();
   }
-  return { blocks, notes: refs.map(({ id, before }) => ({ before: norm(before).slice(-BEFORE), text: norm(bodies.get(id) ?? "") })) };
+  return { blocks, notes: refs.map(({ id, before }) => ({ before: norm(before), text: norm(bodies.get(id) ?? "") })) };
 }
 
 /** Each reference to a note in the EPUB with the words before it, and the note it leads to. */
@@ -164,19 +164,21 @@ export async function checkIdml(idml: Uint8Array, built: Uint8Array, omitted: Le
     });
   }
   const left = [...uses];
+  const hiddenText = hidden.join("");
   const wrong = source.notes.filter(({ before, text }) => {
     // A number typed at the head of a note is left out.
-    const at = left.findIndex((use) => use.before.endsWith(before) && text.endsWith(use.text) && /^\p{N}*\p{P}*\p{S}*$/u.test(text.slice(0, text.length - use.text.length)));
+    const near = [before, ...without(before, hidden)].map((way) => way.slice(-BEFORE));
+    const at = left.findIndex((use) => near.some((way) => use.before.endsWith(way)) && text.endsWith(use.text) && /^\p{N}*\p{P}*\p{S}*$/u.test(text.slice(0, text.length - use.text.length)));
     if (at >= 0) left.splice(at, 1);
     return at < 0;
   });
-  // A story that is left out takes its notes along.
+  // A story that is left out takes its notes along, and so do hidden words.
   const outside = leftOut.map(({ text }) => norm(text)).join("");
-  const real = wrong.filter(({ before, text }) => !outside.includes(before) || !outside.includes(text));
+  const real = wrong.filter(({ before, text }) => !(outside.includes(before.slice(-BEFORE)) && outside.includes(text)) && !(text && hiddenText.includes(text)));
   if (real.length || left.length) {
     report.push({
       level: "red", code: "note-mismatch", message: `有 ${real.length + left.length} 個註號與註釋內容對不上，請檢查`,
-      detail: [...real, ...left].slice(0, LISTED).map(({ before, text }) => `「${shown(before)}」→「${shown(text.slice(0, EXCERPT))}」`).join("\n"),
+      detail: [...real, ...left].slice(0, LISTED).map(({ before, text }) => `「${shown(before.slice(-BEFORE))}」→「${shown(text.slice(0, EXCERPT))}」`).join("\n"),
     });
   }
   return { notes: uses.length, report };

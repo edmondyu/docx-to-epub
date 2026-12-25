@@ -163,7 +163,11 @@ class StoryReader {
     if (hasContent(para)) {
       out.push(para);
       cursor.blanks = 0;
-    } else if (!after.length && !isRest) cursor.blanks += 1;
+    } else if (!after.length && !isRest) {
+      cursor.blanks += 1;
+      // What follows a blank line opens the page that it would have.
+      if (para.startsPage) cursor.startsPage = true;
+    }
     out.push(...after);
     if (after.length) cursor.blanks = 0;
   }
@@ -190,7 +194,7 @@ class StoryReader {
       else if (name === "Br") {
         this.open(range, cursor);
         this.end(cursor);
-        cursor.startsPage = opensPage(run.get("ParagraphBreakType"));
+        if (opensPage(run.get("ParagraphBreakType"))) cursor.startsPage = true;
       } else if (name === "EndnoteRange") this.endnote(node, range, run, link, cursor);
       else if (name === "Endnote") this.open(range, cursor).inlines.push({ kind: "note", id: node.getAttribute("Self") ?? "" });
       else if (name === "Footnote") {
@@ -199,7 +203,7 @@ class StoryReader {
         const inner = this.cursor(cursor.story);
         this.ranges(node, inner);
         this.found.notes.set(id, inner.out);
-      } else if (name === "HyperlinkTextSource") this.contents(node, range, run, this.links.get(node.getAttribute("Self") ?? "") ?? link, cursor);
+      } else if (name === "HyperlinkTextSource" || name === "CrossReferenceSource") this.contents(node, range, run, this.links.get(node.getAttribute("Self") ?? "") ?? link, cursor);
       else if (name === "TextVariableInstance") this.write(node.getAttribute("ResultText") ?? "", range, run, link, cursor);
       else if (name === "Change") {
         if (node.getAttribute("ChangeType") !== "DeletedText") this.contents(node, range, run, link, cursor);
@@ -308,7 +312,7 @@ class StoryReader {
 }
 
 /** Elements that hold no text of the book. */
-const SILENT = new Set(["Properties", "HyperlinkTextDestination", "Note", "CrossReferenceSource", "ParagraphDestination", "GridDataInformation", "IndexMarker", "PageReference"]);
+const SILENT = new Set(["Properties", "HyperlinkTextDestination", "Note", "ParagraphDestination", "GridDataInformation", "IndexMarker", "PageReference"]);
 
 const sameMarks = (a: Marks, b: Marks): boolean => (Object.keys(a) as (keyof Marks)[]).every((key) => a[key] === b[key]);
 

@@ -76,17 +76,25 @@ export function printedContents(infos: ParaInfo[], pages: string[]): { paragraph
   if (start < 0) return { paragraphs, entries: new Map() };
   const lines: { text: string; size: number }[] = [];
   let run: number[] = [];
+  /** The title of the list where it has a page to itself. */
+  let alone: number[] = [];
   const seen = new Set<string>();
   for (let i = start; i <= infos.length; i += 1) {
     if (run.length && (i === infos.length || pages[i] !== pages[run[0]!])) {
       const own = run.flatMap((at) => infos[at]!.text.split("\n")).filter((line) => line.trim());
       const numbered = own.filter((line) => /(?:^\s*\d{1,3}\s+\S)|(?:\S.*\d{1,3}\s*$)|^\s*\d{1,3}\s*$/.test(line)).length;
+      if (!seen.size && !alone.length && own.every((line) => CONTENTS.test(line.trim()))) {
+        alone = run;
+        run = i < infos.length ? [i] : [];
+        continue;
+      }
       // A chapter that opens on the page after the list may have a number too, over its name or its text.
       const isChapter = seen.size > 0 && (own.some((line) => PROSE.test(line)) || (numbered < 2 && !own.some((line) => ENTRY.test(line))));
       if (numbered * 3 < own.length || isChapter || seen.size >= CONTENTS_PAGES) break;
       seen.add(pages[run[0]!]!);
       // The text that follows on the same page is not of the list.
       const listed = run.slice(0, run.map((at) => /\d\s*$/.test(infos[at]!.text)).lastIndexOf(true) + 1);
+      for (const at of alone) paragraphs.add(at);
       for (const at of listed) {
         paragraphs.add(at);
         for (const text of infos[at]!.text.split("\n").flatMap(entriesIn)) lines.push({ text, size: infos[at]!.fontSizePt ?? 0 });
