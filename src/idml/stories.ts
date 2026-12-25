@@ -39,6 +39,9 @@ export const gapped = (paragraphs: Pick<StoryPara, "inlines">[], isWithin = fals
 export const textOf = ({ inlines }: Pick<StoryPara, "inlines">): string =>
   inlines.map((one) => (one.kind === "text" ? one.text : one.kind === "break" ? "\n" : one.kind === "gap" ? "\u3000" : "")).join("");
 
+/** Lines as one, where only Latin words are kept apart. */
+export const unbroken = (text: string): string => text.replace(/(?<=[\p{Script=Latin}\d,.:;!?])\s*\n\s*(?=[\p{Script=Latin}\d])/gu, " ").replace(/\s*\n\s*/g, "");
+
 /** How a paragraph is told of: its page of the PDF and its first words. */
 export const excerptOn = (number: number | null, para: Pick<StoryPara, "inlines">): string => `PDF 第 ${number ?? "?"} 頁：${textOf(para).trim().slice(0, 40)}`;
 

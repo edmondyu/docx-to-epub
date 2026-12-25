@@ -430,7 +430,8 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
     const titled = like.filter((at) => infos[at]!.headingLevel);
     if (titled.length < ALIKE || titled.length < like.length * 0.8) continue;
     const level = usual(titled.map((at) => infos[at]!.headingLevel as Level));
-    for (const at of like) if (!infos[at]!.headingLevel && titled.some((one) => infos[one]!.headingLevel === level && sizeAt(one) === sizeAt(at))) set(at, level);
+    const sizes = new Set(titled.filter((at) => infos[at]!.headingLevel === level).map(sizeAt));
+    for (const at of like) if (!infos[at]!.headingLevel && sizes.has(sizeAt(at))) set(at, level);
   }
 
   // Chapters headed by numbers alone, among lines that look alike.

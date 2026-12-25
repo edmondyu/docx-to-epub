@@ -58,6 +58,8 @@ function inkOf({ data, width }: Raster, box: Box, [red, green, blue]: number[] =
   let [x0, y0, x1, y1] = [box.x1, box.y1, box.x0, box.y0];
   for (let y = box.y0; y < box.y1; y += 1) {
     for (let x = box.x0; x < box.x1; x += 1) {
+      // Within what is found already, nothing makes it larger.
+      if (x >= x0 && x < x1 && y >= y0 && y < y1) continue;
       const i = (y * width + x) * 4;
       if (Math.abs(data[i]! - red!) < NEAR && Math.abs(data[i + 1]! - green!) < NEAR && Math.abs(data[i + 2]! - blue!) < NEAR) continue;
       if (marks.some((mark) => x >= mark.x0 && x < mark.x1 && y >= mark.y0 && y < mark.y1)) continue;
@@ -284,7 +286,10 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
     const [width, height] = [pieces.reduce((sum, one) => sum + one.box.x1 - one.box.x0, 0), Math.max(...pieces.map((one) => one.box.y1 - one.box.y0))];
     const found = await picturesOn(book, pdf, number);
     const { view } = print.find((page) => page.number === number)!;
-    const running = (found?.rules ?? []).filter((one) => book.running.has(spotOf(one))).map((one) => fromPdf(one, view)).map(({ x0, y0, x1, y1 }) => ({ x0: x0 - 1, y0: y0 - 1, x1: x1 + 1, y1: y1 + 1 }));
+    const running = (found?.rules ?? []).filter((one) => book.running.has(spotOf(one))).map((one): Box => {
+      const { x0, y0, x1, y1 } = fromPdf(one, view);
+      return { x0: x0 - 1, y0: y0 - 1, x1: x1 + 1, y1: y1 + 1 };
+    });
     // The halves of a picture may be stored apart, one coarser than the other.
     const each = await Promise.all(pieces.map(async (one) => resolution(await picturesOn(book, pdf, one.number), print.find((page) => page.number === one.number)!.view, one.box)));
     const known = each.filter((one) => one !== null);

@@ -11,7 +11,7 @@ import type { Plate } from "./plates.js";
 import { lettersOf, ownersOf, reachIn } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { SMALL } from "./setting.js";
-import { excerptOn, isRun, textOf } from "./stories.js";
+import { excerptOn, isRun, textOf, unbroken } from "./stories.js";
 import { SURE_STYLES, noteMarks } from "../text/note-marks.js";
 import type { Box, Inline } from "./types.js";
 
@@ -48,12 +48,13 @@ export function tablesOf(text: BookPara[]): BookPara[][] {
   return tables;
 }
 
-const cellsIn = ({ inlines }: Pick<BookPara, "inlines">): Inline[][] =>
-  inlines.reduce<Inline[][]>((cells, one) => {
-    if (one.kind === "gap") cells.push([]);
-    else cells.at(-1)!.push(one);
-    return cells;
+const partedAt = (inlines: Inline[], isEnd: (one: Inline) => boolean): Inline[][] =>
+  inlines.reduce<Inline[][]>((parts, one) => {
+    if (isEnd(one)) parts.push([]);
+    else parts.at(-1)!.push(one);
+    return parts;
   }, [[]]);
+const cellsIn = ({ inlines }: Pick<BookPara, "inlines">): Inline[][] => partedAt(inlines, ({ kind }) => kind === "gap");
 
 /** The words of a row, cell by cell, each with the number InDesign draws before it. */
 function cellsOf({ inlines, columnsAt = [] }: Pick<BookPara, "inlines" | "columnsAt">): string[] {
@@ -70,14 +71,9 @@ function cellsOf({ inlines, columnsAt = [] }: Pick<BookPara, "inlines" | "column
 
 /** The words of a row as they are said, cell by cell, those of one cell together whatever lines it has. */
 function saidIn({ inlines, columnsAt }: BookPara): string[] {
-  const cells = inlines.reduce<Inline[][]>((own, one) => {
-    if (one.kind === "gap" && !one.isWithin) own.push([]);
-    else own.at(-1)!.push(one);
-    return own;
-  }, [[]]);
-  // Only Latin words are kept apart where a line ends.
-  const together = (text: string): string => text.replace(/\s+/g, (space, at: number) => (/[\p{Script=Latin}\d,.;:!?]$/u.test(text.slice(0, at)) && /^[\p{Script=Latin}\d]/u.test(text.slice(at + space.length)) ? " " : /\n|\u3000/.test(space) ? "" : space));
-  return cells.length > 1 ? cells.flatMap((own) => together(cellsOf({ inlines: own }).join("\n")) || []) : cellsOf({ inlines, columnsAt });
+  const cells = partedAt(inlines, (one) => one.kind === "gap" && !one.isWithin);
+  if (cells.length < 2 && columnsAt?.length) return cellsOf({ inlines, columnsAt });
+  return cells.flatMap((own) => unbroken(cellsOf({ inlines: own.map((one) => (one.kind === "break" ? { kind: "gap" } : one)) }).join("\n")) || []);
 }
 
 /** Whether it has what a picture of the words would lose. */
