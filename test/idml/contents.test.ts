@@ -152,6 +152,50 @@ describe("notes typed at the foot of the pages", () => {
     expect(codes).not.toContain("conservation-failed");
   });
 
+  const small = (n: number, attributes = 'PointSize="6" BaselineShift="1"'): string => `</CharacterStyleRange><CharacterStyleRange ${attributes}><Content>${n}</Content>${run("", "")}`;
+  const set = (at: number, n: number, attributes?: string): string => `<Content>${LINES[at]!.slice(0, 6)}</Content>${small(n, attributes)}<Content>${LINES[at]!.slice(6)}</Content>`;
+
+  it("have marks that are only small and off the line, and a bar after their numbers", async () => {
+    const { html, codes } = await chapters([[["木橋", 40, 40, 14], [set(0, 1), 40, 80], [set(1, 2), 40, 120], ["1｜ 橋在村口。|再看一遍。|2｜鐘在塔上。", 40, 500, 7]], [[set(2, 35), 40, 80], [LINES[3]!, 40, 120]]]);
+    expect(html.match(/epub:type="noteref"/g)).toHaveLength(2);
+    expect(html).toMatch(/id="note_1">[^]*橋在村口。[^]*再看一遍。[^]*id="note_2">/);
+    expect(html).not.toContain("｜");
+    expect(codes).not.toContain("conservation-failed");
+    // One of no note is of the text as it was.
+    expect(html.replace(/\s/g, "")).toContain(`<p>${LINES[2]!.slice(0, 6)}35${LINES[2]!.slice(6)}</p>`);
+  });
+
+  it("have no marks in numbers on the line, below it or as large as the text", async () => {
+    for (const attributes of ['PointSize="6"', 'PointSize="6" BaselineShift="-1"', 'PointSize="8" BaselineShift="1"']) {
+      const { html } = await chapters([[["木橋", 40, 40, 14], [set(0, 1, attributes), 40, 80], ["1｜橋在村口。", 40, 500, 7]], [[LINES[2]!, 40, 80]]]);
+      expect(html).not.toContain("noteref");
+    }
+  });
+
+  it("are of marks a page after them only between those of the notes before and after", async () => {
+    const linked = async (after: Frame[]): Promise<number> => (await chapters([[["木橋", 40, 40, 14], [set(0, 1), 40, 80], ["1｜橋在村口。|2｜鐘在塔上。", 40, 500, 7]], [[set(1, 2), 40, 80], ...after]])).html.match(/epub:type="noteref"/g)!.length;
+    expect(await linked([[set(2, 3), 40, 120], ["3｜船在湖邊。", 40, 500, 7]])).toBe(3);
+    expect(await linked([[LINES[2]!, 40, 120]])).toBe(1);
+  });
+
+  it("have raised marks before those only off the line, and none in a power", async () => {
+    const both = `<Content>${LINES[0]!.slice(0, 6)}</Content>${mark(1)}<Content>${LINES[0]!.slice(6)}</Content>`;
+    const power = (unit: string): string => `<Content>${LINES[1]!.slice(0, 6)}30${unit}</Content>${small(1)}<Content>${LINES[1]!.slice(6)}</Content>`;
+    const notes: Frame = ["1｜橋在村口。", 40, 500, 7];
+    const { html } = await chapters([[["木橋", 40, 40, 14], [both, 40, 80], [power("公里"), 40, 120], notes], [[LINES[2]!, 40, 80]]]);
+    expect(html.match(/epub:type="noteref"/g)).toHaveLength(1);
+    expect(html.replace(/\s/g, "")).toContain("30公里1");
+    expect((await chapters([[["木橋", 40, 40, 14], [power("m"), 40, 120], notes], [[LINES[2]!, 40, 80]]])).html).not.toContain("noteref");
+  });
+
+  it("are not the feet of pages with their numbers", async () => {
+    const notes = ["", "橋在村口。", "鐘在塔上。", "船在湖邊。"];
+    const page = (n: number): Frame[] => [[LINES[n + 2]!, 40, 40], [set(n - 1, n), 40, 80], [`${n}｜${notes[n]}`, 40, 400, 7], [`${n}｜山谷${"甲乙丙丁"[n]}`, 40, 440, 7]];
+    const { html } = await chapters([1, 2, 3].map(page));
+    expect(html.match(/epub:type="noteref"/g)).toHaveLength(3);
+    expect(html).toMatch(/id="note_2">.*鐘在塔上。/);
+  });
+
   it("may have their numbers in frames of their own", async () => {
     const { html } = await chapters([[["木橋", 40, 40, 14], [line(0, 1), 40, 80], [line(1, 2), 40, 120], ["1", 40, 400, 7], ["2", 40, 420, 7], ["橋在村口。|鐘在塔上。", 60, 400, 7]], [[LINES[2]!, 40, 80], [LINES[3]!, 40, 120]]]);
     expect(html).toMatch(/id="note_2">.*鐘在塔上。/);
