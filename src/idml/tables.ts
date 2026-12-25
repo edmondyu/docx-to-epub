@@ -1,7 +1,7 @@
 import type { PdfSource } from "../tables/pdf.js";
 import type { ImageProcessor, ReportItem } from "../types.js";
 import { cutter, pictureFile, picturesOn } from "./capture.js";
-import { startOf } from "./foot.js";
+import { UNIT, startOf } from "./foot.js";
 import { imprintOf } from "./imprint.js";
 import { areaOf, around, clipped, fromPdf, overlap, shifted } from "./layout.js";
 import { append, pagesOf } from "./lists.js";
@@ -11,7 +11,7 @@ import { lettersOf, ownersOf, reachIn } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { SMALL } from "./setting.js";
 import { excerptOn, isRun, textOf } from "./stories.js";
-import { noteMarks } from "../text/note-marks.js";
+import { SURE_STYLES, noteMarks } from "../text/note-marks.js";
 import type { Box, Inline } from "./types.js";
 
 /** So many lines in columns are rows of a table, each no longer than this and parted by a tab or the space between frames. */
@@ -247,21 +247,25 @@ async function bandOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: M
 
 /** The numbers in a cell that refer to notes: those raised or in a mark of their own, and one set apart with no word right after it. An amount stands alone, or before what it counts. */
 function marksOf(cell: Inline[]): number[] {
-  const runs = cell.filter(isRun).filter(({ text }) => text.trim());
-  const raised = runs.flatMap((one, i) => {
-    const isMark = one.marks.position === "super" || !!one.isLifted || (/^\s*[0-9０-９]{1,3}\s*$/.test(one.text) && !/^\s*[\p{L}\p{N}]/u.test(runs[i + 1]?.text ?? ""));
+  const parts = cell.map((one) => (isRun(one) ? one : { text: "\n", marks: null, isLifted: undefined }));
+  const text = parts.map((one) => one.text).join("");
+  const hasWordAt = (at: number): boolean => /^[^\S\n]*[\p{L}\p{N}]/u.test(text.slice(at));
+  let end = 0;
+  const raised = parts.flatMap((one) => {
+    end += one.text.length;
+    const isMark = one.text.trim() !== "" && (one.marks?.position === "super" || !!one.isLifted || (/^\s*[0-9０-９]{1,3}\s*$/.test(one.text) && !hasWordAt(end)));
     return Array<boolean>(one.text.length).fill(isMark);
   });
-  const text = runs.map((one) => one.text).join("");
-  const several = [...text.matchAll(/[0-9０-９]{1,3}(?:\s*[,，、]\s*[0-9０-９]{1,3})+/g)].filter((one) => text.slice(0, one.index).trim() && raised.slice(one.index, one.index + one[0].length).every(Boolean));
+  const isAfterWords = (at: number): boolean => text.slice(0, at).trim() !== "" && !UNIT.test(text.slice(0, at));
+  const several = [...text.matchAll(/[0-9０-９]{1,3}(?:\s*[,，、]\s*[0-9０-９]{1,3})+/g)].filter(({ index, 0: own }) => isAfterWords(index) && raised.slice(index, index + own.length).every(Boolean));
   return [
-    ...noteMarks(text, raised).flatMap(({ n, at, style }) => (style !== "bare" && style !== "parenthesised" && text.slice(0, at).trim() ? [n] : [])),
+    ...noteMarks(text, raised).flatMap(({ n, at, mark, style }) => ((SURE_STYLES.includes(style) || (style === "circled" && !hasWordAt(at + mark.length))) && isAfterWords(at) ? [n] : [])),
     ...several.flatMap(([own]) => own.split(/[,，、]/).map((n) => Number(n.normalize("NFKC")))),
   ];
 }
 
 /** The typed notes beside tables whose numbers are in them, and so in their pictures, where no link can be; each is of the nearest table that has its number. */
-export function notesOfTables({ paragraphs, usual, layout }: IdmlBook, tables: Plate[]): Map<Plate, BookPara[]> {
+export function notesOfTables({ paragraphs, usual, layout, print, match }: IdmlBook, tables: Plate[]): Map<Plate, BookPara[]> {
   const marked = tables.map((table) => ({ table, marks: new Set(table.words.flatMap((index) => (paragraphs[index]!.cells ?? [paragraphs[index]!]).flatMap(cellsIn).flatMap(marksOf))) })).filter(({ marks }) => marks.size);
   const out = new Map<Plate, BookPara[]>();
   if (!marked.length) return out;
@@ -273,7 +277,10 @@ export function notesOfTables({ paragraphs, usual, layout }: IdmlBook, tables: P
     const { story, page } = para;
     const n = startOf(para)?.n;
     if (n !== undefined) {
-      const frame = layout.frames.find((one) => one.story === story && one.page === page)?.box;
+      // Its frames may be several on a page, so where it is printed tells first.
+      const at = para.place?.page === page + match.offset ? print[page + match.offset] : undefined;
+      const [x, y] = [at?.x[para.place!.at], at?.y[para.place!.at]];
+      const frame = x !== undefined && y !== undefined ? { x0: x, y0: y, x1: x, y1: y } : layout.frames.find((one) => one.story === story && one.page === page)?.box;
       const near = marked.filter(({ table, marks }) => table.page === page && marks.has(n)).map(({ table }) => ({ table, off: frame ? gap(table.box, frame) : 0 })).sort((a, b) => a.off - b.off)[0];
       last = near ? { story, page, table: near.table } : null;
     }

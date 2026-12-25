@@ -135,6 +135,16 @@ describe("tables of an InDesign book", () => {
       expect(has(report, "table-notes")).toBe(false);
     });
 
+    it.each([["a mark at the end of a line", "三座^12", true], ["a circled mark", "三座⑫", true], ["the power of a unit", "30m^12", false], ["an amount of something", "共12座", false]])("know %s for what it is", async (_, text, isMark) => {
+      const rows = ROWS.map((row, i) => (i ? row : [row[0]!, text, row[2]!]));
+      const { report } = await make({
+        body: para(LONG) + para(table(rows)) + para(LAST), rows: rows.map((row) => row.map((one) => one.replace("^", ""))),
+        stories: { foot: para("12｜ 山谷裏最舊的一座。", { size: 7 }) }, items: [{ page: 0, box: [40, 550, 360, 590], story: "foot" }], more: [[40, 560, "12｜ 山谷裏最舊的一座。"]],
+      });
+      expect(has(report, "tables-pictured")).toBe(true);
+      expect(has(report, "table-notes")).toBe(isMark);
+    });
+
     it("stay text where the last rows are not on the page, and what follows is on the next", async () => {
       const more = [...ROWS, ["正午的烈日", "六場", "火"], ["深夜的星光", "七顆", "金"]];
       const { html } = await make({ body: para(LONG) + para(table(more)) + para(LAST), rows: lacking, rules: lines, pages: 2, isNext: true });

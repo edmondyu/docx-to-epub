@@ -167,7 +167,7 @@ function readSpread(spread: Element, layout: Layout, threads: Map<string, { fram
     const { x0, y0 } = main;
     const over = (page: Box): number => (overlap(box, page) > 0 ? Math.min(box.x1, page.x1) - Math.max(box.x0, page.x0) : 0);
     /** Whether it only bleeds over the fold, as it does over the other side of its page. */
-    const bleedsOn = (page: Box): boolean => over(page) <= BLEED_ALIKE * Math.min(BLEED_MAX, page.x0 > main.x0 ? main.x0 - box.x0 : box.x1 - main.x1);
+    const bleedsOn = (page: Box): boolean => over(page) <= Math.min(BLEED_MAX, BLEED_ALIKE * (page.x0 > main.x0 ? main.x0 - box.x0 : box.x1 - main.x1));
     const pages = boxes.flatMap((page, i) => (i === at || (over(page) > FOLD_BLEED && !bleedsOn(page)) ? [first + i] : []));
     const bled = boxes.flatMap((page, i) => (i !== at && over(page) > FOLD_BLEED && bleedsOn(page) ? [first + i] : []));
     return { page: first + at, pages, ...(bled.length && { bled }), box: { x0: box.x0 - x0, y0: box.y0 - y0, x1: box.x1 - x0, y1: box.y1 - y0 } };
