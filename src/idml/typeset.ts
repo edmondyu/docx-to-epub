@@ -200,6 +200,8 @@ export function joinFullLines(paragraphs: BookPara[], notes: BookPara[], { print
       return (isUpright ? frame.box.y1 - y : frame.box.x1 - x) <= (FULL + signs) * size ? frame.page : null;
     };
     let isJoined = false;
+    /** The breaks that go, counted from the first. */
+    const joinedAt: number[] = [];
     para.inlines = inlines.flatMap((one, index): Inline[] => {
       const page = one.kind === "break" ? fullOn(index) : null;
       if (page === null) {
@@ -210,9 +212,11 @@ export function joinFullLines(paragraphs: BookPara[], notes: BookPara[], { print
       }
       isJoined = true;
       pages.push(page);
+      joinedAt.push(inlines.slice(0, index).filter(({ kind }) => kind === "break").length);
       const near = inlines.slice(0, index).filter(isRun).at(-1);
       return near && isBetweenWords(near.text, textOf({ inlines: inlines.slice(index + 1) }).trimStart()) ? [{ ...near, text: " " }] : [];
     });
+    if (para.lineSizes) para.lineSizes = para.lineSizes.filter((_, line) => !joinedAt.includes(line - 1));
   }
   const own = (list: number[]): number[] => pagesOf(list.flatMap((page) => numberOf(page) ?? []));
   return [

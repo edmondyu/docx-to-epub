@@ -1,7 +1,7 @@
 import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import { buildIdmlWith } from "../../src/idml/build.js";
-import { titleInfos } from "../../src/idml/headings.js";
+import { printedContents, titleInfos } from "../../src/idml/headings.js";
 import { readIdml, type IdmlBook } from "../../src/idml/read.js";
 import { textOf } from "../../src/idml/stories.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
@@ -164,6 +164,20 @@ describe("a printed list of contents with words under its entries", () => {
     const { read } = await make([...book.slice(0, 5), [[both, 40, 60, 20], [LINES[2]!, 40, 140], [LINES[3]!, 40, 180]], ...book.slice(6)]);
     expect(titles(read).map((one) => one.replace("\n", ""))).toEqual(["1 前言", "1 第一章　漁網，湖上時光", "2 木橋", "2 燈塔", "2 麥田", "2 郵差"]);
     expect(read.infos.map(({ text }) => text)).toContain(under);
+  });
+
+  it("leaves what is set under a list that says nothing of its entries, and the text of a page with dots and a number", async () => {
+    const plain = [["目錄", 40, 40, 14], ...["木橋", "燈塔", "麥田"].map((text, i): Frame => [`${text}${DOTS}${i + 3}`, 40, 70 + i * 30, 12]), ["封面設計　甲", 40, 180, 9]] as Frame[];
+    const { read } = await make([plain, [["木橋", 100, 60, 20], [LINES[0]!, 40, 140], [`倒數${DOTS}1`, 40, 180], [LINES[1]!, 40, 220]], piece("燈塔", 2), piece("麥田", 3)]);
+    expect(titles(read).map((one) => one.slice(2))).toEqual(["木橋", "燈塔", "麥田"]);
+    expect([...printedContents(read.infos, read.paragraphs.map(({ page }) => `${page}`)).paragraphs]).toEqual([0, 1, 2, 3]);
+    expect(listed(read)).not.toContain(LINES[0]);
+  });
+
+  it("says nothing of an entry by words under a few of them, or as large as a smaller one", async () => {
+    const list: Frame[] = [["目錄", 40, 40, 14], [`推薦序${DOTS}2`, 40, 70, 9], ["甲，《山谷》", 40, 90, 9], [`木橋${DOTS}3`, 40, 120, 12], [`燈塔${DOTS}4`, 40, 150, 12], [`麥田${DOTS}5`, 40, 180, 12]];
+    const { read } = await make([list, [["推薦序", 100, 60, 20], ["甲，《山谷》", 40, 100, 12], [LINES[0]!, 40, 140], [LINES[1]!, 40, 180]], piece("木橋", 1), piece("燈塔", 2), piece("麥田", 3)]);
+    expect(titles(read).map((one) => one.slice(2))).toEqual(["推薦序", "木橋", "燈塔", "麥田"]);
   });
 
   it("keeps the names of parts in small print, and the last page with one entry", async () => {

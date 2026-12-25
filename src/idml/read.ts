@@ -611,23 +611,31 @@ function cutAuthor({ inlines }: BookPara, index: number, entries: Map<string, En
 
 function cutLines({ inlines, lineSizes = [] }: BookPara, entries: Map<string, Entry>): Cut | null {
   const breaks = inlines.flatMap(({ kind }, at) => (kind === "break" ? [at] : []));
-  if (breaks.length !== lineSizes.length - 1) return null;
+  if (breaks.length !== lineSizes.length - 1 || isEntry(entries, textOf({ inlines }))) return null;
+  const lines = textOf({ inlines }).split("\n").map((text, i) => ({ chars: lettersOf(text).length, size: lineSizes[i] ?? 0 }));
+  /** The size most of some lines is set in. */
+  const mainOf = (some: typeof lines): number => {
+    const chars = new Map<number, number>();
+    for (const one of some) chars.set(one.size, (chars.get(one.size) ?? 0) + one.chars);
+    return [...chars].sort((a, b) => b[1] - a[1])[0]![0];
+  };
   for (const [i, at] of breaks.entries()) {
     const [title, rest] = [inlines.slice(0, at), inlines.slice(at + 1)];
-    const [above, under] = [lineSizes.slice(0, i + 1), lineSizes.slice(i + 1)].map((sizes) => sizes.flatMap((size) => size ?? []));
-    if (!above!.length || !under!.length || Math.min(...above!) < Math.max(...under!) * LARGER) continue;
-    if (lettersOf(textOf({ inlines: rest })) && isEntry(entries, textOf({ inlines: title }))) return [{ inlines: title, size: above![0]!, lineSizes: undefined }, { inlines: rest, size: under![0]!, isUnderTitle: true }];
+    const [above, under] = [lines.slice(0, i + 1), lines.slice(i + 1)].map((some) => some.filter(({ chars }) => chars));
+    if (!above!.length || !under!.length || !isEntry(entries, textOf({ inlines: title }))) continue;
+    if (Math.min(...above!.map(({ size }) => size)) >= mainOf(under!) * LARGER) return [{ inlines: title, size: mainOf(above!), lineSizes: undefined }, { inlines: rest, size: mainOf(under!), isUnderTitle: true }];
   }
   return null;
 }
 
-/** The lines at the end of a piece with the name or the office of who wrote it. */
+/** The lines at the end of a piece, or under its title, with the name or the office of who wrote it. */
 function signedIn(paragraphs: BookPara[], body: number): Set<BookPara> {
   const signed = new Set<BookPara>();
+  const isLarge = (para: BookPara | undefined): boolean => (para?.size ?? 0) >= body * LARGER;
   for (let i = paragraphs.length - 1; i >= 0; i -= 1) {
     const [para, next] = [paragraphs[i]!, paragraphs[i + 1]];
     const isLine = para.align === "align-right" && !para.opensPage && para.size !== null && para.size <= body && !isTitleStyle(para.styleName);
-    if (isLine && (!next || next.opensPage || signed.has(next))) signed.add(para);
+    if (isLine && (!next || next.opensPage || isLarge(next) || isLarge(paragraphs[i - 1]) || signed.has(next))) signed.add(para);
   }
   return signed;
 }
