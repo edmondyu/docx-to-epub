@@ -4,7 +4,8 @@ import type { PdfSource } from "../tables/pdf.js";
 import { encodePng } from "../tables/png.js";
 import type { PictureItem } from "../rules/pictures.js";
 import { buildIdmlWith, type IdmlBuildInput, type IdmlBuildResult } from "./build.js";
-import { pageCandidates, type PageCandidates } from "./candidates.js";
+import { candidatesOn, firstLike } from "./alike.js";
+import type { PageCandidates } from "./candidates.js";
 import { judgeItems } from "./judge.js";
 import { judgedScale, numberedPage } from "./numbered.js";
 import type { IdmlBook } from "./read.js";
@@ -37,10 +38,10 @@ export interface PageToJudge {
   image: Uint8Array;
 }
 
-/** Makes ready one of `pagesToJudge`, null when nothing on it is in question. */
+/** Makes ready one of `pagesToJudge`, null when nothing on it is in question, or an earlier one has the same pictures, whose reply the build takes for both. */
 export async function pageToJudge({ book, pdf, number, images = browserImageProcessor }: { book: IdmlBook; pdf: PdfSource; number: number; images?: ImageProcessor }): Promise<PageToJudge | null> {
-  const page = await pageCandidates(book, pdf, number);
-  if (page.candidates.every(({ kind, isTaken }) => kind === "text" || isTaken)) return null;
+  const page = await candidatesOn(book, pdf, number);
+  if (page.candidates.every(({ kind, isTaken }) => kind === "text" || isTaken) || (await firstLike(book, pdf, number))) return null;
   const scale = judgedScale(page);
   const { data } = await images.toSrgbJpeg(await encodePng(numberedPage(await pdf.render(number, scale), page, scale)));
   return { page, items: judgeItems(page), image: data };

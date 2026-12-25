@@ -23,7 +23,7 @@ export interface PageJudgement {
 }
 
 /** A picture under this share of the page may be an ornament; one large painting may well serve several pages. */
-const SMALL = 0.06;
+export const SMALL = 0.06;
 /** A small picture printed on this many pages dresses them. */
 const ORNAMENT_PAGES = 3;
 /** Two pictures that share this much of the smaller show the same. */

@@ -179,11 +179,8 @@ const SQUARES = [60, 84] as const;
 /** The most the squares of plain paper stray from each other in any colour, which a photograph does four times as much. */
 const PLAIN = 12;
 
-/** Whether a page is of nearly one colour from edge to edge, as the papers of a binding are. */
-export function isPlainPaper(page: Raster, box: Box): boolean {
-  const { data, width, height } = cropped(page, box);
-  const [across, down] = [Math.min(SQUARES[0], width), Math.min(SQUARES[1], height)];
-  if (!across || !down) return true;
+/** The mean colour of each of so many squares across and down, three numbers for each. */
+export function squaresOf({ data, width, height }: Raster, across: number, down: number): Float64Array {
   const sums = new Float64Array(across * down * 3);
   const counts = new Float64Array(across * down);
   for (let y = 0; y < height; y += 1) {
@@ -193,8 +190,17 @@ export function isPlainPaper(page: Raster, box: Box): boolean {
       for (let c = 0; c < 3; c += 1) sums[at * 3 + c]! += data[(y * width + x) * 4 + c]!;
     }
   }
+  return sums.map((sum, i) => sum / counts[Math.floor(i / 3)]!);
+}
+
+/** Whether a page is of nearly one colour from edge to edge, as the papers of a binding are. */
+export function isPlainPaper(page: Raster, box: Box): boolean {
+  const shown = cropped(page, box);
+  const [across, down] = [Math.min(SQUARES[0], shown.width), Math.min(SQUARES[1], shown.height)];
+  if (!across || !down) return true;
+  const squares = squaresOf(shown, across, down);
   return [0, 1, 2].every((c) => {
-    const means = Array.from(counts, (count, i) => sums[i * 3 + c]! / count);
+    const means = Array.from({ length: across * down }, (_, i) => squares[i * 3 + c]!);
     const mean = means.reduce((sum, one) => sum + one, 0) / means.length;
     return Math.sqrt(means.reduce((sum, one) => sum + (one - mean) ** 2, 0) / means.length) < PLAIN;
   });
