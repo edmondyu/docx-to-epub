@@ -11,6 +11,8 @@ export interface Judged {
   parts: string[];
   /** The texts that tell what the picture is of. */
   caption: string[];
+  /** The texts printed in it that are of it. */
+  words: string[];
 }
 
 export interface PageJudgement {
@@ -62,7 +64,7 @@ export function settle({ candidates }: PageCandidates, reply: unknown): PageJudg
   const decoration = [...found.decoration];
   const unsure: PageJudgement["unsure"] = apart(found.unsure.map((id) => byId.get(id)!)).map((ids) => ({ ids, reason: "unsure" }));
   const taken = candidates.filter(({ isTaken }) => isTaken);
-  for (const { parts: named, kind, caption = [] } of found.pictures) {
+  for (const { parts: named, kind, caption = [], words = [] } of found.pictures) {
     const own = named.map((id) => byId.get(id)!).filter(({ isTaken }) => !isTaken);
     // The book has it already.
     if (!own.length) continue;
@@ -73,7 +75,7 @@ export function settle({ candidates }: PageCandidates, reply: unknown): PageJudg
     else if (own.some(({ isCut }) => isCut)) unsure.push({ ids: parts, reason: "cut" });
     // Of a picture the book has in part, the rest would stand apart from it.
     else if (own.length < named.length || taken.some((one) => overlap(one.box, box) > SAME * Math.min(areaOf(one.box), areaOf(box)))) unsure.push({ ids: parts, reason: "taken" });
-    else judged.push({ kind, parts, box, caption });
+    else judged.push({ kind, parts, box, caption, words });
   }
   return { judged, decoration, unsure };
 }

@@ -119,7 +119,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
 
     const ready = new Map<Judged, (at: number) => Plate>();
     const make = async (one: Judged): Promise<Why | null> => {
-      const { box: drawn, kind, parts, caption } = one;
+      const { box: drawn, kind, parts, caption, words: named } = one;
       if (!halves.some(({ printed: { left, top }, own }) => overlap(drawn, { x0: left, y0: top, x1: left + own.width, y1: top + own.height }) > 0)) return "no-page";
       const inside = texts.filter((one) => overlap(one.box, drawn) > 0.5 * areaOf(one.box));
       const isLabelled = kind === "diagram" || kind === "logo";
@@ -145,7 +145,8 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       if (isLabelled) {
         // Its labels are drawn with it, so none may be said again in the text.
         words = inside.flatMap((one) => one.paragraphs);
-        if (isTextPage) return "words";
+        // What the reply does not count as its own may be a text for itself.
+        if (isTextPage || inside.some(({ id }) => !named.includes(id) && !caption.includes(id))) return "words";
         const said = words.map((index) => textOf(paragraphs[index]!).trim());
         if (!words.every(isFree) || said.join("").length > WORDS_MAX || said.some((text) => SENTENCES.test(text))) return "words";
         // The end of a line beside it is none of its words, and can go only where no word of its own would go too.
