@@ -22,7 +22,7 @@ import { byReading } from "./order.js";
 import { lettersOf, pageAt } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { SPACE, settingsOf, usualCss, type Setting } from "./setting.js";
-import { notesOf, replaced, runsOf, textOf } from "./stories.js";
+import { notesOf, replaced, runsOf, textOf, unbroken } from "./stories.js";
 import type { Inline, LeftOut, StoryPara } from "./types.js";
 
 export interface IdmlOptions {
@@ -57,7 +57,7 @@ const AROUND = 10;
 const EYEBROW = 2;
 const EYEBROW_CHARS = 60;
 const excerpt = (text: string): string => `「${text.replace(/\s+/g, " ").slice(0, EXCERPT)}${text.length > EXCERPT ? "⋯⋯" : ""}」`;
-const wholeTitleOf = (para: StoryPara): string => textOf(para).trim().replace(/(?<=[\p{Script=Latin}\d,.:;!?])\s*\n\s*(?=[\p{Script=Latin}\d])/gu, " ").replace(/\s*\n\s*/g, "");
+const wholeTitleOf = (para: StoryPara): string => unbroken(textOf(para).trim());
 const titleOf = (para: StoryPara): string => withoutMarks(wholeTitleOf(para));
 
 /** Tells of the blank lines among the text, most of which are kept as space. */

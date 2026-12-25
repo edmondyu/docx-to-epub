@@ -11,7 +11,7 @@ import type { Plate } from "./plates.js";
 import { lettersOf, ownersOf, reachIn } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { SMALL } from "./setting.js";
-import { excerptOn, isRun, textOf } from "./stories.js";
+import { excerptOn, isRun, textOf, unbroken } from "./stories.js";
 import { SURE_STYLES, noteMarks } from "../text/note-marks.js";
 import type { Box, Inline } from "./types.js";
 
@@ -48,15 +48,16 @@ export function tablesOf(text: BookPara[]): BookPara[][] {
   return tables;
 }
 
-const cellsIn = ({ inlines }: Pick<BookPara, "inlines">): Inline[][] =>
-  inlines.reduce<Inline[][]>((cells, one) => {
-    if (one.kind === "gap") cells.push([]);
-    else cells.at(-1)!.push(one);
-    return cells;
+const partedAt = (inlines: Inline[], isEnd: (one: Inline) => boolean): Inline[][] =>
+  inlines.reduce<Inline[][]>((parts, one) => {
+    if (isEnd(one)) parts.push([]);
+    else parts.at(-1)!.push(one);
+    return parts;
   }, [[]]);
+const cellsIn = ({ inlines }: Pick<BookPara, "inlines">): Inline[][] => partedAt(inlines, ({ kind }) => kind === "gap");
 
 /** The words of a row, cell by cell, each with the number InDesign draws before it. */
-function cellsOf({ inlines, columnsAt = [] }: BookPara): string[] {
+function cellsOf({ inlines, columnsAt = [] }: Pick<BookPara, "inlines" | "columnsAt">): string[] {
   const cells = cellsIn({ inlines });
   return cells.flatMap((own) => {
     const auto = textOf({ inlines: own.filter((one) => one.kind === "text" && one.isAuto) });
@@ -65,6 +66,22 @@ function cellsOf({ inlines, columnsAt = [] }: BookPara): string[] {
     const ends = [...(cells.length > 1 ? [] : columnsAt), text.length];
     const parts = ends.map((end, i) => text.slice(i ? ends[i - 1] : 0, end).replace(/\s+/g, " ").trim()).filter(Boolean);
     return parts.map((one, i) => (i ? one : auto + one));
+  });
+}
+
+/** The words of a row as they are said, cell by cell, those of one cell together whatever lines it has. */
+function saidIn({ inlines, columnsAt }: BookPara): string[] {
+  const cells = partedAt(inlines, (one) => one.kind === "gap" && !one.isWithin);
+  if (cells.length < 2 && columnsAt?.length) return cellsOf({ inlines, columnsAt });
+  return cells.flatMap((own) => {
+    const lines = partedAt(own, ({ kind }) => kind === "gap" || kind === "break");
+    // Those with a number or a sign of their own are a list.
+    const isItem = (line: Inline[]): boolean => line.some((one) => one.kind === "text" && one.isAuto);
+    const said = lines.reduce((all, line) => {
+      const text = cellsOf({ inlines: line }).join("");
+      return !text || !all ? all + text : `${all}${isItem(line) && !/[，、；：。,;:]$/.test(all) ? "、" : "\n"}${text}`;
+    }, "");
+    return unbroken(said) || [];
   });
 }
 
@@ -342,7 +359,7 @@ export async function cutTables(book: IdmlBook, pdf: PdfSource, processor: Image
     }
     if (images.length < parts.length) continue;
     parts.forEach((part, i) => {
-      const alt = `表格：${part.words.map((index) => cellsOf(paragraphs[index]!).join("、")).join("；")}`;
+      const alt = `表格：${part.words.map((index) => saidIn(paragraphs[index]!).join("、")).join("；")}`;
       plates.push({ ...part, image: pictureFile(count + plates.length + 1, images[i]!, alt), isFull: false, isImageOnly: false, caption: [], isTable: true });
     });
     const { number } = print[rows[0]!.page + match.offset]!;
