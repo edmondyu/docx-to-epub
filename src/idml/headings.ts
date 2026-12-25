@@ -269,10 +269,10 @@ function entriesOf(lines: { text: string; size: number }[]): Map<string, Entry> 
 
 /**
  * Suggests which paragraphs are titles: those the printed contents lists, those that look like them,
- * those whose styles say so, chapters that are only numbers, and prefaces and the like.
+ * those whose styles say so or whose words are all in a style of titles, `charStyles`, chapters that are only numbers, and prefaces and the like.
  * Only a suggestion, set on `infos`, for someone to confirm.
  */
-export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedContents | null = null, bylines: Set<number> = new Set()): Titles {
+export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedContents | null = null, bylines: Set<number> = new Set(), charStyles: (string | undefined)[] = []): Titles {
   const { paragraphs: contents, entries } = paged?.titles.length ? { paragraphs: paged.paragraphs, entries: new Map<string, Entry>() } : printedContents(infos, pages);
   const joined = new Map<number, number>();
   const { size: body, bold: bodyBold } = bodyLook(infos);
@@ -416,6 +416,21 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
     else if (own.length < ALIKE || numbers.every((n) => n !== null)) continue;
     else if (hasTitles && first.bold && bodyBold !== "true" && (first.fontSizePt ?? 0) >= body && own.every((at) => !infos[at]!.headingLevel)) for (const at of open.filter((one) => !BULLET.test(infos[one]!.text) && !SECOND_NAME.test(infos[one]!.text) && isTitleOrQuestion(infos[one]!))) set(at, below);
     else if (!hasTitles && (first.fontSizePt ?? 0) >= body * LARGER) for (const at of open.filter((one) => isTitleOrQuestion(infos[one]!))) set(at, 1);
+  }
+
+  // One whose words are all in the character style of titles is a title too, whatever the style of its paragraph.
+  const styled = new Map<string, number[]>();
+  infos.forEach((_, at) => {
+    if (charStyles[at] && isOpen(at)) append(styled, charStyles[at], at);
+  });
+  for (const own of styled.values()) {
+    // One of the text too tells nothing, while whom a letter is to may be set as its titles are.
+    if (own.filter((at) => isLong(infos[at]!.text) || PROSE.test(infos[at]!.text)).length > own.length * 0.2) continue;
+    const like = own.filter((at) => infos[at]!.headingLevel || (isTitleOrQuestion(infos[at]!) && lettersAt(at).length > 1));
+    const titled = like.filter((at) => infos[at]!.headingLevel);
+    if (titled.length < ALIKE || titled.length < like.length * 0.8) continue;
+    const level = usual(titled.map((at) => infos[at]!.headingLevel as Level));
+    for (const at of like) if (!infos[at]!.headingLevel && titled.some((one) => infos[one]!.headingLevel === level && sizeAt(one) === sizeAt(at))) set(at, level);
   }
 
   // Chapters headed by numbers alone, among lines that look alike.

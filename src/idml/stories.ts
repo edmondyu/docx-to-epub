@@ -34,7 +34,7 @@ const cleaned = (text: string): string =>
   text.replace(UNSEEN, "").replace(/[\t\u00a0\u2000-\u200a\u202f\u205f]/g, " ");
 
 /** The words of several paragraphs as of one, kept apart. */
-export const gapped = (paragraphs: Pick<StoryPara, "inlines">[]): Inline[] => paragraphs.flatMap((para, i): Inline[] => (i ? [{ kind: "gap" }, ...para.inlines] : para.inlines));
+export const gapped = (paragraphs: Pick<StoryPara, "inlines">[], isWithin = false): Inline[] => paragraphs.flatMap((para, i): Inline[] => (i ? [{ kind: "gap", ...(isWithin && { isWithin }) }, ...para.inlines] : para.inlines));
 
 export const textOf = ({ inlines }: Pick<StoryPara, "inlines">): string =>
   inlines.map((one) => (one.kind === "text" ? one.text : one.kind === "break" ? "\n" : one.kind === "gap" ? "\u3000" : "")).join("");
@@ -58,6 +58,8 @@ interface Draft extends StoryPara {
   boldChars: number;
   chars: number;
   fills: Set<string>;
+  /** The character styles its words are in, "" where none. */
+  charStyles: Set<string>;
   properties: Properties;
   /** Read after it, as anchored frames are paragraphs of their own. */
   after: StoryPara[];
@@ -170,7 +172,7 @@ class StoryReader {
     cursor.cur = {
       story: cursor.story, inlines: [], styleName: this.styles.nameOf(id), size: null, bold: false, align: alignOf(properties), look: lookOf(properties),
       startsPage: cursor.startsPage || opensPage(properties.get("StartParagraph")), blanks: cursor.blanks, table: null,
-      sizes: new Map(), boldChars: 0, chars: 0, fills: new Set(), properties, after: [], isRest: false, lifted: [], lines: [new Map()],
+      sizes: new Map(), boldChars: 0, chars: 0, fills: new Set(), charStyles: new Set(), properties, after: [], isRest: false, lifted: [], lines: [new Map()],
     };
     cursor.startsPage = false;
     return cursor.cur;
@@ -185,13 +187,15 @@ class StoryReader {
     const draft = cursor.cur;
     cursor.cur = null;
     if (!draft) return;
-    const { sizes, boldChars, chars, fills, properties, after, isRest, lifted, lines, ...para } = draft;
+    const { sizes, boldChars, chars, fills, charStyles, properties, after, isRest, lifted, lines, ...para } = draft;
     para.size = mainOf(sizes) ?? sizeOf(properties);
     if (lines.length > 1) para.lineSizes = lines.map(mainOf);
     para.bold = chars > 0 ? boldChars * 2 > chars : isBold(properties);
     for (const { inline, size } of lifted) if (para.size !== null && size <= LIFTED * para.size) inline.isLifted = true;
     para.inlines = joined(para.inlines);
     para.colours = [...fills];
+    const [charStyle] = charStyles;
+    if (charStyle && charStyles.size === 1) para.charStyle = charStyle;
     const out = this.outOf(cursor);
     if (hasContent(para)) {
       if (para.look.mark?.kind === "number") para.number = this.counter.next(para.look.mark, para.story);
@@ -294,7 +298,8 @@ class StoryReader {
     const text = cleaned(raw.replace(/(^|[\u2028\n])(\u2003+)/g, (all, before: string, spaces: string) => (before || isLineStart ? before + "\u3000".repeat(spaces.length) : all)));
     for (const { index } of raw.matchAll(/\t/g)) noteColumns(draft, raw.slice(0, index));
     if (draft.tab === undefined && raw.includes("\t")) draft.tab = textOf(draft).length + cleaned(raw.slice(0, raw.indexOf("\t"))).length;
-    const { marks, whole } = marksOf(draft.properties, this.styles.of(run.get("AppliedCharacterStyle") ?? ""), run, link);
+    const charStyle = run.get("AppliedCharacterStyle") ?? "";
+    const { marks, whole } = marksOf(draft.properties, this.styles.of(charStyle), run, link);
     withSigns(text, whole).split(/[\u2028\n]/).forEach((line, i) => {
       if (i) {
         draft.inlines.push({ kind: "break" });
@@ -309,6 +314,7 @@ class StoryReader {
       if (size !== null && Number(whole.get("BaselineShift")) > 0 && /^\s*\d+\s*$/.test(line)) draft.lifted.push({ inline, size });
       draft.chars += chars;
       if (chars) draft.fills.add(whole.get("FillColor") ?? "");
+      if (chars) draft.charStyles.add(charStyle.includes("$ID/") ? "" : charStyle);
       if (isBold(whole)) draft.boldChars += chars;
       if (size !== null) for (const sizes of [draft.sizes, draft.lines.at(-1)!]) sizes.set(size, (sizes.get(size) ?? 0) + chars);
     });
@@ -326,15 +332,14 @@ class StoryReader {
     if (cells.every(({ paragraphs }) => !paragraphs.length)) return;
     this.found.tables += 1;
     const table = this.found.tables;
-    const rows = new Map<number, StoryPara[]>();
-    for (const { row, paragraphs } of cells.sort((a, b) => a.row - b.row || a.column - b.column)) append(rows, row, ...paragraphs);
+    const rows = new Map<number, StoryPara[][]>();
+    for (const { row, paragraphs } of cells.sort((a, b) => a.row - b.row || a.column - b.column)) if (paragraphs.length) append(rows, row, paragraphs);
     this.open(range, cursor).isRest = true;
     this.end(cursor);
     const out = this.outOf(cursor);
-    for (const paragraphs of rows.values()) {
-      if (!paragraphs.length) continue;
-      const inlines = gapped(paragraphs);
-      out.push({ ...paragraphs[0]!, inlines, table, blanks: 0, startsPage: false, align: null });
+    for (const own of rows.values()) {
+      const inlines = gapped(own.map((paragraphs) => ({ inlines: gapped(paragraphs, true) })));
+      out.push({ ...own[0]![0]!, inlines, table, blanks: 0, startsPage: false, align: null });
     }
     cursor.blanks = 0;
     this.open(range, cursor).isRest = true;

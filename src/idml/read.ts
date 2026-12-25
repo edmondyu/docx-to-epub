@@ -1,5 +1,6 @@
 import type { PdfPictures, PdfSource } from "../tables/pdf.js";
 import type { ParaInfo, ReportItem } from "../types.js";
+import { runningLines } from "./capture.js";
 import { CAPTION_GAP, byCaption, captionOf, isShort, wayOf, shownImages, sortPictures, strayPictures, type SkippedPicture, type Stray } from "./pictures.js";
 import { linkTypedNotes } from "./foot.js";
 import { LARGER, PROSE, TITLE_CHARS, authorAt, bodyLook, isEntry, isNumber, isTitleStyle, printedContents, suggestTitles, type Entry } from "./headings.js";
@@ -71,6 +72,8 @@ export interface IdmlBook {
   /** The grounds that the PDF has as images, which are no pictures, and what is left of the pages with any. */
   grounds: Grounds["grounds"];
   cleared: Grounds["cleared"];
+  /** The lines that dress its pages, by their places, as beside the page numbers. */
+  running: Set<string>;
   layout: Layout;
   print: PrintedPage[];
   match: PageMatch;
@@ -228,7 +231,7 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
   const body = bodyLook(infos).size;
   const signed = signedIn(paragraphs, body);
   const paged = pagedContents(infos, paragraphs, print, layout.pages.map(({ name }) => name), { body, isVertical });
-  const { contents, joined } = suggestTitles(infos, namesOf(), paged, new Set(paragraphs.flatMap((para, at) => (para.isByline || para.isUnderTitle || signed.has(para) ? [at] : []))));
+  const { contents, joined } = suggestTitles(infos, namesOf(), paged, new Set(paragraphs.flatMap((para, at) => (para.isByline || para.isUnderTitle || signed.has(para) ? [at] : []))), paragraphs.map(({ charStyle }) => charStyle));
   // Only now, as the list of contents may well have the titles without their numbers.
   const numbered = writeNumbers(paragraphs, print, numberOf, unsureCells);
   for (const info of infos) info.text = textOf(paragraphs[info.index]!).trim();
@@ -242,7 +245,7 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
     if (own.every((at) => isApart(paragraphs[at]!, at))) adorning.push(...own.filter((at) => !contents.has(at) && textOf(paragraphs[at]!).trim()));
   }
   for (const at of adorning) contents.add(at);
-  const book = { paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical, colours, grounds, cleared, usual: usualOf(paragraphs, { print, layout, match, isVertical }) };
+  const book = { paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical, colours, grounds, cleared, running: runningLines(drawn), usual: usualOf(paragraphs, { print, layout, match, isVertical }) };
   const only = strayPictures({ layout, print, offset: match.offset, paragraphs, found });
   const matched = new Set(paged.titles.flatMap(({ own }) => own));
   // A title may stand on the page that faces the one named, if it is not of another entry.

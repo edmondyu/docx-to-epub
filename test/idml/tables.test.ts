@@ -65,6 +65,12 @@ describe("tables of an InDesign book", () => {
     expect(html).toContain('alt="表格：1. 村口的木橋、2. 三座、3. 木；4. 黃昏的鐘聲、');
   });
 
+  it("say the lines of one cell together", async () => {
+    const lines = `<Table>${ROWS.flatMap((row, i) => row.map((text, j) => (i || j ? cell(`${j}:${i}`, text) : cell("0:0", "村口的，").replace("</Cell>", `${/<ParagraphStyleRange.*<\/ParagraphStyleRange>/.exec(cell("0:0", "木橋"))![0]}</Cell>`).replace("</Content></CharacterStyleRange></ParagraphStyleRange><ParagraphStyleRange", "</Content><Br/></CharacterStyleRange></ParagraphStyleRange><ParagraphStyleRange")))).join("")}</Table>`;
+    const { html } = await make({ body: para(LONG) + para(lines) + para(LAST), rows: [["村口的，木橋", "三座", "木"], ...ROWS.slice(1)] });
+    expect(html).toContain('alt="表格：村口的，木橋、三座、木；');
+  });
+
   it("stay text where something else is printed among them, or a row is not found", async () => {
     const stories = { side: para("旁邊另有一句說話") };
     const items: ItemSpec[] = [{ page: 0, box: [100, 205, 200, 218], story: "side" }];

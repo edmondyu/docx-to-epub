@@ -7,6 +7,21 @@ import { usualSize } from "./print.js";
 import type { IdmlBook } from "./read.js";
 import type { Box, Graphic } from "./types.js";
 
+/** A line no thicker than this, in points, on so large a share of the pages dresses them. */
+const HAIR = 2;
+const RUNNING = 0.2;
+const RUNNING_PAGES = 5;
+const spotOf = (rule: number[]): string => rule.map(Math.round).join();
+
+/** The places of the lines that are on many pages, as beside their numbers. */
+export function runningLines(pages: PdfPictures[]): Set<string> {
+  const counts = new Map<string, number>();
+  for (const { rules = [] } of pages) {
+    for (const spot of new Set(rules.filter(([x0, y0, x1, y1]) => Math.min(Math.abs(x1! - x0!), Math.abs(y1! - y0!)) <= HAIR).map(spotOf))) counts.set(spot, (counts.get(spot) ?? 0) + 1);
+  }
+  return new Set([...counts].flatMap(([spot, count]) => (count >= Math.max(RUNNING_PAGES, RUNNING * pages.length) ? [spot] : [])));
+}
+
 /** Pixels to the point, 432 to the inch, past which a page takes too much memory to draw. */
 const SCALE_MAX = 6;
 const SCALE_MIN = 1.5;
@@ -38,13 +53,14 @@ const WHITE = [255, 255, 255];
 /** Colours nearer than this in each channel are one. */
 const NEAR = 6;
 
-/** Where on the raster something is drawn on its ground within a box, null when nothing is. */
-function inkOf({ data, width }: Raster, box: Box, [red, green, blue]: number[] = WHITE): Box | null {
+/** Where on the raster something is drawn on its ground within a box, but for `marks`, null when nothing is. */
+function inkOf({ data, width }: Raster, box: Box, [red, green, blue]: number[] = WHITE, marks: Box[] = []): Box | null {
   let [x0, y0, x1, y1] = [box.x1, box.y1, box.x0, box.y0];
   for (let y = box.y0; y < box.y1; y += 1) {
     for (let x = box.x0; x < box.x1; x += 1) {
       const i = (y * width + x) * 4;
       if (Math.abs(data[i]! - red!) < NEAR && Math.abs(data[i + 1]! - green!) < NEAR && Math.abs(data[i + 2]! - blue!) < NEAR) continue;
+      if (marks.some((mark) => x >= mark.x0 && x < mark.x1 && y >= mark.y0 && y < mark.y1)) continue;
       if (x < x0) x0 = x;
       if (x >= x1) x1 = x + 1;
       if (y < y0) y0 = y;
@@ -54,10 +70,10 @@ function inkOf({ data, width }: Raster, box: Box, [red, green, blue]: number[] =
   return x1 > x0 ? { x0, y0, x1, y1 } : null;
 }
 
-/** Without the bare paper around what is drawn. */
-function tightened(picture: Raster): Raster {
+/** Without the bare paper around what is drawn, nor what of `marks` is only on that. */
+function tightened(picture: Raster, marks: Box[] = []): Raster {
   const { width, height } = picture;
-  const ink = inkOf(picture, { x0: 0, y0: 0, x1: width, y1: height });
+  const ink = inkOf(picture, { x0: 0, y0: 0, x1: width, y1: height }, WHITE, marks);
   if (!ink) return picture;
   // A code to scan needs the white around it.
   const margin = isBlackOnWhite(picture) ? Math.round(Math.max(ink.x1 - ink.x0, ink.y1 - ink.y0) * QUIET) : 0;
@@ -267,6 +283,8 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
     const { number, box } = pieces[0]!;
     const [width, height] = [pieces.reduce((sum, one) => sum + one.box.x1 - one.box.x0, 0), Math.max(...pieces.map((one) => one.box.y1 - one.box.y0))];
     const found = await picturesOn(book, pdf, number);
+    const { view } = print.find((page) => page.number === number)!;
+    const running = (found?.rules ?? []).filter((one) => book.running.has(spotOf(one))).map((one) => fromPdf(one, view)).map(({ x0, y0, x1, y1 }) => ({ x0: x0 - 1, y0: y0 - 1, x1: x1 + 1, y1: y1 + 1 }));
     // The halves of a picture may be stored apart, one coarser than the other.
     const each = await Promise.all(pieces.map(async (one) => resolution(await picturesOn(book, pdf, one.number), print.find((page) => page.number === one.number)!.view, one.box)));
     const known = each.filter((one) => one !== null);
@@ -280,7 +298,7 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
       if (pieces.length === 1) {
         const at = scaled(box, by);
         const page = await draw(number, by, without);
-        return isDrawn ? drawingIn(page, at, trimOf(number, by), by) : tightened(cropped(page, at));
+        return isDrawn ? drawingIn(page, at, trimOf(number, by), by) : tightened(cropped(page, at), running.map((one) => shifted(scaled(one, by), -Math.round(at.x0), -Math.round(at.y0))));
       }
       const halves: Raster[] = [];
       for (const one of pieces) {

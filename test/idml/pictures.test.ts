@@ -1,4 +1,5 @@
 import JSZip from "jszip";
+import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 import { buildIdmlWith, type IdmlBuildResult } from "../../src/idml/build.js";
 import { pageCandidates, pagesToJudge, type Candidate, type PageCandidates } from "../../src/idml/candidates.js";
@@ -7,7 +8,7 @@ import { judgedScale, numberedPage } from "../../src/idml/numbered.js";
 import { cutPlates, placeOf, type JudgedPage, type Plates } from "../../src/idml/plates.js";
 import { originsOf, type Origin } from "../../src/idml/origins.js";
 import { readLayout } from "../../src/idml/layout.js";
-import { cropped } from "../../src/idml/capture.js";
+import { cropped, cutter, runningLines } from "../../src/idml/capture.js";
 import { shownBoxes } from "../../src/idml/pictures.js";
 import { IdmlStyles } from "../../src/idml/styles.js";
 import { lettersOf, reachOf } from "../../src/idml/print.js";
@@ -681,5 +682,28 @@ describe("a chosen picture", () => {
       expect(built.counts.pictures).toBe(1);
       expect(find(built, "picture-between-text")).toBeUndefined();
     });
+  });
+});
+
+describe("the lines that dress the pages", () => {
+  const LINE = [360, 300, 400, 300];
+  const pagesWith = (count: number, of = 10): Parameters<typeof runningLines>[0] => Array.from({ length: of }, (_, i) => ({ images: [], drawings: [], rules: i < count ? [LINE, [10, 10, 90, 90]] : [] }));
+
+  it("are thin ones in one place on many pages", () => {
+    expect([...runningLines(pagesWith(5))]).toEqual([LINE.join()]);
+    expect(runningLines(pagesWith(4)).size).toBe(0);
+    expect(runningLines(pagesWith(5, 50)).size).toBe(0);
+  });
+
+  it("do not make a picture near them wider", async () => {
+    const { book, pdf } = await make({ images: [[100, 200, 300, 400], [360, 300, 400, 301]], reply: all("photo") });
+    pdf.pictures = () => Promise.resolve({ images: [[100, 200, 300, 400]], sizes: [[800, 800]], drawings: [], rules: [LINE] });
+    const widthOf = async (running: Set<string>): Promise<number> => {
+      const { data } = await cutter({ ...book, running }, pdf, await nodeImageProcessor())(2, { x0: 0, y0: 150, x1: 400, y1: 450 });
+      const { width, height } = await sharp(data!).metadata();
+      return width / height;
+    };
+    expect(await widthOf(new Set())).toBeCloseTo(1.5, 1);
+    expect(await widthOf(new Set([LINE.join()]))).toBeCloseTo(1, 1);
   });
 });

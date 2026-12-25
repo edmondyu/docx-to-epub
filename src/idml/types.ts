@@ -32,8 +32,8 @@ export type Inline =
   | { kind: "note"; id: string }
   /** A picture anchored in the text, by its `Graphic.id`; `ornament` is alike for the same small shape or file. */
   | { kind: "graphic"; id: string; ornament: string | null }
-  /** The end of a table's cell or of a paragraph within one, which keeps its words apart from the next. */
-  | { kind: "gap" };
+  /** The end of a table's cell, or with `isWithin` of a paragraph in one, which keeps its words apart from the next. */
+  | { kind: "gap"; isWithin?: true };
 
 export interface StoryPara {
   /** Where in its text the first tab stands, which may set a label apart in a column of its own. */
@@ -49,6 +49,8 @@ export interface StoryPara {
   story: string;
   inlines: Inline[];
   styleName: string;
+  /** The character style that all its words are in. */
+  charStyle?: string;
   /** The size and weight most of its characters are set in, null when it has none. */
   size: number | null;
   /** The size of each of its lines, where breaks within it part them. */
