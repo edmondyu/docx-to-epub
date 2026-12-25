@@ -200,9 +200,8 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
   const numberOf = (page: number): number | null => print[page + match.offset]?.number ?? null;
   const typed = linkTypedNotes(paragraphs, stories.notes, { body: bodyLook(infosOf(paragraphs)).size, pageOf: (para, letter) => (pageAt(print, para, letter) ?? para.page + match.offset) - match.offset, nameOf: (page) => layout.pages[page]!.name, numberOf });
   leftOut.push(...typed.leftOut);
-  const set = { print, layout, match, isVertical, upright, body: bodyLook(infosOf(paragraphs)).size };
-  const lines = joinFullLines(paragraphs, set, numberOf);
-  widenDashes(paragraphs, stories.notes, set);
+  const lines = joinFullLines(paragraphs, { print, layout, match, upright, body: bodyLook(infosOf(paragraphs)).size }, numberOf);
+  widenDashes(paragraphs, stories.notes, { print, match });
   const namesOf = (): string[] => paragraphs.map(({ page }) => layout.pages[page]!.name);
   splitAuthors(paragraphs, namesOf());
   const infos = infosOf(paragraphs);

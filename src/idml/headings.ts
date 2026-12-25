@@ -257,7 +257,7 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
   lines.forEach((first, i) => {
     const second = lines[i + 1];
     if (second !== first + 1 || [first, second].some((at) => /\d\s*$/.test(infos[at]!.text) || !lettersOf(texts[at]!)) || sizeAt(first) !== sizeAt(second) || CONTENTS.test(infos[first]!.text)) return;
-    const at = infos.findIndex((_, one) => [0, 1].every((n) => infos[one + n] && isOpen(one + n) && infos[one + n]!.text === infos[lines[i + n]!]!.text) && pages[one] === pages[one + 1] && sizeAt(one) === sizeAt(one + 1) && sizeAt(one) >= body * LARGER);
+    const at = infos.findIndex((_, one) => [0, 1].every((n) => infos[one + n] && isOpen(one + n) && lettersOf(infos[one + n]!.text) === lettersOf(infos[lines[i + n]!]!.text)) && pages[one] === pages[one + 1] && sizeAt(one) === sizeAt(one + 1) && sizeAt(one) >= body * LARGER);
     if (at >= 0 && !joined.has(at)) joined.set(at, at + 1);
   });
   const isListed = new Set<number>();

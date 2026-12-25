@@ -74,7 +74,7 @@ export async function makeIdml({ pages, stories, items, masterStories = [], styl
 }
 
 /** A PDF as pdf.js reads it: the lines of each page with where they stand from its top left, `margins` being what is outside the cut. */
-export function fakePdf(pages: [x: number, y: number, text: string][][], { images = {}, isSpread = false, bleed = 0, margins, origin = [0, 0] }: { images?: Record<number, { box: number[]; size: number[] }[]>; isSpread?: boolean; bleed?: number; margins?: { left: number; top: number; right: number; bottom: number }; origin?: [number, number] } = {}): PdfSource {
+export function fakePdf(pages: [x: number, y: number, text: string, length?: number][][], { images = {}, isSpread = false, bleed = 0, margins, origin = [0, 0] }: { images?: Record<number, { box: number[]; size: number[] }[]>; isSpread?: boolean; bleed?: number; margins?: { left: number; top: number; right: number; bottom: number }; origin?: [number, number] } = {}): PdfSource {
   const { left, top, right, bottom } = margins ?? { left: bleed, top: bleed, right: bleed, bottom: bleed };
   const [ox, oy] = origin;
   const width = PAGE.width * (isSpread ? 2 : 1) + left + right;
@@ -87,7 +87,7 @@ export function fakePdf(pages: [x: number, y: number, text: string][][], { image
         // Given only where the sides differ, as the rest is found without.
         ...(margins && { trim: [ox + left, oy + bottom, ox + width - right, oy + height - top] }),
         rotate: 0,
-        items: pages[number - 1]!.map(([x, y, str]) => ({ str, transform: [10, 0, 0, 10, ox + x + left, oy + height - top - y], width: str.length * 10, height: 10 })),
+        items: pages[number - 1]!.map(([x, y, str, length = str.length]) => ({ str, transform: [10, 0, 0, 10, ox + x + left, oy + height - top - y], width: length * 10, height: 10 })),
       }) as ReturnType<PdfSource["page"]>,
     pictures: (number) =>
       Promise.resolve({
