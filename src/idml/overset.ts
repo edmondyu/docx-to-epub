@@ -5,6 +5,9 @@ import type { StoryPara, TextFrame } from "./types.js";
 /** How many letters wide a text is, Latin ones being half as wide as the rest at the most. */
 const widthOf = (letters: string): number => letters.length - (letters.match(/[\p{Script=Latin}\d]/gu)?.length ?? 0) * 0.6;
 
+/** So many letters at the head of a paragraph tell it from others. */
+const HEAD = 16;
+
 /** A letter may stand this far out of its frame, in points. */
 const OUT = 12;
 
@@ -43,6 +46,13 @@ export function oversetFrom(paragraphs: (StoryPara & { place: Place | null })[],
     const own = rest[from - last - 1]!.letters;
     if (own.length >= PROBE_MIN || !letters.startsWith(own, seen)) break;
     seen += own.length;
+  }
+  // What there is still room for may be printed as outlines, unless the book has it in print elsewhere.
+  const isElsewhere = (own: string): boolean => own.length >= PROBE_MIN && print.some((page) => page.letters.includes(own.slice(0, HEAD)));
+  for (let taken = 0; from < paragraphs.length; from += 1) {
+    const own = rest[from - last - 1]!.letters;
+    taken += widthOf(own);
+    if (taken > room || isElsewhere(own)) break;
   }
   return from;
 }

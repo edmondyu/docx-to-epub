@@ -103,14 +103,14 @@ export async function pdfTrims(data: Uint8Array): Promise<Map<number, number[]>>
     const trim = trimIn(latin1(data.subarray(at, at + 200)));
     if (number && trim) tell(Number(number), at, trim);
   }
-  // A page that is written anew may no longer say.
+  // A page that is written anew may no longer say, or only where else to look.
   for (const at of placesOf(data, "/Page")) {
     if (!/^\/Page(?![A-Za-z])/.test(latin1(data.subarray(at, at + 6)))) continue;
     const before = latin1(data.subarray(Math.max(0, at - REACH), at));
     const start = before.lastIndexOf(" obj");
     const [, number] = /(\d+)\s+\d+$/.exec(before.slice(Math.max(0, start - 24), Math.max(0, start))) ?? [];
     const own = before.slice(start) + latin1(data.subarray(at, at + REACH)).split("endobj")[0]!;
-    if (number && start >= 0 && /\/Type\s*\/Page(?![A-Za-z])/.test(own) && !own.includes("endobj") && !own.includes("/TrimBox")) tell(Number(number), at, null);
+    if (number && start >= 0 && /\/Type\s*\/Page(?![A-Za-z])/.test(own) && !own.includes("endobj") && ![...own.matchAll(/\/TrimBox/g)].some((one) => trimIn(own.slice(one.index)))) tell(Number(number), at, null);
   }
   return new Map([...found].flatMap(([number, { trim }]) => (trim ? [[number, trim] as const] : [])));
 }

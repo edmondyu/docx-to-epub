@@ -1,7 +1,7 @@
 import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import { buildIdmlWith } from "../../src/idml/build.js";
-import { inReadingOrder, type Placed } from "../../src/idml/order.js";
+import { inReadingOrder, printedBox, type Placed } from "../../src/idml/order.js";
 import { oversetFrom } from "../../src/idml/overset.js";
 import { byCaption, wayOf } from "../../src/idml/pictures.js";
 import { hiddenIn, lettersOf, type PrintedPage } from "../../src/idml/print.js";
@@ -61,6 +61,12 @@ describe("frames side by side", () => {
   it("are read one column to its end before the next, each under its head", () => {
     const [left, right] = [["把麵粉過篩後放入大碗。", "加水慢慢搓成麵團。"], ["先把鍋燒熱再下油。", "小火煎至兩面金黃。"]];
     expect(order([column(40, 100, ["麵團"]), column(220, 100, ["煎餅"]), column(40, 130, left), column(220, 130, right)])).toEqual({ read: ["麵團", ...left, "煎餅", ...right], isUnsure: false });
+  });
+
+  it("take all the lines of their paragraphs, and not the first of each alone", () => {
+    const print = printOf([[40, 80, LINES[0]!], [40, 100, LINES[1]!], [40, 120, LINES[2]!]]);
+    const paragraphs = [{ inlines: [{ kind: "text", text: LINES.slice(0, 3).join("") }], place: { page: 0, at: 0 }, size: 10 }] as unknown as BookPara[];
+    expect(printedBox({ box: { x0: 40, x1: 190, y0: 0, y1: 500 }, paragraphs } as Placed, [print])).toMatchObject({ y0: 70, y1: 120 });
   });
 
   it("are read from the top where one stands over another in a book set vertically", () => {
@@ -138,6 +144,12 @@ describe("text past the end of its last frame", () => {
     expect(oversetFrom(paragraphs, [left], print, 0, false)).toBe(1);
     expect(oversetFrom(paragraphs, [left, right], print, 0, false)).toBeNull();
     expect(oversetFrom(paragraphs, [{ ...left, box: { ...left.box, y0: -300 }, columns: 2 }], print, 0, false)).toBeNull();
+  });
+
+  it("begins after what there is room for, unless that is in print elsewhere", () => {
+    const paragraphs = own([LINES[0]!, LINES[1]!, long("雨")], [0]);
+    expect(oversetFrom(paragraphs, [frame(110)], [printOf([[40, 80, LINES[0]!]])], 0, false)).toBe(2);
+    expect(oversetFrom(paragraphs, [frame(110)], [printOf([[40, 80, LINES[0]!]]), printOf([[40, 80, LINES[1]!]])], 0, false)).toBe(1);
   });
 
   it("is none where the rest is Latin, which takes half the room", () => {
@@ -255,6 +267,13 @@ describe("a picture over two pages", () => {
     expect(item("picture-failed")).toBeUndefined();
     const [, width, height] = /<img[^>]*width="(\d+)"[^>]*height="(\d+)"/.exec(html) ?? [];
     if (width) expect(Number(width) / Number(height)).toBeCloseTo(2, 1);
+  });
+
+  it("is as coarse as the coarser of its halves", async () => {
+    const print: Parameters<typeof fakePdf>[0] = [[[40, 80, LINES[0]!]], [[40, 80, LINES[1]!]]];
+    const of = async (right: number): Promise<unknown> => (await make(wide(), fakePdf(print, { images: { ...halves, 2: [{ box: [0, 250, 200, 450], size: [right, right] }] } }))).item("picture-low-resolution");
+    expect(await of(1000)).toBeUndefined();
+    expect(await of(100)).toMatchObject({ level: "yellow", pages: [1] });
   });
 
   it("goes where its caption is", async () => {
