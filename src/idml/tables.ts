@@ -9,7 +9,7 @@ import type { Plate } from "./plates.js";
 import { lettersOf, ownersOf, reachIn } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { excerptOn, textOf } from "./stories.js";
-import type { Box } from "./types.js";
+import type { Box, Inline } from "./types.js";
 
 /** So many lines in columns are rows of a table, each no longer than this and parted by a tab or the space between frames. */
 const ROWS = 3;
@@ -44,14 +44,21 @@ export function tablesOf(text: BookPara[]): BookPara[][] {
   return tables;
 }
 
-/** The words of a row, cell by cell, the first with the number InDesign draws before it. */
-function cellsOf(row: BookPara): string[] {
-  const auto = textOf({ inlines: row.inlines.filter((one) => one.kind === "text" && one.isAuto) });
-  // Where its tabs stand was told before the number was written in.
-  const text = textOf({ inlines: typed(row.inlines) }).trim();
-  const ends = [...(row.columnsAt ?? []), text.length];
-  const cells = ends.map((end, i) => text.slice(i ? ends[i - 1] : 0, end)).flatMap((one) => one.split(/[\u3000\n]/)).map((one) => one.trim()).filter(Boolean);
-  return cells.map((one, i) => (i ? one : auto + one));
+/** The words of a row, cell by cell, each with the number InDesign draws before it. */
+function cellsOf({ inlines, columnsAt = [] }: BookPara): string[] {
+  const cells: Inline[][] = [[]];
+  for (const one of inlines) {
+    if (one.kind === "gap") cells.push([]);
+    else cells.at(-1)!.push(one);
+  }
+  return cells.flatMap((own) => {
+    const auto = textOf({ inlines: own.filter((one) => one.kind === "text" && one.isAuto) });
+    // Where the tabs of a row stand was told before its number was written in.
+    const text = textOf({ inlines: typed(own) }).trim();
+    const ends = [...(cells.length > 1 ? [] : columnsAt), text.length];
+    const parts = ends.map((end, i) => text.slice(i ? ends[i - 1] : 0, end).replace(/\s+/g, " ").trim()).filter(Boolean);
+    return parts.map((one, i) => (i ? one : auto + one));
+  });
 }
 
 /** Whether it has what a picture of the words would lose. */

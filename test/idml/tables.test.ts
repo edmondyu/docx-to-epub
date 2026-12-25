@@ -47,6 +47,13 @@ describe("tables of an InDesign book", () => {
     expect(has(report, "conservation-failed")).toBe(false);
   });
 
+  it("keep the number of each cell with it", async () => {
+    const numbered = 'BulletsAndNumberingListType="NumberedList"';
+    const own = table(ROWS).replaceAll("<ParagraphStyleRange ", `<ParagraphStyleRange ${numbered} `);
+    const { html } = await make({ body: para(LONG) + para(own) + para(LAST), rows: ROWS.map((row, i) => row.map((text, j) => `${i * 3 + j + 1}.${text}`)) });
+    expect(html).toContain('alt="表格：1. 村口的木橋、2. 三座、3. 木；4. 黃昏的鐘聲、');
+  });
+
   it("stay text where something else is printed among them, or a row is not found", async () => {
     const stories = { side: para("旁邊另有一句說話") };
     const items: ItemSpec[] = [{ page: 0, box: [100, 205, 200, 218], story: "side" }];
