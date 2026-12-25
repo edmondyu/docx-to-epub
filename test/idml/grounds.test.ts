@@ -20,12 +20,12 @@ interface Tile {
 }
 
 /** A book whose letter, from the middle of page 2 to that of page 4, print has on a grey ground made of images. */
-async function make({ items: more = [], drawn = GREY, tiles = {}, grounds = { 1: [30, 300, 370, 480], 2: [30, 50, 370, 480], 3: [30, 50, 370, 200] } }: { items?: ItemSpec[]; drawn?: string | null; tiles?: Record<number, Tile[]>; grounds?: Record<number, ItemSpec["box"]> } = {}) {
+async function make({ after = TOLD[3]!, noteSize = 7, items: more = [], drawn = GREY, tiles = {}, grounds = { 1: [30, 300, 370, 480], 2: [30, 50, 370, 480], 3: [30, 50, 370, 200] } }: { after?: string; noteSize?: number; items?: ItemSpec[]; drawn?: string | null; tiles?: Record<number, Tile[]>; grounds?: Record<number, ItemSpec["box"]> } = {}) {
   const lines: [number, number, string][][] = [
     [[40, 80, TOLD[0]!], [40, 120, TOLD[1]!]],
     [[40, 80, TOLD[2]!], [40, 320, "友人："], [40, 360, LETTER[0]!]],
     [[40, 80, LETTER[1]!], [40, 120, LETTER[2]!], [40, 520, NOTE]],
-    [[40, 80, LETTER[3]!], [40, 120, "父"], [40, 260, TOLD[3]!]],
+    [[40, 80, LETTER[3]!], [40, 120, "父"], [40, 260, after]],
     [[40, 80, TOLD[4]!]],
     [[40, 80, TOLD[5]!], [40, 120, TOLD[6]!]],
   ];
@@ -40,7 +40,7 @@ async function make({ items: more = [], drawn = GREY, tiles = {}, grounds = { 1:
     }
     return raster;
   };
-  const body = [TOLD[0]!, TOLD[1]!, TOLD[2]!, "友人：", ...LETTER, "父", ...TOLD.slice(3)].map((text) => para(text)).join("");
+  const body = [TOLD[0]!, TOLD[1]!, TOLD[2]!, "友人：", ...LETTER, "父", after, ...TOLD.slice(4)].map((text) => para(text)).join("");
   const items: ItemSpec[] = [
     ...(drawn === null ? [] : Object.entries(grounds).map(([page, box], i): ItemSpec => ({ page: Number(page), box, story: `empty${i}`, drawn }))),
     ...lines.map((_, page): ItemSpec => ({ page, box: FRAME, story: "body", id: `f${page}`, ...(page > 0 && { previous: `f${page - 1}` }), ...(page < 5 && { next: `f${page + 1}` }) })),
@@ -48,7 +48,7 @@ async function make({ items: more = [], drawn = GREY, tiles = {}, grounds = { 1:
     ...more,
   ];
   const empties = Object.fromEntries(Object.keys(grounds).map((_, i) => [`empty${i}`, ""]));
-  const book = await readIdml({ idml: await makeIdml({ pages: 6, stories: { body, note: para(NOTE, { size: 7 }), ...empties }, items, graphic: '<Graphic><Color Self="Color/Black" Space="CMYK" ColorValue="0 0 0 100"/></Graphic>' }), pdf });
+  const book = await readIdml({ idml: await makeIdml({ pages: 6, stories: { body, note: para(NOTE, { size: noteSize }), ...empties }, items, graphic: '<Graphic><Color Self="Color/Black" Space="CMYK" ColorValue="0 0 0 100"/></Graphic>' }), pdf });
   const { epub, report } = await buildIdmlWith({ book, pdf, meta }, await nodeImageProcessor());
   const zip = await JSZip.loadAsync(epub);
   const pages = await Promise.all(Object.keys(zip.files).filter((one) => /chapter_\d+\.xhtml$/.test(one)).sort().map((one) => zip.file(one)!.async("string")));
@@ -85,6 +85,28 @@ describe("a ground that the PDF has as images", () => {
     expect(report.map(({ code }) => code)).not.toContain("pdf-only-picture");
   });
 
+  it("keeps each of two pictures on it", async () => {
+    const [a, b]: ItemSpec["box"][] = [[80, 100, 320, 200], [80, 300, 320, 400]];
+    const { book } = await make({ tiles: { 2: [{ box: a, isPicture: true }, { box: b, isPicture: true }] }, items: [a, b].map((box, i) => ({ page: 2, box, file: `${i}.psd` })) });
+    expect(book.cleared.get(3)!.images.slice(0, 2)).toEqual([[80, 400, 320, 500], [80, 200, 320, 300]]);
+    expect(book.grounds.map(({ page }) => page)).toContain(2);
+  });
+
+  it("holds the last line of a text where what follows it begins with the same letter", async () => {
+    const { boxes } = await make({ after: "父親後來才把這件事告訴我們" });
+    expect(boxes).toEqual([["友人：", ...LETTER, "父"].join("")]);
+  });
+
+  it("leaves text of its own that is no note where it is", async () => {
+    const { html } = await make({ noteSize: 10 });
+    expect(html.indexOf(NOTE)).toBeLessThan(html.indexOf(LETTER[3]!));
+  });
+
+  it("is told of in small boxes on every page as in others", async () => {
+    const { report } = await make({ grounds: Object.fromEntries([0, 1, 2, 3, 4, 5].map((page) => [page, [30, 65, 370, 95]])) as Record<number, ItemSpec["box"]> });
+    expect(report.map(({ code }) => code)).not.toContain("grounds-design");
+  });
+
   it("is none where InDesign has no shape there, or one of another colour", async () => {
     for (const drawn of [null, 'FillColor="Color/Black" StrokeWeight="0"']) {
       const { book, report } = await make({ drawn });
@@ -119,6 +141,16 @@ describe("the colour of a part of a page", () => {
     expect(paint(() => 252)).toBeNull();
     expect(paint((x) => 100 + x * 3)).toBeNull();
     expect(paint((x) => (x % 8 ? 230 : 180))).toBeNull();
+  });
+
+  it("is none where something small is drawn on it", () => {
+    const [width, height] = [300, 300];
+    const data = new Uint8ClampedArray(width * height * 4).fill(230);
+    const isEmblem = (x: number, y: number) => x > 100 && x < 120 && y > 100 && y < 120 && (x + y) % 6 === 0;
+    const smooth = () => smoothColour({ width, height, data }, { x0: 0, y0: 0, x1: width, y1: height });
+    expect(smooth()).toEqual([230, 230, 230]);
+    for (let i = 0; i < width * height; i += 1) if (isEmblem(i % width, Math.floor(i / width))) data.set([60, 60, 60, 255], i * 4);
+    expect(smooth()).toBeNull();
   });
 });
 

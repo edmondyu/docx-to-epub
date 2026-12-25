@@ -16,6 +16,8 @@ const ALIKE_SHARE = 0.7;
 /** Two pixels side by side that differ by more than this are of a picture. */
 const STEP = 8;
 const STEP_SHARE = 0.005;
+/** More such steps than this in a square as wide as this, in pixels, are of something drawn there. */
+const [SQUARE, SQUARE_STEPS] = [24, 40];
 /** No channel of paper is under this. */
 const PAPER = 250;
 /** How far the colour of a ground in print may be from the one InDesign names, as neither knows the inks. */
@@ -45,6 +47,13 @@ export function smoothColour(page: Raster, box: Box): number[] | null {
   if (Math.max(...colour) >= PAPER) return null;
   const greyAt = (i: number): number => 0.299 * data[i]! + 0.587 * data[i + 1]! + 0.114 * data[i + 2]!;
   let [alike, steps, pairs] = [0, 0, 0];
+  /** The steps in each square of it, which a small drawing on it has many of. */
+  const squares = new Map<number, number>();
+  const step = (x: number, y: number): void => {
+    steps += 1;
+    const square = Math.floor(y / SQUARE) * width + Math.floor(x / SQUARE);
+    squares.set(square, (squares.get(square) ?? 0) + 1);
+  };
   for (let y = own.y0; y < own.y1; y += 1) {
     for (let x = own.x0; x < own.x1; x += 1) {
       const i = (y * width + x) * 4;
@@ -52,15 +61,15 @@ export function smoothColour(page: Raster, box: Box): number[] | null {
       const grey = greyAt(i);
       if (x + 1 < own.x1) {
         pairs += 1;
-        if (Math.abs(greyAt(i + 4) - grey) > STEP) steps += 1;
+        if (Math.abs(greyAt(i + 4) - grey) > STEP) step(x, y);
       }
       if (y + 1 < own.y1) {
         pairs += 1;
-        if (Math.abs(greyAt(i + 4 * width) - grey) > STEP) steps += 1;
+        if (Math.abs(greyAt(i + 4 * width) - grey) > STEP) step(x, y);
       }
     }
   }
-  return alike >= ALIKE_SHARE * all && steps <= STEP_SHARE * pairs ? colour : null;
+  return alike >= ALIKE_SHARE * all && steps <= STEP_SHARE * pairs && Math.max(0, ...squares.values()) <= SQUARE_STEPS ? colour : null;
 }
 
 export interface Grounds {
@@ -105,26 +114,26 @@ export async function findGrounds(pdf: PdfSource, found: PdfPictures[], { layout
     if (!likely.length) continue;
     // At 1 a point of the page is a pixel.
     const page = await pdf.renderWithout(number, 1, "all-but-images");
-    /** What is left of each image that has a ground: nothing, or the picture on it. */
-    const left = new Map<number, Box | null>();
+    /** What is left of each image that has a ground: the pictures on it. */
+    const left = new Map<number, Box[]>();
     for (const { at, box, under } of likely) {
       // One that goes on under a picture has a part of it in it.
-      const over = under[0]!.pictures.find((picture) => overlap(picture, box) > 0) ?? null;
-      const parts = over ? around(box, over) : [box];
+      const over = under[0]!.pictures.filter((picture) => overlap(picture, box) > 0);
+      const parts = over.reduce((rest, picture) => rest.flatMap((part) => (overlap(picture, part) > 0 ? around(part, picture) : [part])), [box]);
       const seen = parts.map((part) => smoothColour(page, part));
       const same = parts.length ? under.filter(({ colour }) => seen.every((one) => one && colour.every((value, c) => Math.abs(value - one[c]!) <= NAMED))) : [];
       if (!same.length) continue;
-      left.set(at, over && clipped(over, box));
+      left.set(at, over.map((picture) => clipped(picture, box)));
       for (const { shape } of same) grounds.add(shape);
     }
     if (!left.size) continue;
     const { view } = print.find((one) => one.number === number)!;
     const kept = images.flatMap((image, at) => {
-      const part = left.get(at);
-      if (part === undefined) return [{ at, image, share: [1, 1] }];
-      if (!part) return [];
-      const shown = [view[0]! + part.x0, view[3]! - part.y1, view[0]! + part.x1, view[3]! - part.y0];
-      return [{ at, image: shown, share: [0, 1].map((i) => (shown[i + 2]! - shown[i]!) / (image[i + 2]! - image[i]!)) }];
+      if (!left.has(at)) return [{ at, image, share: [1, 1] }];
+      return left.get(at)!.map((part) => {
+        const shown = [view[0]! + part.x0, view[3]! - part.y1, view[0]! + part.x1, view[3]! - part.y0];
+        return { at, image: shown, share: [0, 1].map((i) => (shown[i + 2]! - shown[i]!) / (image[i + 2]! - image[i]!)) };
+      });
     });
     cleared.set(number, {
       ...found[number - 1]!, images: kept.map(({ image }) => image),

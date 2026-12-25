@@ -328,6 +328,8 @@ const TITLE_LETTERS = 30;
 
 /** So many paragraphs after one tell whether it is printed as far on as it is found. */
 const AHEAD = 5;
+/** So many of them tell, as one may be said before too. */
+const BEFORE = 2;
 /** One this many pages on from the one before it has leapt over a page. */
 const LEAP = 2;
 
@@ -338,8 +340,8 @@ function placeFlow(paragraphs: StoryPara[], frames: TextFrame[], print: PrintedP
   const find = (para: StoryPara): Place | null => findPlace(print, textOf(para), at, undefined, (page) => pages.has(page));
   const out = paragraphs.map((para, i) => {
     const own = find(para);
-    // The same words said again further on are not it, where what follows it is printed before them.
-    const isAgain = own !== null && own.page >= at.page + LEAP && paragraphs.slice(i + 1, i + 1 + AHEAD).some((next) => (find(next)?.page ?? Infinity) < own.page);
+    // The same words said again further on are not it, where most of what is right after it is printed before them.
+    const isAgain = own !== null && own.page >= at.page + LEAP && paragraphs.slice(i + 1, i + 1 + AHEAD).filter((next) => (find(next)?.page ?? Infinity) < own.page).length >= BEFORE;
     const place = isAgain ? null : own;
     const page = (place ?? at).page;
     // Past half of it, so that the same words said again right after are found where they are printed again.

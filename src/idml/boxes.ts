@@ -1,6 +1,6 @@
 import { areaOf, around, holds, likeness, overlap, turned } from "./layout.js";
 import { append } from "./lists.js";
-import { lettersOf, reachIn } from "./print.js";
+import { PROBE_MIN, lettersOf, reachIn } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
 import type { Box, DrawnShape } from "./types.js";
@@ -125,9 +125,18 @@ function groundsUnder({ paragraphs, layout, print }: Pick<IdmlBook, "paragraphs"
       const on = (before ?? after)?.place!.page;
       if (on === undefined) continue;
       const from = before ? before.place!.at + Math.ceil(lettersOf(textOf(before)).length / 2) : 0;
-      const between = print[on]!.letters.slice(from, after && after.place!.at + LATE + letters.length);
+      const { letters: printed } = print[on]!;
+      // One after it that begins right there may have the same words in it.
+      const isExact = !!after && printed.startsWith(lettersOf(textOf(after)).slice(0, PROBE_MIN), after.place!.at);
+      const between = printed.slice(from, after && after.place!.at + (isExact ? 0 : LATE + letters.length));
       const found = after ? between.lastIndexOf(letters) : between.indexOf(letters);
       if (found >= 0) isSettled(para, on, from + found, from + found + letters.length);
+    }
+    for (const para of own) {
+      if (under.has(para)) continue;
+      const [frame, ...more] = frames.get(`${para.page} ${para.story}`) ?? [];
+      const box = frame && !more.length ? onGround.get(para.page)!.find((one) => overlap(frame, one) >= COVERED * areaOf(frame)) : undefined;
+      if (box) under.set(para, box);
     }
     for (const [i, para] of own.entries()) if (!under.has(para) && beside(i, under).every((one) => one && under.get(one))) under.set(para, onGround.get(para.page)![0]!);
   }
@@ -143,15 +152,23 @@ export function boxesOf({ paragraphs, layout, print, grounds }: Pick<IdmlBook, "
   for (const para of paragraphs) chars.set(para.story, (chars.get(para.story) ?? 0) + textOf(para).trim().length);
   const isText = ({ story }: { story: string }): boolean => (chars.get(story) ?? 0) >= BOX_CHARS;
   const drawn = drawnBoxes(layout, layout.frames.filter(isText));
-  const groundPages = new Set(grounds.map(({ page }) => page));
-  const textPages = new Set(runs.flatMap(({ own }) => own.map(({ page }) => page)));
-  const isGroundDesign = grounds.length > 0 && [...textPages].filter((page) => groundPages.has(page)).length >= GROUND_SHARE * textPages.size;
   const onGround = new Map<number, Box[]>();
-  if (!isGroundDesign) for (const { page, box } of grounds) {
+  for (const { page, box } of grounds) {
     append(onGround, page, box);
     if (drawn.has(page)) drawn.set(page, drawn.get(page)!.filter((one) => likeness(one, box) <= COVERED));
   }
   const groundOf = groundsUnder({ paragraphs, layout, print }, onGround);
+  const text = runs.flatMap(({ own }) => own);
+  const textPages = new Set(text.map(({ page }) => page));
+  const isGroundDesign = grounds.length > 0 && [...textPages].filter((page) => onGround.has(page)).length >= GROUND_SHARE * textPages.size
+    // A small box on each page is of its text.
+    && 2 * charsOf(text.filter((para) => groundOf.has(para))) > charsOf(text);
+  if (isGroundDesign) groundOf.clear();
+  /** Whether each page from one to another has a ground. */
+  const isUnbroken = (from: number, to: number): boolean => {
+    for (let page = from; page <= to; page += 1) if (!onGround.has(page)) return false;
+    return true;
+  };
   /** The box a paragraph begins in, or the ground that most of it is on. */
   const boxAt = (para: BookPara): Box | undefined => {
     const { place, page, story } = para;
@@ -175,19 +192,21 @@ export function boxesOf({ paragraphs, layout, print, grounds }: Pick<IdmlBook, "
   for (const [at, { own }] of runs.entries()) {
     const next = ofTitles[at + 1];
     const above = next ? charsOf(own.filter((para) => boxAt(para) === next)) : 0;
-    const adorning = [ofTitles[at], ...(above <= ABOVE_CHARS ? [next] : [])];
+    // A ground that has more than such lines on it is that of the text.
+    const isOfText = (box: Box | null | undefined): boolean => !!box && charsOf(own.filter((para) => groundOf.get(para) === box)) > ABOVE_CHARS;
+    const adorning = [ofTitles[at], ...(above <= ABOVE_CHARS ? [next] : [])].filter((box) => !isOfText(box));
     let last: { para: BookPara; box: Box } | null = null;
     let between: BookPara[] = [];
     for (const para of own) {
       const found = boxAt(para);
       // A note under the ground of a text that goes on over the page does not part it.
-      if (!found && last && groundOf.has(last.para) && para.isPlaced) {
+      if (!found && last && groundOf.has(last.para) && para.isPlaced && para.story !== last.para.story && isUnbroken(last.para.page, para.page) && !isTitle(para) && (para.size ?? 0) < (last.para.size ?? 0)) {
         between.push(para);
         continue;
       }
       const box = found && adorning.includes(found) ? undefined : found;
       // One goes on in the box of the next page, unless a title begins another there, and a ground until there is text on none.
-      if (box && last && (box === last.box || (groundOf.has(para) && groundOf.has(last.para)) || (para.page === last.para.page + 1 && !isTitle(para) && (para.story === last.para.story || likeness(box, last.box) > COVERED)))) {
+      if (box && last && (box === last.box || (groundOf.has(para) && groundOf.has(last.para) && isUnbroken(last.para.page, para.page)) || (para.page === last.para.page + 1 && !isTitle(para) && (para.story === last.para.story || likeness(box, last.box) > COVERED)))) {
         made.at(-1)!.push(para);
         if (between.length) append(notes, made.at(-1)!, ...between);
       }
