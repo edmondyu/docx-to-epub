@@ -18,8 +18,8 @@ describe("where a PDF is to be cut", () => {
     const stored = deflateSync(Buffer.from(text), { level: 0 });
     const stream = (length: string): Uint8Array => bytes(`3 0 obj\n<</Type/ObjStm/Filter/FlateDecode/N 1000000000/First 5/Length ${length}>>stream\n`, stored, "\nendstream\nendobj\n");
     expect((await pdfTrims(stream(String(stored.length)))).get(20)).toEqual([5, 6, 105, 206]);
-    // A length kept elsewhere is not looked up.
-    expect((await pdfTrims(stream("9 0 R"))).has(20)).toBe(false);
+    // With its length kept elsewhere.
+    expect((await pdfTrims(stream("9 0 R"))).get(20)).toEqual([5, 6, 105, 206]);
   });
 
   it("is read from packed objects, and none from damaged ones", async () => {

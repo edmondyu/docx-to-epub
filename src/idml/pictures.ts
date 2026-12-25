@@ -33,6 +33,12 @@ const EDGE = 6;
 
 const within = ({ x0, y0, x1, y1 }: Box, x: number, y: number): boolean => x > x0 + EDGE && x < x1 - EDGE && y > y0 + EDGE && y < y1 - EDGE;
 
+/** Where a graphic lies as seen from a page, which may be the other one of its spread. */
+function boxOn({ pages }: Layout, { box, page: main }: Graphic, page: number): Box {
+  const [across, down] = [pages[main]!.left - pages[page]!.left, pages[main]!.top - pages[page]!.top];
+  return { x0: box.x0 + across, y0: box.y0 + down, x1: box.x1 + across, y1: box.y1 + down };
+}
+
 /** Tells the pictures that stand on their own, which can be cut out of the PDF, from all that take judgement. */
 export function sortPictures({ layout, print, offset, stories }: { layout: Layout; print: PrintedPage[]; offset: number; stories: Stories }): { single: Graphic[]; skipped: SkippedPicture[] } {
   const single: Graphic[] = [];
@@ -40,12 +46,13 @@ export function sortPictures({ layout, print, offset, stories }: { layout: Layou
   const pagesOf = new Map<string, Set<number>>();
   for (const { file, page } of layout.graphics) if (file) pagesOf.set(file, (pagesOf.get(file) ?? new Set()).add(page));
 
-  const threads = new Map<string, number>();
-  for (const { story } of layout.frames) threads.set(story, (threads.get(story) ?? 0) + 1);
-  const isOutlined = (story: string, printed: PrintedPage | undefined): boolean =>
+  /** The pages of each story's frames. */
+  const threads = new Map<string, number[]>();
+  for (const { story, page } of layout.frames) append(threads, story, page);
+  const isOutlined = (story: string): boolean =>
     (stories.paragraphs.get(story) ?? []).some((para) => {
       const letters = lettersOf(textOf(para));
-      return letters !== "" && !printed?.letters.includes(letters.slice(0, 8));
+      return letters !== "" && !threads.get(story)!.some((page) => print[page + offset]?.letters.includes(letters.slice(0, 8)));
     });
 
   for (const graphic of layout.graphics) {
@@ -53,12 +60,12 @@ export function sortPictures({ layout, print, offset, stories }: { layout: Layou
     const { name, width, height } = layout.pages[page]!;
     const printed = print[page + offset];
     const visible = { x0: Math.max(0, box.x0), y0: Math.max(0, box.y0), x1: Math.min(width, box.x1), y1: Math.min(height, box.y1) };
-    const others = layout.graphics.filter((other) => other !== graphic && other.page === page);
+    const others = layout.graphics.filter((other) => other !== graphic && other.pages.includes(page)).map((other) => boxOn(layout, other, page));
     const crosses = (other: Box): boolean => overlap(visible, other) > TOUCHING * Math.min(areaOf(visible), areaOf(other));
     const hasText =
       printed?.x.some((x, i) => within(visible, x, printed.y[i]!)) ||
       // Words outlined for print are only in the InDesign file.
-      layout.frames.some((frame) => frame.page === page && threads.get(frame.story)! < LONG && crosses(frame.box) && isOutlined(frame.story, printed));
+      layout.frames.some((frame) => frame.page === page && threads.get(frame.story)!.length < LONG && crosses(frame.box) && isOutlined(frame.story));
     const reason: Reason | null =
       !printed ? "not-in-pdf"
       : pages.length > 1 ? "spread"
@@ -66,7 +73,7 @@ export function sortPictures({ layout, print, offset, stories }: { layout: Layou
       : visible.x1 - visible.x0 < TINY && visible.y1 - visible.y0 < TINY ? "tiny"
       : areaOf(visible) >= FULL_PAGE * width * height ? "full-page"
       : hasText ? "text-over"
-      : others.some((other) => crosses(other.box)) ? "composite"
+      : others.some(crosses) ? "composite"
       : null;
     if (reason) skipped.push({ reason, page: name, number: printed?.number ?? null, file });
     else single.push({ ...graphic, box: visible });
@@ -97,10 +104,7 @@ export async function strayPictures({ layout, print, offset, pdf, paragraphs }: 
         const [left, top] = [printed.view[0]! + printed.left, printed.view[3]! - printed.top];
         return { x0: Math.max(0, x0! - left), y0: Math.max(0, top - y1!), x1: Math.min(page.width, x1! - left), y1: Math.min(page.height, top - y0!) };
       };
-      const known = layout.graphics.filter(({ pages: own }) => own.includes(at - offset)).map(({ box: { x0, y0, x1, y1 }, page: main }): Box => {
-        const [across, down] = [layout.pages[main]!.left - page.left, layout.pages[main]!.top - page.top];
-        return { x0: x0 + across, y0: y0 + down, x1: x1 + across, y1: y1 + down };
-      });
+      const known = layout.graphics.filter(({ pages: own }) => own.includes(at - offset)).map((graphic) => boxOn(layout, graphic, at - offset));
       const isStray = (box: Box): boolean => areaOf(box) > 0 && !known.some((one) => overlap(one, box) > 0.5 * areaOf(box));
       const whole = page.width * page.height;
       const stray = images.map(onPage).filter((box) => areaOf(box) > NOTICED * whole && Math.min(box.x1 - box.x0, box.y1 - box.y0) > STRIP && isStray(box));

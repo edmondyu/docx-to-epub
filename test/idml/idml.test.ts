@@ -5,8 +5,12 @@ import { buildIdmlWith, type IdmlBuildResult } from "../../src/idml/build.js";
 import { capturePictures } from "../../src/idml/capture.js";
 import { checkIdml } from "../../src/idml/check.js";
 import { titleInfos } from "../../src/idml/headings.js";
+import type { Layout } from "../../src/idml/layout.js";
+import { sortPictures } from "../../src/idml/pictures.js";
 import { findPlace, readPrint, type PrintedPage } from "../../src/idml/print.js";
 import { readIdml, type IdmlBook } from "../../src/idml/read.js";
+import type { Stories } from "../../src/idml/stories.js";
+import type { Graphic, Inline, StoryPara } from "../../src/idml/types.js";
 import { uprightPdf } from "../../src/idml/upright.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
 import type { PdfSource } from "../../src/tables/pdf.js";
@@ -601,6 +605,40 @@ describe("checkIdml", () => {
       expect(made.built.counts.notes).toBe(1);
       expect(made.codes).not.toContain("note-mismatch");
       expect(made.codes).not.toContain("conservation-failed");
+    });
+
+    it("allows for characters no reader sees, and for words hidden within a note", async () => {
+      const body = `</Content></CharacterStyleRange>${"<CharacterStyleRange AppliedConditions=\"off\"><Content>藏起</Content></CharacterStyleRange>"}<CharacterStyleRange><Content>`;
+      const made = await of(para(`<Content>晨霧&#xFFFC;籠罩山谷</Content>${note(`可見${body}的註文`)}`), { map: `<Condition Self="off" Visible="false"/>` });
+      expect(made.html.join("")).toContain("晨霧籠罩山谷");
+      expect(made.html.join("")).toContain("可見的註文");
+      expect(made.codes).not.toContain("conservation-failed");
+      expect(made.codes).not.toContain("note-mismatch");
+    });
+
+    /** Which pictures of two facing pages are cut out, with a frame of a story over the first. */
+    const cutOut = (graphics: Partial<Graphic>[], printed: [string, string] = ["", ""]): string[] => {
+      const box = { x0: 100, y0: 200, x1: 300, y1: 400 };
+      const words: StoryPara = { inlines: [{ kind: "text", text: "鐘聲從遠處傳來" } as Inline] } as StoryPara;
+      const layout = {
+        pages: [0, 1].map((at) => ({ name: String(at + 1), left: at * 400, top: 0, width: 400, height: 600 })),
+        frames: [0, 1].map((page) => ({ story: "two", page, box: page ? { x0: 40, y0: 500, x1: 360, y1: 560 } : box })),
+        graphics: graphics.map((one, i) => ({ id: `g${i}`, page: 0, pages: [0], box, file: `${i}.jpg`, ...one })),
+      } as unknown as Layout;
+      const print = printed.map((letters, i): PrintedPage => ({ letters, x: [...letters].map(() => 50), y: [...letters].map(() => 520), number: i + 1, view: [0, 0, 400, 600], left: 0, top: 0 }));
+      return sortPictures({ layout, print, offset: 0, stories: { paragraphs: new Map([["two", [words]]]) } as unknown as Stories }).single.map(({ id }) => id);
+    };
+
+    it("cuts out a picture under a frame whose text is printed on the next page, but none under outlined text", () => {
+      expect(cutOut([{}], ["", "鐘聲從遠處傳來"])).toEqual(["g0"]);
+      expect(cutOut([{}])).toEqual([]);
+    });
+
+    it("cuts out no picture that one from the page beside it runs over", () => {
+      const right = { page: 1, pages: [1], box: { x0: 20, y0: 100, x1: 200, y1: 300 } };
+      const wide = (x1: number): Partial<Graphic> => ({ pages: [0, 1], box: { x0: 0, y0: 100, x1, y1: 300 } });
+      expect(cutOut([right, wide(550)])).toEqual([]);
+      expect(cutOut([right, wide(415)])).toEqual(["g0"]);
     });
 
     it("tells of blank lines in a story of its own", async () => {

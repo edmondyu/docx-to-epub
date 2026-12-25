@@ -5,6 +5,7 @@ import { append } from "./lists.js";
 import { child, childrenOf, propertiesOf, type IdmlPackage } from "./package.js";
 import { alignOf, isBold, marksOf, opensPage, paragraphStyle, sizeOf, type IdmlStyles } from "./styles.js";
 import type { Inline, Marks, StoryPara } from "./types.js";
+import { UNSEEN } from "./unseen.js";
 
 export interface Stories {
   /** The paragraphs with something in them, by story, those of a table's rows and of anchored frames where they are read. */
@@ -27,9 +28,6 @@ type Properties = Map<string, string>;
 const ORNAMENT_HEIGHT = 40;
 const NONE: Properties = new Map();
 
-/** Marks where InDesign counts a note or stands for an anchored object, which no reader sees. */
-// eslint-disable-next-line no-control-regex -- InDesign's own control characters.
-const UNSEEN = /[\ufeff\ufffc\u00ad\u0000-\u0008\u000e-\u001f]/g;
 const cleaned = (text: string): string =>
   text.replace(UNSEEN, "").replace(/[\t\u00a0\u2000-\u200a\u202f\u205f]/g, " ");
 

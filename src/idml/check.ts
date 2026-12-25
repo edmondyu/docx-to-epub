@@ -4,6 +4,7 @@ import { epubBlocks, norm, normalOf, type Block } from "../conservation/blocks.j
 import { stripTags, unescapeHtml } from "../text/html.js";
 import type { ReportItem } from "../types.js";
 import type { LeftOut } from "./types.js";
+import { UNSEEN } from "./unseen.js";
 
 // Reads the IDML by its tags alone, never through the reader the build uses,
 // so that a mistake there cannot hide itself. Layers and frames are not known here:
@@ -68,7 +69,7 @@ async function readSource(idml: Uint8Array): Promise<Source> {
         continue;
       }
       if (words !== undefined || cdata !== undefined) {
-        if (isContent) text += kept(cdata ?? unescapeXml(words!));
+        if (isContent) text += kept((cdata ?? unescapeXml(words!)).replace(UNSEEN, ""));
         continue;
       }
       if (!close && isIgnored(name, attributes)) {
@@ -77,7 +78,7 @@ async function readSource(idml: Uint8Array): Promise<Source> {
       }
       if (name === "Content") isContent = !close && !isEmpty;
       else if (name === "Br") end();
-      else if (name === "TextVariableInstance" && !close) text += kept(attribute(attributes, "ResultText"));
+      else if (name === "TextVariableInstance" && !close) text += kept(attribute(attributes, "ResultText").replace(UNSEEN, ""));
       else if (name === "Endnote" && !close) refs.push({ id: attribute(attributes, "Self"), before: text });
       else if (name === "ParagraphStyleRange" && close) end();
       else if (name === "EndnoteRange") {
@@ -168,7 +169,8 @@ export async function checkIdml(idml: Uint8Array, built: Uint8Array, omitted: Le
   const wrong = source.notes.filter(({ before, text }) => {
     // A number typed at the head of a note is left out.
     const near = [before, ...without(before, hidden)].map((way) => way.slice(-BEFORE));
-    const at = left.findIndex((use) => near.some((way) => use.before.endsWith(way)) && text.endsWith(use.text) && /^\p{N}*\p{P}*\p{S}*$/u.test(text.slice(0, text.length - use.text.length)));
+    const bodies = [text, ...without(text, hidden)];
+    const at = left.findIndex((use) => near.some((way) => use.before.endsWith(way)) && bodies.some((body) => body.endsWith(use.text) && /^\p{N}*\p{P}*\p{S}*$/u.test(body.slice(0, body.length - use.text.length))));
     if (at >= 0) left.splice(at, 1);
     return at < 0;
   });

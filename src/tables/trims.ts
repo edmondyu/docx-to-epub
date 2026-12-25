@@ -18,8 +18,13 @@ function* placesOf(data: Uint8Array, word: string): Generator<number> {
 function endOf(data: Uint8Array, from: number, dictionary: string): number | undefined {
   const [, own] = /\/Length\s+(\d+)(?!\s+\d+\s+R)(?!\d)/.exec(dictionary) ?? [];
   if (own && /^\s*endstream/.test(latin1(data.subarray(from + Number(own), from + Number(own) + 12)))) return from + Number(own);
-  const [end] = placesOf(data.subarray(from), "endstream");
-  return end === undefined ? undefined : from + end;
+  let first: number | undefined;
+  for (const end of placesOf(data.subarray(from), "endstream")) {
+    // Where the length is kept elsewhere, the word that closes the object right after tells the one that is meant.
+    if (/^endstream\s*endobj/.test(latin1(data.subarray(from + end, from + end + 24)))) return from + end;
+    first ??= from + end;
+  }
+  return first;
 }
 
 /** As much as can be unpacked, as what follows a stream may not be of it. */
