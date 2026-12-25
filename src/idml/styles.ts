@@ -50,6 +50,15 @@ const ITALIC = /italic|oblique/i;
 /** Some families have a font of its own for bold. */
 const BOLD_FAMILY = /bold|heavy|black/i;
 
+/** The signs of fonts that have pictures for letters, by the code each has there. Only those seen in print, as the others would be guesses. */
+const SIGNS: Record<string, Record<string, string>> = { "Wingdings 3": { "\uf07d": "\u25bc" } };
+/** A letter that means something in its own font only. */
+export const PRIVATE = /[\ue000-\uf8ff]/g;
+export const withSigns = (text: string, properties: Properties): string => {
+  const signs = SIGNS[properties.get("AppliedFont") ?? ""];
+  return signs ? text.replace(PRIVATE, (one) => signs[one] ?? one) : text;
+};
+
 export const isBold = (properties: Properties): boolean => BOLD.test(properties.get("FontStyle") ?? "") || BOLD_FAMILY.test(properties.get("AppliedFont") ?? "");
 const isItalic = (properties: Properties): boolean => ITALIC.test(properties.get("FontStyle") ?? "") || Number(properties.get("Skew") ?? 0) !== 0;
 

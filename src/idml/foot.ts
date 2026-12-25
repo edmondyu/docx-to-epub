@@ -48,12 +48,13 @@ interface Mark {
 const isRaised = ({ marks }: { marks: { position: string | null } }): boolean => marks.position === "super";
 
 /** What a power is of, as in 30 m². */
-const UNIT = /(?<![A-Za-z])[A-Za-z]{1,2}$/;
+/** What a raised 2 or 3 after it is a power of. */
+export const UNIT = /(?<![A-Za-z])[A-Za-z]{1,2}$/;
 /** A bar parts the number of a note from its words. */
 const BARRED = /^\s*([0-9０-９]{1,3})\s*[｜|︱]\s*(?=\S)/;
 
 /** The number a paragraph opens with as a note does. */
-function startOf(para: BookPara): ReturnType<typeof noteStart> {
+export function startOf(para: BookPara): ReturnType<typeof noteStart> {
   const barred = BARRED.exec(runsOf(para));
   if (barred) return { n: Number(barred[1]!.normalize("NFKC")), prefix: barred[0] };
   const start = noteStart(runsOf(para));
@@ -264,9 +265,9 @@ export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryP
     paragraphs.splice(index, 1);
   }
 
-  // Those that refer to no note are of the text around them.
+  // Those that refer to no note are of the text around them; those in a table are asked for when it becomes a picture.
   for (const para of [...paragraphs, ...paragraphs.flatMap(({ cells }) => cells ?? []), ...[...notes.values()].flat()]) {
-    if (para.inlines.some((one) => isRun(one) && one.isLifted)) para.inlines = joined(para.inlines.map((one) => (isRun(one) && one.isLifted ? { ...one, isLifted: undefined } : one)));
+    if (para.table === null && para.inlines.some((one) => isRun(one) && one.isLifted)) para.inlines = joined(para.inlines.map((one) => (isRun(one) && one.isLifted ? { ...one, isLifted: undefined } : one)));
   }
 
   const pages = (list: Note[]): number[] => pagesOf(list.flatMap(({ page }) => numberOf(page) ?? []));

@@ -20,7 +20,7 @@ import { EDGE, GRAM, compareWithPrint, findPlace, gramsOf, nearestPage, hiddenIn
 import { excerptOn, isRun, readStories, notesOf, textOf } from "./stories.js";
 import { uprightPdf } from "./upright.js";
 import { SMALL, usualOf, type Usual } from "./setting.js";
-import { IdmlStyles } from "./styles.js";
+import { IdmlStyles, PRIVATE } from "./styles.js";
 import type { Box, Graphic, Inline, LeftOut, StoryPara, TextFrame, TypedNote } from "./types.js";
 
 /** A paragraph of the text, in the order the book is read. */
@@ -247,7 +247,7 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
   const matched = new Set(paged.titles.flatMap(({ own }) => own));
   // A title may stand on the page that faces the one named, if it is not of another entry.
   const isTitled = (page: number): boolean => infos.some(({ headingLevel }, at) => headingLevel > 0 && (paragraphs[at]!.page === page || (Math.abs(paragraphs[at]!.page - page) === 1 && !matched.has(at))));
-  const report = [...typed.report, ...numbered, ...adornItems(adorning.map((at) => paragraphs[at]!), numberOf), ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...oversetItems(overset, said, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...marginItems(book, contents, numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...compareWithPrint(book)];
+  const report = [...typed.report, ...numbered, ...adornItems(adorning.map((at) => paragraphs[at]!), numberOf), ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...privateItems(paragraphs.filter((_, index) => !contents.has(index)), [...stories.notes.values()].flat(), numberOf), ...oversetItems(overset, said, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...marginItems(book, contents, numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...compareWithPrint(book)];
   return { data: idml, ...book, typedNotes: typed.typedNotes, infos, contents, joined, pictures, skipped, ...only, report };
 }
 
@@ -690,6 +690,20 @@ function sayerOf(said: BookPara[]): (letters: string) => { at: number; fresh: st
     // The first of the two has some of it, unless it is all in the second.
     return { at: grams.get(letters.slice(0, GRAM))?.includes(best[0] + 1) || best[0] < 0 ? best[0] + 1 : best[0], fresh };
   };
+}
+
+/** Tells of letters that only their own font shows, which a reader has not. */
+function privateItems(paragraphs: BookPara[], notes: StoryPara[], numberOf: (page: number) => number | null): ReportItem[] {
+  const hasPrivate = (para: StoryPara): boolean => textOf(para).search(PRIVATE) >= 0;
+  const [own, inNotes] = [paragraphs.filter(hasPrivate), notes.filter(hasPrivate)];
+  const all = [...own, ...inNotes];
+  if (!all.length) return [];
+  const codes = new Set(all.flatMap((para) => textOf(para).match(PRIVATE) ?? []));
+  return [{
+    level: "yellow", code: "private-signs", message: `有 ${all.length} 段含特殊字型的符號（${[...codes].map((one) => `U+${one.codePointAt(0)!.toString(16).toUpperCase()}`).join("、")}），EPUB 不能顯示，請對照 PDF 改為一般符號`,
+    detail: [...own.map((para) => excerptOn(numberOf(para.page), para)), ...inNotes.map((para) => `註釋：${textOf(para).trim().slice(0, 40)}`)].join("\n"),
+    pages: pagesOf(own.flatMap(({ page }) => numberOf(page) ?? [])),
+  }];
 }
 
 /** Tells of the text no page has room for: what `said`, the paragraphs of the book, has elsewhere, and what is nowhere. */

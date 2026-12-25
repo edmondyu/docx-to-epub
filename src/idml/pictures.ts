@@ -66,7 +66,7 @@ export function shownImages({ layout, print, offset }: { layout: Layout; print: 
   const trim = halves.map(({ printed: { left, top }, on }) => { const { width, height } = layout.pages[on] ?? usual; return { x0: left, y0: top, x1: left + width, y1: top + height }; }).reduce(around);
   const graphics = layout.graphics.flatMap((graphic) => {
     // The part of it that is on this page may be the smaller.
-    const half = halves.find(({ on }) => on === graphic.page) ?? halves.find(({ on }) => graphic.pages.includes(on));
+    const half = halves.find(({ on }) => on === graphic.page) ?? halves.find(({ on }) => graphic.pages.includes(on) || graphic.bled?.includes(on));
     if (!half) return [];
     const { left, top } = half.printed;
     const here = (box: Box): Box => clipped(shifted(boxOn(layout, { page: graphic.page, box }, half.on), left, top), trim);

@@ -17,6 +17,7 @@ import { groundItems } from "./grounds.js";
 import { boxesOf, isLongBox, type BookBoxes } from "./boxes.js";
 import { MarkedList, withMark, typed } from "./marks.js";
 import { placeOf, type Plate } from "./plates.js";
+import { notesOfTables } from "./tables.js";
 import { byReading } from "./order.js";
 import { lettersOf, pageAt } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
@@ -156,8 +157,15 @@ class Builder {
     let imprintFrom = this.imprintToEnd(order, imprint);
     const isTitle = ([index]: number[]): boolean => this.levels[index!]! > 0 && titleOf(paragraphs[index!]!) !== "";
     const boxes = this.setting(order.filter(([index]) => !tables.has(index!)), imprint, isTitle);
+    const inOrder = new Set(order.filter((group) => !isTitle(group) && !imprint.has(group[0]!)).map(([index]) => paragraphs[index!]!));
+    const ofTables = notesOfTables(this.book, [...tables.values()]);
+    const tableNotes = [...tables].map(([index, one]) => ({ index, notes: (ofTables.get(one) ?? []).filter((para) => inOrder.has(para)) })).filter(({ notes }) => notes.length);
+    const withTables = new Set(tableNotes.flatMap(({ notes }) => notes));
+    for (const one of boxes.grounded) one.notes = one.notes.filter((para) => !withTables.has(para));
     this.notesUnder(boxes.grounded, order);
+    this.notesAfter(tableNotes, order);
     const notesUnder = boxes.grounded.flatMap(({ notes }) => notes);
+    const notesMoved = new Set([...notesUnder, ...withTables]);
     const placed = new Map<number, Plate[]>();
     for (let at = 0; at < order.length; ) {
       const table = tables.get(order[at]![0]!);
@@ -167,7 +175,7 @@ class Builder {
         if (at < imprintFrom) imprintFrom -= 1;
       } else at += 1;
     }
-    const unmoved = notesUnder.length ? order.filter(([index]) => !notesUnder.includes(paragraphs[index!]!)) : order;
+    const unmoved = notesMoved.size ? order.filter(([index]) => !notesMoved.has(paragraphs[index!]!)) : order;
     for (const plate of plates) {
       for (const index of plate.words) this.leave("in-picture", paragraphs[index]!);
       if (plate.isTable) continue;
@@ -177,8 +185,13 @@ class Builder {
       const isAfter = own === order.length && imprintFrom >= 0 && paragraphs[order[imprintFrom]![0]!]!.page !== plate.page;
       const at = isAfter ? imprintFrom : own;
       // What is printed before a table, or over it, comes before it.
-      const under = (placed.get(at) ?? []).findIndex((one) => one.isTable && (one.page > plate.page || (one.page === plate.page && byReading(plate.box, one.box, this.book.isVertical) < 0)));
-      if (under >= 0) placed.get(at)!.splice(under, 0, plate);
+      const isUnder = (one: Plate): boolean => !!one.isTable && (one.page > plate.page || (one.page === plate.page && byReading(plate.box, one.box, this.book.isVertical) < 0));
+      // The notes of a table part it from what follows.
+      let from = at;
+      while (from > 0 && withTables.has(paragraphs[order[from - 1]![0]!]!)) from -= 1;
+      while (from < at && !placed.get(from)?.some(isUnder)) from += 1;
+      const under = (placed.get(from) ?? []).findIndex(isUnder);
+      if (under >= 0) placed.get(from)!.splice(under, 0, plate);
       else append(placed, at, plate);
     }
     this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint, boxes, moved), ...groundItems({ count: boxes.grounded.length, pages: this.printedPages(boxes.grounded.map(({ own }) => own[0]!)), notes: notesUnder.length, notePages: this.printedPages(notesUnder) }, boxes.isGroundDesign), ...this.titleSigns(order.filter(isTitle).flat()));
@@ -566,14 +579,30 @@ class Builder {
     else this.push(line);
   }
 
+  /** Moves notes right after a paragraph, and gives where that is. */
+  private moveAfter(order: number[][], notes: BookPara[], anchor: BookPara): number {
+    const at = (para: BookPara): number => order.findIndex(([index]) => this.book.paragraphs[index!] === para);
+    const moved = notes.map((note) => order.splice(at(note), 1)[0]!);
+    const place = at(anchor);
+    order.splice(place + 1, 0, ...moved);
+    return place;
+  }
+
   /** Puts the notes printed under the ground of a text, which are not on it, after the text. */
   private notesUnder(grounded: BookBoxes["grounded"], order: number[][]): void {
+    for (const { own, notes } of grounded) this.moveAfter(order, notes, own.at(-1)!);
+  }
+
+  /** Puts the notes whose numbers are in the picture of a table right after it, in the box it is in. */
+  private notesAfter(tableNotes: { index: number; notes: BookPara[] }[], order: number[][]): void {
     const { paragraphs } = this.book;
-    const at = (para: BookPara): number => order.findIndex(([index]) => paragraphs[index!] === para);
-    for (const { own, notes } of grounded) {
-      const moved = notes.map((note) => order.splice(at(note), 1)[0]!);
-      order.splice(at(own.at(-1)!) + 1, 0, ...moved);
+    for (const { index, notes } of tableNotes) {
+      const at = this.moveAfter(order, notes, paragraphs[index]!);
+      const [before, after] = [order[at - 1], order[at + 1 + notes.length]].map((one) => one && this.boxed.get(paragraphs[one[0]!]!));
+      if (before && before === after) for (const note of notes) this.boxed.set(note, before);
     }
+    const all = tableNotes.flatMap(({ notes }) => notes);
+    if (all.length) this.report.push({ level: "yellow", code: "table-notes", message: `有 ${all.length} 段註文的註號在表格圖內，不能連結，已連同號碼放在表格之後，請核對`, pages: this.printedPages(all) });
   }
 
   /** Opens the list or the box of some paragraphs. */
