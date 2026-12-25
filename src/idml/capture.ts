@@ -146,13 +146,21 @@ function isBlackOnWhite({ data }: Raster): boolean {
 /** The most a grey drawn from black ink strays from grey, which no eye takes for a colour. */
 const TINT = 14;
 const TINTED_SHARE = 0.001;
+/** Near white it strays less, and hardly to the warm side, so a pale ground such as beige is told from it. */
+const PALE = { from: 225, tint: 7, warmth: 3, share: 0.01 };
 
 /** In pure greys when it is black and white, since black ink alone is drawn with a cast of its own. */
 function untinted(picture: Raster): Raster {
   const { data } = picture;
-  let coloured = 0;
-  for (let i = 0; i < data.length; i += 4) if (Math.max(data[i]!, data[i + 1]!, data[i + 2]!) - Math.min(data[i]!, data[i + 1]!, data[i + 2]!) > TINT) coloured += 1;
-  if (coloured > (data.length / 4) * TINTED_SHARE) return picture;
+  let [coloured, pale] = [0, 0];
+  for (let i = 0; i < data.length; i += 4) {
+    const [r, g, b] = [data[i]!, data[i + 1]!, data[i + 2]!];
+    const [least, most] = [Math.min(r, g, b), Math.max(r, g, b)];
+    if (most - least > TINT) coloured += 1;
+    else if (least >= PALE.from && (most - least > PALE.tint || r - b > PALE.warmth)) pale += 1;
+  }
+  const all = data.length / 4;
+  if (coloured > all * TINTED_SHARE || pale > all * PALE.share) return picture;
   const out = new Uint8ClampedArray(data);
   for (let i = 0; i < out.length; i += 4) out[i] = out[i + 1] = out[i + 2] = Math.round(0.2126 * data[i]! + 0.7152 * data[i + 1]! + 0.0722 * data[i + 2]!);
   return { ...picture, data: out };
@@ -224,28 +232,28 @@ export async function picturesOn(book: IdmlBook, pdf: PdfSource, number: number)
 /** What was cut out of a book, kept however often it is built, as that takes longest and no choice changes it. */
 const cuts = new WeakMap<IdmlBook, Map<string, Promise<Cut>>>();
 
-/** Cuts what is in a box, words if `isText`, from the top left of the PDF's page, out of the page as it is drawn, or gives what was cut before. */
-export function cutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): (number: number, box: Box, without?: Without, isText?: boolean) => Promise<Cut> {
+/** Cuts what is in a box, a table if `isTable`, from the top left of the PDF's page, out of the page as it is drawn, or gives what was cut before. */
+export function cutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): (number: number, box: Box, without?: Without, isTable?: boolean) => Promise<Cut> {
   const known = cuts.get(book) ?? new Map<string, Promise<Cut>>();
   cuts.set(book, known);
   const cut = pageCutter(book, pdf, processor);
-  return (number, box, without, isText = false) => {
-    const key = [number, box.x0, box.y0, box.x1, box.y1, without, isText].join();
-    const made = known.get(key) ?? cut([{ number, box }], without, isText);
+  return (number, box, without, isTable = false) => {
+    const key = [number, box.x0, box.y0, box.x1, box.y1, without, isTable].join();
+    const made = known.get(key) ?? cut([{ number, box }], without, isTable);
     known.set(key, made);
     made.catch(() => known.delete(key));
     return made;
   };
 }
 
-function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): (pieces: Piece[], without?: Without, isText?: boolean) => Promise<Cut> {
+function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): (pieces: Piece[], without?: Without, isTable?: boolean) => Promise<Cut> {
   const { print, layout } = book;
   const draw = drawer(pdf);
   /** The page as trimmed, both of a spread, in pixels. */
   const { width: across, height: down } = usualSize(layout.pages);
   const trimOf = (number: number, scale: number): Box =>
     scaled(print.filter((one) => one.number === number).map(({ left, top }) => shifted({ x0: 0, y0: 0, x1: across, y1: down }, left, top)).reduce(around), scale);
-  return async (pieces, without, isText = false) => {
+  return async (pieces, without, isTable = false) => {
     const { number, box } = pieces[0]!;
     const [width, height] = [pieces.reduce((sum, one) => sum + one.box.x1 - one.box.x0, 0), Math.max(...pieces.map((one) => one.box.y1 - one.box.y0))];
     const found = await picturesOn(book, pdf, number);
@@ -253,7 +261,7 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
     const each = await Promise.all(pieces.map(async (one) => resolution(await picturesOn(book, pdf, one.number), print.find((page) => page.number === one.number)!.view, one.box)));
     const known = each.filter((one) => one !== null);
     // Words are as sharp as they are drawn, whatever picture is under them.
-    const own = known.length && !isText ? Math.min(...known) : null;
+    const own = known.length && !isTable ? Math.min(...known) : null;
     const isDrawn = own === null && !!found?.sizes;
     const extra = isDrawn ? 2 * (MARGIN + STROKE) : 0;
     const scale = Math.min(SCALE_MAX, IMAGE_BOX.maxWidth / (width + extra), IMAGE_BOX.maxHeight / (height + extra), Math.max(SCALE_MIN, own ?? Infinity));
@@ -273,7 +281,8 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
       picture = isDrawn ? drawingIn(page, at, trimOf(number, scale), scale) : tightened(cropped(page, at));
     }
     if (!picture.data.length || isBlank(picture)) return { data: null, low: null };
-    const { data } = await processor.toSrgbJpeg(await encodePng(untinted(picture)));
+    // The grounds of a table may sort it by colours as faint as the cast of black ink.
+    const { data } = await processor.toSrgbJpeg(await encodePng(isTable ? picture : untinted(picture)));
     const isLow = own !== null && (own < SCALE_LOW || Math.max(width, height) * own < EDGE_LOW);
     return { data, low: isLow ? `${Math.round(width * own)} × ${Math.round(height * own)}` : null };
   };
