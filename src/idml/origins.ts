@@ -1,5 +1,6 @@
 import { shifted } from "./layout.js";
 import { EDGE, PROBE_MIN, lettersOf } from "./print.js";
+import { OUT } from "./pictures.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { notesOf, textOf } from "./stories.js";
 
@@ -10,8 +11,6 @@ export type Origin = "text" | "head" | "file";
 const GRAM = 6;
 /** The notes of other pages are many, so more letters in a row tell them. */
 const FAR_GRAM = 10;
-/** Letters stand this far out of their frame at most, in points. */
-const OUT = 12;
 /** The numbers of notes have at most this many digits. */
 const NOTE_DIGITS = 3;
 /** So many paragraphs back, one may still go on over the page. */
@@ -108,7 +107,9 @@ export function originsOf({ paragraphs, notes, leftOut, layout, print, match }: 
     const owner = paragraphs[owned.get(from - 1) ?? -1];
     // The last few letters on a page, after a paragraph that goes on over it, are of it too, as a note's number or a word spelt another way.
     if (owner?.place && to === letters.length && to - from < PROBE_MIN && lettersOf(textOf(owner)).length > from - owner.place.at) {
-      for (const { from: start, text } of open(from, to)) if (isIn(owner.story, start)) setText(start, text.length);
+      // They follow it on its line, and a label elsewhere does not.
+      const near = 2 * (owner.size ?? 10);
+      for (const { from: start, text } of open(from, to)) if (start === from && Math.abs(x[start]! - x[start - 1]!) <= near && Math.abs(y[start]! - y[start - 1]!) <= near) setText(start, text.length);
     }
     for (const { from: start, text } of open(from, to, /\D+/g)) {
       // They also put the last letters of a paragraph past where its own were counted to.

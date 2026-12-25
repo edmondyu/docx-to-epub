@@ -58,7 +58,9 @@ function openingNumber(text: string): ChapterNumber | null {
 
 /** Whether a title is the one after a number alone, and not its name, which may well begin with a number, as 30 歲那年. */
 export function isNextTitle(number: string, title: string): boolean {
-  return isNumberedTitle(title) || openingNumber(title)?.n === (numberOf(number) ?? NaN) + 1;
+  const next = openingNumber(title);
+  // Under the number of a part, whatever has a number is a chapter of it.
+  return isNumberedTitle(title) || (next !== null && (next.n === (numberOf(number) ?? NaN) + 1 || HOLDS_CHAPTERS.has(openingNumber(number)?.unit ?? "")));
 }
 
 /** Counters of what holds chapters, which may have been missed. */

@@ -170,15 +170,17 @@ describe("the letters of a page that no paragraph beginning there has", () => {
   });
 
   it("tells the last few letters after a paragraph that goes on over the page", () => {
-    const last = (words: string, end = "12") => {
+    const last = (words: string, end = "12", across = 200) => {
       const found = originsOf({
         paragraphs: [{ ...text(words, 1), place: { page: 1, at: 0 } }], notes: new Map(), leftOut: [], match: { offset: 0 }, layout: { pages: [{ name: "1", width: 400, height: 600 }, { name: "2", width: 400, height: 600 }], frames: [] },
-        print: [{}, { letters: `木橋旁邊的老榕樹${end}`, x: Array(20).fill(200), y: Array(20).fill(300) }],
+        print: [{}, { letters: `木橋旁邊的老榕樹${end}`, x: [...Array(8).fill(200), ...Array(12).fill(across)], y: Array(20).fill(300) }],
       } as unknown as Parameters<typeof originsOf>[0], 1, new Map(Array.from({ length: 8 }, (_, i) => [i, 0])));
       return [...new Set(found.values())];
     };
     expect(last("木橋旁邊的老榕樹下孩子圍坐聽故事")).toEqual(["text"]);
     expect(last("木橋旁邊的老榕樹")).toEqual(["file"]);
+    // A label beside the text.
+    expect(last("木橋旁邊的老榕樹下孩子圍坐聽故事", "甲", 90)).toEqual(["file"]);
     expect(last("木橋旁邊的老榕樹下孩子圍坐聽故事", "山谷地圖")).toEqual(["file"]);
   });
 

@@ -3,7 +3,7 @@ import type { ReportItem } from "../types.js";
 import { areaOf, clipped, likeness, overlap, shifted, type Layout } from "./layout.js";
 import { append } from "./lists.js";
 import { lettersOf, type Place, type PrintedPage } from "./print.js";
-import { textOf, type Stories } from "./stories.js";
+import { notesOf, textOf, type Stories } from "./stories.js";
 import type { Box, Graphic, StoryPara } from "./types.js";
 
 type Reason = "not-in-pdf" | "spread" | "full-page" | "text-over" | "composite" | "decoration" | "tiny";
@@ -31,7 +31,10 @@ const TOUCHING = 0.03;
 /** Text this near a picture's edge, such as a folio under it, is not on it. */
 const EDGE = 6;
 
-const within = ({ x0, y0, x1, y1 }: Box, x: number, y: number): boolean => x > x0 + EDGE && x < x1 - EDGE && y > y0 + EDGE && y < y1 - EDGE;
+/** Letters stand this far out of their frame at most, in points. */
+export const OUT = 12;
+
+const within = ({ x0, y0, x1, y1 }: Box, x: number, y: number, edge = EDGE): boolean => x > x0 + edge && x < x1 - edge && y > y0 + edge && y < y1 - edge;
 
 /** Where a graphic lies as seen from a page, which may be the other one of its spread. */
 function boxOn({ pages }: Layout, { box, page: main }: Pick<Graphic, "box" | "page">, page: number): Box {
@@ -90,8 +93,15 @@ export function sortPictures({ layout, print, offset, stories, flow = [] }: { la
     const pages = threads.get(story)!.map((one) => one + offset);
     const from = before[last]?.place ? { ...before[last].place, at: before[last].place.at + lengthOf(before[last]) } : { page: Math.min(...pages), at: 0 };
     const to = own[next]?.place ?? { page: Math.max(...pages) + 1, at: 0 };
-    const between = print.slice(Math.max(0, from.page), Math.max(0, to.page)).reduce((sum, { letters }) => sum + letters.length, 0);
-    return lost > MISSING * Math.max(0, between - from.at + to.at);
+    // Only what is printed in its own frames may be of it, and the notes there are not.
+    let printed = 0;
+    for (let at = Math.max(0, from.page); at <= Math.min(to.page, print.length - 1); at += 1) {
+      const frames = layout.frames.filter((one) => one.story === story && one.page === at - offset);
+      const { x, y } = print[at]!;
+      for (let i = at === from.page ? from.at : 0; i < (at === to.page ? to.at : x.length); i += 1) if (frames.some(({ box }) => within(box, x[i]!, y[i]!, -OUT))) printed += 1;
+    }
+    const noted = own.filter(({ place }) => place && place.page >= from.page && place.page <= to.page).flatMap(notesOf).flatMap((id) => stories.notes.get(id) ?? []).reduce((sum, para) => sum + lettersOf(textOf(para)).length, 0);
+    return lost > MISSING * Math.max(0, printed - noted);
   };
 
   for (const graphic of layout.graphics) {
