@@ -13,6 +13,7 @@ import { TOUCH, inReadingOrder, printedBox, type Placed } from "./order.js";
 import { originsOf } from "./origins.js";
 import { oversetFrom } from "./overset.js";
 import { markCells, typed as typedRuns, unmarked, writeNumbers } from "./marks.js";
+import { readColours } from "./colours.js";
 import { openIdml } from "./package.js";
 import { EDGE, GRAM, compareWithPrint, findPlace, gramsOf, nearestPage, hiddenIn, lettersOf, matchPages, ownersOf, pageAt, readPrint, uncovered, usualSize, type PageMatch, type Place, type PrintedPage } from "./print.js";
 import { isRun, readStories, notesOf, textOf } from "./stories.js";
@@ -68,6 +69,8 @@ export interface IdmlBook {
   print: PrintedPage[];
   match: PageMatch;
   isVertical: boolean;
+  /** The colours its text is set in, as a screen shows them. */
+  colours: ReturnType<typeof readColours>;
   /** How its running text is set in print. */
   usual: Usual;
   report: ReportItem[];
@@ -228,12 +231,12 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
     if (own.every((at) => isApart(paragraphs[at]!, at))) adorning.push(...own.filter((at) => !contents.has(at) && textOf(paragraphs[at]!).trim()));
   }
   for (const at of adorning) contents.add(at);
-  const book = { paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical, usual: usualOf(paragraphs, { print, layout, match, isVertical }) };
+  const book = { paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical, colours: readColours(pkg.graphic ?? "<Graphic/>"), usual: usualOf(paragraphs, { print, layout, match, isVertical }) };
   const only = strayPictures({ layout, print, offset: match.offset, paragraphs, found });
   const matched = new Set(paged.titles.flatMap(({ own }) => own));
   // A title may stand on the page that faces the one named, if it is not of another entry.
   const isTitled = (page: number): boolean => infos.some(({ headingLevel }, at) => headingLevel > 0 && (paragraphs[at]!.page === page || (Math.abs(paragraphs[at]!.page - page) === 1 && !matched.has(at))));
-  const report = [...typed.report, ...numbered, ...adornItems(adorning.map((at) => paragraphs[at]!), numberOf), ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...oversetItems(overset, said, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...compareWithPrint(book)];
+  const report = [...typed.report, ...numbered, ...adornItems(adorning.map((at) => paragraphs[at]!), numberOf), ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...oversetItems(overset, said, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...marginItems(book, contents, numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...compareWithPrint(book)];
   return { data: idml, ...book, typedNotes: typed.typedNotes, infos, contents, joined, pictures, skipped, ...only, report };
 }
 
@@ -673,6 +676,34 @@ function sideItems(pages: number[], numberOf: (page: number) => number | null): 
   const own = pages.flatMap((page) => numberOf(page) ?? []);
   if (!own.length) return [];
   return [{ level: "yellow", code: "columns-unsure", message: `有 ${own.length} 頁的文字並排，未能確定是逐欄還是逐行讀，EPUB 逐欄排列，請核對`, detail: own.map((number) => `PDF 第 ${number} 頁`).join("\n"), pages: own }];
+}
+
+/** A note in the margin is set this much smaller than the text, and is this narrow, of the width of the page. */
+const MARGIN_SIZE = 0.92;
+const MARGIN_WIDTH = 0.35;
+/** What a label of a picture begins with. */
+const LABEL = /^\s*[（(【]?\s*(?:圖|图|表|照片|fig)/i;
+
+/** Tells of the notes without a number that stand in the margin, as a book can only have them after a paragraph of their page. */
+function marginItems({ paragraphs, layout, usual, isVertical }: Pick<IdmlBook, "paragraphs" | "layout" | "usual" | "isVertical">, contents: Set<number>, numberOf: (page: number) => number | null): ReportItem[] {
+  const flowing = new Set(paragraphs.filter((para) => !para.isPlaced && textOf(para).trim()).map(({ story }) => story));
+  const along = ({ x0, y0, x1, y1 }: Box): [number, number] => (isVertical ? [y0, y1] : [x0, x1]);
+  const across = ({ x0, y0, x1, y1 }: Box): [number, number] => (isVertical ? [x0, x1] : [y0, y1]);
+  const shared = ([a, b]: [number, number], [c, d]: [number, number]): number => Math.min(b, d) - Math.max(a, c);
+  const own = paragraphs.filter((para, index) => {
+    const text = textOf(para);
+    if (!para.isPlaced || para.isPicture || para.isCaption || para.isLooseNote || para.table !== null || contents.has(index) || !text.trim() || LABEL.test(text) || !para.size || para.size > MARGIN_SIZE * usual.size) return false;
+    const { width, height } = layout.pages[para.page]!;
+    const frames = layout.frames.filter(({ page }) => page === para.page);
+    const box = frames.find(({ story }) => story === para.story)?.box;
+    if (!box || along(box)[1] - along(box)[0] > MARGIN_WIDTH * (isVertical ? height : width)) return false;
+    return frames.some((one) => flowing.has(one.story) && shared(along(one.box), along(box)) <= 0 && shared(across(one.box), across(box)) > 0);
+  });
+  if (!own.length) return [];
+  return [{
+    level: "yellow", code: "margin-notes", message: `頁邊有 ${own.length} 段沒有註號的文字，已放在同頁的段落之後，請核對位置`,
+    detail: own.map((para) => `PDF 第 ${numberOf(para.page) ?? "?"} 頁：${textOf(para).trim().slice(0, 40)}`).join("\n"), pages: pagesOf(own.flatMap(({ page }) => numberOf(page) ?? [])),
+  }];
 }
 
 /** Words that are an address themselves. */

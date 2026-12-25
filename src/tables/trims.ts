@@ -61,6 +61,9 @@ const TRIM = new RegExp(`^/TrimBox\\s*\\[${NUMBER}${NUMBER}${NUMBER}${NUMBER}\\s
 /** The dictionary of a page is no longer than this on either side of its trim box. */
 const REACH = 65536;
 
+/** What is written, with a space for each letter of its strings, which may say anything; one that is still open has all of the rest. */
+const withoutStrings = (text: string): string => text.replace(/\((?:\\[^]|[^\\()]|\((?:\\[^]|[^\\()])*\))*(?:\)|$)/g, (string) => " ".repeat(string.length));
+
 /** The trim box `text` opens with. */
 function trimIn(text: string): number[] | null {
   const found = TRIM.exec(text)?.slice(1).map(Number);
@@ -91,7 +94,7 @@ export async function pdfTrims(data: Uint8Array): Promise<Map<number, number[]>>
     // The file may say it has more than it does.
     const held = Math.min(Number(count), Math.floor(index.length / 2));
     for (let i = 0; i < held; i += 1) {
-      const object = text.slice(Number(first) + index[i * 2 + 1]!, i + 1 < held ? Number(first) + index[i * 2 + 3]! : undefined);
+      const object = withoutStrings(text.slice(Number(first) + index[i * 2 + 1]!, i + 1 < held ? Number(first) + index[i * 2 + 3]! : undefined));
       // The colours a page's boxes are shown in go by the same names.
       const trim = [...object.matchAll(/\/TrimBox/g)].map((one) => trimIn(object.slice(one.index))).find(Boolean);
       tell(index[i * 2]!, at, trim ?? null);
@@ -101,6 +104,8 @@ export async function pdfTrims(data: Uint8Array): Promise<Map<number, number[]>>
     const before = latin1(data.subarray(Math.max(0, at - REACH), at));
     const [, number] = /(\d+)\s+\d+\s+obj(?![^]*\sobj\b)/.exec(before.slice(Math.max(0, before.lastIndexOf(" obj") - 24))) ?? [];
     const trim = trimIn(latin1(data.subarray(at, at + 200)));
+    const isSaid = !withoutStrings(`${before.slice(Math.max(0, before.lastIndexOf(" obj")))}/`).endsWith("/");
+    if (isSaid) continue;
     if (number && trim) tell(Number(number), at, trim);
   }
   // A page that is written anew may no longer say, or only where else to look.
@@ -109,7 +114,7 @@ export async function pdfTrims(data: Uint8Array): Promise<Map<number, number[]>>
     const before = latin1(data.subarray(Math.max(0, at - REACH), at));
     const start = before.lastIndexOf(" obj");
     const [, number] = /(\d+)\s+\d+$/.exec(before.slice(Math.max(0, start - 24), Math.max(0, start))) ?? [];
-    const own = before.slice(start) + latin1(data.subarray(at, at + REACH)).split("endobj")[0]!;
+    const own = withoutStrings(before.slice(start) + latin1(data.subarray(at, at + REACH)).split("endobj")[0]!);
     if (number && start >= 0 && /\/Type\s*\/Page(?![A-Za-z])/.test(own) && !own.includes("endobj") && ![...own.matchAll(/\/TrimBox/g)].some((one) => trimIn(own.slice(one.index)))) tell(Number(number), at, null);
   }
   return new Map([...found].flatMap(([number, { trim }]) => (trim ? [[number, trim] as const] : [])));

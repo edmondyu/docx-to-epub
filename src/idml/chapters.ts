@@ -12,6 +12,7 @@ import { findImprint, imprintTitle } from "./imprint.js";
 import { inlinesHtml, type InlineContext } from "./inline.js";
 import { TYPED } from "./foot.js";
 import { append } from "./lists.js";
+import { titleColour, unkeptItems } from "./unkept.js";
 import { boxesOf, isLongBox, type BookBoxes } from "./boxes.js";
 import { MarkedList, withMark, typed } from "./marks.js";
 import { placeOf, type Plate } from "./plates.js";
@@ -20,7 +21,6 @@ import type { BookPara, IdmlBook } from "./read.js";
 import { SPACE, settingsOf, usualCss, type Setting } from "./setting.js";
 import { notesOf, replaced, runsOf, textOf } from "./stories.js";
 import type { Inline, LeftOut, StoryPara } from "./types.js";
-import { unkeptItems } from "./unkept.js";
 
 export interface IdmlOptions {
   splitLevel?: 1 | 2;
@@ -107,6 +107,7 @@ class Builder {
   private readonly boxed = new Map<BookPara, BookPara[]>();
   /** The box that is open, which may have lists in it. */
   private box: BookPara[] | null = null;
+  private readonly titleColours: string[] = [];
   /** The list or box that is open. */
   private open: { own: BookPara[]; list?: MarkedList } | null = null;
   /** Where in the current chapter the last printed page to open began. */
@@ -265,7 +266,7 @@ class Builder {
     classifyPages(this.pages, this.bookTitle);
     groupFigures(this.pages);
     const chapters = this.pages.map(({ untitled: _untitled, parts, ...page }) => ({ ...page, html: parts.join("\n") }));
-    return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image)], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, css: usualCss(this.book.usual, this.settings.values(), [...this.boxed.keys()].flatMap((para) => this.settings.get(para) ?? [])), report: this.report };
+    return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image)], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, css: usualCss(this.book.usual, this.settings.values(), [...this.boxed.keys()].flatMap((para) => this.settings.get(para) ?? [])) + this.titleColours.map((colour, i) => `.title-colour-${i + 1} { color: ${colour}; }\n`).join(""), report: this.report };
   }
 
   /** The paragraphs of the imprint, unless someone made a title of one of them. */
@@ -443,7 +444,16 @@ class Builder {
     for (const para of paragraphs) this.noteSigns(para, true);
     const align = paragraphs[0]!.align;
     const inner = paragraphs.map((para) => inlinesHtml(this.withoutOrnament(para), this.context(true))).reduce((title, part, i) => title + (wholeLines(paragraphs[i - 1]!) ? "<br/>" : gapAfter(titleOf(paragraphs[i - 1]!), titleOf(paragraphs[i]!))) + part);
-    this.push(`<h${level}${id}${align ? ` class="${align}"` : ""}>${inner}</h${level}>`);
+    const classes = [align, this.colourClass(paragraphs[0]!)].filter(Boolean).join(" ");
+    this.push(`<h${level}${id}${classes ? ` class="${classes}"` : ""}>${inner}</h${level}>`);
+  }
+
+  /** The class for the colour of a title, if it has one that can be read. */
+  private colourClass(para: BookPara): string {
+    const colour = titleColour(para, this.book);
+    if (!colour) return "";
+    if (!this.titleColours.includes(colour)) this.titleColours.push(colour);
+    return `title-colour-${this.titleColours.indexOf(colour) + 1}`;
   }
 
   /** Takes back what is set above a title on the page it opens: pictures, and short lines such as the name of a place. */

@@ -257,8 +257,7 @@ Text comes from the IDML alone. The PDF tells which page each paragraph is on, p
 - The EPUB is always set horizontally.
 - Only pictures that stand on their own are put in. Those over a whole page or two, under text or over one another are listed in `pictures-skipped`, and pictures that only the PDF has in `pdf-only-picture`; their text stays in the book.
 - Tables become lines of text (`tables-as-text`).
-- Paragraphs are set as in print. Columns of text and colours are not, and are listed in `format-not-kept`.
-- Notes without a number beside the text are not told of as such; check where they stand.
+- Paragraphs are set as in print. Titles keep a colour that can be read on white; columns of text and other colours are not kept, and are listed in `format-not-kept`. Notes without a number in the margin follow a paragraph of their page, and are listed in `margin-notes`.
 - Whatever text is left out, such as running heads, the printed contents or text beside the page, is listed in `left-out-*` items.
 - A second reader, which shares no code with the first, proves that no character was lost (`conservation-failed`) and that each note belongs to its reference (`note-mismatch`).
 

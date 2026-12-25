@@ -315,6 +315,34 @@ describe("lists of several levels", () => {
   });
 });
 
+describe("the colour of a title", () => {
+  it.each([["71 67 0 0", "#5c58b1"], ["0 25 78 0", undefined], ["0 0 0 60", undefined]])("is kept where %s can be read on white and is no grey", async (value, expected) => {
+    const styles = `<ParagraphStyle Self="ParagraphStyle/h" Name="Heading 1" FillColor="Color/u1"/>`;
+    const stories = { body: para("山谷", { style: "h", size: 20 }) + para(LONG) };
+    const idml = await makeIdml({ pages: 1, styles, graphic: `<Graphic><Color Self="Color/u1" Space="CMYK" ColorValue="${value}"/></Graphic>`, stories, items: [{ page: 0, box: FRAME, story: "body" }] });
+    const pdf = fakePdf([[[40, 80, "山谷"], [40, 120, LONG]]]);
+    const { epub } = await buildIdmlWith({ book: await readIdml({ idml, pdf }), pdf, meta }, await nodeImageProcessor());
+    const zip = await JSZip.loadAsync(epub);
+    const css = (await Promise.all(Object.keys(zip.files).filter((one) => one.endsWith(".css")).map((one) => zip.file(one)!.async("string")))).join("");
+    expect(/\.title-colour-1 \{ color: (#\w+); \}/.exec(css)?.[1]).toBe(expected);
+    const html = await zip.file(Object.keys(zip.files).find((one) => /chapter_\d+\.xhtml$/.test(one))!)!.async("string");
+    expect(html.includes('<h1 class="title-colour-1">山谷')).toBe(!!expected);
+  });
+});
+
+describe("a note in the margin", () => {
+  it("is told of where it has no number, but not a label of a picture", async () => {
+    const told = async (text: string): Promise<string | undefined> => {
+      const items = [0, 1, 2].map((page): ItemSpec => ({ page, box: [40, 60, 280, 540], story: "body", id: `f${page}`, previous: page ? `f${page - 1}` : "n", next: page < 2 ? `f${page + 1}` : "n" }));
+      const idml = await makeIdml({ pages: 3, stories: { body: para(LONG) + para(LONG) + para(LONG), side: para(text, { size: 7 }) }, items: [...items, { page: 1, box: [300, 200, 380, 260], story: "side" }] });
+      const pdf = fakePdf([[[40, 80, LONG]], [[40, 80, LONG], [300, 210, text]], [[40, 80, LONG]]]);
+      return (await readIdml({ idml, pdf })).report.find(({ code }) => code === "margin-notes")?.detail;
+    };
+    expect(await told("山谷在村子的北面。")).toBe("PDF 第 2 頁：山谷在村子的北面。");
+    expect(await told("圖一　山谷")).toBeUndefined();
+  });
+});
+
 describe("what is set in by other means", () => {
   it("hangs from the sign for it, as far as print has it", async () => {
     const text = "＊編按：" + LONG;

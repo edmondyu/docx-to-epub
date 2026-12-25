@@ -1,5 +1,6 @@
 import type { ReportItem } from "../types.js";
 import { append, pagesOf } from "./lists.js";
+import { readable } from "./colours.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
 import type { BookBoxes } from "./boxes.js";
@@ -21,6 +22,9 @@ export function isColour(name: string): boolean {
   return c === undefined || Math.max(c, m!, y!) - Math.min(c, m!, y!) > 10;
 }
 
+/** The colour of a title as the book has it, null where it has none that can be read. */
+export const titleColour = ({ colours = [] }: BookPara, book: Pick<IdmlBook, "colours">): string | null => (colours.length === 1 ? readable(book.colours.get(colours[0]!)) : null);
+
 /** The pages with tables, or with rows of text set in columns one after another. */
 function tabledPages(text: BookPara[]): number[] {
   const pages: number[] = [];
@@ -39,7 +43,7 @@ function tabledPages(text: BookPara[]): number[] {
 }
 
 /** Tells where print sets text apart in a way the EPUB does not have. */
-export function unkeptItems(book: Pick<IdmlBook, "paragraphs" | "contents" | "print" | "match" | "usual">, isTitle: (index: number) => boolean, imprint: ReadonlySet<number>, boxes: BookBoxes): ReportItem[] {
+export function unkeptItems(book: Pick<IdmlBook, "paragraphs" | "contents" | "print" | "match" | "usual" | "colours">, isTitle: (index: number) => boolean, imprint: ReadonlySet<number>, boxes: BookBoxes): ReportItem[] {
   const { paragraphs, contents, print, match, usual } = book;
   const numberOf = (page: number): number => print[page + match.offset]?.number ?? 0;
   const text = paragraphs.filter((para, index) => !contents.has(index) && !imprint.has(index) && !isTitle(index) && !para.isPicture && textOf(para).trim());
@@ -54,7 +58,7 @@ export function unkeptItems(book: Pick<IdmlBook, "paragraphs" | "contents" | "pr
   }
   for (const page of tabledPages(text)) tell("表格或分欄的文字（欄與欄之間只有空格）", page);
   paragraphs.forEach((para, index) => {
-    if (isTitle(index) && !contents.has(index) && isColour(para.look.colour)) tell("標題的顏色", para.page);
+    if (isTitle(index) && !contents.has(index) && para.colours?.some(isColour) && !titleColour(para, book)) tell("標題的顏色（太淺或多於一種，EPUB 用深色字）", para.page);
   });
   // Once is enough for what the whole book has.
   if (isColour(usual.colour) && text.length) tell("整本書正文的顏色（EPUB 一律用深色字），由這頁起", text[0]!.page);
