@@ -561,6 +561,13 @@ describe("checkIdml", () => {
     expect(await codes(await change(built.epub, (html) => html.replace("[tip]", "")))).toEqual(["conservation-failed"]);
   });
 
+  it("keeps the note of a line that parts scenes", async () => {
+    const { read, built, html } = await make(book({ body: para(LINES[0]!) + para(`<Content>***</Content>${note("甲註")}`) + para(LINES[1]!) }), fakePdf(PRINT));
+    expect(html.join("")).toMatch(/<p class="star">[^]*noteref/);
+    expect(html.join("")).toContain("甲註");
+    expect((await checkIdml(read.data, built.epub, built.leftOut)).report).toEqual([]);
+  });
+
   describe("in its details", () => {
     const of = async (body: string, extra: Partial<BookSpec> = {}, structure?: StructureLabel[]) => make(book({ body, ...extra }), fakePdf(PRINT), structure);
 

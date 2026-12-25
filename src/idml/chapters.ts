@@ -347,7 +347,7 @@ class Builder {
     }
     if (!pictures.length) this.noteSigns(para, false);
     if (isSceneBreak(text) || isOrnament(text) || SINGLE_MARK.test(text)) {
-      this.push(`<p class="star">${isSceneBreak(text) ? SCENE_BREAK : inlinesHtml(para.inlines, this.context())}</p>`);
+      this.push(`<p class="star">${isSceneBreak(text) && !para.inlines.some(({ kind }) => kind === "note") ? SCENE_BREAK : inlinesHtml(para.inlines, this.context())}</p>`);
       return;
     }
     const inner = inlinesHtml(para.inlines, this.context());
