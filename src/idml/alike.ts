@@ -1,7 +1,8 @@
 import type { PdfSource } from "../tables/pdf.js";
-import { parsePictureResponse, type PictureJudgement } from "../rules/pictures.js";
+import { parsePictureResponse, type PictureJudgement, type PictureKind } from "../rules/pictures.js";
 import { pageCandidates, pagesToJudge, type Candidate, type PageCandidates } from "./candidates.js";
 import { cropped, scaled, squaresOf } from "./capture.js";
+import { append } from "./lists.js";
 import type { JudgedPage } from "./plates.js";
 import { SMALL } from "./judge.js";
 import { areaOf, likeness, overlap, shifted } from "./layout.js";
@@ -18,9 +19,11 @@ export interface Shown {
 const SIZE = 0.05;
 /** Drawn at so many pixels to the point, and told by the colours of so many squares across and down. */
 const SCALE = 1;
-const SQUARES = 64;
+const SQUARES = 128;
 /** A square is the same when no colour of it is further off, of 255. */
-const COLOUR = 24;
+const COLOUR = 16;
+/** With less between its lightest and its darkest there is nothing to tell a picture by. */
+const PLAIN = 48;
 /** Letters reach this much out of their box, in points. */
 const PAD = 3;
 /** This much must be free of text for two to be told the same. */
@@ -86,12 +89,16 @@ async function isSame(pdf: PdfSource, a: Shown, b: Shown): Promise<boolean> {
   const [look, others] = [await lookOf(pdf, a), await lookOf(pdf, b)];
   if (!look || !others) return false;
   let seen = 0;
+  let [least, most] = [255, 0];
   for (let i = 0; i < look.length; i += 1) {
     const off = Math.abs(look[i]! - others[i]!);
     if (off > COLOUR) return false;
-    if (!Number.isNaN(off)) seen += 1;
+    if (Number.isNaN(off)) continue;
+    seen += 1;
+    least = Math.min(least, look[i]!);
+    most = Math.max(most, look[i]!);
   }
-  return seen >= SEEN * look.length;
+  return seen >= SEEN * look.length && most - least >= PLAIN;
 }
 
 async function sameAmong(pdf: PdfSource, own: Shown, among: Shown[]): Promise<Shown | undefined> {
@@ -124,7 +131,9 @@ async function pairsOf(pdf: PdfSource, page: PageCandidates, first: PageCandidat
   const among = first.candidates.filter(isPicture).map((one) => ({ page: first, one }));
   const pairs = new Map<Candidate, Candidate>();
   for (const one of open.filter(isPicture)) {
-    const same = await sameAmong(pdf, { page, one }, among);
+    // One shown twice on both pages is told by each.
+    const taken = new Set(pairs.values());
+    const same = await sameAmong(pdf, { page, one }, [...among.filter((shown) => !taken.has(shown.one)), ...among.filter((shown) => taken.has(shown.one))]);
     if (same) pairs.set(one, same.one);
   }
   // What is part of a picture is known by where it is on it.
@@ -135,7 +144,9 @@ async function pairsOf(pdf: PdfSource, page: PageCandidates, first: PageCandidat
     if (!larger || !other) return null;
     const there = shifted(one.box, other.box.x0 - larger.box.x0, other.box.y0 - larger.box.y0);
     const part = first.candidates.find((own) => isOpen(own) && own.kind === one.kind && likeness(own.box, there) >= WITHIN);
-    if (part) pairs.set(one, part);
+    // It was not on the page that was asked about.
+    if (!part) return null;
+    pairs.set(one, part);
   }
   return pairs.size ? pairs : null;
 }
@@ -153,6 +164,9 @@ export const firstLike = (book: IdmlBook, pdf: PdfSource, number: number): Promi
   return null;
 });
 
+/** Whether all the text in the pictures a reply names is told to be of them, as labels are. */
+const areWordsOwn = (page: PageCandidates, { parts, words = [] }: PictureJudgement["pictures"][number]): boolean =>
+  page.candidates.filter(({ id }) => parts.includes(id)).flatMap(({ box }) => textsIn(page, box)).every((id) => words.includes(id));
 const textsIn = ({ candidates }: PageCandidates, box: Box): string[] => candidates.filter((one) => one.kind === "text" && overlap(one.box, box) > 0.5 * areaOf(one.box)).map(({ id }) => id);
 export const isLabelled = (kind: string): boolean => kind === "diagram" || kind === "logo";
 
@@ -161,15 +175,22 @@ function replyFor(page: PageCandidates, pairs: Map<Candidate, Candidate>, first:
   const said = parsePictureResponse(reply, first.candidates);
   if (!said) return null;
   const out: PictureJudgement = { pictures: [], decoration: [], unsure: [] };
-  const own = new Map([...pairs].map(([one, other]) => [other.id, one]));
-  const told = new Set<string>();
-  for (const { parts, kind } of said.pictures) {
-    const mine = parts.flatMap((id) => own.get(id) ?? []);
-    if (!mine.length) continue;
-    for (const { id } of mine) told.add(id);
-    out.pictures.push({ parts: mine.map(({ id }) => id), kind, caption: [], words: isLabelled(kind) ? [...new Set(mine.flatMap(({ box }) => textsIn(page, box)))] : [] });
+  const own = new Map<string, string[]>();
+  for (const [one, other] of pairs) append(own, other.id, one.id);
+  const boxes = new Map(page.candidates.map(({ id, box }) => [id, box]));
+  const [told, used] = [new Set<string>(), new Set<string>()];
+  for (const picture of said.pictures) {
+    const mine = picture.parts.flatMap((id) => (own.has(id) ? [own.get(id)!] : []));
+    // The page may show it more often.
+    for (let i = 0; mine.some((ids) => i < ids.length); i += 1) {
+      const parts = mine.flatMap((ids) => ids[i] ?? []);
+      const words = isLabelled(picture.kind) && areWordsOwn(first, picture) ? [...new Set(parts.flatMap((id) => textsIn(page, boxes.get(id)!)))].filter((id) => !used.has(id)) : [];
+      for (const id of parts) told.add(id);
+      for (const id of words) used.add(id);
+      out.pictures.push({ parts, kind: picture.kind, caption: [], words });
+    }
   }
-  for (const id of said.unsure) if (own.has(id)) out.unsure.push(own.get(id)!.id);
+  for (const id of said.unsure) out.unsure.push(...(own.get(id) ?? []));
   for (const { id, kind } of page.candidates) if (kind !== "text" && !told.has(id) && !out.unsure.includes(id)) out.decoration.push(id);
   return out;
 }
@@ -195,15 +216,16 @@ const PART = 0.3;
 function saysOf({ page, one }: Shown, reply: PictureJudgement | null): PictureJudgement["pictures"][number] | false | null {
   if (!reply) return null;
   const boxes = new Map(page.candidates.map(({ id, box }) => [id, box]));
-  return reply.pictures.find(({ parts, kind }) => kind !== "table" && parts.some((id) => overlap(one.box, boxes.get(id)!) >= PART * areaOf(one.box))) ?? false;
+  return reply.pictures.find(({ parts, kind }) => kind !== "table" && parts.some((id) => overlap(one.box, boxes.get(id)!) >= PART * areaOf(one.box))) ?? (reply.unsure.includes(one.id) ? null : false);
 }
 
 /** A reply that keeps a picture, or does not, whatever it said. */
-function settled({ page, one }: Shown, { pictures, decoration, unsure }: PictureJudgement, kind: PictureJudgement["pictures"][number]["kind"] | null): PictureJudgement {
-  const own = new Set(page.candidates.filter((other) => other.kind !== "text" && (other === one || (kind !== null && isIn(other.box, one.box)))).map(({ id }) => id));
+function settled({ page, one }: Shown, { pictures, decoration, unsure }: PictureJudgement, kept: { kind: PictureKind; areWordsOwn: boolean } | null): PictureJudgement {
+  const kind = kept?.kind;
+  const own = new Set(page.candidates.filter((other) => other.kind !== "text" && (other === one || (kind ? isIn(other.box, one.box) : overlap(other.box, one.box) >= PART * areaOf(one.box)))).map(({ id }) => id));
   const rest = pictures.map((other) => ({ ...other, parts: other.parts.filter((id) => !own.has(id)) })).filter(({ parts }) => parts.length);
   const used = new Set(rest.flatMap(({ caption = [], words = [] }) => [...caption, ...words]));
-  const words = kind && isLabelled(kind) ? textsIn(page, one.box).filter((id) => !used.has(id)) : [];
+  const words = kind && isLabelled(kind) && kept.areWordsOwn ? textsIn(page, one.box).filter((id) => !used.has(id)) : [];
   return {
     pictures: kind ? [...rest, { parts: [one.id], kind, caption: [], words }] : rest,
     decoration: [...new Set([...decoration, ...own])].filter((id) => !kind || id !== one.id),
@@ -228,9 +250,13 @@ export async function agreed(pdf: PdfSource, asked: JudgedPage[], like: JudgedPa
     const votes = said.filter((_, i) => own.has(shown[i]!.page));
     const kept = votes.filter(Boolean).length;
     const isKept = kept > 0 && (shown.every(({ page }) => isOpening(page)) || kept >= votes.filter((one) => one === false).length);
-    const { kind } = said.find((one) => !!one)!;
+    const at = said.findIndex(Boolean);
+    const sample = said[at] as PictureJudgement["pictures"][number];
+    const kind = { kind: sample.kind, areWordsOwn: areWordsOwn(shown[at]!.page, sample) };
     shown.forEach((one, i) => {
-      if (!!said[i] === isKept) return;
+      const own = said[i];
+      // One that keeps but part of it is brought in line too.
+      if (isKept ? own && own.parts.includes(one.one.id) : !own) return;
       const ids = one.page.candidates.filter((other) => other.kind !== "text").map(({ id }) => id);
       replies.set(one.page, settled(one, replies.get(one.page) ?? { pictures: [], decoration: [], unsure: ids }, isKept ? kind : null));
     });
