@@ -136,6 +136,9 @@ const DRAWINGS = 10;
 /** What shows of the next page's picture where the two meet is narrower than this, in points. */
 const STRIP = 24;
 
+/** The kind of what is too small for its size alone to tell of it. */
+export const SLIGHT = "細小圖形";
+
 export interface StrayPicture {
   /** The page of the PDF, counted from 1. */
   number: number;
@@ -214,7 +217,7 @@ export async function strayPictures({ layout, print, offset, pdf, paragraphs }: 
   };
   sift(small, ({ number }) => void pages.set(number, "圖片"), repeated);
   sift(alone, tellAs("圖形或標誌"), repeated);
-  slight.forEach(tellAs("細小圖形"));
+  slight.forEach(tellAs(SLIGHT));
   return {
     stray: [...pages].sort(([a], [b]) => a - b).map(([number, kind]) => ({ number, kind })),
     lettering, ornaments,

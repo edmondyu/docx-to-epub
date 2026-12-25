@@ -1,6 +1,6 @@
 import type { PdfSource } from "../tables/pdf.js";
 import { areaOf, around, clipped, fromPdf, joinedBy, likeness, overlap, shifted } from "./layout.js";
-import { shownBoxes } from "./pictures.js";
+import { SLIGHT, shownBoxes } from "./pictures.js";
 import { lettersOf, reachOf } from "./print.js";
 import type { IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
@@ -60,9 +60,9 @@ interface Shape {
 const joined = (shapes: Shape[]): Shape[] =>
   joinedBy(shapes, (a, b) => ({ box: around(a.box, b.box), images: a.images + b.images, drawings: a.drawings + b.drawings, rules: a.rules + b.rules }));
 
-/** The pages with a picture the build leaves out, which takes judgement. Tables are left as they are, as lines of text. */
+/** The pages with a picture the build leaves out, which takes judgement, those with small ones alone last, as a caller may send only so many. Tables are left as they are, as lines of text. */
 export function pagesToJudge({ stray, skipped, paragraphs, pictures, print, match }: Pick<IdmlBook, "stray" | "skipped" | "paragraphs" | "pictures" | "print" | "match">): number[] {
-  const pages = new Set(stray.map(({ number }) => number));
+  const pages = new Set(stray.filter(({ kind }) => kind !== SLIGHT).map(({ number }) => number));
   for (const { number } of skipped) if (number !== null) pages.add(number);
   const uses = new Map<string, number>();
   const shapes = paragraphs.flatMap(({ inlines, page }) => inlines.flatMap((one) => (one.kind === "graphic" && !pictures.has(one.id) ? [{ page, ornament: one.ornament ?? one.id }] : [])));
@@ -72,7 +72,8 @@ export function pagesToJudge({ stray, skipped, paragraphs, pictures, print, matc
     const number = print[page + match.offset]?.number;
     if (number) pages.add(number);
   }
-  return [...pages].sort((a, b) => a - b);
+  const inOrder = (own: number[]): number[] => own.sort((a, b) => a - b);
+  return [...inOrder([...pages]), ...inOrder(stray.flatMap(({ number }) => (pages.has(number) ? [] : [number])))];
 }
 
 /** How many points across and down tell what share of a box is image. */

@@ -6,7 +6,7 @@ import { capturePictures } from "../../src/idml/capture.js";
 import { checkIdml } from "../../src/idml/check.js";
 import { titleInfos } from "../../src/idml/headings.js";
 import type { Layout } from "../../src/idml/layout.js";
-import { pageCandidates } from "../../src/idml/candidates.js";
+import { pageCandidates, pagesToJudge } from "../../src/idml/candidates.js";
 import { sortPictures } from "../../src/idml/pictures.js";
 import { findPlace, readPrint, type PrintedPage } from "../../src/idml/print.js";
 import { readIdml, type IdmlBook } from "../../src/idml/read.js";
@@ -286,6 +286,11 @@ describe("a book from InDesign", () => {
     };
     const logo = [167, 252, 202, 286];
     expect(await drawn([logo])).toEqual([[3], undefined, undefined]);
+    // Of the pages to be judged, those with small ones alone come last.
+    const both = fakePdf(PRINT, { images: { 3: [{ box: [50, 200, 350, 500], size: [900, 900] }] } });
+    const plain = both.pictures!;
+    both.pictures = async (number) => ({ ...(await plain(number)), ...(number === 1 && { drawings: [logo] }) });
+    expect(pagesToJudge((await make(book(), both)).read)).toEqual([3, 1]);
     expect(await drawn([logo], [1, 2, 3])).toEqual([undefined, undefined, [1, 2, 3]]);
     expect(await drawn([[167, 252, 187, 272]])).toEqual([undefined, undefined, [3]]);
     // A ground is told of too.
