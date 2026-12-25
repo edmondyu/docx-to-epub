@@ -276,6 +276,41 @@ describe("a book from InDesign", () => {
     expect(await drawn([50, 200, 350, 450], [1, 2, 3])).toMatchObject({ pages: [1, 2, 3] });
   });
 
+  it("leaves out nothing it draws untold, however small or often", async () => {
+    const drawn = async (drawings: number[][], on = [3], rules: number[][] = []) => {
+      const pdf = fakePdf(PRINT);
+      const plain = pdf.pictures!;
+      pdf.pictures = async (number) => ({ ...(await plain(number)), ...(on.includes(number) && { drawings, rules }) });
+      const made = await make(book(), pdf);
+      return ["pdf-only-picture", "pdf-only-lettering", "pdf-only-ornament"].map((code) => item(made, code)?.pages);
+    };
+    const logo = [167, 252, 202, 286];
+    expect(await drawn([logo])).toEqual([[3], undefined, undefined]);
+    expect(await drawn([logo], [1, 2, 3])).toEqual([undefined, undefined, [1, 2, 3]]);
+    expect(await drawn([[167, 252, 187, 272]])).toEqual([undefined, undefined, [3]]);
+    // A ground is told of too.
+    expect(await drawn([[0, 0, 400, 600]])).toEqual([undefined, undefined, [3]]);
+    // A frame around words is no picture, its sides being all there is of it.
+    expect(await drawn([[30, 470, 32, 540], [368, 470, 370, 540], [30, 538, 370, 540], [30, 470, 370, 472]])).toEqual([undefined, undefined, [3]]);
+    // A code to scan is of plain boxes, a line or two are not.
+    const code = Array.from({ length: 25 }, (_, i) => [100 + (i % 5) * 10, 200 + Math.floor(i / 5) * 10, 106 + (i % 5) * 10, 206 + Math.floor(i / 5) * 10]);
+    expect(await drawn([], [3], code)).toEqual([[3], undefined, undefined]);
+    expect(await drawn([], [3], code.slice(0, 2))).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("tells of words drawn as shapes, but not of those the file has", async () => {
+    const words = [[100, 200, 128, 230], [134, 200, 163, 229], [170, 201, 200, 231], [206, 200, 230, 230]];
+    const of = async (spec: BookSpec, on = [3]) => {
+      const pdf = fakePdf(PRINT);
+      const plain = pdf.pictures!;
+      pdf.pictures = async (number) => ({ ...(await plain(number)), ...(on.includes(number) && { drawings: words }) });
+      return item(await make(spec, pdf), "pdf-only-lettering");
+    };
+    expect(await of(book())).toMatchObject({ level: "yellow", message: "有 1 頁的圖形可能是文字，EPUB 沒有這些字，請核對", pages: [3] });
+    expect(await of(book({ stories: { title: para("星夜長歌") }, items: [{ page: 2, box: [95, 365, 235, 405], story: "title" }] }))).toBeUndefined();
+    expect(await of(book(), [1, 2, 3])).toBeUndefined();
+  });
+
   it("knows a picture that shows in part for the one the PDF has whole", async () => {
     const pdf = fakePdf(PRINT, { images: { 3: [{ box: [50, 200, 350, 500], size: [900, 900] }] } });
     const of = async (change: (idml: string) => string) => {

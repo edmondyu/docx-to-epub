@@ -27,6 +27,11 @@ describe("pdfPictures", () => {
     expect(read(["paintInlineImageXObjectGroup", {}, groups], ["paintImageMaskXObjectGroup", groups]).images).toEqual([[0, 0, 10, 20], [0, 0, 10, 20]]);
   });
 
+  it("counts the outlines of each drawing", () => {
+    const curve = [0, 0, 0, 2, 1, 1, 2, 2, 3, 0, 4];
+    expect(read(["constructPath", OPS.fill, [[...curve, ...curve]], [0, 0, 3, 2]], ["constructPath", OPS.fill, [[0, 0, 0, 1, 3, 0]], [0, 0, 3, 0]])).toMatchObject({ drawings: [[0, 0, 3, 2]], parts: [2], rules: [[0, 0, 3, 0]] });
+  });
+
   it("tells text drawn as shapes for its pattern, until its colour is plain again", () => {
     expect(read(["setFillColorN"], ["showText"])).toMatchObject({ hasDrawnText: true });
     expect(read(["save"], ["setFillColorN"], ["restore"], ["showText"])).not.toHaveProperty("hasDrawnText");

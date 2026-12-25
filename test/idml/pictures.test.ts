@@ -295,6 +295,16 @@ describe("the pictures a model chose", () => {
     expect((await outlined("photo")).built.counts.pictures).toBe(1);
     expect(drawn.mock.calls).toEqual([["all-but-images"]]);
 
+    // Shapes make up most of what is chosen, with a small image among them.
+    const lines = await make({ images: [[60, 60, 160, 100]], reply: all("photo"), change: (pdf) => {
+      const [page, pictures] = [pdf.page.bind(pdf), pdf.pictures!.bind(pdf)];
+      pdf.page = async (number) => (number === 2 ? { ...(await page(number)), items: [] } : page(number));
+      pdf.pictures = async (number) => ({ ...(await pictures(number)), ...(number === 2 && { drawings: Array.from({ length: 12 }, (_, i) => [60 + i * 16, 80, 70 + i * 16, 495]), parts: Array(12).fill(90) }) });
+    } });
+    expect(lines.built.counts.pictures).toBe(0);
+    expect(find(lines.built, "pictures-unsure")).toMatchObject({ pages: [2], detail: "PDF 第 2 頁：圖和文字未能分開" });
+    expect(find(lines.built, "pdf-only-lettering")).toBeUndefined();
+
     const cannot = await make({ images: [LARGE], reply: all("plate"), change: (pdf) => void delete pdf.renderWithout });
     expect(cannot.built.counts.pictures).toBe(0);
   });
@@ -305,6 +315,20 @@ describe("the pictures a model chose", () => {
     const again = await buildIdmlWith({ book, pdf, meta, judged, structure: [{ index: 0, role: "h1" }, { index: 2, role: "h2" }] }, await nodeImageProcessor());
     expect(again.counts).toEqual(built.counts);
     for (const one of drawn) expect(one).not.toHaveBeenCalled();
+  });
+
+  it("leave words drawn as shapes to be told of, unless they are seen in one", async () => {
+    const words = [[100, 200, 128, 230], [134, 200, 163, 229], [170, 201, 200, 231], [206, 200, 230, 230]];
+    const drawn = (reply: (page: PageCandidates) => unknown) => make({ images: [[100, 250, 160, 300]], reply, change: (pdf) => {
+      const pictures = pdf.pictures!.bind(pdf);
+      pdf.pictures = async (number) => ({ ...(await pictures(number)), ...(number === 2 && { drawings: words }) });
+    } });
+    const left = await drawn(({ candidates }) => saying([], candidates.filter(({ kind }) => kind !== "text").map(({ id }) => id)));
+    expect(find(left.built, "pdf-only-lettering")).toMatchObject({ pages: [2] });
+    expect([find(left.built, "small-decoration"), find(left.built, "pictures-decoration")]).toEqual([expect.objectContaining({ message: "AI 認為有 1 個細小圖案是裝飾，沒有放入 EPUB" }), undefined]);
+    const chosen = await drawn(({ candidates }) => saying([{ parts: candidates.filter(({ kind }) => kind !== "text").map(({ id }) => id), kind: "logo" }]));
+    expect(chosen.built.counts.pictures).toBe(1);
+    expect(find(chosen.built, "pdf-only-lettering")).toBeUndefined();
   });
 
   it("tell by page of what was left out", async () => {

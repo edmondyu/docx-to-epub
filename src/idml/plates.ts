@@ -4,6 +4,7 @@ import type { PageCandidates } from "./candidates.js";
 import { cutter, pictureFile, type Without } from "./capture.js";
 import { largerOf, settle, type Judged } from "./judge.js";
 import { areaOf, around, clipped, overlap, shifted } from "./layout.js";
+import { isLetteringAt } from "./lettering.js";
 import { originsOf, type Origin } from "./origins.js";
 import { PROBE_MIN, lettersOf, reachOf } from "./print.js";
 import { byReading, type BookPara, type IdmlBook } from "./read.js";
@@ -188,6 +189,8 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       const one = byId.get(id)!;
       // A spread offered whole and by its pages is one thing.
       if (result.judged.some(({ box }) => overlap(box, one.box) >= 0.9 * Math.min(areaOf(box), areaOf(one.box)))) continue;
+      // Told of as lettering.
+      if (isLetteringAt(one.box, book.lettering.flatMap((line) => (line.number === number ? [line.box] : [])))) continue;
       if (one.share >= NOTICED) decoration.large.push({ number, text: `約佔版面 ${Math.round(one.share * 100)}%` });
       else decoration.small.push(number);
     }

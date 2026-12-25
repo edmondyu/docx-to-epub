@@ -34,6 +34,8 @@ export interface PdfPictures {
   sizes?: (number[] | null)[];
   /** Shapes with curves or slanted lines, which may be pictures too. */
   drawings: number[][];
+  /** How many outlines each of `drawings` has. */
+  parts?: number[];
   /** Straight lines and plain boxes, as the lines of a table. */
   rules?: number[][];
   /** Whether leaving out text would not do: some is drawn as shapes, for its pattern or gradient, or masks something. */

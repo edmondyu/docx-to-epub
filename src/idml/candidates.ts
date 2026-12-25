@@ -1,5 +1,5 @@
 import type { PdfSource } from "../tables/pdf.js";
-import { areaOf, around, clipped, fromPdf, likeness, overlap, shifted } from "./layout.js";
+import { areaOf, around, clipped, fromPdf, joinedBy, likeness, overlap, shifted } from "./layout.js";
 import { shownBoxes } from "./pictures.js";
 import { lettersOf, reachOf } from "./print.js";
 import type { IdmlBook } from "./read.js";
@@ -38,8 +38,6 @@ export interface PageCandidates {
   candidates: Candidate[];
 }
 
-/** Shapes nearer than this, in points, are of one picture. */
-const NEAR = 9;
 /** A picture this large is the ground others stand on. */
 const GROUND = 0.6;
 /** Smaller than this on both sides, in points, it is a mark. */
@@ -52,9 +50,6 @@ const THIN = 2;
 const SAME = 0.6;
 const OFTEN = 3;
 
-const isNear = (a: Box, b: Box): boolean => a.x0 - NEAR <= b.x1 && b.x0 - NEAR <= a.x1 && a.y0 - NEAR <= b.y1 && b.y0 - NEAR <= a.y1;
-/** What two boxes share, of the two together. */
-
 interface Shape {
   box: Box;
   images: number;
@@ -62,22 +57,8 @@ interface Shape {
   rules: number;
 }
 
-/** Joins shapes that touch or nearly do, until none is left to join. */
-function joined(shapes: Shape[]): Shape[] {
-  const out: Shape[] = [];
-  for (const shape of shapes) {
-    let own = shape;
-    for (let i = out.length - 1; i >= 0; i -= 1) {
-      const other = out[i]!;
-      if (!isNear(own.box, other.box)) continue;
-      own = { box: around(own.box, other.box), images: own.images + other.images, drawings: own.drawings + other.drawings, rules: own.rules + other.rules };
-      out.splice(i, 1);
-      i = out.length;
-    }
-    out.push(own);
-  }
-  return out;
-}
+const joined = (shapes: Shape[]): Shape[] =>
+  joinedBy(shapes, (a, b) => ({ box: around(a.box, b.box), images: a.images + b.images, drawings: a.drawings + b.drawings, rules: a.rules + b.rules }));
 
 /** The pages with a picture the build leaves out, which takes judgement. Tables are left as they are, as lines of text. */
 export function pagesToJudge({ stray, skipped, paragraphs, pictures, print, match }: Pick<IdmlBook, "stray" | "skipped" | "paragraphs" | "pictures" | "print" | "match">): number[] {

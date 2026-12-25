@@ -22,6 +22,13 @@ function boxOf([a, b, c, d, e, f]: Matrix, [x0, y0, x1, y1]: number[]): number[]
 const STEP_LENGTHS = [2, 2, 6, 4, 0];
 const ALIGNED = 0.1;
 
+/** How many outlines a path has, each begun by a move. */
+function partsOf(path: ArrayLike<number>): number {
+  let count = 0;
+  for (let i = 0; i < path.length; i += (STEP_LENGTHS[path[i]!] ?? path.length) + 1) if (path[i] === 0) count += 1;
+  return count;
+}
+
 /** Whether a path has a curve or a slanted line, unlike the lines and fills of a table. */
 function isDrawing(path: ArrayLike<number>): boolean {
   let [x, y] = [0, 0];
@@ -53,6 +60,7 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
   const names = new Map(Object.entries(OPS).map(([name, op]) => [op, name]));
   const images: number[][] = [];
   const drawings: number[][] = [];
+  const parts: number[] = [];
   const rules: number[][] = [];
   const sizes: (number[] | null)[] = [];
   const saved: Matrix[] = [];
@@ -115,10 +123,15 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
         const path = data?.[0];
         if (names.get(painted) !== "endPath") hasDrawnMask ||= masks.includes(true);
         // A path that ends unpainted only clips.
-        if (names.get(painted) !== "endPath" && bounds && path?.length) (isDrawing(path) ? drawings : rules).push(boxOf(matrix, Array.from(bounds)));
+        if (names.get(painted) === "endPath" || !bounds || !path?.length) break;
+        const box = boxOf(matrix, Array.from(bounds));
+        if (isDrawing(path)) {
+          drawings.push(box);
+          parts.push(partsOf(path));
+        } else rules.push(box);
         break;
       }
     }
   });
-  return { images, sizes, drawings, rules, ...(hasDrawnText && { hasDrawnText }), ...(hasDrawnMask && { hasDrawnMask }) };
+  return { images, sizes, drawings, parts, rules, ...(hasDrawnText && { hasDrawnText }), ...(hasDrawnMask && { hasDrawnMask }) };
 }

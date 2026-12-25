@@ -2,7 +2,8 @@ import { encodePng } from "../tables/png.js";
 import type { PdfPictures, PdfSource, Raster } from "../tables/pdf.js";
 import { IMAGE_BOX } from "../image/processor.js";
 import type { ImageProcessor, ImageRef, ReportItem } from "../types.js";
-import { fromPdf, overlap, shifted } from "./layout.js";
+import { around, fromPdf, overlap, shifted } from "./layout.js";
+import { usualSize } from "./print.js";
 import type { IdmlBook } from "./read.js";
 import type { Box } from "./types.js";
 
@@ -12,6 +13,8 @@ const SCALE_MIN = 1.5;
 /** 150 pixels to the inch. */
 const SCALE_LOW = 150 / 72;
 const EDGE_LOW = 600;
+
+const scaled = ({ x0, y0, x1, y1 }: Box, scale: number): Box => ({ x0: x0 * scale, y0: y0 * scale, x1: x1 * scale, y1: y1 * scale });
 
 /** What of a box is on the raster, which may be nothing. */
 export const cropped = ({ data, width, height }: Raster, box: Box): Raster => {
@@ -23,26 +26,96 @@ export const cropped = ({ data, width, height }: Raster, box: Box): Raster => {
   return { data: out, width: x1 - x0, height: y1 - y0 };
 };
 
-const PAPER = 250;
+const WHITE = [255, 255, 255];
+/** Colours nearer than this in each channel are one. */
+const NEAR = 6;
 
-/** Without the bare paper around what is drawn. */
-function tightened(picture: Raster): Raster {
-  const { data, width, height } = picture;
-  let [x0, y0, x1, y1] = [width, height, 0, 0];
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
+/** Where on the raster something is drawn on its ground within a box, null when nothing is. */
+function inkOf({ data, width }: Raster, box: Box, [red, green, blue]: number[] = WHITE): Box | null {
+  let [x0, y0, x1, y1] = [box.x1, box.y1, box.x0, box.y0];
+  for (let y = box.y0; y < box.y1; y += 1) {
+    for (let x = box.x0; x < box.x1; x += 1) {
       const i = (y * width + x) * 4;
-      if (data[i]! >= PAPER && data[i + 1]! >= PAPER && data[i + 2]! >= PAPER) continue;
+      if (Math.abs(data[i]! - red!) < NEAR && Math.abs(data[i + 1]! - green!) < NEAR && Math.abs(data[i + 2]! - blue!) < NEAR) continue;
       if (x < x0) x0 = x;
       if (x >= x1) x1 = x + 1;
       if (y < y0) y0 = y;
       y1 = y + 1;
     }
   }
-  if (x1 <= x0) return picture;
+  return x1 > x0 ? { x0, y0, x1, y1 } : null;
+}
+
+/** Without the bare paper around what is drawn. */
+function tightened(picture: Raster): Raster {
+  const { width, height } = picture;
+  const ink = inkOf(picture, { x0: 0, y0: 0, x1: width, y1: height });
+  if (!ink) return picture;
   // A code to scan needs the white around it.
-  const margin = isBlackOnWhite(picture) ? Math.round(Math.max(x1 - x0, y1 - y0) * QUIET) : 0;
-  return cropped(picture, { x0: Math.max(0, x0 - margin), y0: Math.max(0, y0 - margin), x1: Math.min(width, x1 + margin), y1: Math.min(height, y1 + margin) });
+  const margin = isBlackOnWhite(picture) ? Math.round(Math.max(ink.x1 - ink.x0, ink.y1 - ink.y0) * QUIET) : 0;
+  return cropped(picture, { x0: ink.x0 - margin, y0: ink.y0 - margin, x1: ink.x1 + margin, y1: ink.y1 + margin });
+}
+
+/** The paper left around a drawing, in points. */
+const MARGIN = 4;
+/** A path is told of by its middle, so half of its line, this much at most, stands out of it. */
+const STROKE = 2;
+
+/**
+ * The box of a drawing with the rest of its outermost lines and some paper around, as far as `most` and what else is printed allow.
+ * All in pixels, `scale` to the point.
+ */
+export function widened(page: Raster, drawing: Box, most: Box, scale: number, ground: number[] = WHITE): Box {
+  const box = { ...drawing };
+  const sides: ["x0" | "x1" | "y0" | "y1", 1 | -1][] = [["x0", -1], ["x1", 1], ["y0", -1], ["y1", 1]];
+  const [stroke, margin] = [Math.ceil(STROKE * scale), Math.round(MARGIN * scale)];
+  for (const [side, step] of sides) {
+    const way = side[0]!;
+    /** Whether the next row of pixels out has nothing but the ground. */
+    const isBare = (): boolean => !inkOf(page, { ...box, [`${way}0`]: step < 0 ? box[side] - 1 : box[side], [`${way}1`]: step < 0 ? box[side] : box[side] + 1 }, ground);
+    const start = box[side];
+    const canGo = (): boolean => (step < 0 ? box[side] > most[side] : box[side] < most[side]);
+    while (canGo() && Math.abs(box[side] - start) < stroke && !isBare()) box[side] += step;
+    // What goes on further is no line of its own.
+    if (canGo() && !isBare()) {
+      box[side] = start;
+      continue;
+    }
+    const edge = box[side];
+    while (canGo() && Math.abs(box[side] - edge) < margin && isBare()) box[side] += step;
+    // Something else begins there, and its first pixels may be too faint to tell.
+    if (canGo() && !isBare() && box[side] !== edge) box[side] -= step;
+  }
+  return box;
+}
+
+/** The colour there is most of around a box, as far as `outer`, which is white where nothing is around it. */
+function groundOf({ data, width }: Raster, box: Box, outer: Box): number[] {
+  const counts = new Map<number, number>();
+  let [best, most] = [0xffffff, 0];
+  for (let y = outer.y0; y < outer.y1; y += 1) {
+    for (let x = outer.x0; x < outer.x1; x += 1) {
+      if (y >= box.y0 && y < box.y1 && x === box.x0) x = box.x1;
+      if (x >= outer.x1) break;
+      const i = (y * width + x) * 4;
+      const colour = (data[i]! << 16) | (data[i + 1]! << 8) | data[i + 2]!;
+      const count = (counts.get(colour) ?? 0) + 1;
+      counts.set(colour, count);
+      if (count > most) [best, most] = [colour, count];
+    }
+  }
+  return [best >> 16, (best >> 8) & 255, best & 255];
+}
+
+/** A drawing cut from its page with paper around. */
+function drawingIn(page: Raster, box: Box, trim: Box, scale: number): Raster {
+  const inPage = ({ x0, y0, x1, y1 }: Box): Box => ({ x0: Math.max(0, Math.round(x0)), y0: Math.max(0, Math.round(y0)), x1: Math.min(page.width, Math.round(x1)), y1: Math.min(page.height, Math.round(y1)) });
+  const plain = cropped(page, box);
+  const ring = (MARGIN + STROKE) * scale;
+  const ground = groundOf(page, inPage(box), inPage({ x0: box.x0 - ring, y0: box.y0 - ring, x1: box.x1 + ring, y1: box.y1 + ring }));
+  const ink = inkOf(page, inPage(box), ground);
+  // A code to scan has its own.
+  return !ink || isBlackOnWhite(plain) ? tightened(plain) : cropped(page, widened(page, ink, inPage(trim), scale, ground));
 }
 
 /** The white kept around a picture in black on white, to its longer side. */
@@ -116,16 +189,23 @@ export function cutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor
   };
 }
 
-function pageCutter({ print }: IdmlBook, pdf: PdfSource, processor: ImageProcessor): (number: number, box: Box, without?: Without) => Promise<Cut> {
+function pageCutter({ print, layout }: IdmlBook, pdf: PdfSource, processor: ImageProcessor): (number: number, box: Box, without?: Without) => Promise<Cut> {
   const draw = drawer(pdf);
+  /** The page as trimmed, both of a spread, in pixels. */
+  const { width: across, height: down } = usualSize(layout.pages);
+  const trimOf = (number: number, scale: number): Box =>
+    scaled(print.filter((one) => one.number === number).map(({ left, top }) => shifted({ x0: 0, y0: 0, x1: across, y1: down }, left, top)).reduce(around), scale);
   let known: { number: number; found?: PdfPictures; view: number[] } = { number: 0, view: [] };
   return async (number, box, without) => {
     const [width, height] = [box.x1 - box.x0, box.y1 - box.y0];
     if (known.number !== number) known = { number, found: await pdf.pictures?.(number), view: print.find((one) => one.number === number)!.view };
     const own = resolution(known.found, known.view, box);
-    const scale = Math.min(SCALE_MAX, IMAGE_BOX.maxWidth / width, IMAGE_BOX.maxHeight / height, Math.max(SCALE_MIN, own ?? Infinity));
-    const at = { x0: box.x0 * scale, y0: box.y0 * scale, x1: box.x1 * scale, y1: box.y1 * scale };
-    const picture = tightened(cropped(await draw(number, scale, without), at));
+    const isDrawn = own === null && !!known.found?.sizes;
+    const extra = isDrawn ? 2 * (MARGIN + STROKE) : 0;
+    const scale = Math.min(SCALE_MAX, IMAGE_BOX.maxWidth / (width + extra), IMAGE_BOX.maxHeight / (height + extra), Math.max(SCALE_MIN, own ?? Infinity));
+    const at = scaled(box, scale);
+    const page = await draw(number, scale, without);
+    const picture = isDrawn ? drawingIn(page, at, trimOf(number, scale), scale) : tightened(cropped(page, at));
     if (!picture.data.length || isBlank(picture)) return { data: null, low: null };
     const { data } = await processor.toSrgbJpeg(await encodePng(untinted(picture)));
     const isLow = own !== null && (own < SCALE_LOW || Math.max(width, height) * own < EDGE_LOW);
