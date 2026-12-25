@@ -145,6 +145,8 @@ function without(text: string, hidden: string[]): string[] {
     for (const way of ways) for (let at = way.indexOf(piece); at >= 0 && next.size < WAYS; at = way.indexOf(piece, at + 1)) next.add(way.slice(0, at) + way.slice(at + piece.length));
     ways = next;
   }
+  // However many ways there are, the one without any of them is among them.
+  ways.add(own.reduce((rest, piece) => rest.replace(piece, ""), text));
   ways.delete(text);
   return [...ways];
 }

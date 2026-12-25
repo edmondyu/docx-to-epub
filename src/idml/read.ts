@@ -177,7 +177,7 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
   const isHidden = (page: number, i: number): boolean => {
     const own = hidden.get(page) ?? ((): ((i: number) => boolean) => {
       const isUnder = hiddenIn(print[page]!, imagesOn(print[page]!.number), foundOn(page));
-      const origins = [...print[page]!.letters].some((_, at) => isUnder(at)) ? originsOf({ paragraphs: said, notes: stories.notes, leftOut, layout, print, match }, page, owned.get(page)) : null;
+      const origins = print[page]!.letters.split("").some((_, at) => isUnder(at)) ? originsOf({ paragraphs: said, notes: stories.notes, leftOut, layout, print, match }, page, owned.get(page)) : null;
       return (at) => isUnder(at) && origins?.get(at) === "head";
     })();
     hidden.set(page, own);

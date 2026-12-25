@@ -819,6 +819,15 @@ describe("checkIdml", () => {
     expect(made.codes).not.toContain("conservation-failed");
   });
 
+  it("allows for more hidden words within a paragraph than there are ways to try", async () => {
+    const condition = `<Condition Self="off" Visible="false"/>`;
+    const hidden = [..."甲乙丙丁戊己庚辛壬癸"];
+    const line = `<Content>晨霧</Content>${hidden.map((one, i) => run(one, 'AppliedConditions="off"') + run("籠罩山谷鐘聲細雨木橋"[i]!, "")).join("")}`;
+    const made = await make(book({ body: para(line) + para(LINES[1]!), map: condition }), fakePdf(PRINT));
+    expect(made.html.join("")).toContain("晨霧籠罩山谷鐘聲細雨木橋");
+    expect(made.codes).not.toContain("conservation-failed");
+  });
+
   it("takes no comment in the file for text", async () => {
     const { built, codes } = await make(book({ body: para("<Content>晨霧<!-- <Content>編者</Content> > -->籠罩山谷</Content>") + para(LINES[1]!) }), fakePdf(PRINT));
     expect(built.report.filter(({ level }) => level === "red").map(({ code }) => code)).not.toContain("conservation-failed");

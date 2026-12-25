@@ -51,7 +51,9 @@ describe("where a PDF is to be cut", () => {
     const plain = (page: string): Uint8Array => bytes(`20 0 obj\n${page}\nendobj\n`);
     const [old, own] = ["<</Type/Page/TrimBox[5 6 105 206]>>", "<</Type/Page/TrimBox[7 8 107 208]>>"];
     for (const file of [[plain(old), packed(own)], [packed(old), plain(own)], [plain(old), plain(own)], [packed(old), packed(own)]]) expect((await pdfTrims(bytes(...file))).get(20)).toEqual([7, 8, 107, 208]);
-    expect((await pdfTrims(bytes(plain(old), packed("<</Type/Page>>")))).size).toBe(0);
+    for (const later of [packed, plain]) expect((await pdfTrims(bytes(plain(old), later("<</Type/Page/MediaBox[0 0 110 212]>>")))).size).toBe(0);
+    // What only names the page is not the page.
+    expect((await pdfTrims(bytes(plain(old), "21 0 obj\n<</Type/Pages/Kids[20 0 R]>>\nendobj\n"))).get(20)).toEqual([5, 6, 105, 206]);
   });
 
   it("is read from packed objects, and none from damaged ones", async () => {

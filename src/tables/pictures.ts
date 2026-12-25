@@ -67,11 +67,16 @@ const UNIT = [0, 0, 1, 1];
 interface Look {
   fill: boolean;
   stroke: boolean;
+  /** Whether text is filled, outlined, both or neither, as the PDF numbers them. */
+  mode: number;
   clips: boolean;
   /** The settings by which what is drawn lets what is under it show, and whether its group does. */
   faint: { ca: boolean; BM: boolean; SMask: boolean };
   isInFaint: boolean;
 }
+
+const FILLS = new Set([0, 2]);
+const STROKES = new Set([1, 2]);
 
 const PLAIN = { ca: false, BM: false, SMask: false };
 
@@ -100,7 +105,7 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
   let matrix: Matrix = [1, 0, 0, 1, 0, 0];
   const looks: Look[] = [];
   /** Whether text is filled or outlined with a pattern, and whether what follows shows only through it. */
-  let look: Look = { fill: false, stroke: false, clips: false, faint: PLAIN, isInFaint: false };
+  let look: Look = { fill: false, stroke: false, mode: 0, clips: false, faint: PLAIN, isInFaint: false };
   /** Of the groups that are open, whether each is of a mask. */
   const masks: boolean[] = [];
   let [hasDrawnText, hasDrawnMask] = [false, false];
@@ -125,13 +130,13 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
         matrix = saved.pop() ?? matrix;
         look = looks.pop() ?? look;
         break;
-      case "setTextRenderingMode": look = { ...look, clips: (args[0] as number) >= 4 }; break;
+      case "setTextRenderingMode": look = { ...look, clips: (args[0] as number) >= 4, mode: (args[0] as number) & 3 }; break;
       case "setFillColorN": look = { ...look, fill: true }; break;
       case "setStrokeColorN": look = { ...look, stroke: true }; break;
       case "setFillRGBColor": case "setFillTransparent": look = { ...look, fill: false }; break;
       case "setStrokeRGBColor": case "setStrokeTransparent": look = { ...look, stroke: false }; break;
       case "showText":
-        hasDrawnText ||= look.fill || look.stroke || look.clips || masks.includes(true);
+        hasDrawnText ||= (look.fill && FILLS.has(look.mode)) || (look.stroke && STROKES.has(look.mode)) || look.clips || masks.includes(true);
         hasDrawnMask ||= look.clips || masks.includes(true);
         for (const glyph of (args[0] ?? []) as ({ unicode?: string } | number)[]) if (typeof glyph === "object") letters += lettersIn(glyph.unicode ?? "");
         break;

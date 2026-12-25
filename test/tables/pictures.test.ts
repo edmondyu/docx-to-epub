@@ -4,7 +4,7 @@ import { pdfPictures } from "../../src/tables/pictures.js";
 const NAMES = [
   "save", "restore", "transform", "paintFormXObjectBegin", "paintFormXObjectEnd", "beginGroup", "endGroup", "constructPath", "fill", "endPath",
   "paintImageXObject", "paintImageXObjectRepeat", "paintInlineImageXObjectGroup", "paintImageMaskXObjectGroup",
-  "showText", "setFillColorN", "setFillRGBColor", "shadingFill", "setTextRenderingMode",
+  "showText", "setFillColorN", "setFillRGBColor", "setStrokeColorN", "shadingFill", "setTextRenderingMode",
 ] as const;
 const OPS = Object.fromEntries(NAMES.map((name, i) => [name, i + 1]));
 const read = (...steps: [(typeof NAMES)[number], ...unknown[]][]) => pdfPictures({ fnArray: steps.map(([name]) => OPS[name]!), argsArray: steps.map(([, ...args]) => args) }, OPS);
@@ -34,6 +34,9 @@ describe("pdfPictures", () => {
 
   it("tells text drawn as shapes for its pattern, until its colour is plain again", () => {
     expect(read(["setFillColorN"], ["showText"])).toMatchObject({ hasDrawnText: true });
+    // An outline set in a pattern is not seen where text is only filled.
+    expect(read(["setStrokeColorN"], ["showText"])).not.toHaveProperty("hasDrawnText");
+    expect(read(["setStrokeColorN"], ["setTextRenderingMode", 2], ["showText"])).toMatchObject({ hasDrawnText: true });
     expect(read(["save"], ["setFillColorN"], ["restore"], ["showText"])).not.toHaveProperty("hasDrawnText");
     expect(read(["setFillColorN"], ["setFillRGBColor"], ["showText"])).not.toHaveProperty("hasDrawnText");
   });

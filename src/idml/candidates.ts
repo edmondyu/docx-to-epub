@@ -188,7 +188,7 @@ export async function pageCandidates(book: IdmlBook, source: PdfSource, number: 
   const byPlace = (a: { box: Box }, b: { box: Box }): number => a.box.y0 - b.box.y0 || a.box.x0 - b.box.x0;
   const within = (box: Box): string => {
     const own = words.filter((one) => overlap(one.box, box) > 0.5 * areaOf(one.box)).map(({ text }) => text).join("\n");
-    return own || halves.map(({ page: { letters, x, y, left, top } }) => [...letters].filter((_, i) => left + x[i]! > box.x0 && left + x[i]! < box.x1 && top + y[i]! > box.y0 && top + y[i]! < box.y1).join("")).join("");
+    return own || halves.map(({ page: { letters, x, y, left, top } }) => letters.split("").filter((_, i) => left + x[i]! > box.x0 && left + x[i]! < box.x1 && top + y[i]! > box.y0 && top + y[i]! < box.y1).join("")).join("");
   };
   // Print files cut a large image into tiles, so all of them count, by points spread over the box.
   const imageShare = ({ x0, y0, x1, y1 }: Box): number => {
