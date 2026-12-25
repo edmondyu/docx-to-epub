@@ -60,6 +60,10 @@ export const childrenOf = (parent: Element, name: string): Element[] => childEle
 export function propertiesOf(element: Element): Map<string, string> {
   const found = new Map(Array.from(element.attributes, ({ name, value }) => [name, value]));
   const properties = child(element, "Properties");
-  for (const one of properties ? childElements(properties) : []) found.set(one.localName!, (one.textContent ?? "").trim());
+  for (const one of properties ? childElements(properties) : []) {
+    found.set(one.localName!, (one.textContent ?? "").trim());
+    // The sign of a bullet is in attributes of its own.
+    if (one.localName === "BulletChar") for (const { name, value } of Array.from(one.attributes)) found.set(name, value);
+  }
   return found;
 }

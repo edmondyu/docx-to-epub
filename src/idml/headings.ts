@@ -252,14 +252,32 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
       append(found, both, at);
     }
   });
+  const letters = new Map<number, string>();
+  const lettersAt = (at: number): string => {
+    if (!letters.has(at)) letters.set(at, lettersOf(infos[at]!.text));
+    return letters.get(at)!;
+  };
+  /** Joins the first two paragraphs of these letters that stand together on a page in one size, no smaller than `least`. */
+  const joinPair = (pair: string[], least: number): void => {
+    const at = infos.findIndex((_, one) => infos[one + 1] && pages[one] === pages[one + 1] && sizeAt(one) === sizeAt(one + 1) && sizeAt(one) >= least && pair.every((own, n) => isOpen(one + n) && lettersAt(one + n) === own));
+    if (at >= 0 && !joined.has(at)) joined.set(at, at + 1);
+  };
   // A title the list sets on two lines, neither with a number, stands on two in the book.
   const lines = [...contents].sort((a, b) => a - b);
   lines.forEach((first, i) => {
     const second = lines[i + 1];
     if (second !== first + 1 || [first, second].some((at) => /\d\s*$/.test(infos[at]!.text) || !lettersOf(texts[at]!)) || sizeAt(first) !== sizeAt(second) || CONTENTS.test(infos[first]!.text)) return;
-    const at = infos.findIndex((_, one) => [0, 1].every((n) => infos[one + n] && isOpen(one + n) && lettersOf(infos[one + n]!.text) === lettersOf(infos[lines[i + n]!]!.text)) && pages[one] === pages[one + 1] && sizeAt(one) === sizeAt(one + 1) && sizeAt(one) >= body * LARGER);
-    if (at >= 0 && !joined.has(at)) joined.set(at, at + 1);
+    joinPair([lettersAt(first), lettersAt(second)], body * LARGER);
   });
+  // So does one whose entry is on two lines, the second with the page.
+  for (const index of contents) {
+    const own = infos[index]!.text.split("\n");
+    own.slice(1).forEach((line, i) => {
+      if (/\d\s*$/.test(own[i]!) || !/\d\s*$/.test(line)) return;
+      const pair = [own[i]!, withoutFolio(line)].map(lettersOf);
+      if (pair.every(Boolean)) joinPair(pair, 0);
+    });
+  }
   const isListed = new Set<number>();
   const set = (at: number, level: Level): void => {
     infos[at]!.headingLevel = level;

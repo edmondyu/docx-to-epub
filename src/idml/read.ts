@@ -7,14 +7,17 @@ import { pagedContents, type PagedContents } from "./toc.js";
 import { joinFullLines, widenDashes } from "./typeset.js";
 import { areaOf, around, fromPdf, overlap, readLayout, shifted, type Layout } from "./layout.js";
 import { isAddress } from "./inline.js";
-import { append, pagesOf } from "./lists.js";
+import { append, middleOf, pagesOf } from "./lists.js";
+import { PLAIN_LOOK } from "./looks.js";
 import { TOUCH, inReadingOrder, printedBox, type Placed } from "./order.js";
 import { originsOf } from "./origins.js";
 import { oversetFrom } from "./overset.js";
+import { markCells, typed as typedRuns, unmarked, writeNumbers } from "./marks.js";
 import { openIdml } from "./package.js";
 import { EDGE, GRAM, compareWithPrint, findPlace, gramsOf, nearestPage, hiddenIn, lettersOf, matchPages, ownersOf, pageAt, readPrint, uncovered, usualSize, type PageMatch, type Place, type PrintedPage } from "./print.js";
 import { isRun, readStories, notesOf, textOf } from "./stories.js";
 import { uprightPdf } from "./upright.js";
+import { usualOf, type Usual } from "./setting.js";
 import { IdmlStyles } from "./styles.js";
 import type { Box, Graphic, Inline, LeftOut, StoryPara, TextFrame, TypedNote } from "./types.js";
 
@@ -65,6 +68,8 @@ export interface IdmlBook {
   print: PrintedPage[];
   match: PageMatch;
   isVertical: boolean;
+  /** How its running text is set in print. */
+  usual: Usual;
   report: ReportItem[];
 }
 
@@ -86,8 +91,9 @@ const middle = ({ x0, y0, x1, y1 }: Box): [number, number] => [(x0 + x1) / 2, (y
 export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promise<IdmlBook> {
   const pdf = uprightPdf(source);
   const pkg = await openIdml(idml);
-  const layout = readLayout(pkg);
-  const stories = readStories(pkg, new IdmlStyles(pkg.styles), layout);
+  const styles = new IdmlStyles(pkg.styles);
+  const layout = readLayout(pkg, styles);
+  const stories = readStories(pkg, styles, layout);
   const print = await readPrint(pdf, usualSize(layout.pages), layout.isRightToLeft, onPage);
 
   const frames = new Map<string, TextFrame[]>();
@@ -99,7 +105,7 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
   const leftOut: LeftOut[] = [];
   const leave = (reason: LeftOut["reason"], paragraphs: StoryPara[], page: number | null): void => {
     for (const para of paragraphs) {
-      const text = textOf(para).trim();
+      const text = textOf({ inlines: typedRuns(para.inlines) }).trim();
       if (text) leftOut.push({ reason, text, page: page === null ? null : layout.pages[page]!.name });
       // Its notes go along.
       for (const one of para.inlines) {
@@ -196,6 +202,7 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
   for (const graphic of single) append(placed, graphic.page, { box: graphic.box, paragraphs: [pictureOf(graphic)] });
   const { paragraphs, unsure } = inOrder(flows, placed, layout, isVertical, print);
   const pictures = new Map(single.map((one) => [one.id, one]));
+  const unsureCells = markCells(paragraphs, print);
   bindRows(paragraphs, pictures, layout);
   const numberOf = (page: number): number | null => print[page + match.offset]?.number ?? null;
   const typed = linkTypedNotes(paragraphs, stories.notes, { body: bodyLook(infosOf(paragraphs)).size, pageOf: (para, letter) => (pageAt(print, para, letter) ?? para.page + match.offset) - match.offset, nameOf: (page) => layout.pages[page]!.name, numberOf });
@@ -207,12 +214,25 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
   const infos = infosOf(paragraphs);
   const paged = pagedContents(infos, paragraphs, print, layout.pages.map(({ name }) => name), { body: bodyLook(infos).size, isVertical });
   const { contents, joined } = suggestTitles(infos, namesOf(), paged, new Set(paragraphs.flatMap(({ isByline }, at) => (isByline ? [at] : []))));
-  const book = { paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical };
+  // Only now, as the list of contents may well have the titles without their numbers.
+  const numbered = writeNumbers(paragraphs, print, numberOf, unsureCells);
+  for (const info of infos) info.text = textOf(paragraphs[info.index]!).trim();
+  // What is set apart on the pages of a printed list of contents, and is no title, is there to adorn it.
+  const listed = new Set([...contents].map((at) => paragraphs[at]!.page));
+  const listing = new Set([...contents].map((at) => paragraphs[at]!.story));
+  const adorning: number[] = [];
+  const isApart = ({ isPlaced, story }: BookPara, at: number): boolean => contents.has(at) || (isPlaced && !listing.has(story) && !infos[at]!.headingLevel && infos[at]!.text.length <= TITLE_CHARS);
+  for (const page of listed) {
+    const own = paragraphs.flatMap((para, at) => (para.page === page && !para.isPicture ? [at] : []));
+    if (own.every((at) => isApart(paragraphs[at]!, at))) adorning.push(...own.filter((at) => !contents.has(at) && textOf(paragraphs[at]!).trim()));
+  }
+  for (const at of adorning) contents.add(at);
+  const book = { paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical, usual: usualOf(paragraphs, { print, layout, match, isVertical }) };
   const only = strayPictures({ layout, print, offset: match.offset, paragraphs, found });
   const matched = new Set(paged.titles.flatMap(({ own }) => own));
   // A title may stand on the page that faces the one named, if it is not of another entry.
   const isTitled = (page: number): boolean => infos.some(({ headingLevel }, at) => headingLevel > 0 && (paragraphs[at]!.page === page || (Math.abs(paragraphs[at]!.page - page) === 1 && !matched.has(at))));
-  const report = [...typed.report, ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...oversetItems(overset, said, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...compareWithPrint(book)];
+  const report = [...typed.report, ...numbered, ...adornItems(adorning.map((at) => paragraphs[at]!), numberOf), ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...oversetItems(overset, said, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...compareWithPrint(book)];
   return { data: idml, ...book, typedNotes: typed.typedNotes, infos, contents, joined, pictures, skipped, ...only, report };
 }
 
@@ -227,7 +247,7 @@ function typeAreas(stories: { own: TextFrame[] }[], layout: Layout): (Box | null
   const frames = stories.flatMap(({ own }) => (own.length >= FLOW_FRAMES ? own : [])).filter(({ page }) => layout.pages[page]);
   return [0, 1].map((side) => {
     const boxes = frames.filter(({ page }) => page % 2 === side).map(({ box }) => box);
-    const usual = (edge: keyof Box): number => boxes.map((box) => box[edge]).sort((a, b) => a - b)[boxes.length >> 1]!;
+    const usual = (edge: keyof Box): number => middleOf(boxes.map((box) => box[edge]));
     return boxes.length ? { x0: usual("x0"), y0: usual("y0"), x1: usual("x1"), y1: usual("y1") } : null;
   });
 }
@@ -315,7 +335,13 @@ function placeFlow(paragraphs: StoryPara[], frames: TextFrame[], print: PrintedP
   return out;
 }
 
-const PLAIN = { styleName: "", size: null, bold: false, align: null, startsPage: false, blanks: 0, table: null };
+/** Tells of the words left out with the printed contents that they adorn. */
+function adornItems(own: BookPara[], numberOf: (page: number) => number | null): ReportItem[] {
+  if (!own.length) return [];
+  return [{ level: "yellow", code: "contents-words-dropped", message: `目錄頁上有 ${own.length} 處裝飾文字，已連同印刷目錄一起略過`, detail: own.map((para) => textOf(para).trim()).join("\n"), pages: pagesOf(own.flatMap(({ page }) => numberOf(page) ?? [])) }];
+}
+
+const PLAIN = { styleName: "", size: null, bold: false, align: null, look: PLAIN_LOOK, startsPage: false, blanks: 0, table: null };
 
 const pictureOf = ({ id, page }: Graphic): BookPara => ({ ...withPlace({ ...PLAIN, story: `picture-${id}`, inlines: [{ kind: "graphic", id, ornament: null }] }, page, null, true), isPicture: true });
 
@@ -542,7 +568,7 @@ function splitAuthors(paragraphs: BookPara[], names: string[]): void {
     if (!short.some((letters, one) => one !== index && letters.includes(name) && letters[0] !== short[index]![0])) continue;
     const cut = (text: string): Inline[] => [{ ...run, text }];
     const title = run.text.slice(from, from + at).trimEnd();
-    const author = { ...para, inlines: cut(run.text.slice(from + at)), isByline: true, opensPage: false, startsPage: false, blanks: 0, place: para.place && { ...para.place, at: para.place.at + lettersOf(title).length } };
+    const author = { ...unmarked(para), inlines: cut(run.text.slice(from + at)), isByline: true, opensPage: false, startsPage: false, blanks: 0, place: para.place && { ...para.place, at: para.place.at + lettersOf(title).length } };
     paragraphs.splice(index, 1, { ...para, inlines: cut(title) }, author);
   }
 }

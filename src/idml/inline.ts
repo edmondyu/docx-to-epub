@@ -15,6 +15,9 @@ export interface InlineContext {
   isHeading?: boolean;
 }
 
+/** The class of what InDesign draws and its file does not have, which the check leaves out. */
+export const AUTO = "auto-mark";
+
 const span = (cls: string, html: string): string => `<span class="${cls}">${html}</span>`;
 export const isAddress = (link: string): boolean => /^(?:https?:\/\/|mailto:)\S+$/i.test(link);
 
@@ -60,6 +63,10 @@ export function inlinesHtml(inlines: Inline[], ctx: InlineContext): string {
     linkTo(one.marks.link);
     if (text) previous = text;
     const { ruby } = one.marks;
+    if (one.isAuto) {
+      html += span(AUTO, escapeHtml(text));
+      continue;
+    }
     html += text.trim() ? wrapped(ruby === null ? escapeHtml(text) : `<ruby>${escapeHtml(text)}<rt>${escapeHtml(ruby)}</rt></ruby>`, one.marks, ctx) : text;
   }
   linkTo(null);

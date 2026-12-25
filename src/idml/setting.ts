@@ -1,0 +1,216 @@
+import { holds } from "./layout.js";
+import { append, middleOf } from "./lists.js";
+import { lettersOf, type PrintedPage } from "./print.js";
+import type { BookPara, IdmlBook } from "./read.js";
+import { textOf } from "./stories.js";
+import type { TextFrame } from "./types.js";
+
+/** How the running text of a book is set in print, which other paragraphs are told apart from. Widths are in letters of its size. */
+export interface Usual {
+  size: number;
+  left: number;
+  right: number;
+  /** How far in the first lines begin. */
+  first: number;
+  /** How much further apart its paragraphs are than its lines. */
+  gap: number;
+  /** From one line to the next. */
+  pitch: number;
+  colour: string;
+  /** How much further in the first lines of a style begin than the file says, as some are set in by their punctuation. */
+  extra: Map<string, number>;
+  /** The short lines that print has at the end of a line, as a date after a letter, where the file does not say so. */
+  ends: Set<BookPara>;
+}
+
+/** What tells a paragraph from the running text. */
+export interface Setting {
+  classes: string[];
+  /** The spaces its first line began with, which its place stands for; those of its other lines are more than these. */
+  spaces: number;
+  /** Whether a line is drawn beside it. */
+  isRuled: boolean;
+  /** Set in or aligned, so that blank lines around it are of its own. */
+  isApart: boolean;
+}
+
+/** Set in by this many letters or more, a paragraph is no longer running text; as sizes are rounded, a little under one. */
+const SET_IN = 0.9;
+const HALF = 0.5;
+/** Lines this far apart, in letters, are not the same. */
+const NEXT_LINE = 0.7;
+/** So many paragraphs of a style tell how print sets it. */
+const MEASURED = 3;
+/** Of the running text's size, more than this is no smaller print. */
+const SMALL = 0.92;
+/** Gaps this much alike, in letters, are the same. */
+const SAME_GAP = 0.3;
+/** First lines set in by less than this take one letter, and others two. */
+const TWO_LETTERS = 1.5;
+/** Letters this far from the next, in letters, are of other words. */
+const APART = 3;
+/** A line at the end begins this far or further into its frame. */
+const END_SHARE = 0.4;
+/** A blank line, in letters of the EPUB's text. */
+const BLANK_LINE = 1.7;
+
+const keyOf = ({ look, size }: BookPara): string => [look.left, look.right, look.first, size].join();
+/** The spaces a paragraph is typed with before its first word, in letters. */
+const spacesOf = (para: BookPara): number => /^[\u3000\u2003]*/.exec(textOf(para).replace(/^\n+/, ""))![0].length;
+const isRunning = (para: BookPara): boolean => para.align === null && para.table === null && !para.isPicture && !para.isCaption && para.look.mark === null;
+
+/** The first two lines of a paragraph on its first page, by where each begins and where it stands. */
+function linesOf(para: BookPara, page: PrintedPage, isVertical: boolean): { start: number; at: number }[] {
+  const [along, across] = isVertical ? [page.y, page.x] : [page.x, page.y];
+  const { at } = para.place!;
+  const end = Math.min(page.letters.length, at + lettersOf(textOf(para)).length);
+  const lines = [{ start: along[at]!, at: across[at]! }];
+  for (let i = at + 1; i < end && lines.length < 2; i += 1) if (Math.abs(across[i]! - across[i - 1]!) > NEXT_LINE * (para.size ?? 0)) lines.push({ start: along[i]!, at: across[i]! });
+  return lines;
+}
+
+/** Whether a paragraph is one short line that ends where its frame does, and begins well within it. */
+function isAtEnd(para: BookPara, { letters, x, y }: PrintedPage, frames: TextFrame[], isVertical: boolean): boolean {
+  const [along, across] = isVertical ? [y, x] : [x, y];
+  const { at } = para.place!;
+  const last = at + lettersOf(textOf(para)).length - 1;
+  const size = para.size ?? 0;
+  if (last <= at || last >= letters.length || Math.abs(across[last]! - across[at]!) > HALF * size) return false;
+  // Right after other letters of its line it is the end of another paragraph with the same words.
+  if (at > 0 && Math.abs(across[at - 1]! - across[at]!) <= HALF * size && along[at - 1]! < along[at]! && along[at]! - along[at - 1]! < APART * size) return false;
+  const frame = frames.find(({ box }) => holds(box, x[at]!, y[at]!, size));
+  if (!frame || (frame.columns ?? 1) > 1) return false;
+  const [from, to] = isVertical ? [frame.box.y0, frame.box.y1] : [frame.box.x0, frame.box.x1];
+  return along[at]! - from > END_SHARE * (to - from) && Math.abs(to - along[last]! - size) < size;
+}
+
+/** Works out how the running text is set, from the style with the most words and from where print has them. */
+export function usualOf(paragraphs: BookPara[], { print, layout, match, isVertical }: Pick<IdmlBook, "print" | "layout" | "match" | "isVertical">): Usual {
+  const styles = new Map<string, BookPara[]>();
+  for (const para of paragraphs) if (isRunning(para)) append(styles, keyOf(para), para);
+  const chars = new Map([...styles].map(([key, same]) => [key, same.reduce((sum, para) => sum + textOf(para).length, 0)]));
+  const own = styles.get([...chars].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "") ?? [];
+  const extra = new Map<string, number>();
+  const pitches: number[] = [];
+  for (const [key, same] of styles) {
+    const found: number[] = [];
+    for (const para of same) {
+      if (!para.place || !para.size) continue;
+      const [first, second] = linesOf(para, print[para.place.page]!, isVertical);
+      if (!second) continue;
+      found.push((first!.start - second.start) / para.size - para.look.first / para.size - spacesOf(para));
+      if (same === own) pitches.push(Math.abs(second.at - first!.at));
+    }
+    const more = middleOf(found);
+    if (found.length >= MEASURED && Math.abs(more) >= HALF) extra.set(key, more);
+  }
+  const ends = new Set(paragraphs.filter((para) => isRunning(para) && para.place && isAtEnd(para, print[para.place.page]!, layout.frames.filter(({ story, page }) => story === para.story && page === para.place!.page - match.offset), isVertical)));
+  const { look, size } = own[0] ?? { look: null, size: null };
+  const letter = size || 10;
+  const colours = new Map<string, number>();
+  for (const para of own) colours.set(para.look.colour, (colours.get(para.look.colour) ?? 0) + textOf(para).length);
+  const pitch = (middleOf(pitches) || BLANK_LINE * letter) / letter;
+  const blanks = middleOf(own.map((para) => para.blanks));
+  return {
+    size: letter, left: look?.left ?? 0, right: look?.right ?? 0, pitch, extra, ends,
+    first: middleOf(own.map((para) => firstOf(para, extra))),
+    gap: middleOf(own.map(({ look: { before, after } }) => before + after)) / letter + blanks * pitch,
+    colour: [...colours].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "",
+  };
+}
+
+/** The classes that say how far paragraphs are apart. */
+export const SPACE = /^m-(top|bottom)-(\d+)(?:em(\d+)?)?$/;
+
+const isRight = ({ classes }: Setting): boolean => classes.includes("align-right");
+
+/** How far in the first line of a paragraph begins from its others, in its own letters. */
+const firstOf = (para: BookPara, extra: Map<string, number>): number => para.look.first / (para.size || 10) + spacesOf(para) + (extra.get(keyOf(para)) ?? 0);
+
+const inSteps = (value: number, step: number, least: number, most: number): number => Math.min(most, Math.max(least, Math.round(value / step) * step));
+/** A letter set in takes up this share of the page, as a fixed width would leave little of a phone's. */
+const PER_LETTER = 5;
+/** A quotation is set in no further than this, but the lines of a poem may be. */
+const QUOTE_MOST = 15;
+const VERSE_MOST = 40;
+/** The lines of a poem are no longer than this, in letters. */
+const VERSE_CHARS = 40;
+const threeDigits = (share: number): string => String(share).padStart(3, "0");
+/** A length as the sheet's classes write it, as 1em50. */
+const lengthName = (em: number): string => `${Math.floor(em)}em${em % 1 ? String(Math.round((em % 1) * 100)).padStart(2, "0") : ""}`;
+
+/** The space between two paragraphs of a story, in letters of the running text. */
+const gapBetween = (before: BookPara, para: BookPara, usual: Usual): number => (before.look.after + para.look.before) / usual.size + para.blanks * usual.pitch;
+
+/** What tells a paragraph apart by itself, without those around it. */
+function settingOf(para: BookPara, usual: Usual): Setting {
+  const { look, size } = para;
+  const align = para.align ?? (usual.ends.has(para) ? "align-right" : null);
+  const letter = size || usual.size;
+  const classes: string[] = align ? [align] : [];
+  const own = firstOf(para, usual.extra);
+  const isHanging = look.first <= -HALF * letter && look.left >= HALF * letter;
+  // What a line is set in by spaces counts once, and the spaces go.
+  const inset = (look.left + (isHanging ? look.first : 0) - usual.left) / usual.size;
+  const isSetIn = !align && inset >= SET_IN;
+  if (isSetIn) {
+    const left = inset + (look.first === 0 ? spacesOf(para) : 0);
+    const isVerse = textOf(para).split("\n").every((line) => line.trim().length <= VERSE_CHARS);
+    classes.push(`m-left-${threeDigits(inSteps(left * PER_LETTER, PER_LETTER, PER_LETTER, isVerse ? VERSE_MOST : QUOTE_MOST))}per`);
+    const right = (look.right - usual.right) / usual.size;
+    if (right >= SET_IN) classes.push(`m-right-${threeDigits(inSteps(right * PER_LETTER, PER_LETTER, PER_LETTER, QUOTE_MOST))}per`);
+  }
+  if (!align) {
+    if (isHanging) classes.push(`h-indent-${Math.min(3, Math.max(1, Math.round(-look.first / letter)))}em`);
+    else if ((isSetIn && look.first === 0) || (own < HALF && usual.first >= HALF)) classes.push("indent-0");
+    else if (own >= HALF && usual.first < HALF) classes.push(own < TWO_LETTERS ? "indent-1em" : "indent-2em");
+  }
+  if (letter <= SMALL * usual.size) classes.push(`font-0em${inSteps((100 * letter) / usual.size, 5, 80, 90)}`);
+  return { classes, spaces: isSetIn && look.first === 0 ? spacesOf(para) : 0, isRuled: look.rules.left, isApart: isSetIn || look.rules.left || align !== null };
+}
+
+/**
+ * How the paragraphs of the text are set apart from the usual, `runs` being those that follow each other
+ * with nothing between them.
+ */
+export function settingsOf(runs: BookPara[][], usual: Usual): Map<BookPara, Setting> {
+  const settings = new Map<BookPara, Setting>();
+  for (const run of runs) {
+    run.forEach((para, at) => {
+      const own = settingOf(para, usual);
+      settings.set(para, own);
+      const before = run[at - 1];
+      if (!before || before.story !== para.story) return;
+      const last = settings.get(before)!;
+      const gap = gapBetween(before, para, usual);
+      if (Math.abs(gap - usual.gap) < SAME_GAP) return;
+      // The larger of the two margins is what a reader shows.
+      // Items of a list have no room of their own above them.
+      if (gap > usual.gap && para.look.mark && !before.look.mark) last.classes.push(`m-bottom-${lengthName(inSteps(gap, 0.25, 0.25, 2))}`);
+      else if (gap > usual.gap) own.classes.push(gap >= 2.5 ? "m-top-3em" : `m-top-${lengthName(inSteps(gap, 0.25, 0.25, 2))}`);
+      else last.classes.push(gap < SAME_GAP ? "m-bottom-0" : `m-bottom-${lengthName(inSteps(gap, 0.25, 0.25, 2))}`);
+    });
+    // A name or a date at the end of a letter would stick to the text after it where nothing else parts paragraphs.
+    if (usual.gap < SAME_GAP) run.forEach((para, at) => {
+      const own = settings.get(para)!;
+      const next = run[at + 1];
+      if (isRight(own) && next && !next.align && !isRight(settings.get(next)!) && !next.look.mark && ![...own.classes, ...settings.get(next)!.classes].some((name) => SPACE.test(name))) own.classes.push("m-bottom-1em");
+    });
+  }
+  return settings;
+}
+
+/** The rules of the paragraphs that have no class of their own to say so, and of those in a box, which has its own. */
+export function usualCss({ first, gap }: Usual, settings: Iterable<Setting>): string {
+  const rules = [
+    ...(first < TWO_LETTERS ? [`text-indent: ${first < HALF ? "0" : "1em"};`] : []),
+    ...(gap >= SAME_GAP ? [`margin-bottom: ${Math.min(BLANK_LINE, Math.round(gap * 20) / 20)}em;`] : []),
+  ];
+  const spaces = new Set([...settings].flatMap(({ isRuled, classes }) => (isRuled ? classes.filter((name) => SPACE.test(name)) : [])));
+  const boxed = [...spaces].map((name) => {
+    const [, side, whole, part = ""] = SPACE.exec(name)!;
+    return `div.quote > p.${name} { margin-${side}: ${whole}${part && `.${part}`}em; }\n`;
+  });
+  return `\n${rules.length ? `/* 內文段落照印刷：首行和段距 */\nbody > p,\ndiv > p { ${rules.join(" ")} }\n` : ""}${boxed.join("")}`;
+}
+

@@ -89,7 +89,7 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   const chosen = await cutPlates(book, pdf, processor, input.judged ?? [], titles, pictures.images.size);
   const built = buildIdmlChapters(book, meta.title, structure, pictures.images, { ...options, plates: chosen.plates, pangu: options.pangu === false ? undefined : PANGU, language: meta.lang });
   const { epub, report: finished } = await packageBook({
-    meta, chapters: built.chapters, images: built.images, cover: input.cover, dominantFont: built.dominantFont, autolink: options.autolink !== false, processor,
+    meta, chapters: built.chapters, images: built.images, cover: input.cover, dominantFont: built.dominantFont, css: built.css, autolink: options.autolink !== false, processor,
   });
   const check = await checkIdml(book.data, epub, built.leftOut, book.typedNotes);
   const tables: ReportItem[] = tableItems(book);

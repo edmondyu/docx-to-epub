@@ -3,6 +3,7 @@ import { charLedger } from "../conservation/compare.js";
 import { epubBlocks, norm, normalOf, type Block } from "../conservation/blocks.js";
 import { stripTags, unescapeHtml } from "../text/html.js";
 import type { ReportItem } from "../types.js";
+import { AUTO } from "./inline.js";
 import type { LeftOut, TypedNote } from "./types.js";
 import { parseChineseNumber } from "../rules/chapter-numbers.js";
 import { UNSEEN } from "./unseen.js";
@@ -39,13 +40,16 @@ const BRACKET = "\ue000";
 const kept = (text: string): string => text.replace(/[[［]/g, BRACKET).replace(/[─―\u2e3a]/g, "—");
 const shown = (text: string): string => text.replaceAll(BRACKET, "[");
 
+/** The numbers and signs that print has and the file does not. */
+const DRAWN = new RegExp(`<span class="${AUTO}">[^<]*</span>`, "g");
+
 /** The EPUB without its pictures, its brackets kept from the comparison. */
 async function readable(epub: Uint8Array): Promise<Uint8Array> {
   const out = new JSZip();
   for (const [path, file] of Object.entries((await JSZip.loadAsync(epub)).files)) {
     if (file.dir || /\/Images\//.test(path)) continue;
     const text = await file.async("string");
-    out.file(path, /\/chapter_\d+\.xhtml$/.test(path) ? kept(text) : text);
+    out.file(path, /\/chapter_\d+\.xhtml$/.test(path) ? kept(text.replace(DRAWN, "")) : text);
   }
   return out.generateAsync({ type: "uint8array" });
 }

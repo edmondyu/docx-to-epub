@@ -8,14 +8,14 @@ type Properties = Map<string, string>;
 
 const BASES_MAX = 20;
 
-/** The paragraph and character styles, each with what it takes from the styles it is based on. */
+/** The styles of paragraphs, characters and objects, each with what it takes from the styles it is based on. */
 export class IdmlStyles {
   private readonly own = new Map<string, Properties>();
   private readonly resolved = new Map<string, Properties>();
 
   constructor(xml: string) {
     const root = parseXml(xml);
-    for (const kind of ["ParagraphStyle", "CharacterStyle"]) {
+    for (const kind of ["ParagraphStyle", "CharacterStyle", "ObjectStyle"]) {
       for (const style of Array.from(root.getElementsByTagName(kind))) this.own.set(style.getAttribute("Self") ?? "", propertiesOf(style));
     }
   }

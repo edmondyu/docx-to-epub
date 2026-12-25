@@ -1,0 +1,356 @@
+import JSZip from "jszip";
+import { describe, expect, it } from "vitest";
+import { buildIdmlWith } from "../../src/idml/build.js";
+import { readIdml, type IdmlBook } from "../../src/idml/read.js";
+import { isColour } from "../../src/idml/unkept.js";
+import { nodeImageProcessor } from "../../src/image/node.js";
+import type { ReportItem } from "../../src/types.js";
+import { fakePdf, makeIdml, para, type ItemSpec } from "../helpers/make-idml.js";
+
+const meta = { title: "測試書", author: "作者" } as Parameters<typeof buildIdmlWith>[0]["meta"];
+const LONG = "黃昏時分，遠處傳來悠長的鐘聲，牧人趕着羊群慢慢走過村口的老木橋，孩子圍坐在樹下聽老人說故事。".repeat(3);
+const FRAME: ItemSpec["box"] = [40, 60, 360, 540];
+
+interface Made {
+  read: IdmlBook;
+  /** What is in the bodies of its pages. */
+  html: string;
+  css: string;
+  report: ReportItem[];
+}
+
+interface Extra {
+  /** What print has, when not the paragraphs one under another. */
+  print?: [number, number, string][];
+  styles?: string;
+  items?: ItemSpec[];
+  options?: Parameters<typeof buildIdmlWith>[0]["options"];
+}
+
+/** A page of paragraphs, each of a style named by its attributes. */
+async function make(paras: [text: string, attributes?: string, size?: number][], { print, styles = "", items = [], options }: Extra = {}): Promise<Made> {
+  const kinds = [...new Set(paras.map(([, attributes = ""]) => attributes))];
+  const own = kinds.map((attributes, i) => `<ParagraphStyle Self="ParagraphStyle/k${i}" Name="k${i}" ${attributes}/>`).join("");
+  const pdf = fakePdf([print ?? paras.map(([text], i): [number, number, string] => [40, 80 + i * 20, text])]);
+  const spec = { pages: 1, styles: styles + own, stories: { body: paras.map(([text, attributes = "", size = 10]) => para(text, { style: `k${kinds.indexOf(attributes)}`, size })).join("") }, items: [{ page: 0, box: FRAME, story: "body" }, ...items] };
+  const read = await readIdml({ idml: await makeIdml(spec), pdf });
+  const { epub, report } = await buildIdmlWith({ book: read, pdf, meta, options }, await nodeImageProcessor());
+  const zip = await JSZip.loadAsync(epub);
+  const text = (pattern: RegExp): Promise<string[]> => Promise.all(Object.keys(zip.files).filter((one) => pattern.test(one)).map((one) => zip.file(one)!.async("string")));
+  const pages = await text(/chapter_\d+\.xhtml$/);
+  return { read, html: pages.map((page) => /<body[^>]*>([^]*)<\/body>/.exec(page)![1]!.replace(/\s*\n\s*/g, "")).join(""), css: (await text(/\.css$/)).join("\n"), report };
+}
+
+const codes = ({ report }: Made): string[] => report.map(({ code }) => code);
+const bullet = (left: number, code = 8226): string => `BulletsAndNumberingListType="BulletList" LeftIndent="${left}" FirstLineIndent="-10" BulletCharacterType="UnicodeOnly" BulletCharacterValue="${code}"`;
+const number = (more = ""): string => `BulletsAndNumberingListType="NumberedList" LeftIndent="20" FirstLineIndent="-20" ${more}`;
+/** The class of the paragraph with a text. */
+const classOf = ({ html }: Made, text: string): string | undefined => new RegExp(`<p(?: class="([^"]*)")?>${text}`).exec(html)?.[1];
+
+describe("signs InDesign draws before paragraphs", () => {
+  it("make lists, one in another by how far they are set in", async () => {
+    const made = await make([[LONG], ["甲", bullet(20)], ["乙", bullet(40)], ["丙", bullet(20)], [LONG]]);
+    expect(made.html).toMatch(/<ul>\s*<li>甲\s*<ul>\s*<li>乙<\/li>\s*<\/ul>\s*<\/li>\s*<li>丙<\/li>\s*<\/ul>/);
+    expect(codes(made)).not.toContain("conservation-failed");
+  });
+
+  it("are kept as they are where they are no round ones", async () => {
+    const made = await make([[LONG], ["甲", bullet(20, 0x2192)], ["乙", bullet(20, 0x2192)], [LONG]]);
+    expect(made.html).toMatch(/<ul class="unmarked">/);
+    expect(made.html.match(/→/g)).toHaveLength(2);
+    expect(codes(made)).not.toContain("conservation-failed");
+  });
+
+  it("are left out before a title, and told of", async () => {
+    const styles = `<ParagraphStyle Self="ParagraphStyle/h" Name="Heading 1" ${bullet(20, 0x2192)}/>`;
+    const stories = { body: para("山谷", { style: "h", size: 20 }) + para(LONG) };
+    const pdf = fakePdf([[[40, 80, "→山谷"], [40, 120, LONG]]]);
+    const read = await readIdml({ idml: await makeIdml({ pages: 1, styles, stories, items: [{ page: 0, box: FRAME, story: "body" }] }), pdf });
+    const { report, outline } = await buildIdmlWith({ book: read, pdf, meta }, await nodeImageProcessor());
+    expect(outline.map(({ title }) => title)).toEqual(["山谷"]);
+    expect(report.find(({ code }) => code === "title-signs-dropped")?.message).toContain("→");
+  });
+});
+
+describe("numbers InDesign draws before paragraphs", () => {
+  it("count on, and begin where they are told to", async () => {
+    const made = await make([[LONG], ["山谷的早晨", number('NumberingStartAt="3" NumberingContinue="false"')], ["木橋的黃昏", number()], ["細雨和鐘聲", number()], [LONG]], {
+      print: [[40, 80, LONG], [40, 120, "3.山谷的早晨"], [40, 140, "4.木橋的黃昏"], [40, 160, "5.細雨和鐘聲"], [40, 200, LONG]],
+    });
+    expect(made.html).toMatch(/<ol start="3">\s*<li>山谷的早晨<\/li>\s*<li>木橋的黃昏<\/li>\s*<li>細雨和鐘聲<\/li>\s*<\/ol>/);
+    expect(made.report.find(({ code }) => code === "auto-numbers")?.level).toBe("green");
+    expect(codes(made)).not.toContain("conservation-failed");
+  });
+
+  it("are to be checked where print has others", async () => {
+    const made = await make([[LONG], ["山谷的早晨", number()], [LONG]], { print: [[40, 80, LONG], [40, 120, "7.山谷的早晨"], [40, 200, LONG]] });
+    expect(made.report.find(({ code }) => code === "auto-numbers")).toMatchObject({ level: "yellow", pages: [1] });
+  });
+
+  it("are written out where they are no plain ones", async () => {
+    const roman = number('NumberingFormat="I, II, III, IV..." NumberingExpression="(^#)^t"');
+    const made = await make([[LONG], ["山谷的早晨", roman], ["木橋的黃昏", roman], [LONG]], { print: [[40, 80, LONG], [40, 120, "(I)山谷的早晨"], [40, 140, "(II)木橋的黃昏"], [40, 200, LONG]] });
+    expect(made.html).toMatch(/\(I\)\s*(?:<\/span>)?山谷的早晨/);
+    expect(made.html).toMatch(/\(II\)\s*(?:<\/span>)?木橋的黃昏/);
+  });
+});
+
+describe("how paragraphs are set", () => {
+  it("takes what a style is based on, and what is set over it", async () => {
+    const base = `<ParagraphStyle Self="ParagraphStyle/base" Name="base" LeftIndent="20"/>`;
+    const made = await make([[LONG], ["山谷的早晨", 'BasedOn="base"'], [LONG]], { styles: base });
+    expect(classOf(made, "山谷的早晨")).toContain("m-left-010per");
+  });
+
+  it("sets in a quotation on both sides, no further than a phone has room for", async () => {
+    const made = await make([[LONG], [LONG.replace("黃昏", "清晨"), 'LeftIndent="60" RightIndent="20"'], [LONG]]);
+    expect(classOf(made, "清晨")).toMatch(/m-left-015per m-right-010per/);
+  });
+
+  it("keeps the steps of a poem, half a letter apart", async () => {
+    const made = await make([[LONG], ["晨光", 'LeftIndent="20"'], ["鐘聲", 'LeftIndent="60"'], ["細雨", 'LeftIndent="80"'], [LONG]]);
+    expect(["晨光", "鐘聲", "細雨"].map((line) => /m-left-(\d+)per/.exec(classOf(made, line)!)![1])).toEqual(["010", "030", "040"]);
+  });
+
+  it("has the lines after the first hang", async () => {
+    const made = await make([[LONG], ["作者甲：《山谷》", 'LeftIndent="20" FirstLineIndent="-20"'], [LONG]]);
+    expect(classOf(made, "作者甲")).toMatch(/h-indent-2em/);
+  });
+
+  it("sets smaller print smaller, but not what is nearly as large", async () => {
+    const made = await make([[LONG], ["小字說明", "", 8], ["差不多大", "", 9.5], [LONG]]);
+    expect(classOf(made, "小字說明")).toMatch(/font-0em80/);
+    expect(classOf(made, "差不多大") ?? "").not.toMatch(/font-/);
+  });
+
+  it("sets in a line of a poem by the spaces it begins with, in a paragraph of its own or not", async () => {
+    const verse = 'LeftIndent="20"';
+    const made = await make([[LONG], ["晨光照在橋上", verse], ["\u2003鐘聲在遠處", verse], ["\u2003細雨\u2028\u2003\u2003落在河邊", verse], [LONG]]);
+    expect(classOf(made, "晨光照在橋上")).toContain("m-left-010per");
+    expect(classOf(made, "鐘聲在遠處")).toContain("m-left-015per");
+    expect(made.html).toMatch(/m-left-015per[^>]*>細雨<br\/>\u3000落在河邊/);
+  });
+
+  it("aligns a short line that print has at the end of its frame", async () => {
+    const at = (x: number, line = "牧人甲"): [number, number, string][] => [[40, 80, LONG.slice(0, 30)], [40, 100, LONG.slice(30)], [x, 160, line], [40, 200, LONG]];
+    expect(classOf(await make([[LONG], ["牧人甲"], [LONG]], { print: at(330) }), "牧人甲")).toContain("align-right m-bottom-1em");
+    expect(classOf(await make([[LONG], ["牧人甲"], [LONG]], { print: at(250) }), "牧人甲") ?? "").not.toContain("align-right");
+  });
+
+  it("leaves room between scenes, unless a sign is chosen for it", async () => {
+    const paras: Parameters<typeof make>[0] = [[LONG], [LONG], ["翌日清晨", 'SpaceBefore="34"'], [LONG]];
+    expect(classOf(await make(paras), "翌日清晨")).toMatch(/m-top-/);
+    // What every paragraph has is no scene.
+    const all = await make(paras.map(([text]) => [text, 'SpaceBefore="34"']));
+    expect(classOf(all, "翌日清晨") ?? "").not.toMatch(/m-top-/);
+    const blank: Parameters<typeof make>[0] = [[LONG], [""], ["翌日清晨"], [LONG]];
+    const kept = await make(blank);
+    expect(classOf(kept, "翌日清晨")).toMatch(/m-top-/);
+    expect(codes(kept)).toContain("blank-lines-kept");
+    const chosen = await make(blank, { options: { sceneBreaks: [kept.read.infos.findIndex(({ text }) => text === "翌日清晨")] } });
+    expect(chosen.html).toContain("＊\u3000＊\u3000＊");
+    expect(classOf(chosen, "翌日清晨") ?? "").not.toMatch(/m-top-/);
+  });
+
+  it("puts what has a line beside it in a quotation, and only once for several", async () => {
+    const ruled = 'ParagraphBorderOn="true" ParagraphBorderLeftLineWeight="2" LeftIndent="10"';
+    const made = await make([[LONG], ["山谷的早晨", ruled], ["鐘聲", ruled], [LONG]]);
+    expect(made.html.match(/<div class="quote/g)).toHaveLength(1);
+    expect(made.html).toMatch(/<div class="quote long-box">\s*<p[^>]*>山谷的早晨<\/p>\s*<p[^>]*>鐘聲<\/p>\s*<\/div>/);
+  });
+
+  it("sets first lines as print has them, whatever the file says", async () => {
+    const lines = [LONG.slice(0, 28), LONG.slice(28, 58), LONG.slice(58)];
+    const print = [0, 1, 2].flatMap((n) => lines.map((line, i): [number, number, string] => [i ? 40 : 60, 80 + n * 100 + i * 20, line]));
+    expect((await make([[LONG], [LONG], [LONG]], { print })).css).not.toMatch(/text-indent: 0;\s*\}\s*$/);
+    const flush = print.map(([, y, line]): [number, number, string] => [40, y, line]);
+    expect((await make([[LONG], [LONG], [LONG]], { print: flush })).css).toMatch(/div > p \{ text-indent: 0;/);
+  });
+
+  it("parts a name from what is said by a wide space where print has a tab", async () => {
+    const made = await make([[LONG], ["<Content>牧人\t</Content><Content>早晨好。</Content>"], [LONG]], { print: [[40, 80, LONG], [40, 120, "牧人"], [100, 120, "早晨好。"], [40, 200, LONG]] });
+    expect(made.html).toContain("牧人\u3000早晨好。");
+  });
+});
+
+describe("what print has and the EPUB does not", () => {
+  const unkept = ({ report }: Made): string | undefined => report.find(({ code }) => code === "format-not-kept")?.detail;
+  const label = para("山谷的早晨有鐘聲和細雨，也有牧人的歌聲在橋邊。");
+  const box: ItemSpec["box"] = [60, 400, 340, 440];
+
+  /** A page with a text on it apart from the running text, and what is drawn there. */
+  async function withDrawn(drawn: ItemSpec[]): Promise<string | undefined> {
+    const words = "山谷的早晨有鐘聲和細雨，也有牧人的歌聲在橋邊。";
+    const pages = Array.from({ length: 5 }, (_, i): [number, number, string][] => [[40, 80, LONG], ...(i === 0 ? [[60, 410, words] as [number, number, string]] : [])]);
+    const pdf = fakePdf(pages);
+    const stories = { ...Object.fromEntries(pages.map((_, i) => [`s${i}`, para(LONG)])), label };
+    const items = [...pages.map((_, i): ItemSpec => ({ page: i, box: [40, 60, 360, 380], story: `s${i}` })), { page: 0, box, story: "label" }, ...drawn];
+    const read = await readIdml({ idml: await makeIdml({ pages: 5, stories, items }), pdf });
+    const { report } = await buildIdmlWith({ book: read, pdf, meta }, await nodeImageProcessor());
+    return unkept({ report } as Made);
+  }
+
+  it("is told of with its pages", async () => {
+    expect(await withDrawn([])).toBeUndefined();
+    expect(await withDrawn([{ page: 0, box: [55, 395, 345, 445], drawn: 'FillColor="Color/x"' }])).toBe("有底色、框線或上下線的方框：PDF 第 1 頁");
+    const line = (y: number): ItemSpec => ({ page: 0, box: [55, y, 345, y], drawn: 'StrokeColor="Color/Black" StrokeWeight="1"', isLine: true });
+    expect(await withDrawn([line(395), line(445)])).toBe("有底色、框線或上下線的方框：PDF 第 1 頁");
+    expect(await withDrawn([line(395)])).toBeUndefined();
+  });
+
+  it("is not the colour of the paper, or what is drawn on every page", async () => {
+    expect(await withDrawn([{ page: 0, box: [0, 0, 400, 600], drawn: 'FillColor="Color/x"' }])).toBeUndefined();
+    expect(await withDrawn([0, 1, 2].map((page) => ({ page, box: [55, 395, 345, 445], drawn: 'FillColor="Color/x"' })))).toBeUndefined();
+  });
+
+  it("tells shaded paragraphs and coloured words", async () => {
+    const made = await make([[LONG], ["山谷", 'ParagraphShadingOn="true"'], ["鐘聲", 'FillColor="Color/C=0 M=90 Y=100 K=0"'], [LONG]]);
+    expect(unkept(made)).toMatch(/段落底色：PDF 第 1 頁\n有顏色的文字/);
+    const rows = await make([[LONG], ["村口的木橋\t三座"], ["黃昏的鐘聲\t四次"], ["清晨的細雨\t五場"], [LONG], ["谷中的晨光\t一道"], [LONG]]);
+    expect(unkept(rows)).toBe("表格或分欄的文字（欄與欄之間只有空格）：PDF 第 1 頁");
+    expect(unkept(await make([[LONG], ["村口的木橋\t三座"], ["黃昏的鐘聲\t四次"], [LONG]]))).toBeUndefined();
+    expect(["Color/Black", "Color/Paper", "Color/C=0 M=0 Y=0 K=50", "Color/R=9 G=9 B=9", "Swatch/None", ""].map(isColour)).toEqual(Array(6).fill(false));
+    expect(["Color/C=0 M=90 Y=100 K=0", "Color/R=9 G=200 B=9"].map(isColour)).toEqual([true, true]);
+  });
+});
+
+describe("words that adorn the printed contents", () => {
+  it("are left out with it and told of, but not a remark in its own frame", async () => {
+    const lines = ["目錄", "山谷 3", "鐘聲 9", "細雨 12"];
+    const stories = { list: lines.map((line) => para(line)).join(""), adorn: para("in between", { size: 18 }), body: para(LONG) };
+    const items: ItemSpec[] = [{ page: 0, box: [40, 60, 360, 300], story: "list" }, { page: 0, box: [40, 400, 360, 440], story: "adorn" }, { page: 1, box: FRAME, story: "body" }];
+    const pdf = fakePdf([[...lines.map((line, i): [number, number, string] => [40, 80 + i * 30, line]), [40, 410, "in between"]], [[40, 80, LONG]]]);
+    const read = await readIdml({ idml: await makeIdml({ pages: 2, stories, items }), pdf });
+    expect(read.contents.size).toBe(5);
+    expect(read.report.find(({ code }) => code === "contents-words-dropped")).toMatchObject({ detail: "in between", pages: [1] });
+  });
+
+  it("names a chapter by both lines of its entry", async () => {
+    const contents = ["目錄", "<Content>第一章山谷\u2028細雨的早晨 3</Content>", "<Content>第二章鐘聲\u2028木橋的黃昏 9</Content>"].map((line) => para(line)).join("");
+    const title = (text: string): string => para(text, { size: 20, style: "body" });
+    const body = title("第一章山谷") + title("細雨的早晨") + para(LONG) + title("第二章鐘聲") + title("木橋的黃昏") + para(LONG);
+    const pdf = fakePdf([[[40, 80, "目錄"], [40, 100, "第一章山谷"], [40, 120, "細雨的早晨 3"], [40, 140, "第二章鐘聲"], [40, 160, "木橋的黃昏 9"]], [[40, 80, "第一章山谷"], [40, 110, "細雨的早晨"], [40, 140, LONG], [40, 200, "第二章鐘聲"], [40, 230, "木橋的黃昏"], [40, 260, LONG]]]);
+    const read = await readIdml({ idml: await makeIdml({ pages: 2, stories: { contents, body }, items: [{ page: 0, box: FRAME, story: "contents" }, { page: 1, box: FRAME, story: "body" }] }), pdf });
+    const { outline } = await buildIdmlWith({ book: read, pdf, meta }, await nodeImageProcessor());
+    expect(outline).toHaveLength(2);
+  });
+});
+
+describe("numbers and signs InDesign draws, elsewhere than in lists", () => {
+  const read = async (stories: Record<string, string>, items: ItemSpec[], print: [number, number, string][][], more: { styles?: string; map?: string } = {}): Promise<{ read: IdmlBook; html: string; report: ReportItem[]; titles: string[] }> => {
+    const pdf = fakePdf(print);
+    const book = await readIdml({ idml: await makeIdml({ pages: print.length, stories, items, ...more }), pdf });
+    const { epub, report, outline } = await buildIdmlWith({ book, pdf, meta }, await nodeImageProcessor());
+    const zip = await JSZip.loadAsync(epub);
+    const pages = await Promise.all(Object.keys(zip.files).filter((one) => /chapter_\d+\.xhtml$/.test(one)).map((one) => zip.file(one)!.async("string")));
+    return { read: book, html: pages.join("").replace(/\s*\n\s*/g, ""), report, titles: outline.map(({ title }) => title) };
+  };
+  const failed = ({ report }: { report: ReportItem[] }): boolean => report.some(({ code }) => code === "conservation-failed");
+
+  it.each(["^#.^t", "(^#)^t", "^#^t"])("are not set again before a note, as %s", async (expression) => {
+    const styles = `<ParagraphStyle Self="ParagraphStyle/n" Name="n" ${number(`NumberingExpression="${expression}"`)}/>`;
+    const noted = `${LONG}</Content><Footnote><ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/n"><CharacterStyleRange><Content>山谷在北方的盡頭。</Content></CharacterStyleRange></ParagraphStyleRange></Footnote><Content>`;
+    const made = await read({ body: para(`<Content>${noted}${LONG}</Content>`) }, [{ page: 0, box: FRAME, story: "body" }], [[[40, 80, LONG], [40, 120, LONG], [40, 500, "1.山谷在北方的盡頭。"]]], { styles });
+    expect(failed(made)).toBe(false);
+    expect(made.html).toMatch(/山谷在北方的盡頭/);
+    expect(made.html).not.toMatch(/1[.)]?\s*(?:<\/span>)?山谷在北方/);
+  });
+
+  it("do not keep a title from being the one the list of contents has", async () => {
+    const styles = `<ParagraphStyle Self="ParagraphStyle/h" Name="h" ${number()}/>`;
+    const names = ["山谷", "木橋", "鐘聲"];
+    const stories = Object.fromEntries([["toc", para("目錄") + names.map((name, i) => para(`${name}\t${i + 2}`)).join("")], ...names.map((name, i) => [`c${i}`, para(name, { style: "h", size: 11 }) + para(LONG)])]) as Record<string, string>;
+    const items = ["toc", "c0", "c1", "c2"].map((story, page): ItemSpec => ({ page, box: FRAME, story }));
+    const made = await read(stories, items, [[[40, 80, "目錄"], ...names.map((name, i): [number, number, string] => [40, 100 + 20 * i, `${name}${i + 2}`])], ...names.map((name): [number, number, string][] => [[40, 80, `1.${name}`], [40, 120, LONG]])], { styles });
+    expect(made.titles.join()).toMatch(/山谷.*木橋.*鐘聲/);
+    expect(failed(made)).toBe(false);
+  });
+
+  it("count on from story to story as print has them", async () => {
+    const styles = `<ParagraphStyle Self="ParagraphStyle/n" Name="n" ${number('AppliedNumberingList="NumberingList/a"')}/>`;
+    const own = (text: string): string => para(LONG) + para(text, { style: "n" });
+    const made = await read({ z: own("鐘聲響起的黃昏"), a: own("木橋旁邊的早晨") }, [{ page: 1, box: FRAME, story: "z" }, { page: 0, box: FRAME, story: "a" }],
+      [[[40, 80, LONG], [40, 120, "1.木橋旁邊的早晨"]], [[40, 80, LONG], [40, 120, "2.鐘聲響起的黃昏"]]], { styles, map: '<NumberingList Self="NumberingList/a" ContinueNumbersAcrossStories="true"/>' });
+    expect(made.read.paragraphs.flatMap(({ number: own }) => own ?? [])).toEqual(["1.", "2."]);
+    expect(made.report.find(({ code }) => code === "auto-numbers")?.level).toBe("green");
+  });
+
+  it("count on through a table, in the order print has the stories", async () => {
+    const styles = `<ParagraphStyle Self="ParagraphStyle/n" Name="n" ${number('AppliedNumberingList="NumberingList/a"')}/>`;
+    const cell = (at: string, text: string): string => `<Cell Name="${at}"><ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/n"><CharacterStyleRange><Content>${text}</Content></CharacterStyleRange></ParagraphStyleRange></Cell>`;
+    const z = para(LONG) + para(`<Table>${cell("0:0", "細雨")}${cell("0:1", "晨光")}</Table>`) + para("鐘聲響起的黃昏", { style: "n" });
+    const made = await read({ z, a: para(LONG) + para("木橋旁邊的早晨", { style: "n" }) }, [{ page: 1, box: FRAME, story: "z" }, { page: 0, box: FRAME, story: "a" }],
+      [[[40, 80, LONG], [40, 120, "1.木橋旁邊的早晨"]], [[40, 80, LONG], [40, 120, "2.細雨"], [40, 140, "3.晨光"], [40, 160, "4.鐘聲響起的黃昏"]]], { styles, map: '<NumberingList Self="NumberingList/a" ContinueNumbersAcrossStories="true"/>' });
+    expect(made.html.replace(/<[^>]*>/g, "")).toMatch(/2\.\s*細雨.*3\.\s*晨光/);
+    expect(made.read.paragraphs.find(({ inlines }) => JSON.stringify(inlines).includes("鐘聲響起"))?.number).toBe("4.");
+    expect(failed(made)).toBe(false);
+  });
+
+  it("are not borne out by the end of a longer number", async () => {
+    const made = await make([[LONG], ["山谷的早晨", number()], [LONG]], { print: [[40, 80, LONG], [40, 120, "11.山谷的早晨"], [40, 200, LONG]] });
+    expect(made.report.find(({ code }) => code === "auto-numbers")?.level).toBe("yellow");
+  });
+
+  it("leave the space after a name where it is", async () => {
+    const print: [number, number, string][] = [[40, 80, LONG], [40, 120, "1.牧人早晨好，鐘聲響了。"], [40, 200, LONG]];
+    expect((await make([[LONG], ["牧人\t早晨好，鐘聲響了。", number()], [LONG]], { print })).html).toContain("<li>牧人\u3000早晨好");
+    expect((await make([[LONG], ["牧人\t早晨好，鐘聲響了。", bullet(20, 0x2192)], [LONG]])).html).toMatch(/牧人\u3000早晨好/);
+  });
+});
+
+describe("lists of several levels", () => {
+  it("write each level its own way", async () => {
+    const [outer, inner] = [number(), number('NumberingLevel="2" NumberingFormat="a, b, c, d..." NumberingExpression="^1.^2^t"')];
+    const made = await make([[LONG], ["山谷的早晨", outer], ["木橋的黃昏", outer], ["細雨和鐘聲", inner], [LONG]]);
+    expect(made.read.paragraphs.flatMap(({ number: own }) => own ?? [])).toEqual(["1.", "2.", "2.a"]);
+  });
+
+  it("go on as one after the items of the level below", async () => {
+    const [outer, inner] = [number(), number('NumberingLevel="2"')];
+    const made = await make([[LONG], ["甲處的山谷", outer], ["乙處的木橋", inner], ["丙處的鐘聲", outer], ["丁處的細雨", outer], [LONG]]);
+    expect(made.html.match(/<ol/g)).toHaveLength(2);
+  });
+
+  it("have a plain sign where theirs is of a font of signs", async () => {
+    const made = await make([[LONG], ["甲", bullet(20, 0xf0b7)], ["乙", bullet(20, 0xf0b7)], [LONG]]);
+    expect(made.html).toMatch(/<ul>\s*<li>甲<\/li>/);
+  });
+});
+
+describe("what surrounds a paragraph", () => {
+  it("is no box where every page has the same two lines", async () => {
+    const lines = (page: number): ItemSpec[] => [50, 550].map((y) => ({ page, box: [40, y, 360, y], drawn: 'StrokeColor="Color/Black" StrokeWeight="1"', isLine: true }));
+    const pages = ["a", "b", "c"];
+    const pdf = fakePdf(pages.map(() => [[40, 80, LONG]]));
+    const book = await readIdml({ idml: await makeIdml({ pages: 3, stories: Object.fromEntries(pages.map((one) => [one, para(LONG)])), items: pages.flatMap((story, page) => [{ page, box: FRAME, story }, ...lines(page)]) }), pdf });
+    const { report } = await buildIdmlWith({ book, pdf, meta }, await nodeImageProcessor());
+    expect(report.map(({ code }) => code)).not.toContain("format-not-kept");
+  });
+
+  it("has a line beside it though it is not set in", async () => {
+    const made = await make([[LONG], ["山谷的早晨", 'ParagraphBorderOn="true" ParagraphBorderLeftLineWeight="2"'], [LONG]]);
+    expect(made.html).toMatch(/<div class="quote">\s*<p[^>]*>山谷的早晨<\/p>\s*<\/div>/);
+  });
+
+  it("has the space of a blank line before a list, and is told of where there is none", async () => {
+    const styles = `<ParagraphStyle Self="ParagraphStyle/b" Name="b" ${bullet(0)}/>`;
+    const body = para(LONG).repeat(12) + para("") + para("甲", { style: "b" }) + para("乙", { style: "b" }) + para("") + para("丙", { style: "b" }) + para(LONG).repeat(12);
+    const pdf = fakePdf([[...Array<string>(12).fill(LONG), "甲", "乙", "丙", ...Array<string>(12).fill(LONG)].map((text, i): [number, number, string] => [40, 80 + i * 16, text])]);
+    const book = await readIdml({ idml: await makeIdml({ pages: 1, styles, stories: { body }, items: [{ page: 0, box: FRAME, story: "body" }] }), pdf });
+    const { report } = await buildIdmlWith({ book, pdf, meta }, await nodeImageProcessor());
+    expect(report.find(({ code }) => code === "blank-lines-kept")?.message).toContain("1 處");
+    expect(report.find(({ code }) => code === "blank-lines-dropped")).toMatchObject({ level: "yellow" });
+  });
+
+  it("is a box where the frame of the text has a ground of its own", async () => {
+    const pdf = fakePdf([[[40, 80, LONG]], [[40, 80, LONG]], [[40, 80, LONG]]]);
+    const box = await readIdml({ idml: await makeIdml({ pages: 3, stories: { a: para(LONG), b: para(LONG), c: para(LONG) }, items: ["a", "b", "c"].map((story, page) => ({ page, box: FRAME, story, ...(page === 1 && { drawn: 'FillColor="Color/C=0 M=20 Y=0 K=0"' }) })) }), pdf });
+    const { report } = await buildIdmlWith({ book: box, pdf, meta }, await nodeImageProcessor());
+    expect(report.find(({ code }) => code === "format-not-kept")?.pages).toEqual([2]);
+  });
+
+  it("is black where so much of it is that no other ink shows", () => {
+    expect(isColour("Color/C=60 M=40 Y=40 K=100")).toBe(false);
+    expect(isColour("Color/C=60 M=0 Y=40 K=20")).toBe(true);
+  });
+});

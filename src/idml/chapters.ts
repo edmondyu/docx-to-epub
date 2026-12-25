@@ -1,4 +1,4 @@
-import { droppedBlankLines, unusualBlankLines, type Spacing } from "../build/blank-lines.js";
+import { blankLinesDetail, unusualBlankLines, type Spacing } from "../build/blank-lines.js";
 import { groupFigures } from "../build/figures.js";
 import { Footnotes } from "../build/footnotes.js";
 import { imageHtml } from "../build/images.js";
@@ -12,11 +12,14 @@ import { findImprint, imprintTitle } from "./imprint.js";
 import { inlinesHtml, type InlineContext } from "./inline.js";
 import { TYPED } from "./foot.js";
 import { append } from "./lists.js";
+import { MarkedList, withMark, typed } from "./marks.js";
 import { placeOf, type Plate } from "./plates.js";
 import { lettersOf, pageAt } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
+import { SPACE, settingsOf, usualCss, type Setting } from "./setting.js";
 import { notesOf, replaced, textOf } from "./stories.js";
 import type { Inline, LeftOut, StoryPara } from "./types.js";
+import { unkeptItems } from "./unkept.js";
 
 export interface IdmlOptions {
   splitLevel?: 1 | 2;
@@ -37,10 +40,16 @@ export interface IdmlChapters {
   leftOut: LeftOut[];
   blankLines: BlankLines[];
   dominantFont: FontClass;
+  /** The CSS of how its text is set. */
+  css: string;
   report: ReportItem[];
 }
 
 const EXCERPT = 24;
+/** What a tab parts from the text after it is no longer than this. */
+const TAB_LABEL = 12;
+/** A box of more characters than this may go on over the page. */
+const LONG_BOX = 200;
 /** So many characters on either side tell where something is within a line. */
 const AROUND = 10;
 const EYEBROW = 2;
@@ -48,6 +57,20 @@ const EYEBROW_CHARS = 60;
 const excerpt = (text: string): string => `「${text.replace(/\s+/g, " ").slice(0, EXCERPT)}${text.length > EXCERPT ? "⋯⋯" : ""}」`;
 const wholeTitleOf = (para: StoryPara): string => textOf(para).trim().replace(/(?<=[\p{Script=Latin}\d,.:;!?])\s*\n\s*(?=[\p{Script=Latin}\d])/gu, " ").replace(/\s*\n\s*/g, "");
 const titleOf = (para: StoryPara): string => withoutMarks(wholeTitleOf(para));
+
+/** Tells of the blank lines among the text, most of which are kept as space. */
+function keptBlankLines(all: BlankLines[], isKept: (one: BlankLines) => boolean): ReportItem[] {
+  const [found, lost] = [all.filter(isKept), all.filter((one) => !isKept(one))];
+  const dropped: ReportItem[] = lost.length ? [{ level: "yellow", code: "blank-lines-dropped", message: `有 ${lost.length} 處空行在列表或表格旁邊，EPUB 沒有留空，請核對`, detail: blankLinesDetail(lost) }] : [];
+  if (!found.length) return dropped;
+  return [...dropped, {
+    level: "green", code: "blank-lines-kept", message: `有 ${found.length} 處空行可能用來分隔場景，已照印刷留空；如要改為「${SCENE_BREAK}」，請到上方「排版選項」選擇`,
+    detail: blankLinesDetail(found),
+  }];
+}
+
+/** Whether a title is set on lines of its own, as what is joined to it then is too. */
+const wholeLines = (para: StoryPara): boolean => textOf(para).trim().includes("\n");
 
 /** The deepest titles that the table of contents lists. */
 const NAV_LEVEL = 2;
@@ -77,6 +100,11 @@ class Builder {
   private readonly isBoldUsual: boolean;
   private readonly splitLevel: 1 | 2;
   private anchors = 0;
+  private settings = new Map<BookPara, Setting>();
+  /** The paragraphs of each list or box, by any of them. */
+  private readonly together = new Map<BookPara, BookPara[]>();
+  /** The list or box that is open. */
+  private open: { own: BookPara[]; list?: MarkedList } | null = null;
   /** Where in the current chapter the last printed page to open began. */
   private opened: { page: number; at: number; isPicture: boolean; isPlate: boolean; isAfterLast: boolean } | null = null;
   /** Lines of text with a small picture among them, which may stand for a letter. */
@@ -124,6 +152,8 @@ class Builder {
       append(placed, at, plate);
       for (const index of plate.words) this.leave("in-picture", paragraphs[index]!);
     }
+    this.setting(order, imprint, isTitle);
+    this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint), ...this.titleSigns(order.filter(isTitle).flat()));
     let isImprint = false;
     const spacings: Spacing[] = [];
     let isFront = true;
@@ -140,7 +170,10 @@ class Builder {
           this.closeImprint();
         }
         if (isFront && !isImprint && page !== lastPage) this.endPage();
-        if (page === on) from ??= this.cur?.parts.length ?? 0;
+        if (page === on && from === null) {
+          this.closeOpen();
+          from = this.cur?.parts.length ?? 0;
+        }
         this.push(imageHtml(image, [], image.alt));
         for (const index of caption) this.push(`<p class="caption">${inlinesHtml(paragraphs[index]!.inlines, this.context())}</p>`);
         lastPage = page;
@@ -158,6 +191,7 @@ class Builder {
         else this.closeImprint();
         before = null;
       }
+      if (para.opensPage && !this.isOpenFor(para)) this.closeOpen();
       if (para.opensPage) this.opened = { page: para.page, at: from ?? this.cur?.parts.length ?? 0, isPicture: para.isPicture, isPlate: from !== null, isAfterLast: from !== null && !para.startsPage };
       if (level && titleOf(para)) {
         if (level <= this.splitLevel) isFront = false;
@@ -167,7 +201,9 @@ class Builder {
         // Before the first chapter each printed page is one of its own, as a title page or a dedication.
         if (isFront && !isImprint && para.page !== lastPage && (para.opensPage || para.isPlaced)) this.endPage();
         // No scene ends in an imprint or a caption.
-        if (before && before.story === para.story && !isImprint && !para.isCaption) {
+        // Nor where the space is of a quotation or a name set apart.
+        const isApart = [before, para].some((one) => one && this.settings.get(one)?.isApart);
+        if (before && before.story === para.story && !isImprint && !para.isCaption && !isApart && !partsScenes(para) && !partsScenes(before)) {
           const { blanks } = para;
           spacings.push({ paragraph: index!, blanks, at: excerpt(textOf(para).trim()), chapter: this.pages.length });
           if (blanks && this.opts.sceneBreaks?.includes(index!)) this.push(ADDED_BREAK);
@@ -187,7 +223,9 @@ class Builder {
 
     const blankLines = unusualBlankLines(spacings);
     if (!this.opts.sceneBreaks) {
-      this.report.push(...droppedBlankLines(blankLines, ""));
+      const { paragraphs: all } = this.book;
+      const hasSpace = (at: number, side: string): boolean => !!this.settings.get(all[at]!)?.classes.some((name) => name.startsWith(`m-${side}-`));
+      this.report.push(...keptBlankLines(blankLines, ({ paragraph }) => (hasSpace(paragraph, "top") && !this.isListed(all[paragraph]!)) || (hasSpace(paragraph - 1, "bottom") && !this.isListed(all[paragraph - 1]!))));
     }
     // One that a model chose is in the book after all.
     const chosen = plates.map(({ page }) => this.numbersOf([page])[0]);
@@ -218,7 +256,7 @@ class Builder {
     classifyPages(this.pages, this.bookTitle);
     groupFigures(this.pages);
     const chapters = this.pages.map(({ untitled: _untitled, parts, ...page }) => ({ ...page, html: parts.join("\n") }));
-    return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image)], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, report: this.report };
+    return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image)], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, css: usualCss(this.book.usual, this.settings.values()), report: this.report };
   }
 
   /** The paragraphs of the imprint, unless someone made a title of one of them. */
@@ -258,7 +296,7 @@ class Builder {
   private leave(reason: LeftOut["reason"], para: BookPara): void {
     const notes = notesOf(para).flatMap((id) => this.book.notes.get(id) ?? []);
     for (const one of [para, ...notes]) {
-      const text = textOf(one).trim();
+      const text = textOf({ inlines: typed(one.inlines) }).trim();
       if (text) this.leftOut.push({ reason, text, page: this.book.layout.pages[para.page]!.name });
     }
   }
@@ -326,16 +364,18 @@ class Builder {
   /** The paragraphs of a note, without the number it was typed with unless that is gone already. */
   private note(paragraphs: StoryPara[], isBare: boolean): string[] {
     const ctx: InlineContext = { ...this.context(), note: () => "" };
-    return paragraphs.map(({ inlines }, i) => inlinesHtml(i || isBare ? inlines : this.withoutNumber(inlines), ctx).replaceAll("<br/>", " ")).filter(Boolean);
+    // The number InDesign draws before a note is the note's, which the EPUB sets itself.
+    const own = ({ inlines, look }: StoryPara, i: number): Inline[] => (!i && look.mark?.kind === "number" ? typed(inlines) : i || isBare ? inlines : this.withoutNumber(inlines));
+    return paragraphs.map((para, i) => inlinesHtml(own(para, i), ctx).replaceAll("<br/>", " ")).filter(Boolean);
   }
 
   private withoutNumber(inlines: Inline[]): Inline[] {
     const text = textOf({ inlines });
-    const typed = TYPED_NUMBER.exec(text)?.[0];
+    const number = TYPED_NUMBER.exec(text)?.[0];
     // All of a text such as "3." would be gone.
-    if (!typed || typed.length === text.length) return inlines;
-    this.leftOut.push({ reason: "note-number", text: typed.trim(), page: null });
-    return replaced(inlines, 0, typed.length);
+    if (!number || number.length === text.length) return inlines;
+    this.leftOut.push({ reason: "note-number", text: number.trim(), page: null });
+    return replaced(inlines, 0, number.length);
   }
 
   /** The runs of a title less the marks print sets around it, which are named as left out. */
@@ -370,6 +410,7 @@ class Builder {
     const title = this.spaced(joinedTitle(paragraphs.map(titleOf)));
     let id = "";
     if (level <= this.splitLevel) {
+      this.closeOpen();
       const eyebrow = this.eyebrow(paragraphs[0]!);
       this.endPage();
       this.cur = this.newPage(title, level, true);
@@ -381,7 +422,7 @@ class Builder {
     }
     for (const para of paragraphs) this.noteSigns(para, true);
     const align = paragraphs[0]!.align;
-    const inner = paragraphs.map((para) => inlinesHtml(this.withoutOrnament(para), this.context(true))).reduce((title, part, i) => title + gapAfter(titleOf(paragraphs[i - 1]!), titleOf(paragraphs[i]!)) + part);
+    const inner = paragraphs.map((para) => inlinesHtml(this.withoutOrnament(para), this.context(true))).reduce((title, part, i) => title + (wholeLines(paragraphs[i - 1]!) ? "<br/>" : gapAfter(titleOf(paragraphs[i - 1]!), titleOf(paragraphs[i]!))) + part);
     this.push(`<h${level}${id}${align ? ` class="${align}"` : ""}>${inner}</h${level}>`);
   }
 
@@ -391,7 +432,7 @@ class Builder {
     if (!cur || !opened || opened.page !== page || (opened.at === 0 && !opened.isPlate)) return [];
     const above = cur.parts.slice(opened.at);
     const lines = above.filter((html) => !/<img|^<p class="caption"/.test(html));
-    if (lines.length > EYEBROW || lines.some((html) => html.replace(/<\/?span[^>]*>/g, "").length > EYEBROW_CHARS) || above.some((html) => /noteref|<h/.test(html))) return [];
+    if (lines.length > EYEBROW || lines.some((html) => html.replace(/<[^>]*>/g, "").length > EYEBROW_CHARS) || above.some((html) => /noteref|<h|<\/?(?:[ou]l|li|div)\b/.test(html))) return [];
     const own = cur.parts.splice(opened.at);
     // A page that a picture began has nothing else.
     if (!cur.parts.length) this.cur = null;
@@ -447,16 +488,92 @@ class Builder {
       return;
     }
     if (!pictures.length) this.noteSigns(para, false);
-    if (isSceneBreak(text) || isOrnament(text) || SINGLE_MARK.test(text)) {
+    if (partsScenes(para)) {
       this.push(`<p class="star">${isSceneBreak(text) && !para.inlines.some(({ kind }) => kind === "note") ? SCENE_BREAK : inlinesHtml(para.inlines, this.context())}</p>`);
       return;
     }
-    const inner = inlinesHtml(para.inlines, { ...this.context(), isAllBold: this.heads.has(para) });
-    const cls = para.isCaption ? "caption" : para.align;
-    this.push(cls ? `<p class="${cls}">${inner}</p>` : `<p>${inner}</p>`);
+    const html = (inlines: Inline[]): string => inlinesHtml(withoutSpaces(withTab({ ...para, inlines }), this.settings.get(para)?.spaces ?? 0), { ...this.context(), isAllBold: this.heads.has(para) });
+    const setting = this.settings.get(para);
+    const own = this.together.get(para);
+    if (own && !this.isOpenFor(para)) this.begin(own);
+    if (own && this.open?.list) {
+      const size = setting?.classes.find((name) => name.startsWith("font-"));
+      this.page().parts.push(this.open.list.push(para, (inlines): string => (size ? `<span class="${size}">${html(inlines)}</span>` : html(inlines))));
+      return;
+    }
+    const classes = para.isCaption ? ["caption"] : own ? inBox(setting!.classes, para === own[0], para === own.at(-1)) : (setting?.classes ?? (para.align ? [para.align] : []));
+    const line = classes.length ? `<p class="${classes.join(" ")}">${html(withMark(para))}</p>` : `<p>${html(withMark(para))}</p>`;
+    if (own) this.page().parts.push(line);
+    else this.push(line);
+  }
+
+  /** Opens the list or the box of some paragraphs. */
+  private begin(own: BookPara[]): void {
+    this.closeOpen();
+    if (own[0]!.look.mark) {
+      this.open = { own, list: new MarkedList(own, this.book.usual.size) };
+      return;
+    }
+    const isLong = own.length > 1 || textOf(own[0]!).length > LONG_BOX;
+    this.page().parts.push(`<div class="quote${isLong ? " long-box" : ""}">`);
+    this.open = { own };
+  }
+
+  /** Tells of the signs InDesign draws before titles, which are no lists. */
+  private titleSigns(titles: number[]): ReportItem[] {
+    const signed = titles.map((index) => this.book.paragraphs[index]!).filter(({ look }) => look.mark?.kind === "bullet");
+    if (!signed.length) return [];
+    const signs = [...new Set(signed.map(({ look }) => look.mark!.text))].join("、");
+    return [{ level: "green", code: "title-signs-dropped", message: `有 ${signed.length} 個標題前面的裝飾符號「${signs}」沒有放入 EPUB`, pages: this.printedPages(signed) }];
+  }
+
+  /** Works out how each paragraph of the text is set apart, and which of them make a list. */
+  private setting(order: number[][], imprint: Set<number>, isTitle: (one: number[]) => boolean): void {
+    const { paragraphs, usual } = this.book;
+    const runs: BookPara[][] = [];
+    let run: BookPara[] = [];
+    for (const one of order) {
+      const para = paragraphs[one[0]!]!;
+      if (isTitle(one) || imprint.has(one[0]!) || para.isPicture || para.isCaption || para.table !== null || partsScenes(para)) run = [];
+      else {
+        // An editor's sign takes the place of the space.
+        if (this.opts.sceneBreaks?.includes(one[0]!)) run = [];
+        if (!run.length) runs.push(run);
+        run.push(para);
+      }
+    }
+    this.settings = settingsOf(runs, usual);
+    for (const same of runs) {
+      let own: BookPara[] = [];
+      for (const para of same) {
+        const isMarked = para.look.mark !== null;
+        if (own.length && (own[0]!.story !== para.story || (own[0]!.look.mark !== null) !== isMarked)) own = [];
+        if (!isMarked && !this.settings.get(para)!.isRuled) {
+          own = [];
+          continue;
+        }
+        own.push(para);
+        this.together.set(para, own);
+      }
+    }
+  }
+
+  private isListed(para: BookPara): boolean {
+    return para.look.mark !== null && this.together.has(para);
+  }
+
+  private isOpenFor(para: BookPara): boolean {
+    return this.open !== null && this.open.own === this.together.get(para);
+  }
+
+  private closeOpen(): void {
+    const { open } = this;
+    this.open = null;
+    if (open) this.page().parts.push(open.list ? open.list.close() : "</div>");
   }
 
   private push(html: string): void {
+    this.closeOpen();
     this.page().parts.push(html);
   }
 
@@ -471,6 +588,7 @@ class Builder {
 
   private endPage(): void {
     if (!this.cur) return;
+    this.closeOpen();
     this.footnotes.flush(chapterFile(this.pages.length), this.cur.parts);
     this.pages.push(this.cur);
     this.cur = null;
@@ -478,11 +596,39 @@ class Builder {
   }
 }
 
+/** The classes that are left to a paragraph in a box, which has margins of its own. */
+const inBox = (classes: string[], isFirst: boolean, isLast: boolean): string[] => classes.filter((name) => (SPACE.test(name) || name.startsWith("align-")) && !(isFirst && name.startsWith("m-top")) && !(isLast && name.startsWith("m-bottom")));
+
+/** The runs with so many spaces less before each line, which the place of the paragraph stands for. */
+const withoutSpaces = (inlines: Inline[], spaces: number): Inline[] =>
+  (spaces ? inlines.map((one, i) => (one.kind === "text" && inlines[i - 1]?.kind === "break" ? { ...one, text: one.text.replace(new RegExp(`^\\u3000{1,${spaces}}`), "") } : one)) : inlines);
+
+/** The runs with the first tab as a wide space, which keeps a name or a date apart from what it stands beside. */
+function withTab({ inlines, tab }: StoryPara): Inline[] {
+  if (tab === undefined) return inlines;
+  const text = textOf({ inlines: typed(inlines) });
+  const label = text.slice(0, tab).trim();
+  // A tab within a sentence or after an initial is only a space.
+  if (!label || label.length > TAB_LABEL || /(?:^|\s)[A-Z]\.$/.test(label) || !text.slice(tab).trim()) return inlines;
+  let start = 0;
+  return inlines.map((one) => {
+    if (one.kind === "text" && one.isAuto) return one;
+    const at = tab - start;
+    start += textOf({ inlines: [one] }).length;
+    return one.kind === "text" && at >= 0 && one.text[at] === " " ? { ...one, text: `${one.text.slice(0, at)}\u3000${one.text.slice(at + 1).trimStart()}` } : one;
+  });
+}
+
 /** What stands over a title is no sentence. */
 const SENTENCE_END = /[。．！？!?⋯…][」』”’）)]*$/;
 
 /** One or two asterisks alone on a line part scenes in print, where Word's rules ask for three. */
 const SINGLE_MARK = /^[*＊✽❋●○◯•‧]{1,2}$/;
+
+const partsScenes = (para: StoryPara): boolean => {
+  const text = textOf(para).trim();
+  return isSceneBreak(text) || isOrnament(text) || SINGLE_MARK.test(text);
+};
 
 
 function isMostlyBold(paragraphs: StoryPara[]): boolean {

@@ -2,6 +2,8 @@ import type { Element } from "@xmldom/xmldom";
 import { childElements, parseXml } from "../docx/xml.js";
 import { FRAMES, isHidden, isItem, placedFile, shapeOf, type Layout } from "./layout.js";
 import { append } from "./lists.js";
+import { lookOf } from "./looks.js";
+import { Counter, runningLists, withMark, typed, unmarked } from "./marks.js";
 import { child, childrenOf, propertiesOf, type IdmlPackage } from "./package.js";
 import { alignOf, isBold, marksOf, opensPage, paragraphStyle, sizeOf, type IdmlStyles } from "./styles.js";
 import type { Inline, Marks, StoryPara } from "./types.js";
@@ -52,6 +54,7 @@ interface Draft extends StoryPara {
   sizes: Map<number, number>;
   boldChars: number;
   chars: number;
+  fills: Set<string>;
   properties: Properties;
   /** Read after it, as anchored frames are paragraphs of their own. */
   after: StoryPara[];
@@ -76,6 +79,8 @@ class StoryReader {
     paragraphs: new Map(), notes: new Map(), outsideNotes: [], anchored: new Set(), tables: 0, hidden: [], unread: new Set(),
   };
   private readonly roots = new Map<string, Element>();
+  private readonly counter: Counter;
+  private readonly isRunning: boolean;
 
   constructor(
     pkg: IdmlPackage,
@@ -93,6 +98,9 @@ class StoryReader {
       }),
     );
     this.hiddenConditions = new Set(childrenOf(map, "Condition").filter((one) => one.getAttribute("Visible") === "false").map((one) => one.getAttribute("Self") ?? ""));
+    const running = runningLists(childrenOf(map, "NumberingList"));
+    this.isRunning = running.size > 0;
+    this.counter = new Counter(running);
     for (const [id, xml] of pkg.stories) {
       const root = child(parseXml(xml).documentElement!, "Story");
       if (root) this.roots.set(id, root);
@@ -106,16 +114,28 @@ class StoryReader {
         if (story && story !== id) this.found.anchored.add(story);
       }
     }
-    for (const [id, root] of this.roots) {
+    // Only lists that count on from story to story go by the order.
+    for (const [id, root] of this.isRunning ? this.inPrint() : this.roots) {
       if (root.getAttribute("IsEndnoteStory") === "true") this.endnotes(id, root);
       else if (!this.found.anchored.has(id)) this.found.paragraphs.set(id, this.story(id, root));
     }
+    const read = new Map(this.found.paragraphs);
+    this.found.paragraphs.clear();
+    for (const id of this.roots.keys()) if (read.has(id)) this.found.paragraphs.set(id, read.get(id)!);
     // Frames anchored where they are hidden.
     for (const id of this.found.anchored) {
       const root = this.roots.get(id);
-      if (root && !this.found.paragraphs.has(id)) this.found.hidden.push(...this.story(id, root).map(textOf));
+      if (root && !this.found.paragraphs.has(id)) this.found.hidden.push(...this.story(id, root).map(({ inlines }) => textOf({ inlines: typed(inlines) })));
     }
     return this.found;
+  }
+
+  /** The stories in the order print has them, those it has not after them. */
+  private inPrint(): [string, Element][] {
+    const side = this.layout.isRightToLeft ? -1 : 1;
+    const row = ({ y0 }: { y0: number }): number => Math.round(y0 / ROW);
+    const frames = [...this.layout.frames].sort(({ page: a, box: p }, { page: b, box: q }) => a - b || row(p) - row(q) || side * (p.x0 - q.x0));
+    return [...new Set([...frames.map(({ story }) => story), ...this.roots.keys()])].flatMap((id): [string, Element][] => (this.roots.has(id) ? [[id, this.roots.get(id)!]] : []));
   }
 
   private story(id: string, root: Element): StoryPara[] {
@@ -141,9 +161,9 @@ class StoryReader {
     const id = paragraphStyle(range);
     const properties = new Map([...this.styles.of(id), ...propertiesOf(range)]);
     cursor.cur = {
-      story: cursor.story, inlines: [], styleName: this.styles.nameOf(id), size: null, bold: false, align: alignOf(properties),
+      story: cursor.story, inlines: [], styleName: this.styles.nameOf(id), size: null, bold: false, align: alignOf(properties), look: lookOf(properties),
       startsPage: cursor.startsPage || opensPage(properties.get("StartParagraph")), blanks: cursor.blanks, table: null,
-      sizes: new Map(), boldChars: 0, chars: 0, properties, after: [], isRest: false,
+      sizes: new Map(), boldChars: 0, chars: 0, fills: new Set(), properties, after: [], isRest: false,
     };
     cursor.startsPage = false;
     return cursor.cur;
@@ -158,12 +178,16 @@ class StoryReader {
     const draft = cursor.cur;
     cursor.cur = null;
     if (!draft) return;
-    const { sizes, boldChars, chars, properties, after, isRest, ...para } = draft;
+    const { sizes, boldChars, chars, fills, properties, after, isRest, ...para } = draft;
     para.size = [...sizes].sort((a, b) => b[1] - a[1])[0]?.[0] ?? sizeOf(properties);
     para.bold = chars > 0 ? boldChars * 2 > chars : isBold(properties);
     para.inlines = joined(para.inlines);
+    para.colours = [...fills];
     const out = this.outOf(cursor);
     if (hasContent(para)) {
+      if (para.look.mark?.kind === "number") para.number = this.counter.next(para.look.mark, para.story);
+      // A note is set line by line, without lists.
+      if (cursor.note !== null) para.inlines = withMark(para);
       out.push(para);
       cursor.blanks = 0;
     } else if (!after.length && !isRest) {
@@ -205,7 +229,7 @@ class StoryReader {
         this.open(range, cursor).inlines.push({ kind: "note", id });
         const inner = this.cursor(cursor.story);
         this.ranges(node, inner);
-        this.found.notes.set(id, inner.out);
+        this.found.notes.set(id, inner.out.map((para) => ({ ...para, inlines: withMark(para) })));
       } else if (name === "HyperlinkTextSource" || name === "CrossReferenceSource") this.contents(node, range, run, this.links.get(node.getAttribute("Self") ?? "") ?? link, cursor);
       else if (name === "TextVariableInstance") this.write(node.getAttribute("ResultText") ?? "", range, run, link, cursor);
       else if (name === "Change") {
@@ -241,15 +265,21 @@ class StoryReader {
     let text = "";
     for (const part of Array.from(node.childNodes)) {
       if (part.nodeType === 3 || part.nodeType === 4) text += part.nodeValue ?? "";
-      else if (part.nodeType === 7 && part.nodeName === "ACE" && part.nodeValue?.trim() === RIGHT_TAB) text += "\u3000";
+      else if (part.nodeType === 7 && part.nodeName === "ACE" && part.nodeValue?.trim() === RIGHT_TAB) {
+        noteColumns(this.open(range, cursor), text);
+        text += "\u3000";
+      }
     }
     this.write(text, range, run, link, cursor);
   }
 
   private write(raw: string, range: Element, run: Properties, link: string | null, cursor: Cursor): void {
-    const text = cleaned(raw);
-    if (!text) return;
+    if (!cleaned(raw)) return;
     const draft = this.open(range, cursor);
+    // Spaces as wide as a letter set in the line they begin, as those of a poem.
+    const isLineStart = /(?:^|\n)$/.test(textOf(draft));
+    const text = cleaned(raw.replace(/(^|[\u2028\n])(\u2003+)/g, (all, before: string, spaces: string) => (before || isLineStart ? before + "\u3000".repeat(spaces.length) : all)));
+    for (const { index } of raw.matchAll(/\t/g)) noteColumns(draft, raw.slice(0, index));
     if (draft.tab === undefined && raw.includes("\t")) draft.tab = textOf(draft).length + cleaned(raw.slice(0, raw.indexOf("\t"))).length;
     const { marks, whole } = marksOf(draft.properties, this.styles.of(run.get("AppliedCharacterStyle") ?? ""), run, link);
     text.split(/[\u2028\n]/).forEach((line, i) => {
@@ -260,6 +290,7 @@ class StoryReader {
       const chars = line.replace(/[\s.．·…⋯]/g, "").length;
       const size = sizeOf(whole);
       draft.chars += chars;
+      if (chars) draft.fills.add(whole.get("FillColor") ?? "");
       if (isBold(whole)) draft.boldChars += chars;
       if (size !== null) draft.sizes.set(size, (draft.sizes.get(size) ?? 0) + chars);
     });
@@ -271,7 +302,7 @@ class StoryReader {
       const [column = 0, row = 0] = (cell.getAttribute("Name") ?? "").split(":").map(Number);
       const inner = this.cursor(cursor.story);
       this.ranges(cell, inner);
-      return { column, row, paragraphs: inner.out };
+      return { column, row, paragraphs: inner.out.map((para) => ({ ...para, inlines: withMark(para) })) };
     });
     // Without a word, it only draws a grid.
     if (cells.every(({ paragraphs }) => !paragraphs.length)) return;
@@ -332,6 +363,16 @@ function joined(inlines: Inline[]): Inline[] {
 
 /** The special character that sets what follows it at the right edge. */
 const RIGHT_TAB = "8";
+
+/** Frames whose tops are about this near, in points, stand side by side. */
+const ROW = 10;
+
+/** Notes that a tab stands after words, `before` being those not in the paragraph yet; after the sign of a list it is none of a table. */
+function noteColumns(para: StoryPara, before: string): void {
+  const words = cleaned(textOf(para) + before).trim();
+  if (words && !LIST_MARK.test(words)) para.isColumned = true;
+}
+
 const LABEL_CHARS = 12;
 /** Mostly the number of a rule or an item of a form. */
 const SECTION_NUMBER = /^\s*\d+(?:[.．]\d+)+\s*$/;
@@ -362,7 +403,7 @@ function labelsApart(paragraphs: StoryPara[]): StoryPara[] {
     if (!labelled.has(para) || !under || folios * 2 > labelled.size + under) return [para];
     if (labelled.size < LABELS || under < Math.max(LABELS, labelled.size)) return [{ ...para, isLabelUnsure: !SECTION_NUMBER.test(textOf(para).slice(0, para.tab)) }];
     const [label, rest] = splitAt(para.inlines, para.tab!);
-    return [{ ...para, inlines: label }, { ...para, inlines: rest, startsPage: false, blanks: 0 }];
+    return [{ ...para, inlines: label }, { ...unmarked(para), inlines: rest, startsPage: false, blanks: 0 }];
   });
 }
 

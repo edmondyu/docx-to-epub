@@ -1,7 +1,8 @@
 import type { Element } from "@xmldom/xmldom";
 import { childElements, parseXml } from "../docx/xml.js";
-import { child, childrenOf, type IdmlPackage } from "./package.js";
-import type { Box, Graphic, LayoutPage, TextFrame } from "./types.js";
+import { child, childrenOf, propertiesOf, type IdmlPackage } from "./package.js";
+import type { IdmlStyles } from "./styles.js";
+import type { Box, DrawnShape, Graphic, LayoutPage, TextFrame } from "./types.js";
 
 type Matrix = [a: number, b: number, c: number, d: number, e: number, f: number];
 
@@ -63,6 +64,7 @@ export interface Layout {
   /** In the order of the pages, each story's in the order its text runs through them. */
   frames: TextFrame[];
   graphics: Graphic[];
+  shapes: DrawnShape[];
   /** The stories of frames that no page prints, and why. */
   unprinted: Map<string, "hidden" | "pasteboard" | "master">;
   hiddenLayers: Set<string>;
@@ -112,8 +114,13 @@ const FOLD_BLEED = 14;
 export const isHidden = (item: Element, layers: Set<string>): boolean =>
   item.getAttribute("Visible") === "false" || item.getAttribute("Nonprinting") === "true" || layers.has(item.getAttribute("ItemLayer") ?? "");
 
+/** A shape no thicker than this, in points, is a line. */
+const LINE = 2;
+/** Half as thick as a line is taken to be. */
+const HAIR = 0.25;
+
 /** Where the text frames and pictures of a book stand. */
-export function readLayout(pkg: IdmlPackage): Layout {
+export function readLayout(pkg: IdmlPackage, styles: IdmlStyles): Layout {
   const map = parseXml(pkg.designmap).documentElement!;
   const hiddenLayers = new Set(
     childrenOf(map, "Layer")
@@ -121,18 +128,18 @@ export function readLayout(pkg: IdmlPackage): Layout {
       .map((layer) => layer.getAttribute("Self") ?? ""),
   );
   const layout: Layout = {
-    pages: [], frames: [], graphics: [], unprinted: new Map(), hiddenLayers,
+    pages: [], frames: [], graphics: [], shapes: [], unprinted: new Map(), hiddenLayers,
     isRightToLeft: /PageBinding="RightToLeft"/.test(pkg.preferences),
   };
   for (const [, story] of pkg.masters.join("").matchAll(/\bParentStory="([^"]+)"/g)) layout.unprinted.set(story!, "master");
   const threads = new Map<string, { frame: TextFrame; next: string; isFirst: boolean }>();
-  for (const xml of pkg.spreads) readSpread(child(parseXml(xml).documentElement!, "Spread")!, layout, threads);
+  for (const xml of pkg.spreads) readSpread(child(parseXml(xml).documentElement!, "Spread")!, layout, threads, styles);
   layout.frames = inThreads(threads);
   for (const { story } of layout.frames) layout.unprinted.delete(story);
   return layout;
 }
 
-function readSpread(spread: Element, layout: Layout, threads: Map<string, { frame: TextFrame; next: string; isFirst: boolean }>): void {
+function readSpread(spread: Element, layout: Layout, threads: Map<string, { frame: TextFrame; next: string; isFirst: boolean }>, styles: IdmlStyles): void {
   const own = matrixOf(spread);
   const first = layout.pages.length;
   const boxes = childrenOf(spread, "Page").map((page): Box => {
@@ -161,6 +168,20 @@ function readSpread(spread: Element, layout: Layout, threads: Map<string, { fram
     }
   };
 
+  /** Notes what an item draws of itself: its ground, or the line around it. */
+  const draw = (item: Element, placed: { page: number; pages: number[]; box: Box }): void => {
+    const set = new Map([...styles.of(item.getAttribute("AppliedObjectStyle") ?? ""), ...propertiesOf(item)]);
+    const colour = [set.get("FillColor"), Number(set.get("StrokeWeight")) > 0 ? set.get("StrokeColor") : undefined].find((one) => one && one !== "Swatch/None" && one !== "Color/Paper");
+    const { x0, y0, x1, y1 } = placed.box;
+    const from = layout.pages[placed.page]!;
+    // One over the fold is on both pages.
+    if (colour) for (const page of placed.pages) {
+      const { left, top, width, height } = layout.pages[page]!;
+      const box = clipped(shifted(placed.box, from.left - left, from.top - top), { x0: 0, y0: 0, x1: width, y1: height });
+      layout.shapes.push({ page, box, isLine: Math.min(x1 - x0, y1 - y0) <= LINE, colour });
+    }
+  };
+
   /** `through` is the shape that `parent` is pasted into, which shows no more of it than its own box. */
   const walk = (parent: Element, matrix: Matrix, through?: Box): void => {
     for (const item of childElements(parent)) {
@@ -175,7 +196,9 @@ function readSpread(spread: Element, layout: Layout, threads: Map<string, { fram
         continue;
       }
       const points = outline(item);
-      const whole = points.length ? boxAround(points, inner) : null;
+      const drawn = points.length ? boxAround(points, inner) : null;
+      // A line has no area, and would be on no page.
+      const whole = drawn && item.localName === "GraphicLine" ? { x0: drawn.x0 - HAIR, y0: drawn.y0 - HAIR, x1: drawn.x1 + HAIR, y1: drawn.y1 + HAIR } : drawn;
       const seen = whole && through ? clipped(whole, through) : whole;
       const placed = seen && place(seen);
       if (!placed) {
@@ -186,6 +209,7 @@ function readSpread(spread: Element, layout: Layout, threads: Map<string, { fram
       if (FRAMES.has(item.localName!)) {
         const columns = Number(child(item, "TextFramePreference")?.getAttribute("TextColumnCount")) || 1;
         const frame = { story: item.getAttribute("ParentStory") ?? "", page: placed.page, box: placed.box, ...(columns > 1 && { columns }) };
+        draw(item, placed);
         threads.set(id, { frame, next: item.getAttribute("NextTextFrame") ?? "n", isFirst: (item.getAttribute("PreviousTextFrame") ?? "n") === "n" });
         continue;
       }
@@ -194,6 +218,7 @@ function readSpread(spread: Element, layout: Layout, threads: Map<string, { fram
         const { left, top } = layout.pages[placed.page]!;
         layout.graphics.push({ id, ...placed, file, ...(seen !== whole && { whole: shifted(whole!, -left, -top) }) });
       }
+      else draw(item, placed);
       // What is pasted into a shape is shown through it.
       walk(item, inner, seen!);
     }

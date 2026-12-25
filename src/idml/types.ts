@@ -1,4 +1,5 @@
 import type { FontClass } from "../types.js";
+import type { ParaLook } from "./looks.js";
 
 /** A box from the top left of its page, in points. */
 export interface Box {
@@ -24,7 +25,8 @@ export interface Marks {
 }
 
 export type Inline =
-  | { kind: "text"; text: string; marks: Marks }
+  /** `isAuto` for a number or sign that InDesign draws, which its file does not have. */
+  | { kind: "text"; text: string; marks: Marks; isAuto?: true }
   | { kind: "break" }
   /** Where the text refers to a note, by the note's id. */
   | { kind: "note"; id: string }
@@ -36,6 +38,8 @@ export type Inline =
 export interface StoryPara {
   /** Where in its text the first tab stands, which may set a label apart in a column of its own. */
   tab?: number;
+  /** Whether a tab parts words of it, as in a row of a table. */
+  isColumned?: true;
   /** Whether it may begin with such a label, but too few lines around it do to tell. */
   isLabelUnsure?: boolean;
   /** Whether it is of a note typed at the foot of a page that no mark in the text refers to. */
@@ -47,6 +51,11 @@ export interface StoryPara {
   size: number | null;
   bold: boolean;
   align: "align-center" | "align-right" | null;
+  look: ParaLook;
+  /** The colours its characters are set in. */
+  colours?: string[];
+  /** The number InDesign draws before it, with the signs around it. */
+  number?: string;
   /** Whether InDesign starts a new page or frame at it. */
   startsPage: boolean;
   /** The empty paragraphs right before it. */
@@ -82,6 +91,14 @@ export interface TextFrame {
   box: Box;
   /** The columns its text runs through, where more than one. */
   columns?: number;
+}
+
+/** A shape that is drawn and holds no picture: a ground, a frame or a line. */
+export interface DrawnShape {
+  page: number;
+  box: Box;
+  isLine: boolean;
+  colour: string;
 }
 
 /** A placed picture, with the shape that shows it. */
