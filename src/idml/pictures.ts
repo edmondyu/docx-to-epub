@@ -2,7 +2,7 @@ import type { PdfSource } from "../tables/pdf.js";
 import type { ReportItem } from "../types.js";
 import { areaOf, overlap, shifted, type Layout } from "./layout.js";
 import { append } from "./lists.js";
-import { lettersOf, type PrintedPage } from "./print.js";
+import { PROBE_MIN, lettersOf, type PrintedPage } from "./print.js";
 import { textOf, type Stories } from "./stories.js";
 import type { Box, Graphic, StoryPara } from "./types.js";
 
@@ -39,7 +39,7 @@ function boxOn({ pages }: Layout, { box, page: main }: Graphic, page: number): B
 }
 
 /** Tells the pictures that stand on their own, which can be cut out of the PDF, from all that take judgement. */
-export function sortPictures({ layout, print, offset, stories }: { layout: Layout; print: PrintedPage[]; offset: number; stories: Stories }): { single: Graphic[]; skipped: SkippedPicture[] } {
+export function sortPictures({ layout, print, offset, stories, flow = [] }: { layout: Layout; print: PrintedPage[]; offset: number; stories: Stories; flow?: { story: string; page: number; place: unknown; inlines: StoryPara["inlines"] }[] }): { single: Graphic[]; skipped: SkippedPicture[] } {
   const single: Graphic[] = [];
   const skipped: SkippedPicture[] = [];
   const pagesOf = new Map<string, Set<number>>();
@@ -48,17 +48,15 @@ export function sortPictures({ layout, print, offset, stories }: { layout: Layou
   /** The pages of each story's frames. */
   const threads = new Map<string, number[]>();
   for (const { story, page } of layout.frames) append(threads, story, page);
-  const told = new Map<string, boolean>();
-  const isOutlined = (story: string): boolean => {
-    const known = told.get(story);
-    if (known !== undefined) return known;
-    const said = (stories.paragraphs.get(story) ?? []).map((para) => lettersOf(textOf(para))).filter(Boolean);
-    const lost = said.filter((letters) => !threads.get(story)!.some((page) => print[page + offset]?.letters.includes(letters.slice(0, 8)))).length;
-    // Of the running text a line here and there is not found, and its frames run on behind pictures.
-    const isLost = threads.get(story)!.length < LONG ? lost > 0 : lost > said.length / 2;
-    told.set(story, isLost);
-    return isLost;
-  };
+  const isOutlined = (story: string): boolean =>
+    (stories.paragraphs.get(story) ?? []).some((para) => {
+      const letters = lettersOf(textOf(para));
+      return letters !== "" && !threads.get(story)!.some((page) => print[page + offset]?.letters.includes(letters.slice(0, 8)));
+    });
+  // The frames of the running text go on behind pictures, so there it takes a page none of whose paragraphs are found.
+  const [found, lost] = [new Set<string>(), new Set<string>()];
+  for (const para of flow) if (para.place || lettersOf(textOf(para)).length >= PROBE_MIN) (para.place ? found : lost).add(`${para.story}|${para.page}`);
+  const isOutlinedOn = (story: string, page: number): boolean => (threads.get(story)!.length < LONG ? isOutlined(story) : lost.has(`${story}|${page}`) && !found.has(`${story}|${page}`));
 
   for (const graphic of layout.graphics) {
     const { box, page, pages, file } = graphic;
@@ -70,7 +68,7 @@ export function sortPictures({ layout, print, offset, stories }: { layout: Layou
     const hasText =
       printed?.x.some((x, i) => within(visible, x, printed.y[i]!)) ||
       // Words outlined for print are only in the InDesign file.
-      layout.frames.some((frame) => frame.page === page && crosses(frame.box) && isOutlined(frame.story));
+      layout.frames.some((frame) => frame.page === page && crosses(frame.box) && isOutlinedOn(frame.story, page));
     const reason: Reason | null =
       !printed ? "not-in-pdf"
       : pages.length > 1 ? "spread"

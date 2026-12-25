@@ -54,8 +54,8 @@ function apart(candidates: PageCandidates["candidates"]): string[][] {
 export function settle({ candidates }: PageCandidates, reply: unknown): PageJudgement {
   const found = parsePictureResponse(reply, candidates);
   if (!found) {
-    const all = candidates.filter(({ kind, isTaken }) => kind !== "text" && !isTaken).map(({ id }) => id);
-    return { judged: [], decoration: [], unsure: all.length ? [{ ids: all, reason: "no-reply" }] : [] };
+    const all = candidates.filter(({ kind, isTaken }) => kind !== "text" && !isTaken);
+    return { judged: [], decoration: [], unsure: apart(all).map((ids) => ({ ids, reason: "no-reply" })) };
   }
   const byId = new Map(candidates.map((one) => [one.id, one]));
   const judged: Judged[] = [];

@@ -6,7 +6,8 @@ import { judgeItems, settle } from "../../src/idml/judge.js";
 import { judgedScale, numberedPage } from "../../src/idml/numbered.js";
 import { cutPlates, placeOf, type JudgedPage, type Plates } from "../../src/idml/plates.js";
 import { originsOf, type Origin } from "../../src/idml/origins.js";
-import { lettersOf } from "../../src/idml/print.js";
+import { readLayout } from "../../src/idml/layout.js";
+import { lettersOf, reachOf } from "../../src/idml/print.js";
 import { readIdml, type IdmlBook } from "../../src/idml/read.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
 import { parsePictureResponse, pictureContents } from "../../src/rules/index.js";
@@ -22,6 +23,29 @@ const pageOf = (...items: Item[]): PageCandidates => ({
 });
 const saying = (pictures: object[], decoration: string[] = [], unsure: string[] = []): object => ({ pictures, decoration, unsure });
 
+describe("the letters of a paragraph on the page it begins on", () => {
+  const words = "晨霧籠罩山谷牧人趕着羊群走過木橋村口的老榕樹下孩子圍坐聽故事";
+  it.each([
+    ["all of them", `前文${words}圖中標籤`, words.length],
+    ["all, with the number of a note among them", `前文${words.slice(0, -2)}12${words.slice(-2)}圖中標籤`, words.length],
+    ["those before it goes on over the page", `前文${words.slice(0, 16)}圖中標籤和別的字`, 16],
+    ["all there are, where the page ends with it", `前文${words.slice(0, 16)}`, 16],
+  ])("are %s", (_, printed, expected) => expect(reachOf(printed, 2, words)).toBe(expected));
+});
+
+describe("a picture pasted into a frame", () => {
+  const shape = (id: string, [x0, y0, x1, y1]: number[], inner: string): string =>
+    `<Rectangle Self="${id}"><Properties><PathGeometry><GeometryPathType><PathPointArray>${[[x0, y0], [x0, y1], [x1, y1], [x1, y0]].map((at) => `<PathPointType Anchor="${at.join(" ")}"/>`).join("")}</PathPointArray></GeometryPathType></PathGeometry></Properties>${inner}</Rectangle>`;
+  const boxesOf = (items: string) => readLayout({ designmap: "<Document/>", masters: [], preferences: "", spreads: [`<x><Spread><Page Name="1" GeometricBounds="0 0 600 400"/>${items}</Spread></x>`] } as unknown as Parameters<typeof readLayout>[0]).graphics.map((one) => one.box);
+  const picture = (box: number[]): string => shape("p", box, `<Image><Link LinkResourceURI="file:/x/a.jpg"/></Image>`);
+  it("is as large as what shows of it", () => {
+    expect(boxesOf(shape("f", [100, 100, 200, 200], picture([0, 0, 400, 600])))).toEqual([{ x0: 100, y0: 100, x1: 200, y1: 200 }]);
+    expect(boxesOf(shape("f", [100, 100, 200, 200], `<Group>${picture([0, 0, 150, 600])}</Group>`))).toEqual([{ x0: 100, y0: 100, x1: 150, y1: 200 }]);
+    expect(boxesOf(shape("f", [100, 100, 200, 200], picture([210, 100, 300, 200])))).toEqual([]);
+    expect(boxesOf(`<Group>${picture([0, 0, 400, 600])}</Group>`)).toEqual([{ x0: 0, y0: 0, x1: 400, y1: 600 }]);
+  });
+});
+
 describe("what a model says of a page", () => {
   const items: Item[] = [{ id: "P1", kind: "picture" }, { id: "P2", kind: "drawing" }, { id: "T1", kind: "text" }];
   it.each([
@@ -36,6 +60,8 @@ describe("what a model says of a page", () => {
   ])("counts for nothing with %s", (_, reply) => {
     expect(parsePictureResponse(reply, items)).toBeNull();
     expect(settle(pageOf(...items), reply)).toEqual({ judged: [], decoration: [], unsure: [{ ids: ["P1", "P2"], reason: "no-reply" }] });
+    const apart = pageOf({ id: "P1", kind: "picture" }, { id: "P2", kind: "drawing", box: { x0: 200, y0: 0, x1: 300, y1: 100 } }, { id: "T1", kind: "text" });
+    expect(settle(apart, reply).unsure).toHaveLength(2);
   });
 
   it("is settled by the numbers, less tables, ornaments and what the book has", () => {
@@ -249,6 +275,8 @@ describe("the pictures a model chose", () => {
     const none = await make({ images: [LARGE], reply: () => null });
     expect(find(none.built, "pictures-unsure")).toMatchObject({ level: "yellow", pages: [2], detail: "PDF 第 2 頁：AI 沒有回覆或回覆無法使用" });
     expect(none.built.counts).toMatchObject({ pictures: 0, skipped: 1 });
+    // Told of once.
+    expect(find(none.built, "pdf-only-picture")).toBeUndefined();
     const decoration = await make({ images: [LARGE], reply: ({ candidates }) => saying([], candidates.filter(({ kind }) => kind !== "text").map(({ id }) => id)) });
     expect(find(decoration.built, "pictures-decoration")).toMatchObject({ level: "yellow", pages: [2], detail: "PDF 第 2 頁：約佔版面 100%" });
     const table = await make({ images: [LARGE], reply: all("table") });

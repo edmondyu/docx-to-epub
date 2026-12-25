@@ -96,6 +96,20 @@ const FAR = 32;
 export const EDGE = 0.16;
 /** Text with fewer letters is not looked for. */
 export const PROBE_MIN = 4;
+
+/** Print adds the numbers of notes to a paragraph, this many letters at most. */
+const NOTED = 12;
+
+/** How many letters of a page, from `at` on, are of the paragraph of these letters that begins there and may go on over the page. */
+export function reachOf(printed: string, at: number, letters: string): number {
+  const all = Math.min(printed.length - at, letters.length);
+  const bare = (text: string): string => text.replace(/\d/g, "");
+  if (letters.length < PROBE_MIN || bare(printed.slice(at, at + letters.length + NOTED)).includes(bare(letters.slice(-PROBE_MIN)))) return all;
+  let end = all;
+  while (end > PROBE_MIN && !letters.includes(printed.slice(at + end - PROBE_MIN, at + end))) end -= 1;
+  // The last word may only be spelt another way.
+  return end <= PROBE_MIN || all - end < PROBE_MIN ? all : end;
+}
 const SURE = 12;
 /** Far off, a piece this long is looked for. */
 const LONG = 16;

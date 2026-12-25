@@ -4,7 +4,7 @@ import { pdfPictures } from "../../src/tables/pictures.js";
 const NAMES = [
   "save", "restore", "transform", "paintFormXObjectBegin", "paintFormXObjectEnd", "beginGroup", "endGroup", "constructPath", "fill", "endPath",
   "paintImageXObject", "paintImageXObjectRepeat", "paintInlineImageXObjectGroup", "paintImageMaskXObjectGroup",
-  "showText", "setFillColorN", "setFillRGBColor", "shadingFill",
+  "showText", "setFillColorN", "setFillRGBColor", "shadingFill", "setTextRenderingMode",
 ] as const;
 const OPS = Object.fromEntries(NAMES.map((name, i) => [name, i + 1]));
 const read = (...steps: [(typeof NAMES)[number], ...unknown[]][]) => pdfPictures({ fnArray: steps.map(([name]) => OPS[name]!), argsArray: steps.map(([, ...args]) => args) }, OPS);
@@ -31,6 +31,12 @@ describe("pdfPictures", () => {
     expect(read(["setFillColorN"], ["showText"])).toMatchObject({ hasDrawnText: true });
     expect(read(["save"], ["setFillColorN"], ["restore"], ["showText"])).not.toHaveProperty("hasDrawnText");
     expect(read(["setFillColorN"], ["setFillRGBColor"], ["showText"])).not.toHaveProperty("hasDrawnText");
+  });
+
+  it("tells text that what follows shows through", () => {
+    expect(read(["setTextRenderingMode", 7], ["showText"])).toMatchObject({ hasDrawnText: true, hasDrawnMask: true });
+    expect(read(["save"], ["setTextRenderingMode", 7], ["restore"], ["showText"])).not.toHaveProperty("hasDrawnText");
+    expect(read(["setTextRenderingMode", 2], ["showText"])).not.toHaveProperty("hasDrawnMask");
   });
 
   it("tells shapes and text that mask something from those that do not", () => {

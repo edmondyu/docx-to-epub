@@ -5,7 +5,7 @@ import { cutter, pictureFile, type Without } from "./capture.js";
 import { settle, type Judged } from "./judge.js";
 import { areaOf, around, clipped, overlap, shifted } from "./layout.js";
 import { originsOf, type Origin } from "./origins.js";
-import { PROBE_MIN, lettersOf } from "./print.js";
+import { PROBE_MIN, lettersOf, reachOf } from "./print.js";
 import { byReading, type BookPara, type IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
 import type { Box } from "./types.js";
@@ -33,7 +33,7 @@ export interface Plate {
 
 export interface Plates {
   plates: Plate[];
-  /** The pages of the PDF whose every candidate is settled, for or against. */
+  /** The pages of the PDF whose every candidate is in the book or told of here. */
   settled: Set<number>;
   /** What was left out for someone to look at. */
   unsure: number;
@@ -89,7 +89,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     if (!place) return;
     const own = owners.get(place.page) ?? new Map<number, number>();
     owners.set(place.page, own);
-    const { length } = lettersOf(textOf(para));
+    const length = reachOf(print[place.page]!.letters, place.at, lettersOf(textOf(para)));
     for (let i = 0; i < length; i += 1) own.set(place.at + i, index);
   });
   const origins = new Map<number, Map<number, Origin>>();
@@ -110,7 +110,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     const byId = new Map(candidates.map((one) => [one.id, one]));
     const doubt = (why: Why): void => void unsure.push({ number, text: WHY[why] });
     for (const { reason } of result.unsure) doubt(reason);
-    if (!result.unsure.some(({ reason }) => reason === "no-reply")) settled.add(number);
+    settled.add(number);
     const texts = candidates.filter(({ kind }) => kind === "text");
     const halves = print.flatMap((printed, at) => (printed.number === number && layout.pages[at - match.offset] ? [{ printed, at: at - match.offset, own: layout.pages[at - match.offset]! }] : []));
 

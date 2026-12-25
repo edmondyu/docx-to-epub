@@ -1,6 +1,6 @@
 import type { PdfSource } from "../tables/pdf.js";
 import { areaOf, around, clipped, fromPdf, overlap, shifted } from "./layout.js";
-import { lettersOf } from "./print.js";
+import { lettersOf, reachOf } from "./print.js";
 import type { IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
 import type { Box } from "./types.js";
@@ -144,7 +144,7 @@ export async function pageCandidates(book: IdmlBook, source: PdfSource, number: 
       } else words.push({ box: clipped(shifted(frame, page.left, page.top), trim), text, paragraphs: [index] });
       return;
     }
-    const end = Math.min(page.x.length, para.place.at + lettersOf(text).length);
+    const end = para.place.at + reachOf(page.letters, para.place.at, lettersOf(text));
     const [xs, ys] = [page.x.slice(para.place.at, end), page.y.slice(para.place.at, end)];
     if (!xs.length) return;
     const pad = (para.size ?? 10) * 0.6;

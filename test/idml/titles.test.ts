@@ -59,6 +59,15 @@ describe("a style named for titles", () => {
   });
 });
 
+describe("the titles of a style named for them", () => {
+  it("are those that read like one, and no paragraph set in it", () => {
+    const lines = ["山谷", "鐘聲", "細雨", "木橋", LINE.repeat(9)];
+    const infos = lines.map((text, index) => ({ index, text, styleName: "Heading 1", headingLevel: 0, fontSizePt: 10, bold: false, centered: false, inTable: false, pageBreakBefore: false }) as unknown as Parameters<typeof suggestTitles>[0][number]);
+    suggestTitles(infos, infos.map((_, index) => String(index + 1)));
+    expect(infos.map(({ headingLevel }) => headingLevel)).toEqual([1, 1, 1, 1, 0]);
+  });
+});
+
 describe("titleInfos", () => {
   it("shows a title without the marks around it, and other lines as they are", () => {
     const infos = [["\\一\\", 1], ["～鐘聲～", 0]].map(([text, headingLevel], index) => ({ index, text, headingLevel })) as unknown as Parameters<typeof titleInfos>[0]["infos"];

@@ -138,7 +138,7 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
     if (own.length >= FLOW_FRAMES) flows.push(placeFlow(paragraphs, own, print, match.offset));
     else for (const [page, one] of placeApart(paragraphs, own, print, match.offset)) append(placed, page, one);
   }
-  const { single, skipped } = sortPictures({ layout, print, offset: match.offset, stories });
+  const { single, skipped } = sortPictures({ layout, print, offset: match.offset, stories, flow: flows.flat() });
   for (const graphic of single) append(placed, graphic.page, { box: graphic.box, paragraphs: [pictureOf(graphic)] });
   const paragraphs = inOrder(flows, placed, layout, isVertical, print);
   const infos = infosOf(paragraphs);

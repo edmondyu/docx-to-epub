@@ -134,7 +134,8 @@ function readSpread(spread: Element, layout: Layout, threads: Map<string, { fram
     }
   };
 
-  const walk = (parent: Element, matrix: Matrix): void => {
+  /** `through` is the shape that `parent` is pasted into, which shows no more of it than its own box. */
+  const walk = (parent: Element, matrix: Matrix, through?: Box): void => {
     for (const item of childElements(parent)) {
       if (!isItem(item)) continue;
       if (!isShown || isHidden(item, layout.hiddenLayers)) {
@@ -143,11 +144,13 @@ function readSpread(spread: Element, layout: Layout, threads: Map<string, { fram
       }
       const inner = times(matrixOf(item), matrix);
       if (item.localName === "Group") {
-        walk(item, inner);
+        walk(item, inner, through);
         continue;
       }
       const points = outline(item);
-      const placed = points.length ? place(boxAround(points, inner)) : null;
+      const whole = points.length ? boxAround(points, inner) : null;
+      const seen = whole && through ? clipped(whole, through) : whole;
+      const placed = seen && place(seen);
       if (!placed) {
         leave(item, "pasteboard");
         continue;
@@ -161,7 +164,7 @@ function readSpread(spread: Element, layout: Layout, threads: Map<string, { fram
       const file = placedFile(item);
       if (file !== null) layout.graphics.push({ id, ...placed, file });
       // What is pasted into a shape is shown through it.
-      walk(item, inner);
+      walk(item, inner, seen!);
     }
   };
   walk(spread, own);

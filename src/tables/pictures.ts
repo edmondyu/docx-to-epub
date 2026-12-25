@@ -57,14 +57,15 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
   const sizes: (number[] | null)[] = [];
   const saved: Matrix[] = [];
   let matrix: Matrix = [1, 0, 0, 1, 0, 0];
-  const patterns: { fill: boolean; stroke: boolean }[] = [];
-  let pattern = { fill: false, stroke: false };
+  const looks: { fill: boolean; stroke: boolean; clips: boolean }[] = [];
+  /** Whether text is filled or outlined with a pattern, and whether what follows shows only through it. */
+  let look = { fill: false, stroke: false, clips: false };
   /** Of the groups that are open, whether each is of a mask. */
   const masks: boolean[] = [];
   let [hasDrawnText, hasDrawnMask] = [false, false];
   const open = (): void => {
     saved.push(matrix);
-    patterns.push(pattern);
+    looks.push(look);
   };
   fnArray.forEach((op, i) => {
     const args = (argsArray[i] ?? []) as unknown[];
@@ -80,15 +81,16 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
       case "endGroup": case "restore": case "paintFormXObjectEnd":
         if (names.get(op) === "endGroup") masks.pop();
         matrix = saved.pop() ?? matrix;
-        pattern = patterns.pop() ?? pattern;
+        look = looks.pop() ?? look;
         break;
-      case "setFillColorN": pattern = { ...pattern, fill: true }; break;
-      case "setStrokeColorN": pattern = { ...pattern, stroke: true }; break;
-      case "setFillRGBColor": case "setFillTransparent": pattern = { ...pattern, fill: false }; break;
-      case "setStrokeRGBColor": case "setStrokeTransparent": pattern = { ...pattern, stroke: false }; break;
+      case "setTextRenderingMode": look = { ...look, clips: (args[0] as number) >= 4 }; break;
+      case "setFillColorN": look = { ...look, fill: true }; break;
+      case "setStrokeColorN": look = { ...look, stroke: true }; break;
+      case "setFillRGBColor": case "setFillTransparent": look = { ...look, fill: false }; break;
+      case "setStrokeRGBColor": case "setStrokeTransparent": look = { ...look, stroke: false }; break;
       case "showText":
-        hasDrawnText ||= pattern.fill || pattern.stroke || masks.includes(true);
-        hasDrawnMask ||= masks.includes(true);
+        hasDrawnText ||= look.fill || look.stroke || look.clips || masks.includes(true);
+        hasDrawnMask ||= look.clips || masks.includes(true);
         break;
       case "transform": matrix = times(matrix, args as unknown as Matrix); break;
       case "paintFormXObjectBegin":

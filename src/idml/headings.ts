@@ -254,20 +254,21 @@ export function suggestTitles(infos: ParaInfo[], pages: string[]): Titles {
   const hasTitles = isListed.size > 0;
 
   for (const own of looks.values()) {
-    const open = own.filter((at) => !infos[at]!.headingLevel);
     const lines = own.map((at) => infos[at]!);
     const named = NAMED.exec(lines[0]!.styleName);
     // A style that says it is of titles may be of titles that ask something, but not of whole paragraphs.
     const isLikely = named ? ({ text }: ParaInfo): boolean => text.length <= TITLE_CHARS : isTitleLike;
+    // One that reads like a paragraph is none, whatever the others are.
+    const open = own.filter((at) => !infos[at]!.headingLevel && isLikely(infos[at]!));
     if (!open.length || lines.filter(isLikely).length < lines.length * 0.8) continue;
     const listed = own.filter((at) => isListed.has(at));
     const first = lines[0]!;
     const numbers = lines.map(({ text }) => numberOf(text));
     if (named) for (const at of open) set(at, Number(named[1] ?? named[2]) as Level);
-    else if (listed.length >= own.length * 0.8) for (const at of open.filter((one) => isTitleLike(infos[one]!))) set(at, usual(listed.map((one) => infos[one]!.headingLevel as Level)));
-    else if (listed.length > 1 && listed.length * 2 >= own.length) for (const at of open.filter((one) => isTitleLike(infos[one]!))) set(at, below);
+    else if (listed.length >= own.length * 0.8) for (const at of open) set(at, usual(listed.map((one) => infos[one]!.headingLevel as Level)));
+    else if (listed.length > 1 && listed.length * 2 >= own.length) for (const at of open) set(at, below);
     else if (own.length < ALIKE || numbers.every((n) => n !== null)) continue;
-    else if (hasTitles && first.bold && bodyBold !== "true" && (first.fontSizePt ?? 0) >= body && open.length === own.length) for (const at of open.filter((one) => !BULLET.test(infos[one]!.text))) set(at, below);
+    else if (hasTitles && first.bold && bodyBold !== "true" && (first.fontSizePt ?? 0) >= body && own.every((at) => !infos[at]!.headingLevel)) for (const at of open.filter((one) => !BULLET.test(infos[one]!.text))) set(at, below);
     else if (!hasTitles && (first.fontSizePt ?? 0) >= body * LARGER) for (const at of open) set(at, 1);
   }
 

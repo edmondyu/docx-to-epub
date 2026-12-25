@@ -650,7 +650,7 @@ describe("checkIdml", () => {
     });
 
     /** Which pictures of two facing pages are cut out, with a frame of a story over the first. */
-    const cutOut = (graphics: Partial<Graphic>[], printed: [string, string] = ["", ""], more = 0): string[] => {
+    const cutOut = (graphics: Partial<Graphic>[], printed: [string, string] = ["", ""], more = 0, flow: { page: number; place: object | null }[] = []): string[] => {
       const box = { x0: 100, y0: 200, x1: 300, y1: 400 };
       const words: StoryPara = { inlines: [{ kind: "text", text: "鐘聲從遠處傳來" } as Inline] } as StoryPara;
       const layout = {
@@ -659,15 +659,16 @@ describe("checkIdml", () => {
         graphics: graphics.map((one, i) => ({ id: `g${i}`, page: 0, pages: [0], box, file: `${i}.jpg`, ...one })),
       } as unknown as Layout;
       const print = printed.map((letters, i): PrintedPage => ({ letters, x: [...letters].map(() => 50), y: [...letters].map(() => 520), number: i + 1, view: [0, 0, 400, 600], left: 0, top: 0 }));
-      return sortPictures({ layout, print, offset: 0, stories: { paragraphs: new Map([["two", [words]]]) } as unknown as Stories }).single.map(({ id }) => id);
+      return sortPictures({ layout, print, offset: 0, stories: { paragraphs: new Map([["two", [words]]]) } as unknown as Stories, flow: flow.map((one) => ({ ...words, story: "two", ...one })) }).single.map(({ id }) => id);
     };
 
     it("cuts out a picture under a frame whose text is printed on the next page, but none under outlined text", () => {
       expect(cutOut([{}], ["", "鐘聲從遠處傳來"])).toEqual(["g0"]);
       expect(cutOut([{}])).toEqual([]);
-      // Nor where the running text itself is outlined, over however many frames.
-      expect(cutOut([{}], ["", ""], 3)).toEqual([]);
-      expect(cutOut([{}], ["", "鐘聲從遠處傳來"], 3)).toEqual(["g0"]);
+      // Nor where the running text is outlined on that page, whatever it is on others.
+      expect(cutOut([{}], ["", ""], 3, [{ page: 0, place: null }, { page: 1, place: {} }])).toEqual([]);
+      expect(cutOut([{}], ["", ""], 3, [{ page: 0, place: null }, { page: 0, place: {} }])).toEqual(["g0"]);
+      expect(cutOut([{}], ["", ""], 3, [{ page: 1, place: null }])).toEqual(["g0"]);
     });
 
     it("cuts out no picture that one from the page beside it runs over", () => {
