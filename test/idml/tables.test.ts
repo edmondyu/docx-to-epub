@@ -15,21 +15,21 @@ const ROWS = [["村口的木橋", "三座", "木"], ["黃昏的鐘聲", "四次"
 type Line = [x: number, y: number, text: string];
 
 /** A page with rows printed from y = 200 on, 20 apart, and something drawn there. */
-async function make({ body, rows = ROWS, more = [], rules, stories = {}, items = [], pages = 1, paint }: { body: string; rows?: string[][]; more?: Line[]; rules?: number[][]; stories?: Record<string, string>; items?: ItemSpec[]; pages?: number; paint?: number[][] }): Promise<{ html: string; report: ReportItem[]; pictures: Uint8Array[] }> {
+async function make({ body, rows = ROWS, more = [], rules, stories = {}, items = [], pages = 1, paint, isNext = false }: { body: string; rows?: string[][]; more?: Line[]; rules?: number[][]; stories?: Record<string, string>; items?: ItemSpec[]; pages?: number; paint?: number[][]; isNext?: boolean }): Promise<{ html: string; report: ReportItem[]; pictures: Uint8Array[] }> {
   const lines: Line[] = rows.flatMap((row, i) => row.map((cell, j): Line => [40 + j * 100, 200 + i * 20, cell]));
-  const pdf = fakePdf([[[40, 80, LONG], ...lines, [40, 400, LAST], ...more], ...Array.from({ length: pages - 1 }, () => [])], { images: { 1: [{ box: [42, 192, 300, 238], size: [900, 300] }] } });
+  const pdf = fakePdf([[[40, 80, LONG], ...lines, ...(isNext ? [] : [[40, 400, LAST] as Line]), ...more], ...Array.from({ length: pages - 1 }, (_, i): Line[] => (isNext && !i ? [[40, 80, LAST]] : []))], { images: { 1: [{ box: [42, 192, 300, 238], size: [900, 300] }] } });
   // The image only draws something there.
   const own = pdf.pictures!.bind(pdf);
   pdf.pictures = async (number) => ({ ...(await own(number)), images: [], sizes: [], rules: (rules ?? []).map(([x0, y0, x1, y1]) => [x0!, 600 - y1!, x1!, 600 - y0!]) });
   if (paint) pdf.render = paintedRender((x) => paint[Math.floor(x / 40) % paint.length]!);
-  const read = await readIdml({ idml: await makeIdml({ pages, stories: { body, ...stories }, items: [{ page: 0, box: [40, 60, 360, 540], story: "body" }, ...items] }), pdf });
+  const read = await readIdml({ idml: await makeIdml({ pages, stories: { body, ...stories }, items: [{ page: 0, box: [40, 60, 360, 540], story: "body" }, ...(isNext ? [{ page: 1, box: [40, 60, 360, 540], story: "body" } as ItemSpec] : []), ...items] }), pdf });
   const { epub, report } = await buildIdmlWith({ book: read, pdf, meta }, await nodeImageProcessor());
   const zip = await JSZip.loadAsync(epub);
   const files = await Promise.all(Object.keys(zip.files).filter((one) => /chapter_\d+\.xhtml$/.test(one)).map((one) => zip.file(one)!.async("string")));
   return { html: files.map((page) => /<body[^>]*>([^]*)<\/body>/.exec(page)![1]!.replace(/\s*\n\s*/g, "")).join(""), report, pictures: await Promise.all(Object.keys(zip.files).filter((one) => /image_\d+\.jpg$/.test(one)).map((one) => zip.file(one)!.async("uint8array"))) };
 }
 
-const cell = (name: string, text: string): string => `<Cell Name="${name}"><ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/body"><CharacterStyleRange PointSize="10"><Content>${text}</Content></CharacterStyleRange></ParagraphStyleRange></Cell>`;
+const cell = (name: string, text: string): string => `<Cell Name="${name}"><ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/body"><CharacterStyleRange PointSize="10"><Content>${text.replace(/\^(\d+)$/, '</Content></CharacterStyleRange><CharacterStyleRange PointSize="10" Position="Superscript"><Content>$1')}</Content></CharacterStyleRange></ParagraphStyleRange></Cell>`;
 const table = (rows: string[][]): string => `<Table>${rows.flatMap((row, i) => row.map((text, j) => cell(`${j}:${i}`, text))).join("")}</Table>`;
 const ALT = "表格：村口的木橋、三座、木；黃昏的鐘聲、四次、銅；清晨的細雨、五場、水";
 const has = (report: ReportItem[], code: string): boolean => report.some((one) => one.code === code);
@@ -115,7 +115,7 @@ describe("tables of an InDesign book", () => {
     });
 
     it("have the notes whose numbers are in them right after, with their numbers", async () => {
-      const rows = ROWS.map((row, i) => (i ? row : [row[0]!, `${row[1]}12`, row[2]!]));
+      const rows = ROWS.map((row, i) => (i ? row : [row[0]!, `${row[1]}^12`, row[2]!]));
       const { html, report } = await make({
         body: para(LONG) + para(table(rows)) + para(LAST), rows: lacking.map((row, i) => (i ? row : [row[0]!, "三座12", row[2]!])), rules: lines,
         stories: { foot: para("12｜ 山谷裏最舊的一座。", { size: 7 }) + para("13｜ 另一條註釋的文字。", { size: 7 }) }, items: [{ page: 0, box: [40, 550, 360, 590], story: "foot" }],
@@ -123,6 +123,22 @@ describe("tables of an InDesign book", () => {
       });
       expect(html).toMatch(new RegExp(`<img[^>]*data-table="1"[^>]*/?></p><p[^>]*>12｜ 山谷裏最舊的一座。</p>.*${LAST}.*13｜`));
       expect(report.find(({ code }) => code === "table-notes")).toMatchObject({ level: "yellow", pages: [1] });
+    });
+
+    it("leave what opens with an amount of theirs where it is", async () => {
+      const rows = ROWS.map((row, i) => (i ? row : [row[0]!, `${row[1]}12`, row[2]!]));
+      const { report } = await make({
+        body: para(LONG) + para(table(rows)) + para(LAST), rows: lacking.map((row, i) => (i ? row : [row[0]!, "三座12", row[2]!])), rules: lines,
+        stories: { foot: para("12｜ 山谷裏最舊的一座。", { size: 7 }) }, items: [{ page: 0, box: [40, 550, 360, 590], story: "foot" }], more: [[40, 560, "12｜ 山谷裏最舊的一座。"]],
+      });
+      expect(has(report, "tables-pictured")).toBe(true);
+      expect(has(report, "table-notes")).toBe(false);
+    });
+
+    it("stay text where the last rows are not on the page, and what follows is on the next", async () => {
+      const more = [...ROWS, ["正午的烈日", "六場", "火"], ["深夜的星光", "七顆", "金"]];
+      const { html } = await make({ body: para(LONG) + para(table(more)) + para(LAST), rows: lacking, rules: lines, pages: 2, isNext: true });
+      expect(html).not.toContain("<img");
     });
   });
 });

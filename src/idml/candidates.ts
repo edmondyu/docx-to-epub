@@ -162,11 +162,11 @@ export async function pageCandidates(book: IdmlBook, source: PdfSource, number: 
   // What InDesign says was placed goes first, as it is whole there.
   for (const graphic of layout.graphics) {
     // The part of it that is on this page may be the smaller.
-    const half = halves.find(({ at }) => at === graphic.page + match.offset) ?? halves.find(({ at }) => graphic.pages.includes(at - match.offset));
+    const half = halves.find(({ at }) => at === graphic.page + match.offset) ?? halves.find(({ at }) => graphic.pages.includes(at - match.offset) || graphic.bled?.includes(at - match.offset));
     if (!half) continue;
     const { left, top } = half.page;
     const box = onPages(clipped(shifted(boxOn(layout, graphic, half.at - match.offset), left, top), trim));
-    if (areaOf(box) > 0) add({ kind: "picture", box, repeats: files.get(graphic.file)?.size ?? 0, isTaken: book.pictures.has(graphic.id), isCut: graphic.pages.some((page) => print[page + match.offset]?.number !== number) });
+    if (areaOf(box) > 0) add({ kind: "picture", box, repeats: files.get(graphic.file)?.size ?? 0, isTaken: book.pictures.has(graphic.id), isCut: [half.at - match.offset, ...graphic.pages].some((page) => print[page + match.offset]?.number !== number) });
   }
   for (const { box, images, rules: lines } of all.filter(isGround)) if (!lines || lines >= RULES) add({ kind: lines ? "table" : images ? "picture" : "drawing", box, repeats: 0, isTaken: false });
   for (const { box, images, drawings, rules } of joined(all.filter((one) => !isGround(one)))) {

@@ -157,8 +157,14 @@ class Builder {
     let imprintFrom = this.imprintToEnd(order, imprint);
     const isTitle = ([index]: number[]): boolean => this.levels[index!]! > 0 && titleOf(paragraphs[index!]!) !== "";
     const boxes = this.setting(order.filter(([index]) => !tables.has(index!)), imprint, isTitle);
-    const tableNotes = [...tables].map(([index, one]) => ({ index, notes: notesOfTable(this.book, one).filter((para) => order.some(([own]) => paragraphs[own!] === para)) })).filter(({ notes }) => notes.length);
-    const withTables = new Set(tableNotes.flatMap(({ notes }) => notes));
+    const inOrder = new Set(order.filter((group) => !isTitle(group) && !imprint.has(group[0]!)).map(([index]) => paragraphs[index!]!));
+    const withTables = new Set<BookPara>();
+    const tableNotes = [...tables].flatMap(([index, one]) => {
+      // A note is of the first table that has its number.
+      const notes = notesOfTable(this.book, one).filter((para) => inOrder.has(para) && !withTables.has(para));
+      for (const para of notes) withTables.add(para);
+      return notes.length ? [{ index, notes }] : [];
+    });
     for (const one of boxes.grounded) one.notes = one.notes.filter((para) => !withTables.has(para));
     this.notesUnder(boxes.grounded, order);
     this.notesAfter(tableNotes, order);
@@ -183,8 +189,13 @@ class Builder {
       const isAfter = own === order.length && imprintFrom >= 0 && paragraphs[order[imprintFrom]![0]!]!.page !== plate.page;
       const at = isAfter ? imprintFrom : own;
       // What is printed before a table, or over it, comes before it.
-      const under = (placed.get(at) ?? []).findIndex((one) => one.isTable && (one.page > plate.page || (one.page === plate.page && byReading(plate.box, one.box, this.book.isVertical) < 0)));
-      if (under >= 0) placed.get(at)!.splice(under, 0, plate);
+      const isUnder = (one: Plate): boolean => !!one.isTable && (one.page > plate.page || (one.page === plate.page && byReading(plate.box, one.box, this.book.isVertical) < 0));
+      // The notes of a table part it from what follows.
+      let from = at;
+      while (from > 0 && withTables.has(paragraphs[order[from - 1]![0]!]!)) from -= 1;
+      while (from < at && !placed.get(from)?.some(isUnder)) from += 1;
+      const under = (placed.get(from) ?? []).findIndex(isUnder);
+      if (under >= 0) placed.get(from)!.splice(under, 0, plate);
       else append(placed, at, plate);
     }
     this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint, boxes, moved), ...groundItems({ count: boxes.grounded.length, pages: this.printedPages(boxes.grounded.map(({ own }) => own[0]!)), notes: notesUnder.length, notePages: this.printedPages(notesUnder) }, boxes.isGroundDesign), ...this.titleSigns(order.filter(isTitle).flat()));

@@ -113,6 +113,8 @@ export interface Graphic {
   page: number;
   /** All the pages it covers, `page` among them. */
   pages: number[];
+  /** Those it only bleeds onto. */
+  bled?: number[];
   /** Its visible box, from the top left of `page`. */
   box: Box;
   /** All of it, where the shape it is pasted into shows less. */

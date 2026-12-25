@@ -9,6 +9,7 @@ import { typed } from "./marks.js";
 import type { Plate } from "./plates.js";
 import { lettersOf, ownersOf, reachIn } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
+import { SMALL } from "./setting.js";
 import { excerptOn, textOf } from "./stories.js";
 import type { Box, Inline } from "./types.js";
 
@@ -225,6 +226,12 @@ async function bandOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: M
   // Between two paragraphs that are found there is nothing else, however few of its letters the PDF has.
   const isClosed = above.length > 0 && below.length > 0 && shared === there.length;
   if ((!isClosed && shared < said.length * FOUND) || there.length - shared > there.length * FOREIGN) return null;
+  // Rows that are not found may be on the page before or after, where the band is open to it.
+  const isThere = (index: number): boolean => {
+    const letters = lettersOf(textOf(paragraphs[index]!));
+    return sharedWith(letters, there) >= letters.length * FOUND;
+  };
+  if ((!above.length && !isThere(words[0]!)) || (!below.length && !isThere(words.at(-1)!))) return null;
 
   const shapes = (await shapesOn(book, pdf, page)).filter((one) => one.x0 > band.x0 - EDGE && one.x1 < band.x1 + EDGE && one.y0 > band.y0 - EDGE && one.y1 < band.y1 + EDGE);
   // Only lines or grounds tell a table from columns of words.
@@ -234,15 +241,29 @@ async function bandOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: M
   return hasPicture(book, on, box) ? null : box;
 }
 
+/** The numbers set apart from the words before them in a cell, as those of notes are and amounts are not. */
+function marksOf({ inlines }: Pick<BookPara, "inlines">): number[] {
+  let isAfter = false;
+  return inlines.flatMap((one) => {
+    if (one.kind !== "text" || !one.text.trim()) return [];
+    const own = one.text.trim().normalize("NFKC");
+    const isMark = isAfter && /^\d{1,3}$/.test(own);
+    isAfter = true;
+    return isMark ? [Number(own)] : [];
+  });
+}
+
 /** The typed notes beside a table whose numbers are in it, and so in its picture, where no link can be. */
-export function notesOfTable({ paragraphs }: IdmlBook, { page, words }: Plate): BookPara[] {
-  const said = words.map((index) => textOf(paragraphs[index]!)).join("\n");
+export function notesOfTable({ paragraphs, usual }: IdmlBook, { page, words }: Plate): BookPara[] {
+  const marks = new Set(words.flatMap((index) => (paragraphs[index]!.cells ?? [paragraphs[index]!]).flatMap(marksOf)));
+  if (!marks.size) return [];
+  const isNote = (para: BookPara): boolean => !!para.isLooseNote || (para.isPlaced && !!para.size && para.size <= SMALL * usual.size);
   const out: BookPara[] = [];
   let story: string | null = null;
   for (const para of paragraphs) {
-    if (para.page !== page || !(para.isPlaced || para.isLooseNote) || para.isPicture || para.isCaption || para.table !== null) continue;
+    if (para.page !== page || !isNote(para) || para.isPicture || para.isCaption || para.table !== null) continue;
     const n = startOf(para)?.n;
-    if (n !== undefined) story = new RegExp(`(?<!\\d)${n}(?!\\d)`).test(said.normalize("NFKC")) ? para.story : null;
+    if (n !== undefined) story = marks.has(n) ? para.story : null;
     // One may go on over more paragraphs.
     if (story === para.story) out.push(para);
   }

@@ -113,6 +113,8 @@ export const fromPdf = ([x0, y0, x1, y1]: number[], view: number[]): Box => ({ x
 const FOLD_BLEED = 14;
 /** Nor is one that goes over the fold about as far as it does over the other side of its page. */
 const BLEED_ALIKE = 1.5;
+/** No bleed is wider than this, in points. */
+const BLEED_MAX = 43;
 
 /** Whether an object is not printed, by its own setting or its layer's. */
 export const isHidden = (item: Element, layers: Set<string>): boolean =>
@@ -155,7 +157,7 @@ function readSpread(spread: Element, layout: Layout, threads: Map<string, { fram
   const isShown = spread.getAttribute("SpreadHidden") !== "true";
 
   /** The page that shows most of a box, and the box from its corner. */
-  const place = (box: Box): { page: number; pages: number[]; box: Box } | null => {
+  const place = (box: Box): Pick<Graphic, "page" | "pages" | "bled" | "box"> | null => {
     const shares = boxes.map((page) => overlap(box, page));
     const most = Math.max(...shares);
     // A frame without an area is a line.
@@ -163,12 +165,16 @@ function readSpread(spread: Element, layout: Layout, threads: Map<string, { fram
     if (at < 0) return null;
     const main = boxes[at]!;
     const { x0, y0 } = main;
-    const covers = (page: Box): boolean => {
-      const outside = page.x0 > main.x0 ? main.x0 - box.x0 : box.x1 - main.x1;
-      return Math.min(box.x1, page.x1) - Math.max(box.x0, page.x0) > Math.max(FOLD_BLEED, BLEED_ALIKE * outside) && overlap(box, page) > 0;
+    const [left, right] = [Math.min(...boxes.map((page) => page.x0)), Math.max(...boxes.map((page) => page.x1))];
+    const over = (page: Box): number => (overlap(box, page) > 0 ? Math.min(box.x1, page.x1) - Math.max(box.x0, page.x0) : 0);
+    /** Whether it only bleeds over the fold, as it does off the other side of the spread. */
+    const bleedsOn = (page: Box): boolean => {
+      const outside = page.x0 > main.x0 ? left - box.x0 : box.x1 - right;
+      return outside <= BLEED_MAX && over(page) <= BLEED_ALIKE * outside;
     };
-    const pages = boxes.flatMap((page, i) => (i === at || covers(page) ? [first + i] : []));
-    return { page: first + at, pages, box: { x0: box.x0 - x0, y0: box.y0 - y0, x1: box.x1 - x0, y1: box.y1 - y0 } };
+    const pages = boxes.flatMap((page, i) => (i === at || (over(page) > FOLD_BLEED && !bleedsOn(page)) ? [first + i] : []));
+    const bled = boxes.flatMap((page, i) => (i !== at && over(page) > FOLD_BLEED && bleedsOn(page) ? [first + i] : []));
+    return { page: first + at, pages, ...(bled.length && { bled }), box: { x0: box.x0 - x0, y0: box.y0 - y0, x1: box.x1 - x0, y1: box.y1 - y0 } };
   };
   const leave = (item: Element, why: "hidden" | "pasteboard"): void => {
     for (const frame of [item, ...Array.from(item.getElementsByTagName("*"))]) {

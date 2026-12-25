@@ -2,7 +2,7 @@ import { encodePng } from "../tables/png.js";
 import type { PdfPictures, PdfSource, Raster } from "../tables/pdf.js";
 import { IMAGE_BOX } from "../image/processor.js";
 import type { ImageProcessor, ImageRef, ReportItem } from "../types.js";
-import { areaOf, around, boxOn, clipped, fromPdf, overlap, shifted } from "./layout.js";
+import { areaOf, around, boxOn, clipped, fromPdf, holds, overlap, shifted } from "./layout.js";
 import { usualSize } from "./print.js";
 import type { IdmlBook } from "./read.js";
 import type { Box, Graphic } from "./types.js";
@@ -299,6 +299,8 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
 
 /** Files that are pixels and nothing else. */
 const PIXELS = /\.(?:psd|tiff?|jpe?g|png|bmp|gif)$/i;
+/** What is drawn on a picture is of it when it sticks out no further than this, in points, as the edge of a line around it does; the sign of a title may stick out by little more. */
+const OUT = 0.8;
 
 /** A part of a picture on one page of the PDF, from the top left of that. */
 export interface Piece {
@@ -349,12 +351,19 @@ export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor:
   const failed: number[] = [];
   const cut = pageCutter(book, pdf, processor);
   /** Whether words or signs of the text reach into a picture that is pixels alone, as a long dash does, and nothing drawn is within it. */
-  const isBesideText = async ({ file, page, box }: Graphic): Promise<boolean> => {
-    if (!PIXELS.test(file) || !pdf.renderWithout || !book.layout.frames.some((frame) => frame.page === page && overlap(frame.box, box) > 0)) return false;
-    const { number, view, left, top } = book.print[page + book.match.offset]!;
-    const found = await picturesOn(book, pdf, number);
-    const own = shifted(box, left, top);
-    return !!found && ![...found.drawings, ...(found.rules ?? [])].map((one) => fromPdf(one, view)).some((one) => one.x0 >= own.x0 && one.x1 <= own.x1 && one.y0 >= own.y0 && one.y1 <= own.y1);
+  const isBesideText = async (graphic: Graphic): Promise<boolean> => {
+    const on = (page: number): Box => boxOn(book.layout, graphic, page);
+    if (!PIXELS.test(graphic.file) || !pdf.renderWithout || !graphic.pages.some((page) => book.layout.frames.some((frame) => frame.page === page && overlap(frame.box, on(page)) > 0))) return false;
+    for (const page of graphic.pages) {
+      const printed = book.print[page + book.match.offset];
+      if (!printed) continue;
+      const { number, view, left, top } = printed;
+      const found = await picturesOn(book, pdf, number);
+      if (!found) return false;
+      const own = shifted(on(page), left, top);
+      if ([...found.drawings, ...(found.rules ?? [])].map((one) => fromPdf(one, view)).some((one) => holds(own, one.x0, one.y0, OUT) && holds(own, one.x1, one.y1, OUT))) return false;
+    }
+    return true;
   };
   let done = 0;
   for (const [id, graphic] of [...book.pictures].sort(([, a], [, b]) => a.page - b.page)) {

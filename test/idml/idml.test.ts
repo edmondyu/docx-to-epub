@@ -233,10 +233,11 @@ describe("a book from InDesign", () => {
     }
   });
 
-  it.each([["that bleeds on both sides alike", [-33, 200, 433, 640], [0]], ["that goes on over the fold", [-5, 200, 433, 640], [0, 1]]])("tells the pages of a picture %s", async (_, box, pages) => {
+  it.each([["that bleeds on both sides alike", [-33, 200, 433, 640], [0], [1]], ["that goes on over the fold", [-5, 200, 433, 640], [0, 1], undefined], ["far over the edge as well", [-200, 200, 650, 640], [0, 1], undefined]])("tells the pages of a picture %s", async (_, box, pages, bled) => {
     const spec = book({ isFacing: true, items: [{ page: 0, box: box as [number, number, number, number], file: "a.psd" }] });
     const { layout } = await readIdml({ idml: await makeIdml(spec), pdf: fakePdf(PRINT) });
     expect(layout.graphics[0]!.pages).toEqual(pages);
+    expect(layout.graphics[0]!.bled).toEqual(bled);
   });
 
   it("cuts a picture out as fine as the finest of what it is made of", async () => {
