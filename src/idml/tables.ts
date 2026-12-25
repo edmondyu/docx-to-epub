@@ -255,12 +255,12 @@ function marksOf(cell: Inline[]): number[] {
   const raised = parts.flatMap((one) => {
     end += one.text.length;
     // Those in a ring are known by it.
-    const isMark = one.text.trim() !== "" && !/[①-⑳㉑-㉟㊱-㊿]/u.test(one.text) && (one.marks?.position === "super" || !!one.isLifted || (/^\s*[0-9０-９]{1,3}\s*$/.test(one.text) && !hasWordAt(end)));
+    const isMark = /^[\s0-9０-９一二三四五六七八九十百註注,，、()（）[\]［］]+$/.test(one.text) && one.text.trim() !== "" && (one.marks?.position === "super" || !!one.isLifted || (/^\s*[0-9０-９]{1,3}\s*$/.test(one.text) && !hasWordAt(end)));
     return Array<boolean>(one.text.length).fill(isMark);
   });
   const isAfterWords = (at: number): boolean => text.slice(0, at).trim() !== "";
-  /** Whether it is the power of the unit or the ten before it. */
-  const isPower = (at: number, mark: string): boolean => /^[0-9０-９⁰¹²³⁴-⁹]+$/.test(mark) && (/(?<![0-9０-９.,．，])(?:10|１０)$/.test(text.slice(0, at)) || (/^[23２３²³]$/.test(mark) && UNIT.test(text.slice(0, at))));
+  /** Whether it is the power of the unit or of the small figure before it. */
+  const isPower = (at: number, mark: string): boolean => /^[0-9０-９⁰¹²³⁴-⁹]+$/.test(mark) && (/(?:^|\n|[×xX*＊]\s*)\s*[0-9０-９]{1,2}$/.test(text.slice(0, at)) || (/^[23２３²³]$/.test(mark) && UNIT.test(text.slice(0, at))));
   const several = [...text.matchAll(/[0-9０-９]{1,3}(?:\s*[,，、]\s*[0-9０-９]{1,3})+/g)].filter(({ index, 0: own }) => isAfterWords(index) && raised.slice(index, index + own.length).every(Boolean));
   return [
     ...noteMarks(text, raised).flatMap(({ n, at, mark, style }) => ((SURE_STYLES.includes(style) || (style === "circled" && !hasWordAt(at + mark.length))) && isAfterWords(at) && !isPower(at, mark) ? [n] : [])),
