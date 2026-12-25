@@ -732,4 +732,12 @@ describe("findPlace", () => {
     const print = Array.from({ length: 12 }, (_, i) => page(i === 10 ? before + printedHead + tail : "", i + 1));
     expect(findPlace(print, head + tail, { page: 0, at: 0 })).toEqual({ page: 10, at: before.length });
   });
+
+  it("never gives a place before the one it looks from", () => {
+    const [head, tail] = ["甲乙丙丁戊己庚辛壬癸", "晨霧籠罩山谷牧人趕着"];
+    const print = [{ letters: `一二三四五六七八九十${tail}`, x: [], y: [], number: 1, view: [], left: 0, top: 0 }];
+    expect(findPlace(print, head + tail, { page: 0, at: 0 })).toEqual({ page: 0, at: 0 });
+    // Its end is that of the paragraph before, printed too soon to be of one that begins here.
+    expect(findPlace(print, head + tail, { page: 0, at: 8 })).toBeNull();
+  });
 });

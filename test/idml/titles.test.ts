@@ -33,6 +33,18 @@ describe("the marks around a title", () => {
   });
 });
 
+describe("titles of the same letters in the printed contents", () => {
+  const levels = (lines: string[]): number[] => {
+    const infos = lines.map((text, index) => ({ index, text, styleName: "body", headingLevel: 0, fontSizePt: 10, bold: false, centered: false, inTable: false, pageBreakBefore: false }) as unknown as Parameters<typeof suggestTitles>[0][number]);
+    suggestTitles(infos, infos.map((_, index) => String(index + 1)));
+    return infos.map(({ headingLevel }) => headingLevel);
+  };
+  it("are each a chapter", () => {
+    const got = levels(["目錄", "山林 5", "林山 7", "鐘聲 9", LINE.repeat(3), "山林", LINE.repeat(3), "林山", LINE.repeat(3), "鐘聲", LINE.repeat(3)]);
+    expect([got[5], got[7], got[9]]).toEqual([1, 1, 1]);
+  });
+});
+
 describe("a style named for titles", () => {
   const levels = (styleName: string, lines: string[]): number[] => {
     const infos = [...lines, LINE.repeat(9)].map((text, index) => ({ index, text, styleName: index < lines.length ? styleName : "body", headingLevel: 0, fontSizePt: 10, bold: false, centered: false, inTable: false, pageBreakBefore: false }) as unknown as Parameters<typeof suggestTitles>[0][number]);

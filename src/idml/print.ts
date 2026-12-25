@@ -99,6 +99,7 @@ const LONG = 16;
 /** A piece this long, tried from each of this many letters on, finds a paragraph on this page or the two after. */
 const WINDOW = 7;
 const SHIFTS = 60;
+const OUTLINED = 2;
 
 /**
  * Where a paragraph is printed, looked for from `from` on.
@@ -107,22 +108,24 @@ const SHIFTS = 60;
 export function findPlace(print: PrintedPage[], text: string, from: Place, near = NEAR, isOwn: (page: number) => boolean = () => true): Place | null {
   const letters = lettersOf(text);
   if (letters.length < PROBE_MIN) return null;
-  const search = (probe: string, page: number): number => print[page]!.letters.indexOf(probe, page === from.page ? from.at : 0);
+  // A piece from further on in it is printed as much further on, but for a letter or two that print has as outlines.
+  const search = (probe: string, page: number, shift: number): number => print[page]!.letters.indexOf(probe, page === from.page ? from.at + Math.max(0, shift - OUTLINED) : 0);
+  const startOf = (page: number, at: number, shift: number): Place => ({ page, at: Math.max(page === from.page ? from.at : 0, at - Math.max(0, shift)) });
   const probes: [string, number][] = [[letters.slice(0, SURE), 0], [letters.slice(0, 8), 0], [letters.slice(2, 10), 2], [letters.slice(-10), letters.length - 10]];
   const start = Math.max(0, from.page);
   for (const [probe, shift] of probes) {
     if (probe.length < PROBE_MIN) continue;
     for (let page = start; page < Math.min(print.length, start + near); page += 1) {
       if (!isOwn(page)) continue;
-      const at = search(probe, page);
-      if (at >= 0) return { page, at: Math.max(0, at - Math.max(0, shift)) };
+      const at = search(probe, page, shift);
+      if (at >= 0) return startOf(page, at, shift);
     }
   }
   // Numbers of notes may break up every stretch of it in print.
   for (let shift = 1; shift + WINDOW <= Math.min(letters.length, SHIFTS); shift += 1) {
     for (let page = start; page < Math.min(print.length, start + 3); page += 1) {
-      const at = isOwn(page) ? search(letters.slice(shift, shift + WINDOW), page) : -1;
-      if (at >= 0) return { page, at: Math.max(0, at - shift) };
+      const at = isOwn(page) ? search(letters.slice(shift, shift + WINDOW), page, shift) : -1;
+      if (at >= 0) return startOf(page, at, shift);
     }
   }
   for (const shift of [0, Math.max(0, letters.length - LONG)]) {

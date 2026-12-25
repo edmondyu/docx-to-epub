@@ -80,8 +80,13 @@ export function hasChapterSequence(infos: Pick<ParaInfo, "text" | "headingLevel"
   });
 }
 
+const ownLetters = (text: string): string => lettersOf(text.replace(/^\s*\d{1,3}\s+/, ""));
 /** The letters of a title in a fixed order, as the contents may say 丹麥 Denmark where the page has Denmark 丹麥. */
-const keyOf = (text: string): string => [...lettersOf(text.replace(/^\s*\d{1,3}\s+/, ""))].sort().join("");
+const keyOf = (text: string): string => [...ownLetters(text)].sort().join("");
+/** The key of a title whose letters another in the contents has in another order, as 山林 and 林山. */
+const exactKeyOf = (text: string): string => `=${ownLetters(text)}`;
+/** The key by which the contents has a title, if it does. */
+const keyIn = (entries: Map<string, Entry>, text: string): string | undefined => [keyOf(text), exactKeyOf(text)].find((key) => entries.has(key));
 const usual = (levels: Level[]): Level => ([1, 2, 3] as const).reduce((best, one) => (levels.filter((level) => level === one).length > levels.filter((level) => level === best).length ? one : best), 1 as Level);
 /** An entry in a list of contents without its page number at the end. */
 const withoutFolio = (line: string): string => line.replace(/[\s.．·…⋯｜|]*\d{1,3}\s*$/, "");
@@ -155,6 +160,8 @@ function entriesOf(lines: { text: string; size: number }[]): Map<string, Entry> 
   const own = lines.map(({ text, size }) => ({ text: withoutFolio(text).trim(), size })).filter(({ text }) => lettersOf(text).length > 1);
   const largest = Math.max(0, ...own.map(({ size }) => size));
   const entries = new Map<string, Entry>();
+  /** The titles of each key, by their letters in order. */
+  const titles = new Map<string, Map<string, Entry>>();
   let above = "";
   for (const { text, size } of own) {
     const section = SECTION.exec(text);
@@ -163,7 +170,16 @@ function entriesOf(lines: { text: string; size: number }[]): Map<string, Entry> 
     const level: Level = section ? (section[1] ? 3 : 2) : isPart ? 2 : 1;
     const entry = { level, letters, isSmall: level === 1 && size < largest * 0.99 && !opensPart(text) };
     if (level === 1) above = letters;
-    for (const key of [keyOf(text), keyOf(withoutAuthor(text))]) if (key.length > 1 && !entries.has(key)) entries.set(key, entry);
+    for (const title of [text, withoutAuthor(text)]) {
+      const alike = titles.get(keyOf(title)) ?? new Map<string, Entry>();
+      titles.set(keyOf(title), alike);
+      if (!alike.has(exactKeyOf(title))) alike.set(exactKeyOf(title), entry);
+    }
+  }
+  for (const [key, alike] of titles) {
+    if (key.length < 2) continue;
+    if (alike.size === 1) entries.set(key, [...alike.values()][0]!);
+    else for (const [exact, entry] of alike) entries.set(exact, entry);
   }
   return entries;
 }
@@ -188,11 +204,11 @@ export function suggestTitles(infos: ParaInfo[], pages: string[]): Titles {
   const texts = infos.map(({ text }) => (text.length <= TITLE_CHARS * 2 ? text : ""));
   infos.forEach((_, at) => {
     if (!isOpen(at) || !lettersOf(texts[at]!)) return;
-    const key = [texts[at]!, withoutBook(texts[at]!)].map(keyOf).find((one) => entries.has(one));
+    const key = [texts[at]!, withoutBook(texts[at]!)].map((text) => keyIn(entries, text)).find((one) => one !== undefined);
     if (key !== undefined) append(found, key, at);
     for (let next = at + 1; next <= at + NUMBER_REACH && next < infos.length; next += 1) {
-      const both = keyOf(`${texts[at]} ${texts[next]}`);
-      if (!isOpen(next) || !lettersOf(texts[next]!) || !entries.has(both) || joined.has(at)) continue;
+      const both = keyIn(entries, `${texts[at]} ${texts[next]}`);
+      if (!isOpen(next) || !lettersOf(texts[next]!) || both === undefined || joined.has(at)) continue;
       joined.set(at, next);
       append(found, both, at);
     }
@@ -204,7 +220,7 @@ export function suggestTitles(infos: ParaInfo[], pages: string[]): Titles {
   const places = [...found].map(([key, own]) => {
     const isExact = (at: number): number => Number(lettersOf(texts[at]!) === entries.get(key)!.letters);
     const at = own.sort((a, b) => isExact(b) - isExact(a) || sizeAt(b) - sizeAt(a) || a - b)[0]!;
-    return { at, own: [at, ...(keyOf(texts[at]!) === key || keyOf(withoutBook(texts[at]!)) === key ? [] : [joined.get(at)!])], ...entries.get(key)! };
+    return { at, own: [at, ...(keyIn(entries, texts[at]!) === key || keyIn(entries, withoutBook(texts[at]!)) === key ? [] : [joined.get(at)!])], ...entries.get(key)! };
   });
   let isUnder = false;
   for (const { own, level, isSmall } of places.sort((a, b) => a.at - b.at)) {
@@ -219,7 +235,7 @@ export function suggestTitles(infos: ParaInfo[], pages: string[]): Titles {
     const first = own.find((at) => isListed.has(at));
     if (first === undefined || withoutBook(texts[first]!) === texts[first]) continue;
     for (const at of own) {
-      if (isListed.has(at) || withoutBook(texts[at]!) === texts[at] || keyOf(withoutBook(texts[at]!)) !== key || sizeAt(at) < sizeAt(first)) continue;
+      if (isListed.has(at) || withoutBook(texts[at]!) === texts[at] || keyIn(entries, withoutBook(texts[at]!)) !== key || sizeAt(at) < sizeAt(first)) continue;
       set(at, Math.min(3, infos[first]!.headingLevel + 1) as Level);
       isListed.add(at);
     }
