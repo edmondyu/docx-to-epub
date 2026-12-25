@@ -138,7 +138,10 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       let words: number[] = [];
       let without: Without | undefined;
       const hasImage = parts.some((id) => byId.get(id)!.kind === "picture");
-      const isImage = parts.reduce((sum, id) => sum + (byId.get(id)!.image ?? 0) * areaOf(byId.get(id)!.box), 0) >= IMAGE * areaOf(box);
+      // A reply may name a picture whole and by its half, of which only what is not in the larger counts.
+      const bySize = parts.map((id) => byId.get(id)!).sort((a, b) => areaOf(b.box) - areaOf(a.box));
+      const imageArea = bySize.reduce((sum, { box: own, image = 0 }, i) => sum + image * Math.max(0, areaOf(own) - bySize.slice(0, i).reduce((within, larger) => within + overlap(larger.box, own), 0)), 0);
+      const isImage = imageArea >= IMAGE * areaOf(box);
       if (isLabelled) {
         // Its labels are drawn with it, so none may be said again in the text.
         words = inside.flatMap((one) => one.paragraphs);

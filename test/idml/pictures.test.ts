@@ -485,6 +485,19 @@ describe("a chosen picture", () => {
     expect(report.map(({ code }) => code)).toContain("pictures-unsure");
   });
 
+  it("named whole and by its half is no more of an image for that", async () => {
+    const made = await make({ images: [LARGE], reply: all("plate") });
+    const { page } = made.judged[0]!;
+    const own = page.candidates.find(({ kind }) => kind !== "text")!;
+    made.book.paragraphs[2] = { ...made.book.paragraphs[2]!, place: null };
+    const takenWith = async (image: number): Promise<number> => {
+      page.candidates = [{ ...own, id: "P1", image: 0.6, box: { ...own.box, y1: (own.box.y0 + own.box.y1) / 2 } }, { ...own, id: "P2", image }];
+      const { plates } = await cut({ ...made, judged: [{ page, reply: saying([{ parts: ["P1", "P2"], kind: "photo" }]) }], book: { ...made.book } });
+      return plates.length;
+    };
+    expect([await takenWith(0.3), await takenWith(0.9)]).toEqual([0, 1]);
+  });
+
   it("chosen whole and by its half is taken once, the half only where the whole cannot be", async () => {
     const taken = async (isWholeBad: boolean) => {
       const made = await make({ images: [LARGE], reply: all("plate") });
