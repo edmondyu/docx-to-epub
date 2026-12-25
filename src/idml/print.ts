@@ -25,6 +25,8 @@ export interface PrintedPage {
   /** The trimmed page's top left within the PDF's page, in points. */
   left: number;
   top: number;
+  /** The dashes of one sign on it. */
+  dashes?: PrintedDash[];
 }
 
 /** A PDF page this many times as wide as the book's is a spread; one with bleed and marks is far narrower. */
@@ -50,6 +52,42 @@ function lengthOf({ transform, width, height = 0, dir }: PdfText): [across: numb
   return [(x / unit) * length, (-y / unit) * length];
 }
 
+/** A dash of one sign and how many letters of its page are drawn before it. */
+export interface PrintedDash {
+  at: number;
+  /** How many letters beside it it is as long as; none for one in a run with other signs, whose length is that of them all. */
+  length: number | null;
+  /** How high the letters of its run are, in points. */
+  height: number;
+  /** Whether there is room left beside it in its run. */
+  hasGap: boolean;
+}
+
+const DASHES = /[─—―︱]+/g;
+/** Letters further apart than this in their height have a sign or a line break between them. */
+const SPREAD = 1.5;
+
+function dashesOf(item: PdfText): PrintedDash[] {
+  const { str, transform, dir } = item;
+  const [a, b, c, d] = transform as [number, number, number, number];
+  // What a run is stretched to along its line leaves its height as it is.
+  const height = (dir === "ttb" ? Math.hypot(a, b) : Math.hypot(c, d)) || 1;
+  return [...str.matchAll(DASHES)].filter(([sign]) => sign.length === 1).map(({ index }) => ({
+    at: lettersOf(str.slice(0, index)).length,
+    height,
+    length: str.length === 1 ? Math.hypot(...lengthOf(item)) / height : null,
+    // Letters set apart have room between them all, which pdf.js gives as spaces.
+    hasGap: !/[^\s─—―︱]\s+[^\s─—―︱]/.test(str) && (/\S\s$/.test(str.slice(0, index)) || /^\s\S/.test(str.slice(index + 1))),
+  }));
+}
+
+/** A dash by the letters before or after it where they are set further apart than they are high, as in type set flat. */
+function byLetters({ x, y }: PrintedPage, one: PrintedDash): PrintedDash {
+  if (one.length === null) return one;
+  const apart = [one.at - 2, one.at].flatMap((i) => (x[i] === undefined || x[i + 1] === undefined ? [] : Math.hypot(x[i + 1]! - x[i]!, y[i + 1]! - y[i]!) / one.height)).filter((own) => own <= SPREAD);
+  return { ...one, length: one.length / Math.max(1, Math.min(...apart.length ? apart : [1])) };
+}
+
 /** The pages of the PDF, its spreads halved in the order they are read. */
 export async function readPrint(source: PdfSource, size: { width: number; height: number }, isRightToLeft: boolean, onPage?: (done: number) => void): Promise<PrintedPage[]> {
   const printed: PrintedPage[] = [];
@@ -64,13 +102,14 @@ export async function readPrint(source: PdfSource, size: { width: number; height
     const top = y1 - cut[3] + (cut[3] - cut[1] - size.height) / 2;
     const halves = isSpread ? [left, left + size.width] : [left];
     if (isRightToLeft) halves.reverse();
-    const pages = halves.map((at): PrintedPage => ({ letters: "", x: [], y: [], before: [], number, view, left: at, top }));
+    const pages = halves.map((at): PrintedPage => ({ letters: "", x: [], y: [], before: [], number, view, left: at, top, dashes: [] }));
     const texts: string[][] = pages.map(() => []);
     let drawn = 0;
     for (const item of items) {
       const { transform } = item;
       const letters = lettersOf(item.str);
-      if (!letters) continue;
+      const dashes = dashesOf(item);
+      if (!letters && !dashes.length) continue;
       const first = drawn;
       drawn += letters.length;
       const [across, down] = lengthOf(item);
@@ -78,6 +117,7 @@ export async function readPrint(source: PdfSource, size: { width: number; height
       const y = y1 - transform[5]! - top;
       const at = halves.findIndex((half) => x >= half - MARGIN && x <= half + size.width + MARGIN);
       if (at < 0 || y < -MARGIN || y > size.height + MARGIN) continue;
+      pages[at]!.dashes!.push(...dashes.map((one) => ({ ...one, at: pages[at]!.x.length + one.at })));
       texts[at]!.push(letters);
       for (let i = 0; i < letters.length; i += 1) {
         pages[at]!.x.push(x - halves[at]! + (across * i) / letters.length);
@@ -85,7 +125,7 @@ export async function readPrint(source: PdfSource, size: { width: number; height
         pages[at]!.before!.push(first + i);
       }
     }
-    pages.forEach((page, i) => Object.assign(page, { letters: texts[i]!.join(""), drawn }));
+    pages.forEach((page, i) => Object.assign(page, { letters: texts[i]!.join(""), drawn, dashes: page.dashes!.map((one) => byLetters(page, one)) }));
     printed.push(...pages);
     onPage?.(number);
   }

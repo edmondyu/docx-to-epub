@@ -36,7 +36,7 @@ const isIgnored = (name: string, attributes: string): boolean => name === "Note"
 // The comparison takes [tip] and the like for marks of a Word manuscript, which here are words of the book.
 const BRACKET = "\ue000";
 // A dash may be written as two signs where the file has one, whichever sign it is of.
-const kept = (text: string): string => text.replace(/[[［]/g, BRACKET).replace(/─/g, "—");
+const kept = (text: string): string => text.replace(/[[［]/g, BRACKET).replace(/[─―\u2e3a]/g, "—");
 const shown = (text: string): string => text.replaceAll(BRACKET, "[");
 
 /** The EPUB without its pictures, its brackets kept from the comparison. */

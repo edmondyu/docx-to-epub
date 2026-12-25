@@ -118,16 +118,64 @@ describe("words that link to an address", () => {
 });
 
 describe("a dash of one sign", () => {
-  const LINE = "牧人走過木橋─孩子圍坐聽故事";
+  const lineOf = (sign: string): string => `牧人走過木橋${sign}孩子圍坐聽故事`;
+  /** What becomes of the paragraphs; print has their runs as they are or as given, each of the dashes in turn as long as said. */
+  const read = async (texts: string[], lengths: number[], runs = texts.map((text) => text.split(/([─—―])/).filter(Boolean))): Promise<{ texts: string[]; codes: string[] }> => {
+    const left = [...lengths];
+    const pdf = fakePdf([[
+      ...runs.flatMap((line, i) => line.map((run, at): [number, number, string, number] => [40 + line.slice(0, at).join("").length * 10, 80 + i * 20, run, /^[─—―]$/.test(run) ? left.shift()! : run.length])),
+      [40, 300, REST],
+    ]]);
+    const spec = { pages: 1, stories: { body: [...texts, REST.repeat(9)].map((text) => para(text)).join("") }, items: [{ page: 0, box: [40, 60, 360, 400] as [number, number, number, number], story: "body" }] };
+    const book = await readIdml({ idml: await makeIdml(spec), pdf });
+    const { report } = await buildIdmlWith({ book, pdf, meta }, await nodeImageProcessor());
+    return { texts: book.paragraphs.slice(0, -1).map((one) => textOf(one)), codes: report.map(({ code }) => code) };
+  };
 
-  it("is two where print draws it two letters wide", async () => {
-    const { texts, codes } = await make([LINE], { widths: { "─": 2 } });
-    expect(texts[0]).toBe(LINE.replace("─", "——"));
+  it.each(["─", "—", "―"])("is two where print draws %s two letters wide, each by its own length", async (sign) => {
+    const lines = [lineOf(sign), `漁火照亮渡口${sign}燈塔守望着海灣`, `編輯 ${sign} 海鳥掠過`, `一九三七${sign}一九八九年`];
+    const { texts, codes } = await read(lines, [2, 1, 1.6, 1]);
+    expect(texts).toEqual([lineOf("——"), lines[1], "編輯 —— 海鳥掠過", lines[3]]);
     expect(codes).not.toContain("conservation-failed");
   });
 
-  it("stays where print draws it as wide as a letter, or between numbers", async () => {
-    expect((await make([LINE])).texts[0]).toBe(LINE);
-    for (const range of ["3─5月", "３─５月", "Smith ─ Jones"]) expect((await make([`${LINE}在${range}`], { widths: { "─": 2 } })).texts[0]).toBe(`${LINE.replace("─", "——")}在${range}`);
+  it("is found by its letters where the PDF has another sign for it, or draws the words out of order", async () => {
+    const texts = [lineOf("—"), "國際書號 — 海鳥掠過沙灘"];
+    expect((await read(texts, [2, 2], [["牧人走過木橋", "―", "孩子圍坐聽故事"], ["國號", "—", "海鳥掠過沙灘"]])).texts).toEqual([lineOf("——"), "國際書號 —— 海鳥掠過沙灘"]);
+  });
+
+  it("is two in a run of other signs where print has room beside it that the text has no space for", async () => {
+    expect((await read([lineOf("―")], [], [["牧人走過木橋― 孩子圍坐聽故事"]])).texts).toEqual([lineOf("——")]);
+    expect((await read([lineOf("―")], [], [[lineOf("―")]])).texts).toEqual([lineOf("―")]);
+    expect((await read(["木橋 ― 孩子圍坐"], [], [["木橋 ― 孩子圍坐"]])).texts).toEqual(["木橋 ― 孩子圍坐"]);
+  });
+
+  it("is as long as its letters are far apart, and is not told from spaces set between them all", async () => {
+    // Runs of seven letters set wider than high, as is the dash.
+    const pdf = fakePdf([[[40, 80, "牧人走過木橋", 7.8], [118, 80, "—", 1.3], [131, 80, "孩子圍坐聽故事", 9.1], [40, 300, REST]]]);
+    const spec = { pages: 1, stories: { body: para(lineOf("—")) + para(REST.repeat(9)) }, items: [{ page: 0, box: [40, 60, 360, 400] as [number, number, number, number], story: "body" }] };
+    expect(textOf((await readIdml({ idml: await makeIdml(spec), pdf })).paragraphs[0]!)).toBe(lineOf("—"));
+    expect((await read([lineOf("—")], [1.3], [["牧人走過木橋", "—", "孩子圍坐聽故事"]])).texts).toEqual([lineOf("——")]);
+    expect((await read([lineOf("—")], [], [["牧 人 走 過 木 橋 — 孩 子 圍 坐 聽 故 事"]])).texts).toEqual([lineOf("—")]);
+    expect((await read(["編輯 — 牧人趕着羊群"], [], [["編輯", "— ", "牧人趕着羊群"]])).texts).toEqual(["編輯 — 牧人趕着羊群"]);
+  });
+
+  it("goes by the most of its sign and use where it is not found in print", async () => {
+    const rest = ["晨霧籠罩山谷—羊群走上了山坡", "其中之一—一位漁夫", ...["編輯 — 牧人", "3—5月", "第3—第5章", "1937年—1989年", "一九三七—一九八九年", "（一九五八—）", "Smith—Jones", "“Come!”—she"].map((text) => `海鳥，${text}`)];
+    const expected = [rest[0]!.replace("—", "——"), rest[1]!.replace("—", "——"), ...rest.slice(2)];
+    expect((await read([lineOf("—"), ...rest], [2], [["牧人走過木橋", "—", "孩子圍坐聽故事"]])).texts).toEqual([lineOf("——"), ...expected]);
+    expect((await read([lineOf("—"), ...rest], [1], [["牧人走過木橋", "—", "孩子圍坐聽故事"]])).texts).toEqual([lineOf("—"), ...rest]);
+    expect((await read(["編輯 — 牧人趕着羊群", "攝影 — 漁火照亮渡口"], [2], [["編輯", "—", "牧人趕着羊群"]])).texts).toEqual(["編輯 —— 牧人趕着羊群", "攝影 —— 漁火照亮渡口"]);
+  });
+
+  it("stays alone on its line, and a pair over two lines is one dash", async () => {
+    const { texts } = await make([lineOf("—"), "—", "渡口—", "—漁火"], { widths: { "—": 2 } });
+    expect(texts[0]!.split("\n").slice(1)).toEqual(["—", "渡口—", "—漁火"]);
+  });
+
+  it("of two letters is two signs that fonts have, however it is printed", async () => {
+    const { texts, codes } = await read([lineOf("\u2e3a")], []);
+    expect(texts).toEqual([lineOf("——")]);
+    expect(codes).not.toContain("conservation-failed");
   });
 });
