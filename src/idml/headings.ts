@@ -39,23 +39,22 @@ export const isNumber = (text: string): boolean => numberOf(text) !== null;
 function numberOf(text: string): number | null {
   const bare = text.replace(/\s/g, "").replace(BRACKETS, "");
   const found = /^第?([\d〇零一二三四五六七八九十百]{1,5})[章課回部篇卷節話幕]?$/.exec(bare)?.[1];
-  if (!found) return null;
-  return /^\d+$/.test(found) ? Number(found) : parseChineseNumber(found);
+  return found ? parseChineseNumber(found) : null;
 }
 
 /** The number a title opens with, as 三、山谷 or 3. The valley. */
 function openingNumber(text: string): number | null {
   const [, own] = /^([\d〇零一二三四五六七八九十百]{1,5})(?=[\s、.．:：])(?![.．]\d)/.exec(text.trim().replace(BRACKETS, "")) ?? [];
-  if (!own) return null;
-  return /^\d+$/.test(own) ? Number(own) : parseChineseNumber(own);
+  return own ? parseChineseNumber(own) : null;
 }
 
-/** Whether the highest titles found are numbered from one on with none missing, so that no chapter is left to look for. */
-export function hasChapterSequence(infos: Pick<ParaInfo, "text" | "headingLevel">[]): boolean {
+/** Whether the highest titles found are numbered from one on with none missing, and no other line has the number that would come next. */
+export function hasChapterSequence(infos: Pick<ParaInfo, "text" | "headingLevel" | "pageBreakBefore">[]): boolean {
   const titles = infos.filter(({ headingLevel }) => headingLevel);
   const top = Math.min(...titles.map(({ headingLevel }) => headingLevel));
   const numbers = titles.filter(({ headingLevel }) => headingLevel === top).flatMap(({ text }) => numberOf(text) ?? chapterNumber(text)?.n ?? openingNumber(text) ?? []);
-  return numbers.length >= ALIKE && numbers.every((n, i) => n === i + 1);
+  const isNext = ({ text, headingLevel, pageBreakBefore }: (typeof infos)[number]): boolean => !headingLevel && (chapterNumber(text)?.n ?? (pageBreakBefore ? numberOf(text) : null)) === numbers.length + 1;
+  return numbers.length >= ALIKE && numbers.every((n, i) => n === i + 1) && !infos.some(isNext);
 }
 
 /** The letters of a title in a fixed order, as the contents may say 丹麥 Denmark where the page has Denmark 丹麥. */
@@ -247,8 +246,9 @@ export const SECOND_NAME = /^\s*[／/]/;
 /** What parts a title from the part of it that follows. */
 export const titleGap = (part: string): string => (SECOND_NAME.test(part) ? "" : "\u3000");
 
-const SLASH = /[\\/＼／]/;
-const MARK = String.raw`[\\/＼／|｜~～—–※★☆◆◇■□]`;
+const SLASHES = String.raw`\\/＼／`;
+const SLASH = new RegExp(`[${SLASHES}]`);
+const MARK = String.raw`[${SLASHES}|｜~～—–※★☆◆◇■□]`;
 /** A mark, or a run of it, at both ends of a line, whose words are between. */
 const FRAMED = new RegExp(String.raw`^((${MARK})\2*)([^]*?[\p{L}\p{N}][^]*?)((${MARK})\5*)$`, "u");
 

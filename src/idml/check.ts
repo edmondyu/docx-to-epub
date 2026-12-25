@@ -169,7 +169,10 @@ export async function checkIdml(idml: Uint8Array, built: Uint8Array, omitted: Le
   const isNoteThere = (n: string): boolean => [...typed].some((number) => n.startsWith(number) && isThere(n.slice(number.length)));
   const hidden = leftOut.filter(({ reason }) => reason === "hidden" || reason === "title-ornament").map(({ text }) => norm(text));
   const lost = source.blocks.filter((text, at) => {
-    const ways = [normalOf(text), ...without(normalOf(text), hidden)];
+    const plain = normalOf(text);
+    // Nearly all are there as they stand, and the other ways take long to tell.
+    if (isThere(plain)) return false;
+    const ways = [plain, ...without(plain, hidden)];
     return !ways.some(isThere) && !(source.heads.has(at) && ways.some(isNoteThere));
   });
   if (ledger.deleted || ledger.added || lost.length) {
