@@ -74,7 +74,7 @@ const WHY: Record<Why, string> = {
   lettering: "同頁的字是圖形，EPUB 沒有收入，所以這個也沒有放入",
   unsure: "AI 沒有把握",
   "no-reply": "AI 沒有回覆或回覆無法使用",
-  table: "表格，暫不擷取成圖",
+  table: "表格，未能從 PDF 擷取，文字保留在正文",
   taken: "和已放入的圖重疊",
   cut: "跨頁圖，PDF 分在兩頁",
   "no-page": "INDD 沒有這一頁",
@@ -95,8 +95,8 @@ function isPaper(book: IdmlBook, pdf: PdfSource, number: number, trim: Box): Pro
   return own;
 }
 
-/** Cuts out the pictures a model chose, numbered on from `count`, beside the rows of tables and the pictures that are in the book already; `titles` are the paragraphs that stay in the text whatever it says. */
-export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, judged: JudgedPage[], titles: Set<number>, count: number, known: { tabled?: ReadonlySet<number>; framed?: { page: number; box: Box }[] } = {}): Promise<Plates> {
+/** Cuts out the pictures a model chose, numbered on from `count`, beside the tables and the pictures that are in the book already; `titles` are the paragraphs that stay in the text whatever it says. */
+export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, judged: JudgedPage[], titles: Set<number>, count: number, known: { tables?: Plate[]; framed?: { page: number; box: Box }[] } = {}): Promise<Plates> {
   const { paragraphs, print, match, layout, contents } = book;
   const cut = cutter(book, pdf, processor);
   const plates: Plate[] = [];
@@ -113,7 +113,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
   const low: { number: number; text: string }[] = [];
   const unsure: { number: number; text: string }[] = [];
   const decoration: { large: { number: number; text: string }[]; openers: { number: number; text: string }[]; small: number[] } = { large: [], openers: [], small: [] };
-  const taken = new Set(known.tabled);
+  const taken = new Set(known.tables?.flatMap(({ words }) => words));
   const flowing = new Set(paragraphs.filter((para) => !para.isPlaced && textOf(para).trim()).map(({ story }) => story));
   /** The pages with running text that the PDF has no letters of, while it may have those of the rest. */
   const outlined = new Set(paragraphs.filter((para) => !para.place && flowing.has(para.story) && lettersOf(textOf(para)).length >= PROBE_MIN).map(({ page: on }) => on));
@@ -130,8 +130,14 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     return para.isPlaced && para.table === null && !para.isCaption && !titles.has(index) && !contents.has(index) && !taken.has(index) && !para.inlines.some(({ kind }) => kind === "note" || kind === "graphic");
   };
 
-  for (const { page, reply } of [...judged].sort((a, b) => a.page.number - b.page.number)) {
-    const { number, candidates } = page;
+  for (const { page: offered, reply } of [...judged].sort((a, b) => a.page.number - b.page.number)) {
+    const { number } = offered;
+    const tables = (known.tables ?? []).flatMap(({ page: on, box }) => {
+      const printed = print[on + match.offset]!;
+      return printed.number === number ? [shifted(box, printed.left, printed.top)] : [];
+    });
+    const candidates = offered.candidates.map((one) => (tables.some((box) => overlap(box, one.box) > 0.5 * areaOf(one.box)) ? { ...one, isTaken: true } : one));
+    const page = { ...offered, candidates };
     const [told, small] = [plates.length + unsure.length + decoration.large.length, decoration.small.length];
     const result = settle(page, reply);
     const byId = new Map(candidates.map((one) => [one.id, one]));
@@ -254,7 +260,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     for (const cutOut of result.judged.flatMap((one) => ready.get(one) ?? [])) {
       const plate = cutOut(count + plates.length + 1);
       plates.push(plate);
-      if (isOutside && !plate.isFull && !plate.image.alt) wordless.push(number);
+      if (isOutside && (!plate.isFull || lines.length) && !plate.image.alt) wordless.push(number);
       kept.push(number);
     }
     for (const id of result.decoration) {

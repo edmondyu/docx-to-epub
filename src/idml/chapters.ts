@@ -1,7 +1,7 @@
 import { blankLinesDetail, unusualBlankLines, type Spacing } from "../build/blank-lines.js";
 import { groupFigures } from "../build/figures.js";
 import { Footnotes } from "../build/footnotes.js";
-import { imageHtml } from "../build/images.js";
+import { imageHtml, tableHtml } from "../build/images.js";
 import { classifyPages, type Page } from "../build/pages.js";
 import { chapterFile } from "../epub/chapter.js";
 import { panguSpace } from "../text/pangu.js";
@@ -169,14 +169,15 @@ class Builder {
       const own = placeOf(plate, order, this.book, isTitle, imprint);
       const isAfter = own === order.length && imprintFrom >= 0 && paragraphs[order[imprintFrom]![0]!]!.page !== plate.page;
       const at = isAfter ? imprintFrom : own;
-      // What is printed over a table comes before it.
-      const under = (placed.get(at) ?? []).findIndex((one) => one.isTable && one.page === plate.page && byReading(plate.box, one.box, this.book.isVertical) < 0);
+      // What is printed before a table, or over it, comes before it.
+      const under = (placed.get(at) ?? []).findIndex((one) => one.isTable && (one.page > plate.page || (one.page === plate.page && byReading(plate.box, one.box, this.book.isVertical) < 0)));
       if (under >= 0) placed.get(at)!.splice(under, 0, plate);
       else append(placed, at, plate);
     }
     const boxes = this.setting(order, imprint, isTitle);
     this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint, boxes, moved), ...this.titleSigns(order.filter(isTitle).flat()));
     let isImprint = false;
+    let tableNumber = 0;
     const spacings: Spacing[] = [];
     let isFront = true;
     let lastPage = -1;
@@ -185,7 +186,7 @@ class Builder {
     /** Sets the pictures that stand there, and tells where those of a page begin. */
     const plate = (at: number, on?: number): number | null => {
       let from: number | null = null;
-      for (const { page, image, caption } of placed.get(at) ?? []) {
+      for (const { page, image, caption, isTable } of placed.get(at) ?? []) {
         // One printed after the imprint is not of it.
         if (isImprint && !imprintPages.has(page) && !imprint.has(order[at]?.[0] ?? -1)) {
           isImprint = false;
@@ -196,7 +197,7 @@ class Builder {
           this.closeOpen();
           from = this.cur?.parts.length ?? 0;
         }
-        this.push(imageHtml(image, [], image.alt));
+        this.push(isTable ? tableHtml(image, tableNumber += 1) : imageHtml(image, [], image.alt));
         for (const index of caption) this.push(`<p class="caption">${inlinesHtml(paragraphs[index]!.inlines, this.context())}</p>`);
         lastPage = page;
         before = null;

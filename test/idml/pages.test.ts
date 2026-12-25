@@ -132,11 +132,13 @@ describe("frames a drawing ties together", () => {
   });
 
   it("are one line where a line is drawn from a name to its amount, but not from a number to a title", () => {
-    const joined = (size: number, y = 105): string[] =>
-      joinedByLines([frame([words("路程")], 40, 100, 80, 110), frame([words("八百里", { size })], 200, 100, 240, 110)], [{ x0: 85, y0: y, x1: 195, y1: y + 1 }], false).flatMap(({ paragraphs }) => paragraphs.map(textOf));
+    const joined = (size: number, y = 105, amount = "八百里"): string[] =>
+      joinedByLines([frame([words("路程")], 40, 100, 80, 110), frame([words(amount, { size })], 200, 100, 240, 110)], [{ x0: 85, y0: y, x1: 195, y1: y + 1 }], false).flatMap(({ paragraphs }) => paragraphs.map(textOf));
     expect(joined(10)).toEqual(["路程\u3000八百里"]);
     expect(joined(20)).toEqual(["路程", "八百里"]);
     expect(joined(10, 130)).toEqual(["路程", "八百里"]);
+    // As in a list of contents.
+    expect(joined(10, 105, "12")).toEqual(["路程", "12"]);
   });
 });
 

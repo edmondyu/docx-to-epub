@@ -4,6 +4,7 @@ import { cutter, pictureFile, picturesOn } from "./capture.js";
 import { imprintOf } from "./imprint.js";
 import { areaOf, around, clipped, fromPdf, overlap, shifted } from "./layout.js";
 import { pagesOf } from "./lists.js";
+import { typed } from "./marks.js";
 import type { Plate } from "./plates.js";
 import { lettersOf, ownersOf, reachIn } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
@@ -43,12 +44,18 @@ export function tablesOf(text: BookPara[]): BookPara[][] {
   return tables;
 }
 
-/** What a row says, cell by cell. */
-function cellsOf(row: BookPara): string {
-  const text = textOf(row).trim();
+/** The words of a row, cell by cell, the first with the number InDesign draws before it. */
+function cellsOf(row: BookPara): string[] {
+  const auto = textOf({ inlines: row.inlines.filter((one) => one.kind === "text" && one.isAuto) });
+  // Where its tabs stand was told before the number was written in.
+  const text = textOf({ inlines: typed(row.inlines) }).trim();
   const ends = [...(row.columnsAt ?? []), text.length];
-  return ends.map((end, i) => text.slice(i ? ends[i - 1] : 0, end)).flatMap((one) => one.split(/[\u3000\n]/)).map((one) => one.trim()).filter(Boolean).join("、");
+  const cells = ends.map((end, i) => text.slice(i ? ends[i - 1] : 0, end)).flatMap((one) => one.split(/[\u3000\n]/)).map((one) => one.trim()).filter(Boolean);
+  return cells.map((one, i) => (i ? one : auto + one));
 }
+
+/** Whether it has what a picture of the words would lose. */
+const hasMore = ({ inlines }: BookPara): boolean => inlines.some(({ kind }) => kind === "note" || kind === "graphic");
 
 /** Where rows are printed on their page of the PDF, with the lines and grounds of their table; null where anything else is among them. */
 async function boxOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: Map<number, Map<number, number>>): Promise<Box | null> {
@@ -83,7 +90,8 @@ async function boxOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: Ma
   const within = (box: Box): number[] => page.x.flatMap((x, i) => (x > box.x0 && x < box.x1 && page.y[i]! > box.y0 && page.y[i]! < box.y1 ? [i] : []));
   const owner = (i: number): number | undefined => owners.get(at)?.get(i);
   const isAlone = (box: Box): boolean => within(box).every((i) => owner(i) === undefined || own.has(owner(i)!));
-  let box = boxes.reduce(around);
+  const lettered = boxes.reduce(around);
+  let box = lettered;
   if (!isAlone(box)) return null;
   const found = await picturesOn(book, pdf, page.number);
   let shapes = [...(found?.rules ?? []), ...(found?.drawings ?? [])]
@@ -107,6 +115,10 @@ async function boxOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: Ma
   }
   box = clipped(box, { x0: 0, y0: 0, x1: size.width, y1: size.height });
 
+  // A cell with nothing but a tick or a dash is not found in print, so only lines or grounds on every side tell that it is within.
+  const isFramed = box.x0 < lettered.x0 && box.y0 < lettered.y0 && box.x1 > lettered.x1 && box.y1 > lettered.y1;
+  if (!isFramed && rows.some((row) => cellsOf(row).some((one) => !lettersOf(one)))) return null;
+
   // What is there of no paragraph must be cells too short to be looked for, or heads said again on each page.
   let loose = within(box).filter((i) => owner(i) === undefined).map((i) => page.letters[i]).join("");
   for (const letters of missing.sort((a, b) => b.length - a.length)) {
@@ -124,9 +136,11 @@ export async function cutTables(book: IdmlBook, pdf: PdfSource, processor: Image
   const imprint = imprintOf(book);
   const indexOf = new Map(paragraphs.map((para, index) => [para, index]));
   const isText = (para: BookPara, index: number): boolean => !contents.has(index) && !imprint.has(index) && !para.isPicture && textOf(para).trim() !== "";
+  // A row may have a picture and no word.
+  const mixed = new Set(paragraphs.filter(hasMore).map(({ table }) => table));
   const tables = tablesOf(paragraphs.filter(isText)).filter((rows) =>
     // One in a single column is a list, and one row may only set words side by side.
-    rows.length > 1 && rows.some((row) => columnsOf(row) > 1) && !rows.some((row) => titles.has(indexOf.get(row)!) || row.inlines.some(({ kind }) => kind === "note" || kind === "graphic")));
+    rows.length > 1 && rows.some((row) => columnsOf(row) > 1) && !rows.some((row) => titles.has(indexOf.get(row)!) || hasMore(row) || (row.table !== null && mixed.has(row.table))));
   if (!tables.length) return { plates: [], report: [] };
 
   const owners = ownersOf(paragraphs, print);
@@ -147,12 +161,12 @@ export async function cutTables(book: IdmlBook, pdf: PdfSource, processor: Image
     const images: Uint8Array[] = [];
     for (const { page, box } of parts) {
       const { number, left, top } = print[page + match.offset]!;
-      const { data } = await cut(number, shifted(box, left, top));
+      const { data } = await cut(number, shifted(box, left, top), undefined, true);
       if (data) images.push(data);
     }
     if (images.length < parts.length) continue;
     parts.forEach((part, i) => {
-      const alt = `表格：${part.words.map((index) => cellsOf(paragraphs[index]!)).join("；")}`;
+      const alt = `表格：${part.words.map((index) => cellsOf(paragraphs[index]!).join("、")).join("；")}`;
       plates.push({ ...part, image: pictureFile(count + plates.length + 1, images[i]!, alt), isFull: false, isImageOnly: false, caption: [], isTable: true });
     });
     const { number } = print[rows[0]!.page + match.offset]!;

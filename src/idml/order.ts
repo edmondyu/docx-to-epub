@@ -213,8 +213,8 @@ export function joinedByLines(all: Placed[], lines: Box[], isVertical: boolean):
     const near = (one: Placed): number => GUTTER * (one.paragraphs[0]!.size ?? 10);
     const [a, ...moreBefore] = own.filter((one) => Math.abs(from - along(one.box)[1]) <= near(one));
     const [b, ...moreAfter] = own.filter((one) => Math.abs(along(one.box)[0] - to) <= near(one));
-    // A title in larger print is no amount.
-    if (!a || !b || a === b || moreBefore.length || moreAfter.length || a.paragraphs[0]!.size !== b.paragraphs[0]!.size) continue;
+    // A title in larger print is no amount, nor is a page number in a list of contents.
+    if (!a || !b || a === b || [a, b].some((one) => /^\d*$/.test(lettersOf(textOf(one.paragraphs[0]!)))) || moreBefore.length || moreAfter.length || a.paragraphs[0]!.size !== b.paragraphs[0]!.size) continue;
     out.splice(out.indexOf(a), 1, { box: around(a.box, b.box), paragraphs: [joinedPara([...a.paragraphs, ...b.paragraphs])] });
     out.splice(out.indexOf(b), 1);
   }

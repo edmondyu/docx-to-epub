@@ -224,35 +224,36 @@ export async function picturesOn(book: IdmlBook, pdf: PdfSource, number: number)
 /** What was cut out of a book, kept however often it is built, as that takes longest and no choice changes it. */
 const cuts = new WeakMap<IdmlBook, Map<string, Promise<Cut>>>();
 
-/** Cuts what is in a box, from the top left of the PDF's page, out of the page as it is drawn, or gives what was cut before. */
-export function cutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): (number: number, box: Box, without?: Without) => Promise<Cut> {
+/** Cuts what is in a box, words if `isText`, from the top left of the PDF's page, out of the page as it is drawn, or gives what was cut before. */
+export function cutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): (number: number, box: Box, without?: Without, isText?: boolean) => Promise<Cut> {
   const known = cuts.get(book) ?? new Map<string, Promise<Cut>>();
   cuts.set(book, known);
   const cut = pageCutter(book, pdf, processor);
-  return (number, box, without) => {
-    const key = [number, box.x0, box.y0, box.x1, box.y1, without].join();
-    const made = known.get(key) ?? cut([{ number, box }], without);
+  return (number, box, without, isText = false) => {
+    const key = [number, box.x0, box.y0, box.x1, box.y1, without, isText].join();
+    const made = known.get(key) ?? cut([{ number, box }], without, isText);
     known.set(key, made);
     made.catch(() => known.delete(key));
     return made;
   };
 }
 
-function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): (pieces: Piece[], without?: Without) => Promise<Cut> {
+function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): (pieces: Piece[], without?: Without, isText?: boolean) => Promise<Cut> {
   const { print, layout } = book;
   const draw = drawer(pdf);
   /** The page as trimmed, both of a spread, in pixels. */
   const { width: across, height: down } = usualSize(layout.pages);
   const trimOf = (number: number, scale: number): Box =>
     scaled(print.filter((one) => one.number === number).map(({ left, top }) => shifted({ x0: 0, y0: 0, x1: across, y1: down }, left, top)).reduce(around), scale);
-  return async (pieces, without) => {
+  return async (pieces, without, isText = false) => {
     const { number, box } = pieces[0]!;
     const [width, height] = [pieces.reduce((sum, one) => sum + one.box.x1 - one.box.x0, 0), Math.max(...pieces.map((one) => one.box.y1 - one.box.y0))];
     const found = await picturesOn(book, pdf, number);
     // The halves of a picture may be stored apart, one coarser than the other.
     const each = await Promise.all(pieces.map(async (one) => resolution(await picturesOn(book, pdf, one.number), print.find((page) => page.number === one.number)!.view, one.box)));
     const known = each.filter((one) => one !== null);
-    const own = known.length ? Math.min(...known) : null;
+    // Words are as sharp as they are drawn, whatever picture is under them.
+    const own = known.length && !isText ? Math.min(...known) : null;
     const isDrawn = own === null && !!found?.sizes;
     const extra = isDrawn ? 2 * (MARGIN + STROKE) : 0;
     const scale = Math.min(SCALE_MAX, IMAGE_BOX.maxWidth / (width + extra), IMAGE_BOX.maxHeight / (height + extra), Math.max(SCALE_MIN, own ?? Infinity));

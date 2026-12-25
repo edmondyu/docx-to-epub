@@ -58,6 +58,20 @@ describe("tables of an InDesign book", () => {
     expect(gone.html).toContain("深夜的星光");
   });
 
+  it("stay text where a cell has but a sign and nothing drawn tells how far they go", async () => {
+    const rows = ROWS.map(([name, count]) => [name!, count!, "✓"]);
+    const bare = await make({ body: para(LONG) + para(table(rows)) + para(LAST), rows });
+    expect(bare.html).not.toContain("<img");
+    const framed = await make({ body: para(LONG) + para(table(rows)) + para(LAST), rows, rules: [[30, 185, 300, 250]] });
+    expect(framed.html).toContain('data-table="1"');
+    expect(framed.html).toContain("三座、✓；");
+  });
+
+  it("stay text where a row has a note or a picture and no word", async () => {
+    const own = table(ROWS).replace("</Table>", `<Cell Name="0:9"><ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/body"><CharacterStyleRange><Rectangle Self="r"><Properties><PathGeometry><GeometryPathType><PathPointArray>${["0 0", "0 9", "9 9", "9 0"].map((at) => `<PathPointType Anchor="${at}"/>`).join("")}</PathPointArray></GeometryPathType></PathGeometry></Properties><Image><Link LinkResourceURI="file:/x/a.jpg"/></Image></Rectangle></CharacterStyleRange></ParagraphStyleRange></Cell></Table>`);
+    expect((await make({ body: para(LONG) + para(own) + para(LAST) })).html).not.toContain("<img");
+  });
+
   it("stay text in one column or one row", async () => {
     for (const rows of [ROWS.map(([first]) => [first!]), [ROWS[0]!]]) {
       const { html } = await make({ body: para(LONG) + para(table(rows)) + para(LAST), rows });

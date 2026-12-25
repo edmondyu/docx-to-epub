@@ -91,7 +91,7 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   const tabled = await cutTables(book, pdf, processor, titles, pictures.images.size);
   const pictured = new Set(tabled.plates.flatMap(({ words }) => words));
   const framed = [...shown.pictures].flatMap(([id, one]) => (pictures.images.has(id) ? [one] : []));
-  const chosen = await cutPlates(book, pdf, processor, input.judged ?? [], titles, pictures.images.size + tabled.plates.length, { tabled: pictured, framed });
+  const chosen = await cutPlates(book, pdf, processor, input.judged ?? [], titles, pictures.images.size + tabled.plates.length, { tables: tabled.plates, framed });
   const plates = [...tabled.plates, ...chosen.plates];
   const built = buildIdmlChapters(book, meta.title, structure, pictures.images, { ...options, plates, pangu: options.pangu === false ? undefined : PANGU, language: meta.lang });
   const { epub, report: finished } = await packageBook({
