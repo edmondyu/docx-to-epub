@@ -34,13 +34,16 @@ describe("the marks around a title", () => {
 });
 
 describe("the chapters found", () => {
-  const titles = (...own: [text: string, level: 0 | 1 | 2 | 3][]) => own.map(([text, headingLevel]) => ({ text, headingLevel, pageBreakBefore: !text.endsWith("。") }));
+  const titles = (...own: [text: string, level: 0 | 1 | 2 | 3][]) => own.map(([text, headingLevel]) => ({ text, headingLevel, pageBreakBefore: !/[。~]$/.test(text) })).map((one) => ({ ...one, text: one.text.replace("~", "") }));
   it.each([
     ["numbers alone among other titles", titles(["序", 1], ["\\\\一\\\\", 1], ["對白。", 0], ["二", 1], ["1", 2], ["三", 1], ["後記", 1])],
     ["第 and a counter", titles(["第一章　山谷", 1], ["第二章　鐘聲", 1], ["第三章　細雨", 1])],
     ["numbers between other marks", titles(["～一～", 1], ["～二～", 1], ["～三～", 1])],
     ["Chapter", titles(["Chapter 1", 1], ["Chapter 2: Rain", 1], ["Chapter 3", 1])],
     ["chapters, whatever sections are in them", titles(["第一章", 1], ["第二章", 1], ["第三章", 1], ["第四節", 0])],
+    ["numbers set apart", titles(["一", 1], ["二", 1], ["三", 1], ["四", 1], ["五", 1], ["六", 1], ["七", 1], ["八", 1], ["九", 1], ["十", 1], ["十\u3000一", 1], ["十\u3000二", 1])],
+    ["numbers, whatever text opens a page with the next", titles(["1", 1], ["2", 1], ["3", 1], ["4 people came to the door that night.", 0], ["四、把水煮開。", 0])],
+    ["numbers, whatever the text says within a page", titles(["一", 1], ["二", 1], ["三", 1], ["第四回見面~", 0], ["四、木橋~", 0])],
     ["numbers before their names", titles(["一、山谷", 2], ["二、鐘聲", 2], ["三、細雨", 2])],
   ])("are all there by %s", (_, own) => expect(hasChapterSequence(own)).toBe(true));
   it.each([
@@ -52,6 +55,8 @@ describe("the chapters found", () => {
     ["the next one a number alone", titles(["一", 1], ["二", 1], ["三", 1], ["四", 0])],
     ["the next one before its name", titles(["一、山谷", 1], ["二、鐘聲", 1], ["三、細雨", 1], ["四、木橋", 0])],
     ["parts, which hold chapters", titles(["第一部", 1], ["第二部", 1], ["第三部", 1])],
+    ["the next one with a counter of its own", titles(["一", 1], ["二", 1], ["三", 1], ["第四章~", 0])],
+    ["the next one in English within a page", titles(["Chapter 1", 1], ["Chapter 2", 1], ["Chapter 3", 1], ["Chapter 4~", 0])],
     ["too few", titles(["一", 1], ["二", 1])],
     ["sections under chapters without numbers", titles(["山谷", 1], ["一", 2], ["二", 2], ["三", 2])],
     ["sections that begin again", titles(["一", 1], ["二", 1], ["三", 1], ["一", 1], ["二", 1])],

@@ -1,5 +1,5 @@
 import { opensPart } from "../rules/unnumbered-headings.js";
-import { chapterNumber, parseChineseNumber, type ChapterNumber } from "../rules/chapter-numbers.js";
+import { chapterNumber, isNumberedTitle, parseChineseNumber, type ChapterNumber } from "../rules/chapter-numbers.js";
 import type { ParaInfo } from "../types.js";
 import { append } from "./lists.js";
 import { lettersOf } from "./print.js";
@@ -46,6 +46,10 @@ function numberOf(text: string): number | null {
 function openingNumber(text: string): ChapterNumber | null {
   const ornament = titleOrnament(text.trim());
   const line = (ornament ? text.trim().slice(ornament[0].length, -ornament[1].length) : text).trim().replace(BRACKETS, "");
+  // Print may set the characters of a number apart, as 十 一.
+  const [, alone, counter = ""] = /^第?([\d〇零一二三四五六七八九十百]{1,5})([章課回部篇卷節話幕集]?)$/.exec(line.replace(/\s/g, "")) ?? [];
+  const lone = alone ? parseChineseNumber(alone) : null;
+  if (lone !== null) return { unit: counter, n: lone };
   const [, english] = /^chapter\s+(\d{1,3})(?!\d)/i.exec(line) ?? [];
   if (english) return { unit: "章", n: Number(english) };
   const [, own, unit = ""] = /^第?\s*([\d〇零一二三四五六七八九十百]{1,5})\s*([章課回部篇卷節話幕集]?)(?=$|[\s、.．:：])(?![.．]\d)/.exec(line) ?? [];
@@ -56,6 +60,9 @@ function openingNumber(text: string): ChapterNumber | null {
 /** Counters of what holds chapters, which may have been missed. */
 const HOLDS_CHAPTERS = new Set(["部", "卷", "篇", "集"]);
 
+/** Counters of chapters, by which a book numbered without one may still name its next. */
+const CHAPTERS = new Set(["章", "回", "話", "課", "幕"]);
+
 /** Whether the highest titles found are chapters numbered from one on with none missing, and no other line has the number that would come next. */
 export function hasChapterSequence(infos: Pick<ParaInfo, "text" | "headingLevel" | "pageBreakBefore">[]): boolean {
   const titles = infos.filter(({ headingLevel }) => headingLevel);
@@ -65,9 +72,11 @@ export function hasChapterSequence(infos: Pick<ParaInfo, "text" | "headingLevel"
   const { unit } = numbers[0]!;
   if (HOLDS_CHAPTERS.has(unit) || !numbers.every((one, i) => one.unit === unit && one.n === i + 1)) return false;
   return !infos.some(({ text, headingLevel, pageBreakBefore }) => {
-    // Within a page, a number alone may be of a list.
-    const next = headingLevel ? null : pageBreakBefore ? openingNumber(text) : chapterNumber(text);
-    return next?.unit === unit && next.n === numbers.length + 1;
+    if (headingLevel || text.length > TITLE_CHARS || /[。．.]\s*$/.test(text)) return false;
+    const next = openingNumber(text);
+    if (next?.n !== numbers.length + 1 || (next.unit !== unit && (unit || !CHAPTERS.has(next.unit)))) return false;
+    // Within a page, a number without a counter may be of a list, and 第四回見面 of the text.
+    return pageBreakBefore || (next.unit !== "" && isNumberedTitle(text));
   });
 }
 
