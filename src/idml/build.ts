@@ -52,6 +52,7 @@ const REASONS: Record<Exclude<LeftOut["reason"], "overset">, string> = {
   "endnote-story": "尾註框內、註釋以外的文字",
   contents: "印刷目次",
   "note-number": "手打的註釋號碼",
+  "note-title": "手打註釋的標題，註釋已轉成註腳",
   "in-picture": "圖內文字，已寫入圖片說明",
   "title-ornament": "章名兩旁的裝飾符號",
 };

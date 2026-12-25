@@ -39,6 +39,9 @@ export const gapped = (paragraphs: Pick<StoryPara, "inlines">[]): Inline[] => pa
 export const textOf = ({ inlines }: Pick<StoryPara, "inlines">): string =>
   inlines.map((one) => (one.kind === "text" ? one.text : one.kind === "break" ? "\n" : one.kind === "gap" ? "\u3000" : "")).join("");
 
+/** How a paragraph is told of: its page of the PDF and its first words. */
+export const excerptOn = (number: number | null, para: Pick<StoryPara, "inlines">): string => `PDF 第 ${number ?? "?"} 頁：${textOf(para).trim().slice(0, 40)}`;
+
 export const notesOf = ({ inlines }: Pick<StoryPara, "inlines">): string[] => inlines.flatMap((one) => (one.kind === "note" ? [one.id] : []));
 
 const hasContent = (para: StoryPara): boolean =>
@@ -269,6 +272,9 @@ class StoryReader {
       else if (part.nodeType === 7 && part.nodeName === "ACE" && part.nodeValue?.trim() === RIGHT_TAB) {
         noteColumns(this.open(range, cursor), text);
         text += "\u3000";
+      } else if (part.nodeType === 7 && part.nodeName === "ACE" && part.nodeValue?.trim() === INDENT_HERE) {
+        const para = this.open(range, cursor);
+        para.setInHere ??= textOf(para) + text;
       }
     }
     this.write(text, range, run, link, cursor);
@@ -364,6 +370,8 @@ function joined(inlines: Inline[]): Inline[] {
 
 /** The special character that sets what follows it at the right edge. */
 const RIGHT_TAB = "8";
+/** What sets the lines after it in to where it stands. */
+const INDENT_HERE = "7";
 
 /** Frames whose tops are about this near, in points, stand side by side. */
 const ROW = 10;
@@ -371,7 +379,7 @@ const ROW = 10;
 /** Notes that a tab stands after words, `before` being those not in the paragraph yet; after the sign of a list it is none of a table. */
 function noteColumns(para: StoryPara, before: string): void {
   const words = cleaned(textOf(para) + before).trim();
-  if (words && !LIST_MARK.test(words)) para.isColumned = true;
+  if (words && !LIST_MARK.test(words) && para.columnsAt?.at(-1) !== words.length) (para.columnsAt ??= []).push(words.length);
 }
 
 const LABEL_CHARS = 12;
@@ -404,11 +412,13 @@ function labelsApart(paragraphs: StoryPara[]): StoryPara[] {
     if (!labelled.has(para) || !under || folios * 2 > labelled.size + under) return [para];
     if (labelled.size < LABELS || under < Math.max(LABELS, labelled.size)) return [{ ...para, isLabelUnsure: !SECTION_NUMBER.test(textOf(para).slice(0, para.tab)) }];
     const [label, rest] = splitAt(para.inlines, para.tab!);
-    return [{ ...para, inlines: label }, { ...unmarked(para), inlines: rest, startsPage: false, blanks: 0 }];
+    // The tab after the label parts nothing now.
+    const { columnsAt = [], ...own } = para;
+    return [{ ...own, inlines: label }, { ...unmarked(own), inlines: rest, startsPage: false, blanks: 0, ...(columnsAt.length > 1 ? { columnsAt: columnsAt.slice(1) } : {}) }];
   });
 }
 
-function splitAt(inlines: Inline[], at: number): [Inline[], Inline[]] {
+export function splitAt(inlines: Inline[], at: number): [Inline[], Inline[]] {
   const [before, after]: [Inline[], Inline[]] = [[], []];
   let left = at;
   for (const one of inlines) {

@@ -38,8 +38,10 @@ export type Inline =
 export interface StoryPara {
   /** Where in its text the first tab stands, which may set a label apart in a column of its own. */
   tab?: number;
-  /** Whether a tab parts words of it, as in a row of a table. */
-  isColumned?: true;
+  /** What stands before the letter of the first line that its other lines are set in to, by the sign for it. */
+  setInHere?: string;
+  /** After how many letters of it a tab parts its words, as in a row of a table. */
+  columnsAt?: number[];
   /** Whether it may begin with such a label, but too few lines around it do to tell. */
   isLabelUnsure?: boolean;
   /** Whether it is of a note typed at the foot of a page that no mark in the text refers to. */
@@ -66,14 +68,14 @@ export interface StoryPara {
 
 /** Text of the file that is not in the EPUB, and why. */
 export interface LeftOut {
-  reason: "master" | "hidden" | "pasteboard" | "no-frame" | "not-in-pdf" | "running-head" | "endnote-story" | "contents" | "note-number" | "in-picture" | "title-ornament" | "overset";
+  reason: "master" | "hidden" | "pasteboard" | "no-frame" | "not-in-pdf" | "running-head" | "endnote-story" | "contents" | "note-number" | "note-title" | "in-picture" | "title-ornament" | "overset";
   /** One paragraph. */
   text: string;
   /** The page it is on as InDesign names it, null when on none. */
   page: string | null;
 }
 
-/** A note typed at the foot of a page, as the file has it, which became one of the book: what the check works out the rest from. */
+/** A note typed at the foot of a page or the end of a chapter, as the file has it, which became one of the book: what the check works out the rest from. */
 export interface TypedNote {
   /** The paragraph its mark is in, with what stands before the mark and the mark itself. */
   paragraph: string;

@@ -72,6 +72,8 @@ export interface Layout {
 }
 
 export const areaOf = ({ x0, y0, x1, y1 }: Box): number => Math.max(0, x1 - x0) * Math.max(0, y1 - y0);
+/** The same with across and down the other way round. */
+export const turned = ({ x0, y0, x1, y1 }: Box): Box => ({ x0: y0, y0: x0, x1: y1, y1: x1 });
 /** What two boxes share, which is no box when they are apart. */
 export const clipped = (a: Box, b: Box): Box => ({ x0: Math.max(a.x0, b.x0), y0: Math.max(a.y0, b.y0), x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1) });
 export const overlap = (a: Box, b: Box): number => areaOf(clipped(a, b));

@@ -12,6 +12,8 @@ import { findImprint, imprintTitle } from "./imprint.js";
 import { inlinesHtml, type InlineContext } from "./inline.js";
 import { TYPED } from "./foot.js";
 import { append } from "./lists.js";
+import { titleColour, unkeptItems } from "./unkept.js";
+import { boxesOf, isLongBox, type BookBoxes } from "./boxes.js";
 import { MarkedList, withMark, typed } from "./marks.js";
 import { placeOf, type Plate } from "./plates.js";
 import { lettersOf, pageAt } from "./print.js";
@@ -19,7 +21,6 @@ import type { BookPara, IdmlBook } from "./read.js";
 import { SPACE, settingsOf, usualCss, type Setting } from "./setting.js";
 import { notesOf, replaced, runsOf, textOf } from "./stories.js";
 import type { Inline, LeftOut, StoryPara } from "./types.js";
-import { unkeptItems } from "./unkept.js";
 
 export interface IdmlOptions {
   splitLevel?: 1 | 2;
@@ -48,8 +49,6 @@ export interface IdmlChapters {
 const EXCERPT = 24;
 /** What a tab parts from the text after it is no longer than this. */
 const TAB_LABEL = 12;
-/** A box of more characters than this may go on over the page. */
-const LONG_BOX = 200;
 /** So many characters on either side tell where something is within a line. */
 const AROUND = 10;
 const EYEBROW = 2;
@@ -103,6 +102,11 @@ class Builder {
   private settings = new Map<BookPara, Setting>();
   /** The paragraphs of each list or box, by any of them. */
   private readonly together = new Map<BookPara, BookPara[]>();
+  /** The box of print a paragraph is in. */
+  private readonly boxed = new Map<BookPara, BookPara[]>();
+  /** The box that is open, which may have lists in it. */
+  private box: BookPara[] | null = null;
+  private readonly titleColours: string[] = [];
   /** The list or box that is open. */
   private open: { own: BookPara[]; list?: MarkedList } | null = null;
   /** Where in the current chapter the last printed page to open began. */
@@ -145,15 +149,18 @@ class Builder {
 
     const imprint = this.imprint();
     this.notesToEnd(order, imprint);
+    const imprintFrom = this.imprintToEnd(order, imprint);
     const isTitle = ([index]: number[]): boolean => this.levels[index!]! > 0 && titleOf(paragraphs[index!]!) !== "";
     const placed = new Map<number, Plate[]>();
     for (const plate of plates) {
-      const at = placeOf(plate, order, this.book, isTitle, imprint);
+      const own = placeOf(plate, order, this.book, isTitle, imprint);
+      const isAfter = own === order.length && imprintFrom >= 0 && paragraphs[order[imprintFrom]![0]!]!.page !== plate.page;
+      const at = isAfter ? imprintFrom : own;
       append(placed, at, plate);
       for (const index of plate.words) this.leave("in-picture", paragraphs[index]!);
     }
-    this.setting(order, imprint, isTitle);
-    this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint), ...this.titleSigns(order.filter(isTitle).flat()));
+    const boxes = this.setting(order, imprint, isTitle);
+    this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint, boxes), ...this.titleSigns(order.filter(isTitle).flat()));
     let isImprint = false;
     const spacings: Spacing[] = [];
     let isFront = true;
@@ -183,6 +190,7 @@ class Builder {
     };
     order.forEach(([index, ...joined], at) => {
       const para = paragraphs[index!]!;
+      if (this.box !== (this.boxed.get(para) ?? null)) this.closeBox();
       const from = plate(at, para.page);
       const level = this.levels[index!]!;
       if (imprint.has(index!) !== isImprint) {
@@ -199,7 +207,7 @@ class Builder {
         before = null;
       } else {
         // Before the first chapter each printed page is one of its own, as a title page or a dedication.
-        if (isFront && !isImprint && para.page !== lastPage && (para.opensPage || para.isPlaced)) this.endPage();
+        if (!this.box && isFront && !isImprint && para.page !== lastPage && (para.opensPage || para.isPlaced)) this.endPage();
         // No scene ends in an imprint or a caption.
         // Nor where the space is of a quotation or a name set apart.
         const isApart = [before, para].some((one) => one && this.settings.get(one)?.isApart);
@@ -217,6 +225,7 @@ class Builder {
       }
       lastPage = para.page;
     });
+    this.closeBox();
     plate(order.length);
     if (isImprint) this.closeImprint();
     this.endPage();
@@ -256,7 +265,7 @@ class Builder {
     classifyPages(this.pages, this.bookTitle);
     groupFigures(this.pages);
     const chapters = this.pages.map(({ untitled: _untitled, parts, ...page }) => ({ ...page, html: parts.join("\n") }));
-    return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image)], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, css: usualCss(this.book.usual, this.settings.values()), report: this.report };
+    return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image)], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, css: usualCss(this.book.usual, this.settings.values(), [...this.boxed.keys()].flatMap((para) => this.settings.get(para) ?? [])) + this.titleColours.map((colour, i) => `.title-colour-${i + 1} { color: ${colour}; }\n`).join(""), report: this.report };
   }
 
   /** The paragraphs of the imprint, unless someone made a title of one of them. */
@@ -299,6 +308,17 @@ class Builder {
       const text = textOf({ inlines: typed(one.inlines) }).trim();
       if (text) this.leftOut.push({ reason, text, page: this.book.layout.pages[para.page]!.name });
     }
+  }
+
+  /** Keeps an imprint that only pictures come after the last of the book, and gives where it begins, -1 where there is text after it. */
+  private imprintToEnd(order: number[][], imprint: Set<number>): number {
+    const { paragraphs } = this.book;
+    const from = order.findIndex(([index]) => imprint.has(index!));
+    if (from < 0 || order.slice(from).some(([index]) => !imprint.has(index!) && !paragraphs[index!]!.isPicture)) return -1;
+    const own = order.splice(from);
+    const pictures = own.filter(([index]) => !imprint.has(index!));
+    order.push(...pictures, ...own.filter(([index]) => imprint.has(index!)));
+    return from + pictures.length;
   }
 
   /** Moves the typed notes that no mark in the text refers to, to the end of their chapter. */
@@ -410,7 +430,7 @@ class Builder {
     const title = this.spaced(joinedTitle(paragraphs.map(titleOf)));
     let id = "";
     if (level <= this.splitLevel) {
-      this.closeOpen();
+      this.closeBox();
       const eyebrow = this.eyebrow(paragraphs[0]!);
       this.endPage();
       this.cur = this.newPage(title, level, true);
@@ -420,10 +440,26 @@ class Builder {
       id = ` id="nav${this.anchors}"`;
       this.page().subnav.push({ id: id.slice(5, -1), title, level });
     }
+    this.enter(paragraphs[0]!);
     for (const para of paragraphs) this.noteSigns(para, true);
     const align = paragraphs[0]!.align;
-    const inner = paragraphs.map((para) => inlinesHtml(this.withoutOrnament(para), this.context(true))).reduce((title, part, i) => title + (wholeLines(paragraphs[i - 1]!) ? "<br/>" : gapAfter(titleOf(paragraphs[i - 1]!), titleOf(paragraphs[i]!))) + part);
-    this.push(`<h${level}${id}${align ? ` class="${align}"` : ""}>${inner}</h${level}>`);
+    // A number and its name may each have a colour of its own.
+    const colours = paragraphs.map((para) => this.colourClass(para));
+    const isOne = colours.every((name) => name === colours[0]);
+    const inner = paragraphs.map((para, i) => {
+      const html = inlinesHtml(this.withoutOrnament(para), this.context(true));
+      return isOne || !colours[i] ? html : `<span class="${colours[i]}">${html}</span>`;
+    }).reduce((title, part, i) => title + (wholeLines(paragraphs[i - 1]!) ? "<br/>" : gapAfter(titleOf(paragraphs[i - 1]!), titleOf(paragraphs[i]!))) + part);
+    const classes = [align, isOne && colours[0]].filter(Boolean).join(" ");
+    this.push(`<h${level}${id}${classes ? ` class="${classes}"` : ""}>${inner}</h${level}>`);
+  }
+
+  /** The class for the colour of a title, if it has one that can be read. */
+  private colourClass(para: BookPara): string {
+    const colour = titleColour(para, this.book);
+    if (!colour) return "";
+    if (!this.titleColours.includes(colour)) this.titleColours.push(colour);
+    return `title-colour-${this.titleColours.indexOf(colour) + 1}`;
   }
 
   /** Takes back what is set above a title on the page it opens: pictures, and short lines such as the name of a place. */
@@ -476,6 +512,7 @@ class Builder {
   }
 
   private paragraph(para: BookPara, ornaments: Set<BookPara>): void {
+    this.enter(para);
     const text = textOf(para).trim();
     if (ornaments.has(para)) {
       this.push(ADDED_BREAK);
@@ -514,8 +551,7 @@ class Builder {
       this.open = { own, list: new MarkedList(own, this.book.usual.size) };
       return;
     }
-    const isLong = own.length > 1 || textOf(own[0]!).length > LONG_BOX;
-    this.page().parts.push(`<div class="quote${isLong ? " long-box" : ""}">`);
+    this.page().parts.push(`<div class="quote${isLongBox(own) ? " long-box" : ""}">`);
     this.open = { own };
   }
 
@@ -528,7 +564,7 @@ class Builder {
   }
 
   /** Works out how each paragraph of the text is set apart, and which of them make a list. */
-  private setting(order: number[][], imprint: Set<number>, isTitle: (one: number[]) => boolean): void {
+  private setting(order: number[][], imprint: Set<number>, isTitle: (one: number[]) => boolean): BookBoxes {
     const { paragraphs, usual } = this.book;
     const runs: BookPara[][] = [];
     let run: BookPara[] = [];
@@ -543,6 +579,31 @@ class Builder {
       }
     }
     this.settings = settingsOf(runs, usual);
+    // Titles within a chapter may be in a box, and pictures do not part one.
+    const inChapters: { title: BookPara | null; own: BookPara[] }[] = [{ title: null, own: [] }];
+    for (const one of order) {
+      const para = paragraphs[one[0]!]!;
+      const level = this.levels[one[0]!]!;
+      if (imprint.has(one[0]!)) inChapters.push({ title: null, own: [] });
+      else if (level > 0 && level <= this.splitLevel) inChapters.push({ title: para, own: [] });
+      else if (!para.isPicture && !para.isCaption) inChapters.at(-1)!.own.push(para);
+    }
+    const titles = new Set(paragraphs.filter((_, index) => this.levels[index]! > 0));
+    const boxes = boxesOf(this.book, inChapters, (para) => titles.has(para));
+    for (const own of boxes.made) for (const para of own) this.boxed.set(para, own);
+    // A picture and its caption are in the box that goes on after them.
+    let last: BookPara[] | null = null;
+    let between: BookPara[] = [];
+    for (const para of order.map(([index]) => paragraphs[index!]!)) {
+      const own = this.boxed.get(para);
+      if (!own && last && (para.isPicture || para.isCaption)) {
+        between.push(para);
+        continue;
+      }
+      if (own && own === last) for (const one of between) this.boxed.set(one, own);
+      last = own ?? null;
+      between = [];
+    }
     for (const same of runs) {
       let own: BookPara[] = [];
       for (const para of same) {
@@ -556,6 +617,7 @@ class Builder {
         this.together.set(para, own);
       }
     }
+    return boxes;
   }
 
   private isListed(para: BookPara): boolean {
@@ -570,6 +632,20 @@ class Builder {
     const { open } = this;
     this.open = null;
     if (open) this.page().parts.push(open.list ? open.list.close() : "</div>");
+  }
+
+  /** Opens the box print has a paragraph in, unless it is open. */
+  private enter(para: BookPara): void {
+    const own = this.boxed.get(para);
+    if (!own || this.box === own) return;
+    this.push(`<div class="box${isLongBox(own) || [...this.boxed].some(([one, box]) => box === own && one.isPicture) ? " long-box" : ""}">`);
+    this.box = own;
+  }
+
+  private closeBox(): void {
+    this.closeOpen();
+    if (this.box) this.page().parts.push("</div>");
+    this.box = null;
   }
 
   private push(html: string): void {
@@ -588,7 +664,7 @@ class Builder {
 
   private endPage(): void {
     if (!this.cur) return;
-    this.closeOpen();
+    this.closeBox();
     this.footnotes.flush(chapterFile(this.pages.length), this.cur.parts);
     this.pages.push(this.cur);
     this.cur = null;

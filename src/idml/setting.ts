@@ -1,6 +1,6 @@
 import { holds } from "./layout.js";
 import { append, middleOf } from "./lists.js";
-import { lettersOf, type PrintedPage } from "./print.js";
+import { lettersOf, nearestPage, type PrintedPage } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
 import type { TextFrame } from "./types.js";
@@ -21,6 +21,10 @@ export interface Usual {
   extra: Map<string, number>;
   /** The short lines that print has at the end of a line, as a date after a letter, where the file does not say so. */
   ends: Set<BookPara>;
+  /** How far in the other lines of those begin that are set in to a letter of the first. */
+  hangs: Map<BookPara, number>;
+  /** Those of one line in print, which their first line alone sets in. */
+  alone: Set<BookPara>;
 }
 
 /** What tells a paragraph from the running text. */
@@ -37,12 +41,14 @@ export interface Setting {
 /** Set in by this many letters or more, a paragraph is no longer running text; as sizes are rounded, a little under one. */
 const SET_IN = 0.9;
 const HALF = 0.5;
+/** A first line set in this far, in letters, is no usual one. */
+const FAR_IN = 2.5;
 /** Lines this far apart, in letters, are not the same. */
 const NEXT_LINE = 0.7;
 /** So many paragraphs of a style tell how print sets it. */
 const MEASURED = 3;
 /** Of the running text's size, more than this is no smaller print. */
-const SMALL = 0.92;
+export const SMALL = 0.92;
 /** Gaps this much alike, in letters, are the same. */
 const SAME_GAP = 0.3;
 /** First lines set in by less than this take one letter, and others two. */
@@ -105,6 +111,19 @@ export function usualOf(paragraphs: BookPara[], { print, layout, match, isVertic
     if (found.length >= MEASURED && Math.abs(more) >= HALF) extra.set(key, more);
   }
   const ends = new Set(paragraphs.filter((para) => isRunning(para) && para.place && isAtEnd(para, print[para.place.page]!, layout.frames.filter(({ story, page }) => story === para.story && page === para.place!.page - match.offset), isVertical)));
+  const hangs = new Map<BookPara, number>();
+  const alone = new Set<BookPara>();
+  for (const para of paragraphs) {
+    // Where its letters are not found in print, what stands before the sign tells.
+    if (!para.place && para.setInHere?.trim()) hangs.set(para, wideOf(para.setInHere));
+    if (!para.place || !para.size || !(para.setInHere !== undefined || para.look.first >= FAR_IN * para.size)) continue;
+    const [first, second] = linesOf(para, print[para.place.page]!, isVertical);
+    if (!second) {
+      // The rest may be on the next page.
+      if (nearestPage(print, lettersOf(textOf(para)), para.place.page) === para.place.page) alone.add(para);
+    }
+    else if (para.setInHere !== undefined && second.start - first!.start >= HALF * para.size) hangs.set(para, (second.start - first!.start) / para.size);
+  }
   const { look, size } = own[0] ?? { look: null, size: null };
   const letter = size || 10;
   const colours = new Map<string, number>();
@@ -112,7 +131,7 @@ export function usualOf(paragraphs: BookPara[], { print, layout, match, isVertic
   const pitch = (middleOf(pitches) || BLANK_LINE * letter) / letter;
   const blanks = middleOf(own.map((para) => para.blanks));
   return {
-    size: letter, left: look?.left ?? 0, right: look?.right ?? 0, pitch, extra, ends,
+    size: letter, left: look?.left ?? 0, right: look?.right ?? 0, pitch, extra, ends, hangs, alone,
     first: middleOf(own.map((para) => firstOf(para, extra))),
     gap: middleOf(own.map(({ look: { before, after } }) => before + after)) / letter + blanks * pitch,
     colour: [...colours].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "",
@@ -149,10 +168,14 @@ function settingOf(para: BookPara, usual: Usual): Setting {
   const align = para.align ?? (usual.ends.has(para) ? "align-right" : null);
   const letter = size || usual.size;
   const classes: string[] = align ? [align] : [];
-  const own = firstOf(para, usual.extra);
-  const isHanging = look.first <= -HALF * letter && look.left >= HALF * letter;
+  // The first line of a paragraph of one is all of it.
+  const isWhole = usual.alone.has(para) && look.first >= FAR_IN * letter && look.first - usual.first * usual.size >= SET_IN * usual.size;
+  const own = isWhole ? 0 : firstOf(para, usual.extra);
+  const here = usual.hangs.get(para);
+  const isHanging = here !== undefined || (look.first <= -HALF * letter && look.left >= HALF * letter);
+  const hanging = here ?? -look.first / letter;
   // What a line is set in by spaces counts once, and the spaces go.
-  const inset = (look.left + (isHanging ? look.first : 0) - usual.left) / usual.size;
+  const inset = (look.left + (here === undefined && (isHanging || isWhole) ? look.first : 0) - usual.left) / usual.size;
   const isSetIn = !align && inset >= SET_IN;
   if (isSetIn) {
     const left = inset + (look.first === 0 ? spacesOf(para) : 0);
@@ -162,8 +185,8 @@ function settingOf(para: BookPara, usual: Usual): Setting {
     if (right >= SET_IN) classes.push(`m-right-${threeDigits(inSteps(right * PER_LETTER, PER_LETTER, PER_LETTER, QUOTE_MOST))}per`);
   }
   if (!align) {
-    if (isHanging) classes.push(`h-indent-${Math.min(3, Math.max(1, Math.round(-look.first / letter)))}em`);
-    else if ((isSetIn && look.first === 0) || (own < HALF && usual.first >= HALF)) classes.push("indent-0");
+    if (isHanging) classes.push(`h-indent-${Math.min(3, Math.max(1, Math.round(hanging)))}em`);
+    else if ((isSetIn && (isWhole || look.first === 0)) || (own < HALF && usual.first >= HALF)) classes.push("indent-0");
     else if (own >= HALF && usual.first < HALF) classes.push(own < TWO_LETTERS ? "indent-1em" : "indent-2em");
   }
   if (letter <= SMALL * usual.size) classes.push(`font-0em${inSteps((100 * letter) / usual.size, 5, 80, 90)}`);
@@ -201,17 +224,29 @@ export function settingsOf(runs: BookPara[][], usual: Usual): Map<BookPara, Sett
   return settings;
 }
 
+/** How many letters wide some text is, a Latin one or a number taking half the room. */
+const wideOf = (text: string): number => [...text].reduce((sum, letter) => sum + (letter.charCodeAt(0) < 0x2e80 ? HALF : 1), 0);
+
+/** What a class for the space between paragraphs says, "" for any other. */
+const spaceRule = (name: string): string => {
+  const [, side, whole, part] = SPACE.exec(name) ?? [];
+  return side ? `margin-${side}: ${whole}${part ? `.${part}` : ""}em;` : "";
+};
+
 /** The rules of the paragraphs that have no class of their own to say so, and of those in a box, which has its own. */
-export function usualCss({ first, gap }: Usual, settings: Iterable<Setting>): string {
+export function usualCss({ first, gap }: Usual, settings: Iterable<Setting>, inBoxes: Setting[]): string {
   const rules = [
     ...(first < TWO_LETTERS ? [`text-indent: ${first < HALF ? "0" : "1em"};`] : []),
     ...(gap >= SAME_GAP ? [`margin-bottom: ${Math.min(BLANK_LINE, Math.round(gap * 20) / 20)}em;`] : []),
   ];
   const spaces = new Set([...settings].flatMap(({ isRuled, classes }) => (isRuled ? classes.filter((name) => SPACE.test(name)) : [])));
-  const boxed = [...spaces].map((name) => {
-    const [, side, whole, part = ""] = SPACE.exec(name)!;
-    return `div.quote > p.${name} { margin-${side}: ${whole}${part && `.${part}`}em; }\n`;
-  });
+  const boxed = [...spaces].map((name) => `div.quote > p.${name} { ${spaceRule(name)} }\n`);
+  // In a box the sheet sets every paragraph alike, so what is set in there has to say so again.
+  for (const name of new Set(inBoxes.flatMap(({ classes }) => classes))) {
+    const [, side, share] = /^m-(left|right)-(\d+)per$/.exec(name) ?? [];
+    const rule = side ? `margin-${side}: ${Number(share)}%;` : spaceRule(name);
+    if (rule) boxed.push(`div.box > p.${name} { ${rule} }\n`);
+  }
   return `\n${rules.length ? `/* 內文段落照印刷：首行和段距 */\nbody > p,\ndiv > p { ${rules.join(" ")} }\n` : ""}${boxed.join("")}`;
 }
 
