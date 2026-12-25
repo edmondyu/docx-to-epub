@@ -129,8 +129,8 @@ describe("the chapters found", () => {
 
 describe("a title known by the character style of its words", () => {
   const TITLES = ["・山谷・", "・木橋・", "・細雨・", "・晨霧・", "・鐘聲・"];
-  const levelsOf = (more: string[], isStyled = true): number[] => {
-    const lines = [...TITLES, ...more];
+  const levelsOf = (more: string[], isStyled = true, titles = TITLES): number[] => {
+    const lines = [...titles, ...more];
     const infos = [...lines, "山谷在北方的盡頭。".repeat(9)].map((text, index) => ({ index, text, styleName: index < 4 ? "Heading 2" : "body", headingLevel: 0, fontSizePt: 11, bold: false, centered: false, inTable: false, pageBreakBefore: false }) as unknown as Parameters<typeof suggestTitles>[0][number]);
     suggestTitles(infos, infos.map(() => "1"), null, new Set(), lines.map((_, index) => (isStyled || index < 4 ? "name" : undefined)));
     return infos.map(({ headingLevel }) => headingLevel);
@@ -140,6 +140,7 @@ describe("a title known by the character style of its words", () => {
     expect(levelsOf([])).toEqual([2, 2, 2, 2, 2, 0]);
     expect(levelsOf(["老師：", "老師："])).toEqual([2, 2, 2, 2, 2, 0, 0, 0]);
     expect(levelsOf([], false)).toEqual([2, 2, 2, 2, 0, 0]);
+    expect(levelsOf([], true, TITLES.map((title) => title.replace("・", "◆")))).toEqual([2, 2, 2, 2, 2, 0]);
     // Neither an item of a list nor a number alone.
     expect(levelsOf(["•木橋"])).toEqual([2, 2, 2, 2, 2, 0, 0]);
     expect(levelsOf(["十一"])).toEqual([2, 2, 2, 2, 2, 0, 0]);

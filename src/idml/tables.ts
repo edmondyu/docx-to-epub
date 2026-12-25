@@ -77,7 +77,11 @@ function saidIn({ inlines, columnsAt }: BookPara): string[] {
     const lines = partedAt(own, ({ kind }) => kind === "gap" || kind === "break");
     // Those with a number or a sign of their own are a list.
     const isItem = (line: Inline[]): boolean => line.some((one) => one.kind === "text" && one.isAuto);
-    return unbroken(lines.map((line, i) => (i && isItem(line) ? "、" : i ? "\n" : "") + cellsOf({ inlines: line }).join("")).join("")) || [];
+    const said = lines.reduce((all, line) => {
+      const text = cellsOf({ inlines: line }).join("");
+      return !text || !all ? all + text : `${all}${isItem(line) && !/[，、；：。,;:]$/.test(all) ? "、" : "\n"}${text}`;
+    }, "");
+    return unbroken(said) || [];
   });
 }
 
