@@ -171,6 +171,22 @@ describe("links within the book", () => {
     expect((await validateEpub(epub)).filter(({ level }) => level === "red")).toEqual([]);
   });
 
+  it("leads into a note, and to a paragraph of note references alone", async () => {
+    const paragraphs: ParaSpec[] = [
+      h1("第一章"),
+      { runs: "", raw: to("inside", "見註") + to("alone", "見註號") },
+      { runs: "文", footnotes: [{ afterRun: 0, text: { raw: `<w:p>${mark("inside")}${run("渡口的註")}</w:p>` } }] },
+      { runs: "", footnotes: [{ afterRun: 0, text: "燈塔的註" }], raw: mark("alone") },
+      { runs: "到了。" },
+    ];
+    const { epub, report } = await build({ docx: await makeDocx({ paragraphs }), meta: { title: "書", author: "某" } });
+    const html = await (await JSZip.loadAsync(epub)).file("OEBPS/Text/chapter_001.xhtml")!.async("string");
+    expect(html).toContain(`<span id="${/#(\w+)">見註</.exec(html)![1]!}"></span>渡口的註`);
+    expect(html).toMatch(new RegExp(`<p><span id="${/#(\w+)">見註號/.exec(html)![1]!}"></span><sup><small><a [^>]*id="back_note_2"`));
+    expect(lost(report)).toBeUndefined();
+    expect((await validateEpub(epub)).filter(({ level }) => level === "red")).toEqual([]);
+  });
+
   it("leads each of several files joined to its own bookmarks, in a valid EPUB", async () => {
     const file = (n: string) => makeDocx({ paragraphs: [h1(`第${n}章`), { runs: "", raw: to("same", `往${n}`) }, { runs: `終點${n}`, raw: mark("same") }] });
     const docx = await mergeDocx([{ name: "1.docx", data: await file("一") }, { name: "2.docx", data: await file("二") }]);

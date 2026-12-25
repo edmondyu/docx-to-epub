@@ -175,7 +175,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   };
   for (const p of elements) collectLinks(p, pkg.rels, ctx.links);
   for (const p of noteRoot ? Array.from(noteRoot.getElementsByTagNameNS(W, "p")) : []) collectLinks(p, pkg.footnoteRels, ctx.links);
-  const bookmarks = new Bookmarks(body, elements, ctx.links.values());
+  const bookmarks = new Bookmarks(body, elements, noteRoot, ctx.links.values());
   ctx.bookmarks = bookmarks;
   const footnotes = new Footnotes(loadFootnotes(noteRoot, ctx));
   ctx.footnotes = footnotes;
@@ -1079,7 +1079,7 @@ class ChapterBuilder {
       const id = isW(element, "footnoteReference") ? wAttr(element, "id") : null;
       return id === null ? [] : [this.ctx.footnotes.ref(id)];
     });
-    return refs.length ? `<p>${refs.join("")}</p>` : "";
+    return refs.length ? `<p>${this.ctx.bookmarks!.anchor(p)}${refs.join("")}</p>` : "";
   }
 
   private openBlock(cls: string): void {

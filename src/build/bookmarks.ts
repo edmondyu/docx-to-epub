@@ -1,5 +1,5 @@
 import type { Element } from "@xmldom/xmldom";
-import { contentElements, isInside, isW, wAttr } from "../docx/xml.js";
+import { childElements, contentElements, isInside, isW, wAttr } from "../docx/xml.js";
 import { chapterFile } from "../epub/chapter.js";
 import { escapeHtml, stripTags, unescapeHtml } from "../text/html.js";
 import { chapterMark, listLines } from "../report.js";
@@ -28,9 +28,19 @@ export class Bookmarks {
   /** The links left out, each after the chapter it is in. */
   private readonly lost: string[] = [];
 
-  /** `elements` are the paragraphs of the body in order, and `links` those of the whole book. */
-  constructor(body: Element, elements: Element[], links: Iterable<Link>) {
+  /** `elements` are the paragraphs of the body in order, `notes` the footnotes, and `links` those of the whole book. */
+  constructor(body: Element, elements: Element[], notes: Element | null, links: Iterable<Link>) {
     const wanted = new Set([...links].flatMap(({ bookmark }) => (bookmark === undefined ? [] : [keyOf(bookmark)])));
+    if (elements[0] && wanted.has(TOP)) this.places.set(TOP, elements[0]);
+    if (wanted.size) {
+      this.find(body, elements, wanted);
+      for (const note of notes ? childElements(notes) : []) this.find(note, childElements(note).filter((p) => isW(p, "p")), wanted);
+    }
+    this.targets = new Set(this.places.values());
+  }
+
+  /** Finds the paragraph of each bookmark under `root` that is wanted and has none yet. */
+  private find(root: Element, elements: Element[], wanted: ReadonlySet<string>): void {
     const paragraphs = new Set(elements);
     let current: Element | undefined;
     // Those between paragraphs belong to the next.
@@ -38,7 +48,7 @@ export class Bookmarks {
     const place = (key: string, p: Element): void => {
       if (!this.places.has(key)) this.places.set(key, p);
     };
-    for (const element of wanted.size ? contentElements(body) : []) {
+    for (const element of contentElements(root)) {
       if (paragraphs.has(element)) {
         current = element;
         for (const key of between.splice(0)) place(key, element);
@@ -51,8 +61,6 @@ export class Bookmarks {
     }
     const last = elements.at(-1);
     if (last) for (const key of between) place(key, last);
-    if (elements[0] && wanted.has(TOP)) place(TOP, elements[0]);
-    this.targets = new Set(this.places.values());
   }
 
   /** The id for what the paragraphs set, null when no link leads to them. */

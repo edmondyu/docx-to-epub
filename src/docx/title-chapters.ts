@@ -2,6 +2,7 @@ import type { Element } from "@xmldom/xmldom";
 import { CHAPTER_WORDING, chapterNumber, isEndMark } from "../rules/chapter-numbers.js";
 import { opensPart } from "../rules/unnumbered-headings.js";
 import { withoutTitleMarks } from "../text/title-marks.js";
+import { hasBreak } from "./breaks.js";
 import { styleHeadingKind, type HeadingKind, type StyleResolver } from "./styles.js";
 import { isTabName } from "./tab-names.js";
 import { A, VML, ancestor, contentElements, isNs, isPageBreak, paraStyleId } from "./xml.js";
@@ -12,8 +13,9 @@ const CHAPTER_UNITS = new Set(["章", "回", "話", "话"]);
 
 const holdsPageBreak = (p: Element): boolean => [...contentElements(p)].some(isPageBreak);
 
-const holdsPicture = (p: Element): boolean =>
-  [...contentElements(p)].some((element) => isNs(element, A, "blip") || isNs(element, VML, "imagedata"));
+const isPicture = (element: Element): boolean => isNs(element, A, "blip") || isNs(element, VML, "imagedata");
+
+const showsPicture = (p: Element): boolean => [...contentElements(p)].some(isPicture);
 
 export interface TitleChapters {
   /** Those that open a chapter, as Heading 1 does. */
@@ -33,8 +35,8 @@ export function titleChapters(elements: Element[], styles: StyleResolver, textOf
   const startsPage = (p: Element): boolean => styles.pageBreakBefore(p) || holdsPageBreak(p);
   const lines = elements.flatMap((p, index) => {
     const text = textOf(p, index).trim();
-    if (!text || (kinds[index] === "title" && isTabName(p, styles))) return [];
     const name = withoutTitleMarks(text);
+    if (!text || (kinds[index] === "title" && (isTabName(p, styles) || isEndMark(name)))) return [];
     return [{ index, kind: kinds[index]!, text, name, number: kinds[index] === null ? null : chapterNumber(name) }];
   });
   const isNumbered = ({ name, number }: (typeof lines)[number]): boolean =>
@@ -49,7 +51,12 @@ export function titleChapters(elements: Element[], styles: StyleResolver, textOf
   for (const line of lines) {
     const { index, kind, text, name, number } = line;
     // Two together, with no picture or new page between them, are lines of one title.
-    const isNext: boolean = last !== null && !startsPage(elements[index]!) && !elements.slice(last.index + 1, index).some((p) => startsPage(p) || holdsPicture(p));
+    const isNext: boolean =
+      last !== null &&
+      !startsPage(elements[index]!) &&
+      !showsPicture(elements[last.index]!) &&
+      !hasBreak(elements[last.index]!, "after", isPicture) &&
+      !elements.slice(last.index + 1, index).some((p) => startsPage(p) || showsPicture(p));
     const isSecondLine = isNext && last!.kind === "title";
     const isUnderHeading = isNext && last!.kind !== null && last!.kind !== "title";
     last = line;
@@ -66,7 +73,7 @@ export function titleChapters(elements: Element[], styles: StyleResolver, textOf
       hasNumbered ||= number !== null;
       continue;
     }
-    const isNew = !names.has(text) && Array.from(text).length <= TITLE_MAX_CHARS && !isEndMark(text);
+    const isNew = !names.has(text) && Array.from(text).length <= TITLE_MAX_CHARS;
     if (hasHeading && isNew && !isSecondLine) ((hasNumbered || names.size) && !isUnderHeading ? found.chapters : found.unsure).push(index);
     names.add(text);
   }

@@ -63,6 +63,15 @@ describe("Word's Title style within the text", () => {
     expect(await contents([h1("第一章"), body, title("燈塔"), { ...title("渡口"), breakBeforeProp: true }, body])).toEqual(["第一章", "燈塔", "渡口"]);
   });
 
+  it("reads a break or a picture at the end of the title above, and no end mark as a title", async () => {
+    const pageBreak = '<w:r><w:br w:type="page"/></w:r>';
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    expect(await contents([h1("第一章"), body, { ...title("燈塔"), raw: pageBreak }, title("渡口"), body])).toEqual(["第一章", "燈塔", "渡口"]);
+    expect(await contents([h1("第一章"), body, { ...title("燈塔"), image: { png } }, title("渡口"), body])).toEqual(["第一章", "燈塔", "渡口"]);
+    expect(await contents([h1("第一章"), body, { ...title("燈塔"), pageBreakBefore: true }, title("副題"), body])).toEqual(["第一章", "燈塔"]);
+    expect(await contents([h1("第一章"), body, title("後記 完"), title("番外篇 完")])).toEqual(["第一章"]);
+  });
+
   it("gives way to a call on the paragraph", async () => {
     const { chapters } = await buildBook([h1("第一章"), body, title("後記"), body], { structure: [{ index: 2, role: "body" }] });
     expect(chapters.map((chapter) => chapter.title)).toEqual(["第一章"]);
