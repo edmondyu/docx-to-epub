@@ -19,7 +19,7 @@ export interface IdmlBuildInput {
   meta: BookMeta;
   /** AI or editor calls on paragraphs, by `IdmlBook.infos`, overriding the levels suggested. */
   structure?: StructureLabel[];
-  options?: Omit<IdmlOptions, "pangu"> & {
+  options?: Omit<IdmlOptions, "pangu" | "language"> & {
     autolink?: boolean;
     /** Spaces between Chinese and Latin text; on unless false. */
     pangu?: boolean;
@@ -73,7 +73,7 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   const pdf = uprightPdf(input.pdf);
   const meta = fixMeta(input.meta);
   const pictures = await capturePictures(book, pdf, processor, input.onPicture);
-  const built = buildIdmlChapters(book, meta.title, input.structure ?? [], pictures.images, { ...options, pangu: options.pangu === false ? undefined : PANGU });
+  const built = buildIdmlChapters(book, meta.title, input.structure ?? [], pictures.images, { ...options, pangu: options.pangu === false ? undefined : PANGU, language: meta.lang });
   const { epub, report: finished } = await packageBook({
     meta, chapters: built.chapters, images: built.images, cover: input.cover, dominantFont: built.dominantFont, autolink: options.autolink !== false, processor,
   });

@@ -8,6 +8,7 @@ import { panguSpace } from "../text/pangu.js";
 import { SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
 import type { BlankLines, Chapter, FontClass, ImageRef, PanguOptions, ReportItem, StructureLabel } from "../types.js";
 import { SECOND_NAME, isNumber, joinedTitle } from "./headings.js";
+import { findImprint, imprintTitle } from "./imprint.js";
 import { inlinesHtml, type InlineContext } from "./inline.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
@@ -21,6 +22,8 @@ export interface IdmlOptions {
   /** The paragraphs, by `BlankLines.paragraph`, whose blank lines before them become a scene break. */
   sceneBreaks?: number[];
   pangu?: PanguOptions;
+  /** The book's language, for what the build has to name itself. */
+  language?: string;
 }
 
 type Level = 1 | 2 | 3;
@@ -101,6 +104,8 @@ class Builder {
       this.report.push({ level: "green", code: "contents-dropped", message: "已刪去印刷目次，EPUB 有自己的目錄", pages: this.printedPages([...contents].map((index) => paragraphs[index]!)) });
     }
 
+    const imprint = this.imprint();
+    let isImprint = false;
     const spacings: Spacing[] = [];
     let isFront = true;
     let lastPage = -1;
@@ -108,6 +113,12 @@ class Builder {
     order.forEach(([index, ...joined]) => {
       const para = paragraphs[index!]!;
       const level = this.levels[index!]!;
+      if (imprint.has(index!) !== isImprint) {
+        isImprint = !isImprint;
+        if (isImprint) this.openImprint();
+        else this.closeImprint();
+        before = null;
+      }
       if (para.opensPage) this.opened = { page: para.page, at: this.cur?.parts.length ?? 0 };
       if (level && titleOf(para)) {
         if (level <= this.splitLevel) isFront = false;
@@ -115,7 +126,7 @@ class Builder {
         before = null;
       } else {
         // Before the first chapter each printed page is one of its own, as a title page or a dedication.
-        if (isFront && para.page !== lastPage && (para.opensPage || para.isPlaced)) this.endPage();
+        if (isFront && !isImprint && para.page !== lastPage && (para.opensPage || para.isPlaced)) this.endPage();
         if (before && !para.isPlaced && before.story === para.story) {
           const { blanks } = para;
           spacings.push({ paragraph: index!, blanks, at: excerpt(textOf(para).trim()), chapter: this.pages.length });
@@ -126,6 +137,7 @@ class Builder {
       }
       lastPage = para.page;
     });
+    if (isImprint) this.closeImprint();
     this.endPage();
 
     const blankLines = unusualBlankLines(spacings);
@@ -145,9 +157,38 @@ class Builder {
     return { chapters, images: [...this.images.values()], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, report: this.report };
   }
 
-  private printedPages(paragraphs: BookPara[]): number[] {
+  /** The paragraphs of the imprint, unless someone made a title of one of them. */
+  private imprint(): Set<number> {
+    const { own, unsure } = findImprint(this.book.paragraphs);
+    if (unsure.length) {
+      const pages = this.numbersOf(unsure);
+      this.report.push({ level: "yellow", code: "imprint-unsure", message: "找不到可以肯定的版權頁，沒有獨立成章，請核對", detail: pages.map((number) => `PDF 第 ${number} 頁可能是版權頁`).join("\n"), pages });
+    }
+    if (!own || [...own].some((index) => this.levels[index] || this.book.contents.has(index))) return new Set();
+    this.report.push({ level: "green", code: "imprint-chapter", message: "版權頁已獨立成章，並列入目錄", pages: this.printedPages([...own].map((index) => this.book.paragraphs[index]!)) });
+    return own;
+  }
+
+  private openImprint(): void {
+    this.endPage();
+    const title = imprintTitle(this.opts.language);
+    this.cur = { ...this.newPage(title, 1, true), hidden: true };
+    this.push(`<h1 class="displaynone" data-source="name">${title}</h1>`);
+    this.push(`<div class="copyright">`);
+  }
+
+  private closeImprint(): void {
+    this.push("</div>");
+    this.endPage();
+  }
+
+  private numbersOf(pages: number[]): number[] {
     const { print, match } = this.book;
-    return [...new Set(paragraphs.map(({ page }) => print[page + match.offset]?.number ?? 0))].filter(Boolean).sort((a, b) => a - b);
+    return [...new Set(pages.map((page) => print[page + match.offset]?.number ?? 0))].filter(Boolean).sort((a, b) => a - b);
+  }
+
+  private printedPages(paragraphs: BookPara[]): number[] {
+    return this.numbersOf(paragraphs.map(({ page }) => page));
   }
 
   private leave(reason: LeftOut["reason"], para: BookPara): void {
@@ -284,7 +325,7 @@ class Builder {
   }
 
   private newPage(title: string, level: Level, nav: boolean): Page {
-    return { title, untitled: !nav, level, nav, isFrontMatter: !nav && !this.pages.some((page) => page.nav), parts: [], subnav: [], hidden: false, pageClass: "main" };
+    return { title, untitled: !nav, level, nav, isFrontMatter: !nav && !this.pages.some((page) => page.nav && !page.hidden), parts: [], subnav: [], hidden: false, pageClass: "main" };
   }
 
   private endPage(): void {

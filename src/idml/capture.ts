@@ -57,6 +57,21 @@ function isBlackOnWhite({ data }: Raster): boolean {
   return black > all * 0.2 && white > all * 0.2 && black + white > all * 0.8;
 }
 
+/** The most a grey drawn from black ink strays from grey, which no eye takes for a colour. */
+const TINT = 14;
+const TINTED_SHARE = 0.001;
+
+/** In pure greys when it is black and white, since black ink alone is drawn with a cast of its own. */
+function untinted(picture: Raster): Raster {
+  const { data } = picture;
+  let coloured = 0;
+  for (let i = 0; i < data.length; i += 4) if (Math.max(data[i]!, data[i + 1]!, data[i + 2]!) - Math.min(data[i]!, data[i + 1]!, data[i + 2]!) > TINT) coloured += 1;
+  if (coloured > (data.length / 4) * TINTED_SHARE) return picture;
+  const out = new Uint8ClampedArray(data);
+  for (let i = 0; i < out.length; i += 4) out[i] = out[i + 1] = out[i + 2] = Math.round(0.2126 * data[i]! + 0.7152 * data[i + 1]! + 0.0722 * data[i + 2]!);
+  return { ...picture, data: out };
+}
+
 /** Whether nothing but one colour is there. */
 const isBlank = ({ data }: Raster): boolean => {
   for (let i = 4; i < data.length; i += 1) if (Math.abs(data[i]! - data[i % 4]!) > 6) return false;
@@ -84,7 +99,7 @@ export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor:
       continue;
     }
     if (own !== null && (own < SCALE_LOW || Math.max(width, height) * own < EDGE_LOW)) low.push({ number: page.number, size: `${Math.round(width * own)} × ${Math.round(height * own)}` });
-    const { data } = await processor.toSrgbJpeg(await encodePng(picture));
+    const { data } = await processor.toSrgbJpeg(await encodePng(untinted(picture)));
     const name = `image_${String(images.size + 1).padStart(3, "0")}`;
     images.set(id, { id: name, href: `Images/${name}.jpg`, data, mediaType: "image/jpeg", alt: "" });
     onPicture?.(images.size);

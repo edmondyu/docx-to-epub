@@ -1,4 +1,5 @@
 import JSZip from "jszip";
+import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { buildIdmlWith, type IdmlBuildResult } from "../../src/idml/build.js";
 import { capturePictures } from "../../src/idml/capture.js";
@@ -324,6 +325,58 @@ describe("a book from InDesign", () => {
     await capturePictures(read, code((x, y) => (x + y) % 2 === 0), processor);
     const full = Math.min(6, 1600 / width) * width;
     expect(sizes[0]! / full).toBeGreaterThan(0.93);
+  });
+
+  it("draws a black and white picture in pure greys, and leaves colours alone", async () => {
+    const painted = (at: (x: number) => [number, number, number]): PdfSource => ({
+      ...fakePdf(PRINT),
+      render: (_, scale) => {
+        const [width, height] = [Math.ceil(PAGE.width * scale), Math.ceil(PAGE.height * scale)];
+        const data = new Uint8ClampedArray(width * height * 4);
+        for (let i = 0; i < width * height; i += 1) data.set([...at(i % width), 255], i * 4);
+        return Promise.resolve({ width, height, data });
+      },
+    });
+    const first = async (pdf: PdfSource): Promise<number[]> => {
+      const read = await readIdml({ idml: await makeIdml(book({ items: [{ page: 0, box: [100, 200, 200, 300], file: "a.jpg", id: "a" }] })), pdf });
+      const pngs: Uint8Array[] = [];
+      await capturePictures(read, pdf, { toSrgbJpeg: (png: Uint8Array) => { pngs.push(png); return Promise.resolve({ data: png }); } } as never);
+      return [...(await sharp(pngs[0]).removeAlpha().raw().toBuffer()).subarray(0, 3)];
+    };
+    const [r, g, b] = await first(painted((x) => (x % 2 ? [44, 46, 53] : [200, 202, 208])));
+    expect([g, b]).toEqual([r, r]);
+    expect(new Set(await first(painted((x) => (x % 2 ? [44, 46, 53] : [200, 120, 60])))).size).toBeGreaterThan(1);
+  });
+
+  describe("the imprint", () => {
+    const IMPRINT = ["山谷的書", "作　者　甲", "出　版　某某出版社", "出版日期　二〇二五年一月", "國際書號　ISBN 978-0-00-000000-0", "版權所有　翻印必究"];
+    const at = (page: number, lines: string[]) => ({
+      spec: book({ pages: 4, stories: { imprint: lines.map((line) => para(line)).join("") }, items: [{ page, id: "imp", story: "imprint", box: [40, 60, 360, 540] }] }),
+      pdf: fakePdf([...PRINT, lines.map((line, i): [number, number, string] => [40, 80 + i * 30, line])]),
+    });
+
+    it("makes a chapter of it, with a title only the contents show", async () => {
+      const { spec, pdf } = at(3, IMPRINT);
+      const made = await make(spec, pdf);
+      expect(made.built.outline.map(({ title }) => title)).toEqual(["第一章\u3000山谷", "第二章\u3000鐘聲", "第三章\u3000細雨", "版權頁"]);
+      expect(made.html.at(-1)).toMatch(/<h1 class="displaynone" data-source="name">版權頁<\/h1>\n<div class="copyright">\n<p>山谷的書<\/p>.*翻印必究<\/p>\n<\/div>/s);
+      expect(made.html.at(-2)).not.toContain("ISBN");
+      expect(item(made, "imprint-chapter")).toMatchObject({ level: "green", pages: [4] });
+      expect(made.codes).not.toContain("conservation-failed");
+    });
+
+    it("leaves a page that only says some of it where it is, and names the page", async () => {
+      const { spec, pdf } = at(3, ["其他好書", "出　版　某某出版社", "國際書號　ISBN 978-0-00-000000-0", "版權所有　翻印必究"]);
+      const made = await make(spec, pdf);
+      expect(made.built.outline).toHaveLength(3);
+      expect(item(made, "imprint-unsure")).toMatchObject({ level: "yellow", pages: [4] });
+    });
+
+    it("follows the caller who made a title of a line in it", async () => {
+      const { spec, pdf } = at(3, IMPRINT);
+      const made = await make(spec, pdf, [{ index: 7, role: "h1" }]);
+      expect(made.built.outline.map(({ title }) => title).at(-1)).toBe("山谷的書");
+    });
   });
 
   it("puts the other name of a title after the one it goes with", async () => {
