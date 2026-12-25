@@ -11,6 +11,7 @@ import { ownersOf } from "../../src/idml/print.js";
 import type { Graphic, StoryPara, TextFrame } from "../../src/idml/types.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
 import type { PdfSource } from "../../src/tables/pdf.js";
+import type { ReportItem } from "../../src/types.js";
 import { PAGE, fakePdf, makeIdml, para, type BookSpec } from "../helpers/make-idml.js";
 
 const LINES = ["晨霧籠罩山谷，牧人趕着羊群走過木橋。", "村口的老榕樹下，孩子圍坐聽故事。", "黃昏時分，遠處傳來悠長的鐘聲。", "夜裡下起細雨，屋簷滴滴答答作響。"];
@@ -41,7 +42,7 @@ function printOf(lines: [x: number, y: number, text: string][]): PrintedPage {
 
 describe("frames side by side", () => {
   /** Frames from the lines in each, a line having its own height when given. */
-  const order = (frames: { x: number; width: number; lines: [y: number, text: string][] }[]): { read: string[]; isUnsure: boolean } => {
+  const order = (frames: { x: number; width: number; lines: [y: number, text: string][] }[], isVertical = false): { read: string[]; isUnsure: boolean } => {
     const print = printOf(frames.flatMap(({ x, lines }) => lines.map(([y, text]): [number, number, string] => [x, y, text])));
     let at = 0;
     const placed = frames.map(({ x, width, lines }): Placed => ({
@@ -52,7 +53,7 @@ describe("frames side by side", () => {
         return para;
       }),
     }));
-    const { order: own, isUnsure } = inReadingOrder(placed, [print], false);
+    const { order: own, isUnsure } = inReadingOrder(placed, [print], isVertical);
     return { read: own.flatMap(({ paragraphs }) => paragraphs.map(textOf)), isUnsure };
   };
   const column = (x: number, y: number, texts: string[], width = 150): { x: number; width: number; lines: [number, string][] } => ({ x, width, lines: texts.map((text, i) => [y + i * 20, text]) });
@@ -60,6 +61,11 @@ describe("frames side by side", () => {
   it("are read one column to its end before the next, each under its head", () => {
     const [left, right] = [["把麵粉過篩後放入大碗。", "加水慢慢搓成麵團。"], ["先把鍋燒熱再下油。", "小火煎至兩面金黃。"]];
     expect(order([column(40, 100, ["麵團"]), column(220, 100, ["煎餅"]), column(40, 130, left), column(220, 130, right)])).toEqual({ read: ["麵團", ...left, "煎餅", ...right], isUnsure: false });
+  });
+
+  it("are read from the top where one stands over another in a book set vertically", () => {
+    // The mark shares just half its width with the title, and stands further to the right.
+    expect(order([{ x: 256, width: 76, lines: [[300, "標記"]] }, { x: 136, width: 163, lines: [[170, "木橋"], [190, "漁網"]] }, { x: 131, width: 163, lines: [[53, "附錄曲目"]] }], true).read).toEqual(["附錄曲目", "木橋", "漁網", "標記"]);
   });
 
   it("put each label with what is on its line, and the heads of the columns in a row", () => {
@@ -152,6 +158,33 @@ describe("text past the end of its last frame", () => {
     expect(texts).toEqual([LINES[0], LINES[1]]);
     expect(item("left-out-overset")).toMatchObject({ level: "yellow", pages: [1] });
     expect(item("left-out-overset")!.detail).toContain(LINES[2]!.slice(0, 8));
+  });
+});
+
+describe("text past the end of its frame that the book has elsewhere", () => {
+  const LONG = LINES.join("") + "孩子收起了漁網，船夫提着燈籠走過橋頭，山谷重歸寧靜。";
+  const left = async (text: string): Promise<ReportItem[]> => {
+    const { read } = await make(
+      { pages: 2, stories: { body: [para(LINES[0]!), para(text), para("雨水".repeat(200))].join(""), other: para(LONG.slice(0, 40)) + para(LONG.slice(40)) }, items: [{ page: 0, box: [40, 60, 360, 90], story: "body" }, { page: 1, box: [40, 60, 360, 540], story: "other" }] },
+      fakePdf([[[40, 80, LINES[0]!]], [[40, 80, LONG.slice(0, 40)], [40, 100, LONG.slice(40)]]]),
+    );
+    return read.report.filter(({ code }) => code.includes("overset"));
+  };
+
+  it("is told apart from what is nowhere", async () => {
+    // An earlier draft differs in a word, and is one paragraph where the book has two.
+    for (const text of [LONG, LONG.replace("黃昏時分", "傍晚")]) {
+      const [lost, again] = await left(text);
+      expect(lost).toMatchObject({ level: "yellow", code: "left-out-overset", message: expect.stringContaining("共 400 字") });
+      expect(again).toMatchObject({ level: "green", code: "overset-repeated", detail: expect.stringContaining("正文在 PDF 第 2 頁"), pages: [2] });
+    }
+  });
+
+  it("is told of where some of it is new", async () => {
+    const [lost, again] = await left(`${LONG}燈火映着遠方的船影緩緩移動，岸上的人揮手道別，直到看不見為止。`);
+    expect(lost).toMatchObject({ code: "left-out-overset" });
+    expect(lost!.detail).toContain(LONG.slice(0, 20));
+    expect(again).toBeUndefined();
   });
 });
 

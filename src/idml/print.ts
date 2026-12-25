@@ -133,6 +133,14 @@ export function reachOf(printed: string, at: number, letters: string): number {
 /** How many units of print a paragraph takes from its place on the page. */
 export const reachIn = (print: PrintedPage[], { page, at }: Place, para: Pick<StoryPara, "inlines">): number => reachOf(print[page]!.letters, at, lettersOf(textOf(para)));
 
+/** The page a letter of a paragraph is printed on, which may go on over the page; null when it was not found in print. */
+export function pageAt(print: PrintedPage[], para: Pick<StoryPara, "inlines"> & { place: Place | null }, letter: number): number | null {
+  if (!para.place) return null;
+  const { page } = para.place;
+  // What stands right at the turn of the page is on either.
+  return letter > reachIn(print, para.place, para) && print[page + 1] ? page + 1 : page;
+}
+
 /** A paragraph with where it is printed, or where each of its cells is. */
 type Spot = Pick<StoryPara, "inlines"> & { place: Place | null; cells?: Spot[] };
 
@@ -228,20 +236,20 @@ export function matchPages(print: PrintedPage[], stories: { text: string; frame:
   return { offset: first?.[0] ?? 0, votes: first?.[1] ?? 0, cast, against: second?.[1] ?? 0 };
 }
 
-const GRAM = 8;
+export const GRAM = 8;
 const EXCERPT = 30;
 const LISTED = 60;
 /** A piece of text this long that one side lacks is told of. */
 const GAP = 10;
 
-const gramsOf = (text: string): Set<string> => {
+export const gramsOf = (text: string): Set<string> => {
   const grams = new Set<string>();
   for (let i = 0; i + GRAM <= text.length; i += 1) grams.add(text.slice(i, i + GRAM));
   return grams;
 };
 
 /** The stretches of `letters` that no piece of the other side covers. */
-function uncovered(letters: string, grams: Set<string>): string[] {
+export function uncovered(letters: string, grams: { has: (gram: string) => boolean }): string[] {
   const covered = new Uint8Array(letters.length);
   for (let i = 0; i + GRAM <= letters.length; i += 1) if (grams.has(letters.slice(i, i + GRAM))) covered.fill(1, i, i + GRAM);
   const gaps: string[] = [];

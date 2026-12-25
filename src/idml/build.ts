@@ -51,7 +51,7 @@ const REASONS: Record<Exclude<LeftOut["reason"], "overset">, string> = {
   "running-head": "書眉和頁碼",
   "endnote-story": "尾註框內、註釋以外的文字",
   contents: "印刷目次",
-  "note-number": "註釋開頭手打的號碼",
+  "note-number": "手打的註釋號碼",
   "in-picture": "圖內文字，已寫入圖片說明",
   "title-ornament": "章名兩旁的裝飾符號",
 };
@@ -91,7 +91,7 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   const { epub, report: finished } = await packageBook({
     meta, chapters: built.chapters, images: built.images, cover: input.cover, dominantFont: built.dominantFont, autolink: options.autolink !== false, processor,
   });
-  const check = await checkIdml(book.data, epub, built.leftOut);
+  const check = await checkIdml(book.data, epub, built.leftOut, book.typedNotes);
   const tables: ReportItem[] = tableItems(book);
   // What a model settled is told of in its own words.
   const isOpen = ({ number }: { number: number | null }): boolean => number === null || !chosen.settled.has(number);

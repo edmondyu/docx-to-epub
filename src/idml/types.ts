@@ -38,6 +38,8 @@ export interface StoryPara {
   tab?: number;
   /** Whether it may begin with such a label, but too few lines around it do to tell. */
   isLabelUnsure?: boolean;
+  /** Whether it is of a note typed at the foot of a page that no mark in the text refers to. */
+  isLooseNote?: boolean;
   story: string;
   inlines: Inline[];
   styleName: string;
@@ -60,6 +62,18 @@ export interface LeftOut {
   text: string;
   /** The page it is on as InDesign names it, null when on none. */
   page: string | null;
+}
+
+/** A note typed at the foot of a page, as the file has it, which became one of the book: what the check works out the rest from. */
+export interface TypedNote {
+  /** The paragraph its mark is in, with what stands before the mark and the mark itself. */
+  paragraph: string;
+  before: string;
+  mark: string;
+  /** What the note is typed as, its number included unless that is in a frame of its own. */
+  body: string[];
+  number: string;
+  isNumberApart: boolean;
 }
 
 export interface TextFrame {
