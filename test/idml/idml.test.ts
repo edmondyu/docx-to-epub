@@ -545,6 +545,15 @@ describe("checkIdml", () => {
     expect(await codes(await change(built.epub, (html) => html.replace("甲註", "丙").replace("乙註", "甲註").replace("丙", "乙註")))).toEqual(["note-mismatch"]);
   });
 
+  it("finds a number whose figures changed places, though a note was typed with one", async () => {
+    const body = para("12個蘋果") + para(`<Content>${LINES[0]}</Content>${note("12、甲註")}`);
+    const { read, built } = await make(book({ body }), fakePdf(PRINT));
+    const codes = async (epub: Uint8Array): Promise<string[]> => (await checkIdml(read.data, epub, built.leftOut)).report.map(({ code }) => code);
+    expect(built.leftOut).toContainEqual(expect.objectContaining({ reason: "note-number" }));
+    expect(await codes(built.epub)).toEqual([]);
+    expect(await codes(await change(built.epub, (html) => html.replace(/12(\s?個)/, "21$1")))).toEqual(["conservation-failed"]);
+  });
+
   it("counts words in brackets that a Word manuscript would use as marks", async () => {
     const { read, built } = await make(book({ body: para("請看[tip]這一句。") + para("[quote]") + para(LINES[1]!) }), fakePdf(PRINT));
     const codes = async (epub: Uint8Array): Promise<string[]> => (await checkIdml(read.data, epub, built.leftOut)).report.map(({ code }) => code);

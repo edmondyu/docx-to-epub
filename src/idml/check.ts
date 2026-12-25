@@ -18,6 +18,8 @@ interface NoteUse {
 
 interface Source {
   blocks: string[];
+  /** The first block of each note, by its position. */
+  heads: Set<number>;
   notes: NoteUse[];
 }
 
@@ -48,6 +50,7 @@ async function readable(epub: Uint8Array): Promise<Uint8Array> {
 async function readSource(idml: Uint8Array): Promise<Source> {
   const zip = await JSZip.loadAsync(idml);
   const blocks: string[] = [];
+  const heads = new Set<number>();
   const bodies = new Map<string, string>();
   const refs: { id: string; before: string }[] = [];
   for (const [path, file] of Object.entries(zip.files)) {
@@ -83,14 +86,19 @@ async function readSource(idml: Uint8Array): Promise<Source> {
       else if (name === "ParagraphStyleRange" && close) end();
       else if (name === "EndnoteRange") {
         end();
-        if (!close) endnote = { id: attribute(attributes, "SourceEndnote"), from: blocks.length };
+        if (!close) {
+          endnote = { id: attribute(attributes, "SourceEndnote"), from: blocks.length };
+          heads.add(blocks.length);
+        }
         else if (endnote) bodies.set(endnote.id, (bodies.get(endnote.id) ?? "") + blocks.slice(endnote.from).join(""));
       } else if ((name === "Footnote" || name === "Table") && !isEmpty) {
         if (!close) {
           const id = noteId(attributes);
-          if (name === "Footnote") refs.push({ id, before: text });
-          // A table parts the text around it.
-          else end();
+          if (name === "Footnote") {
+            refs.push({ id, before: text });
+            heads.add(blocks.length);
+            // A table parts the text around it.
+          } else end();
           open.push({ name, id, text, from: blocks.length });
           text = "";
         } else {
@@ -103,7 +111,7 @@ async function readSource(idml: Uint8Array): Promise<Source> {
     }
     end();
   }
-  return { blocks, notes: refs.map(({ id, before }) => ({ before: norm(before), text: norm(bodies.get(id) ?? "") })) };
+  return { blocks, heads, notes: refs.map(({ id, before }) => ({ before: norm(before), text: norm(bodies.get(id) ?? "") })) };
 }
 
 /** Each reference to a note in the EPUB with the words before it, and the note it leads to. */
@@ -154,10 +162,15 @@ export async function checkIdml(idml: Uint8Array, built: Uint8Array, omitted: Le
   const report: ReportItem[] = [];
 
   const all = [...written, ...out].map(({ n }) => n).join("");
-  // A number typed at the head of a note is named on its own in `leftOut`.
-  const isThere = (n: string): boolean => all.includes(n) || all.includes(n.replace(/^\p{N}+[\p{P}\p{S}]*/u, ""));
+  const isThere = (n: string): boolean => all.includes(n);
+  // A number typed at the head of a note is named on its own.
+  const typed = new Set(leftOut.filter(({ reason }) => reason === "note-number").map(({ text }) => normalOf(text)));
+  const isNoteThere = (n: string): boolean => [...typed].some((number) => n.startsWith(number) && isThere(n.slice(number.length)));
   const hidden = leftOut.filter(({ reason }) => reason === "hidden").map(({ text }) => norm(text));
-  const lost = source.blocks.filter((text) => !isThere(normalOf(text)) && !without(normalOf(text), hidden).some(isThere));
+  const lost = source.blocks.filter((text, at) => {
+    const ways = [normalOf(text), ...without(normalOf(text), hidden)];
+    return !ways.some(isThere) && !(source.heads.has(at) && ways.some(isNoteThere));
+  });
   if (ledger.deleted || ledger.added || lost.length) {
     report.push({
       level: "red", code: "conservation-failed", message: "EPUB 與 INDD 的文字不一致，請檢查",
