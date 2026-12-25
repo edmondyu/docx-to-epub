@@ -7,13 +7,13 @@ import { chapterFile } from "../epub/chapter.js";
 import { panguSpace } from "../text/pangu.js";
 import { ADDED_BREAK, SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
 import type { BlankLines, Chapter, FontClass, ImageRef, PanguOptions, ReportItem, StructureLabel } from "../types.js";
-import { NUMBER_REACH, SECOND_NAME, isNumber, joinedTitle, titleGap, titleOrnament } from "./headings.js";
+import { NUMBER_REACH, SECOND_NAME, isNumber, joinedTitle, titleGap, titleOrnament, withoutMarks } from "./headings.js";
 import { findImprint, imprintTitle } from "./imprint.js";
 import { inlinesHtml, type InlineContext } from "./inline.js";
 import { append } from "./lists.js";
 import { placeOf, type Plate } from "./plates.js";
 import type { BookPara, IdmlBook } from "./read.js";
-import { textOf } from "./stories.js";
+import { notesOf, textOf } from "./stories.js";
 import type { Inline, LeftOut, StoryPara } from "./types.js";
 
 export interface IdmlOptions {
@@ -43,11 +43,7 @@ const EYEBROW = 2;
 const EYEBROW_CHARS = 60;
 const excerpt = (text: string): string => `「${text.replace(/\s+/g, " ").slice(0, EXCERPT)}${text.length > EXCERPT ? "⋯⋯" : ""}」`;
 const wholeTitleOf = (para: StoryPara): string => textOf(para).trim().replace(/(?<=[\p{Script=Latin}\d,.:;!?])\s*\n\s*(?=[\p{Script=Latin}\d])/gu, " ").replace(/\s*\n\s*/g, "");
-const titleOf = (para: StoryPara): string => {
-  const text = wholeTitleOf(para);
-  const ornament = titleOrnament(text);
-  return ornament ? text.slice(ornament[0].length, -ornament[1].length).trim() : text;
-};
+const titleOf = (para: StoryPara): string => withoutMarks(wholeTitleOf(para));
 
 /** The deepest titles that the table of contents lists. */
 const NAV_LEVEL = 2;
@@ -426,7 +422,6 @@ const SENTENCE_END = /[。．！？!?⋯…][」』”’）)]*$/;
 /** One or two asterisks alone on a line part scenes in print, where Word's rules ask for three. */
 const SINGLE_MARK = /^[*＊✽❋●○◯•‧]{1,2}$/;
 
-const notesOf = ({ inlines }: StoryPara): string[] => inlines.flatMap((one) => (one.kind === "note" ? [one.id] : []));
 
 function isMostlyBold(paragraphs: StoryPara[]): boolean {
   let bold = 0;

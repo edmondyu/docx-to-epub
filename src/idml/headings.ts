@@ -44,8 +44,7 @@ function numberOf(text: string): number | null {
 
 /** The counter and number a title opens with, as 第三章, 三、山谷, ～三～ or Chapter 3; no counter is "". */
 function openingNumber(text: string): ChapterNumber | null {
-  const ornament = titleOrnament(text.trim());
-  const line = (ornament ? text.trim().slice(ornament[0].length, -ornament[1].length) : text).trim().replace(BRACKETS, "");
+  const line = withoutMarks(text).trim().replace(BRACKETS, "");
   // Print may set the characters of a number apart, as 十 一.
   const [, alone, counter = ""] = /^第?([\d〇零一二三四五六七八九十百]{1,5})([章課回部篇卷節話幕集]?)$/.exec(line.replace(/\s/g, "")) ?? [];
   const lone = alone ? parseChineseNumber(alone) : null;
@@ -109,8 +108,7 @@ export function titleInfos({ infos, contents, joined }: { infos: ParaInfo[]; con
     const second = joined.get(info.index);
     const text = second === undefined ? info.text : joinedTitle([info.text.trim(), infos[second]!.text.trim()]);
     // As the book has it, without the marks print sets around it.
-    const ornament = info.headingLevel ? titleOrnament(text.trim()) : null;
-    return [{ ...info, text: ornament ? text.trim().slice(ornament[0].length, -ornament[1].length).trim() : text }];
+    return [{ ...info, text: info.headingLevel ? withoutMarks(text) : text }];
   });
 }
 
@@ -303,6 +301,13 @@ export function titleOrnament(text: string): [string, string] | null {
   if (open !== close && !(SLASH.test(open) && SLASH.test(close))) return null;
   // Said again within, it parts the words.
   return inner.includes(open) || inner.includes(close) ? null : [head, tail];
+}
+
+/** A title without the marks print sets around it. */
+export function withoutMarks(text: string): string {
+  const line = text.trim();
+  const ornament = titleOrnament(line);
+  return ornament ? line.slice(ornament[0].length, -ornament[1].length).trim() : text;
 }
 
 /** The words of a title set in several paragraphs, as the book has them. */

@@ -34,6 +34,8 @@ const cleaned = (text: string): string =>
 export const textOf = ({ inlines }: Pick<StoryPara, "inlines">): string =>
   inlines.map((one) => (one.kind === "text" ? one.text : one.kind === "break" ? "\n" : one.kind === "gap" ? "\u3000" : "")).join("");
 
+export const notesOf = ({ inlines }: Pick<StoryPara, "inlines">): string[] => inlines.flatMap((one) => (one.kind === "note" ? [one.id] : []));
+
 const hasContent = (para: StoryPara): boolean =>
   para.inlines.some((one) => one.kind === "note" || one.kind === "graphic") || textOf(para).trim() !== "";
 

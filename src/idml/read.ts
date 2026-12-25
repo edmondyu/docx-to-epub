@@ -5,8 +5,8 @@ import { suggestTitles } from "./headings.js";
 import { readLayout, type Layout } from "./layout.js";
 import { append } from "./lists.js";
 import { openIdml } from "./package.js";
-import { compareWithPrint, findPlace, lettersOf, matchPages, readPrint, usualSize, type PageMatch, type Place, type PrintedPage } from "./print.js";
-import { readStories, textOf } from "./stories.js";
+import { EDGE, compareWithPrint, findPlace, lettersOf, matchPages, readPrint, usualSize, type PageMatch, type Place, type PrintedPage } from "./print.js";
+import { readStories, notesOf, textOf } from "./stories.js";
 import { uprightPdf } from "./upright.js";
 import { IdmlStyles } from "./styles.js";
 import type { Box, Graphic, LeftOut, StoryPara, TextFrame } from "./types.js";
@@ -65,8 +65,6 @@ const RUNNING_HEAD_PAGES = 3;
 const RUNNING_HEAD_CHARS = 40;
 /** Beside the running text, a head said only once or twice is at most this large. */
 const SMALL_PRINT = 0.85;
-/** The share of a page's height or width at its edges where running heads stand. */
-const EDGE = 0.16;
 
 const middle = ({ x0, y0, x1, y1 }: Box): [number, number] => [(x0 + x1) / 2, (y0 + y1) / 2];
 
@@ -410,7 +408,7 @@ function readItems(unread: Set<string>, paragraphs: BookPara[], notes: Map<strin
     });
   }
   if (missing.length) items.push({ level: "red", code: "note-without-text", message: `有 ${missing.length} 個註號找不到註釋內容` });
-  const used = new Set([...paragraphs, ...[...notes.values()].flat()].flatMap(({ inlines }) => inlines.flatMap((one) => (one.kind === "note" ? [one.id] : []))));
+  const used = new Set([...paragraphs, ...[...notes.values()].flat()].flatMap(notesOf));
   const loose = [...notes].filter(([id, body]) => !used.has(id) && body.length);
   if (loose.length) {
     items.push({ level: "red", code: "note-without-reference", message: `有 ${loose.length} 條註釋在正文找不到註號`, detail: loose.map(([, body]) => textOf(body[0]!).slice(0, 40)).join("\n") });

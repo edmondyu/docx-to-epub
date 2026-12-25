@@ -81,13 +81,16 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
   const decoration: { large: { number: number; text: string }[]; small: number[] } = { large: [], small: [] };
   const taken = new Set<number>();
   const flowing = new Set(paragraphs.filter((para) => !para.isPlaced && textOf(para).trim()).map(({ story }) => story));
+  /** The pages with running text that the PDF has no letters of, while it may have those of the rest. */
+  const outlined = new Set(paragraphs.filter((para) => !para.place && flowing.has(para.story) && lettersOf(textOf(para)).length >= PROBE_MIN).map(({ page: on }) => on));
   /** For each page as printed, the paragraph each of its letters is of, where that begins on it. */
   const owners = new Map<number, Map<number, number>>();
   paragraphs.forEach(({ place, ...para }, index) => {
     if (!place) return;
     const own = owners.get(place.page) ?? new Map<number, number>();
     owners.set(place.page, own);
-    for (let i = 0; i < lettersOf(textOf(para)).length; i += 1) own.set(place.at + i, index);
+    const { length } = lettersOf(textOf(para));
+    for (let i = 0; i < length; i += 1) own.set(place.at + i, index);
   });
   const origins = new Map<number, Map<number, Origin>>();
   const originOf = (at: number, i: number): Origin => {
@@ -110,9 +113,6 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     if (!result.unsure.some(({ reason }) => reason === "no-reply")) settled.add(number);
     const texts = candidates.filter(({ kind }) => kind === "text");
     const halves = print.flatMap((printed, at) => (printed.number === number && layout.pages[at - match.offset] ? [{ printed, at: at - match.offset, own: layout.pages[at - match.offset]! }] : []));
-
-    /** The pages with running text that the PDF has no letters of, while it may have those of the rest. */
-    const outlined = new Set(paragraphs.filter((para) => !para.place && flowing.has(para.story) && lettersOf(textOf(para)).length >= PROBE_MIN).map(({ page: on }) => on));
 
     const make = async ({ box: drawn, kind, parts, caption }: Judged): Promise<Why | null> => {
       if (!halves.some(({ printed: { left, top }, own }) => overlap(drawn, { x0: left, y0: top, x1: left + own.width, y1: top + own.height }) > 0)) return "no-page";

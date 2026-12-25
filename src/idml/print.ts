@@ -92,6 +92,8 @@ export interface Place {
 
 const NEAR = 8;
 const FAR = 32;
+/** The share of a page's height or width at its edges where folios and running heads stand. */
+export const EDGE = 0.16;
 /** Text with fewer letters is not looked for. */
 export const PROBE_MIN = 4;
 const SURE = 12;
