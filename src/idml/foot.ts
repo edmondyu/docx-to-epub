@@ -150,34 +150,36 @@ export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryP
   const own = new Set([...listed, ...typed.flatMap(({ paragraphs: parts, row }) => (row ? [row] : parts))]);
   const marks = all.filter(({ para }) => !own.has(para));
   const pairs: { note: Note; mark: Mark }[] = [];
+  const linked = new Set<Note>();
   const taken = new Set<Mark>();
+  const free = (note: Note, isOf: (mark: Mark) => boolean): Mark[] => marks.filter((mark) => mark.n === note.n && !taken.has(mark) && isOf(mark));
   const pair = (rows: { note: Note; found: Mark[] }[]): void => {
     const uses = new Map<Mark, number>();
     for (const mark of rows.flatMap(({ found }) => found)) uses.set(mark, (uses.get(mark) ?? 0) + 1);
     // The words of a row put together from cells are of no one paragraph of the file.
-    for (const { note, found: [mark, ...more] } of rows) if (mark && !more.length && uses.get(mark) === 1 && mark.para.table === null && !mark.para.cells) pairs.push({ note, mark });
+    for (const { note, found: [mark, ...more] } of rows) if (mark && !more.length && uses.get(mark) === 1 && mark.para.table === null && !mark.para.cells) {
+      pairs.push({ note, mark });
+      linked.add(note);
+    }
     for (const mark of uses.keys()) taken.add(mark);
   };
   // A mark is of the note on its own page, if there is one, and only else of one on a page after.
-  const rows = typed.map((note) => ({ note, found: marks.filter((mark) => mark.n === note.n && mark.page === note.page) }));
+  const rows = typed.map((note) => ({ note, found: free(note, (mark) => mark.page === note.page) }));
   pair(rows.filter(({ found }) => found.length));
-  pair(rows.filter(({ found }) => !found.length).map(({ note }) => ({ note, found: marks.filter((mark) => mark.n === note.n && isNear(mark, note.page) && !taken.has(mark)) })));
-  pair(lists.flatMap(({ text, notes: listNotes }) => listNotes.map((note) => ({ note, found: marks.filter((mark) => mark.n === note.n && text.has(mark.para) && !taken.has(mark)) }))));
+  pair(rows.filter(({ found }) => !found.length).map(({ note }) => ({ note, found: free(note, (mark) => isNear(mark, note.page)) })));
+  pair(lists.flatMap(({ text, notes: listNotes }) => listNotes.map((note) => ({ note, found: free(note, (mark) => text.has(mark.para)) }))));
   // Print that lacks letters may tell the wrong page, where a mark still comes between those of the notes before and after its own.
-  const order = new Map(paragraphs.map((para, i) => [para, i]));
-  const isAfter = (a: Mark, b: Mark): boolean => order.get(a.para)! - order.get(b.para)! > 0 || (a.para === b.para && a.at > b.at);
-  const known = [...pairs].sort((a, b) => a.note.n - b.note.n);
-  const paired = new Set(pairs.map(({ note }) => note));
-  pair(typed.filter((note) => !paired.has(note)).map((note) => {
+  const order = new Map(marks.map((mark, i) => [mark, i]));
+  const inTurn = [...pairs].sort((a, b) => a.note.n - b.note.n);
+  pair(typed.filter((note) => !linked.has(note)).map((note) => {
     const isBeside = (one: { note: Note }): boolean => Math.abs(one.note.page - note.page) <= AROUND;
-    const [before, after] = [known.filter((one) => one.note.n < note.n && isBeside(one)).at(-1), known.find((one) => one.note.n > note.n && isBeside(one))];
-    const found = marks.filter((mark) => mark.n === note.n && !taken.has(mark) && Math.abs(mark.page - note.page) <= BEHIND);
-    return { note, found: before && after && found.every((mark) => isAfter(mark, before.mark) && isAfter(after.mark, mark)) ? found : [] };
+    const [before, after] = [inTurn.filter((one) => one.note.n < note.n && isBeside(one)).at(-1), inTurn.find((one) => one.note.n > note.n && isBeside(one))];
+    const found = free(note, (mark) => Math.abs(mark.page - note.page) <= BEHIND);
+    return { note, found: before && after && found.every((mark) => order.get(mark)! > order.get(before.mark)! && order.get(mark)! < order.get(after.mark)!) ? found : [] };
   }));
-  const linked = new Set(pairs.map(({ note }) => note));
-  const places = new Set(pairs.map(({ note }) => `${note.page} ${note.story}`));
+  const known = new Set(pairs.map(({ note }) => `${note.page} ${note.story}`));
   // A list of numbered lines in a small frame is none, unless it says so or others beside it are.
-  const loose = typed.filter((note) => !linked.has(note) && (places.has(`${note.page} ${note.story}`) || (!note.number && NAMED.test(note.prefix))));
+  const loose = typed.filter((note) => !linked.has(note) && (known.has(`${note.page} ${note.story}`) || (!note.number && NAMED.test(note.prefix))));
 
   const leftOut: LeftOut[] = [];
   const typedNotes = pairs.map(({ note, mark }): TypedNote => ({

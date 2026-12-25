@@ -64,7 +64,7 @@ interface Draft extends StoryPara {
   /** Whether a table stands right before or after it, so that nothing in it is no blank line. */
   isRest: boolean;
   /** Its numbers that stand off the line, with the size of each. */
-  lifted: { inline: Inline & { kind: "text" }; size: number | null }[];
+  lifted: { inline: Inline & { kind: "text" }; size: number }[];
 }
 
 /** Where a walk stands: its paragraph, and the note its endnote's story is in. */
@@ -186,7 +186,7 @@ class StoryReader {
     const { sizes, boldChars, chars, fills, properties, after, isRest, lifted, ...para } = draft;
     para.size = [...sizes].sort((a, b) => b[1] - a[1])[0]?.[0] ?? sizeOf(properties);
     para.bold = chars > 0 ? boldChars * 2 > chars : isBold(properties);
-    for (const { inline, size } of lifted) if (size !== null && para.size !== null && size <= LIFTED * para.size) inline.isLifted = true;
+    for (const { inline, size } of lifted) if (para.size !== null && size <= LIFTED * para.size) inline.isLifted = true;
     para.inlines = joined(para.inlines);
     para.colours = [...fills];
     const out = this.outOf(cursor);
@@ -297,10 +297,10 @@ class StoryReader {
       if (!line) return;
       const inline: Inline & { kind: "text" } = { kind: "text", text: line, marks };
       draft.inlines.push(inline);
-      if (Number(whole.get("BaselineShift")) > 0 && /^\s*\d+\s*$/.test(line)) draft.lifted.push({ inline, size: sizeOf(whole) });
       // The dots that lead to a page number are often of a size of their own.
       const chars = line.replace(/[\s.．·…⋯]/g, "").length;
       const size = sizeOf(whole);
+      if (size !== null && Number(whole.get("BaselineShift")) > 0 && /^\s*\d+\s*$/.test(line)) draft.lifted.push({ inline, size });
       draft.chars += chars;
       if (chars) draft.fills.add(whole.get("FillColor") ?? "");
       if (isBold(whole)) draft.boldChars += chars;
@@ -370,7 +370,7 @@ export function joined(inlines: Inline[]): Inline[] {
   const out: Inline[] = [];
   for (const one of inlines) {
     const last = out.at(-1);
-    if (one.kind === "text" && last?.kind === "text" && one.marks.ruby === null && one.isLifted === last.isLifted && sameMarks(one.marks, last.marks)) out[out.length - 1] = { ...last, text: last.text + one.text };
+    if (one.kind === "text" && last?.kind === "text" && one.marks.ruby === null && one.isLifted === last.isLifted && one.isAuto === last.isAuto && sameMarks(one.marks, last.marks)) out[out.length - 1] = { ...last, text: last.text + one.text };
     else out.push(one);
   }
   return out;
