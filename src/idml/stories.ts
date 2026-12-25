@@ -63,6 +63,8 @@ interface Draft extends StoryPara {
   after: StoryPara[];
   /** Whether a table stands right before or after it, so that nothing in it is no blank line. */
   isRest: boolean;
+  /** Its numbers that stand off the line, with the size of each. */
+  lifted: { inline: Inline & { kind: "text" }; size: number | null }[];
 }
 
 /** Where a walk stands: its paragraph, and the note its endnote's story is in. */
@@ -166,7 +168,7 @@ class StoryReader {
     cursor.cur = {
       story: cursor.story, inlines: [], styleName: this.styles.nameOf(id), size: null, bold: false, align: alignOf(properties), look: lookOf(properties),
       startsPage: cursor.startsPage || opensPage(properties.get("StartParagraph")), blanks: cursor.blanks, table: null,
-      sizes: new Map(), boldChars: 0, chars: 0, fills: new Set(), properties, after: [], isRest: false,
+      sizes: new Map(), boldChars: 0, chars: 0, fills: new Set(), properties, after: [], isRest: false, lifted: [],
     };
     cursor.startsPage = false;
     return cursor.cur;
@@ -181,9 +183,10 @@ class StoryReader {
     const draft = cursor.cur;
     cursor.cur = null;
     if (!draft) return;
-    const { sizes, boldChars, chars, fills, properties, after, isRest, ...para } = draft;
+    const { sizes, boldChars, chars, fills, properties, after, isRest, lifted, ...para } = draft;
     para.size = [...sizes].sort((a, b) => b[1] - a[1])[0]?.[0] ?? sizeOf(properties);
     para.bold = chars > 0 ? boldChars * 2 > chars : isBold(properties);
+    for (const { inline, size } of lifted) if (size !== null && para.size !== null && size <= LIFTED * para.size) inline.isLifted = true;
     para.inlines = joined(para.inlines);
     para.colours = [...fills];
     const out = this.outOf(cursor);
@@ -292,7 +295,9 @@ class StoryReader {
     text.split(/[\u2028\n]/).forEach((line, i) => {
       if (i) draft.inlines.push({ kind: "break" });
       if (!line) return;
-      draft.inlines.push({ kind: "text", text: line, marks });
+      const inline: Inline & { kind: "text" } = { kind: "text", text: line, marks };
+      draft.inlines.push(inline);
+      if (Number(whole.get("BaselineShift")) > 0 && /^\s*\d+\s*$/.test(line)) draft.lifted.push({ inline, size: sizeOf(whole) });
       // The dots that lead to a page number are often of a size of their own.
       const chars = line.replace(/[\s.．·…⋯]/g, "").length;
       const size = sizeOf(whole);
@@ -355,14 +360,17 @@ class StoryReader {
 /** Elements that hold no text of the book. */
 const SILENT = new Set(["Properties", "HyperlinkTextDestination", "Note", "ParagraphDestination", "GridDataInformation", "IndexMarker", "PageReference"]);
 
+/** The number of a note is no larger than this beside the text. */
+const LIFTED = 0.7;
+
 const sameMarks = (a: Marks, b: Marks): boolean => (Object.keys(a) as (keyof Marks)[]).every((key) => a[key] === b[key]);
 
 /** Joins neighbouring text set alike, as InDesign splits runs for reasons that do not show. */
-function joined(inlines: Inline[]): Inline[] {
+export function joined(inlines: Inline[]): Inline[] {
   const out: Inline[] = [];
   for (const one of inlines) {
     const last = out.at(-1);
-    if (one.kind === "text" && last?.kind === "text" && one.marks.ruby === null && sameMarks(one.marks, last.marks)) out[out.length - 1] = { ...last, text: last.text + one.text };
+    if (one.kind === "text" && last?.kind === "text" && one.marks.ruby === null && one.isLifted === last.isLifted && sameMarks(one.marks, last.marks)) out[out.length - 1] = { ...last, text: last.text + one.text };
     else out.push(one);
   }
   return out;

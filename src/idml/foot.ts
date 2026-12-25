@@ -3,13 +3,15 @@ import type { ReportItem } from "../types.js";
 import { append, pagesOf } from "./lists.js";
 import { lettersOf } from "./print.js";
 import type { BookPara } from "./read.js";
-import { excerptOn, isRun, replaced, runsBefore, runsOf, textOf } from "./stories.js";
+import { excerptOn, isRun, joined, replaced, runsBefore, runsOf, textOf } from "./stories.js";
 import type { LeftOut, StoryPara, TypedNote } from "./types.js";
 
 /** Notes are set this much smaller than the text. */
 const SMALL = 0.9;
 /** A note may stand this many pages after its mark, as where a picture takes the page between. */
 const BEHIND = 3;
+/** The notes before and after one are at most this many pages from it. */
+const AROUND = 10;
 /** What only the number of a note has in it. */
 const NAMED = /[註注]/;
 /** A number that nothing parts from the words after it, as in 3個, which is one of them. */
@@ -42,15 +44,20 @@ interface Mark {
 
 const isRaised = ({ marks }: { marks: { position: string | null } }): boolean => marks.position === "super";
 
+/** A bar parts the number of a note from its words. */
+const BARRED = /^\s*([0-9０-９]{1,3})\s*[｜|︱]\s*(?=\S)/;
+
 /** The number a paragraph opens with as a note does. */
 function startOf(para: BookPara): ReturnType<typeof noteStart> {
+  const barred = BARRED.exec(runsOf(para));
+  if (barred) return { n: Number(barred[1]!.normalize("NFKC")), prefix: barred[0] };
   const start = noteStart(runsOf(para));
   return start && JOINED.test(start.prefix) && !para.inlines.filter(isRun).filter(({ text }) => text.trim()).slice(0, 1).some(isRaised) ? null : start;
 }
 
-/** The numbers set above the line, which may refer to notes, but the one a paragraph opens with. */
+/** The numbers set above the line, or small and off it, which may refer to notes, but the one a paragraph opens with. */
 function marksIn(para: BookPara, pageOf: (para: BookPara, letter: number) => number): Mark[] {
-  const raised = para.inlines.filter(isRun).flatMap((one) => Array<boolean>(one.text.length).fill(isRaised(one)));
+  const raised = para.inlines.filter(isRun).flatMap((one) => Array<boolean>(one.text.length).fill(isRaised(one) || !!one.isLifted));
   if (!raised.includes(true)) return [];
   return noteMarks(runsOf(para), raised).filter(({ style, at }) => style === "raised" && runsOf(para).slice(0, at).trim()).map(({ n, at, mark }) => ({ n, para, page: pageOf(para, lettersOf(textOf({ inlines: runsBefore(para.inlines, at) })).length), at, text: mark }));
 }
@@ -156,10 +163,21 @@ export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryP
   pair(rows.filter(({ found }) => found.length));
   pair(rows.filter(({ found }) => !found.length).map(({ note }) => ({ note, found: marks.filter((mark) => mark.n === note.n && isNear(mark, note.page) && !taken.has(mark)) })));
   pair(lists.flatMap(({ text, notes: listNotes }) => listNotes.map((note) => ({ note, found: marks.filter((mark) => mark.n === note.n && text.has(mark.para) && !taken.has(mark)) }))));
+  // Print that lacks letters may tell the wrong page, where a mark still comes between those of the notes before and after its own.
+  const order = new Map(paragraphs.map((para, i) => [para, i]));
+  const isAfter = (a: Mark, b: Mark): boolean => order.get(a.para)! - order.get(b.para)! > 0 || (a.para === b.para && a.at > b.at);
+  const known = [...pairs].sort((a, b) => a.note.n - b.note.n);
+  const paired = new Set(pairs.map(({ note }) => note));
+  pair(typed.filter((note) => !paired.has(note)).map((note) => {
+    const isBeside = (one: { note: Note }): boolean => Math.abs(one.note.page - note.page) <= AROUND;
+    const [before, after] = [known.filter((one) => one.note.n < note.n && isBeside(one)).at(-1), known.find((one) => one.note.n > note.n && isBeside(one))];
+    const found = marks.filter((mark) => mark.n === note.n && !taken.has(mark) && Math.abs(mark.page - note.page) <= BEHIND);
+    return { note, found: before && after && found.every((mark) => isAfter(mark, before.mark) && isAfter(after.mark, mark)) ? found : [] };
+  }));
   const linked = new Set(pairs.map(({ note }) => note));
-  const known = new Set(pairs.map(({ note }) => `${note.page} ${note.story}`));
+  const places = new Set(pairs.map(({ note }) => `${note.page} ${note.story}`));
   // A list of numbered lines in a small frame is none, unless it says so or others beside it are.
-  const loose = typed.filter((note) => !linked.has(note) && (known.has(`${note.page} ${note.story}`) || (!note.number && NAMED.test(note.prefix))));
+  const loose = typed.filter((note) => !linked.has(note) && (places.has(`${note.page} ${note.story}`) || (!note.number && NAMED.test(note.prefix))));
 
   const leftOut: LeftOut[] = [];
   const typedNotes = pairs.map(({ note, mark }): TypedNote => ({
@@ -209,6 +227,11 @@ export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryP
     const next = paragraphs[index + 1];
     if (para.opensPage && next?.page === para.page) next.opensPage = true;
     paragraphs.splice(index, 1);
+  }
+
+  // Those that refer to no note are of the text around them.
+  for (const para of [...paragraphs, ...paragraphs.flatMap(({ cells }) => cells ?? []), ...[...notes.values()].flat()]) {
+    if (para.inlines.some((one) => isRun(one) && one.isLifted)) para.inlines = joined(para.inlines.map((one) => (isRun(one) && one.isLifted ? { ...one, isLifted: undefined } : one)));
   }
 
   const pages = (list: Note[]): number[] => pagesOf(list.flatMap(({ page }) => numberOf(page) ?? []));
