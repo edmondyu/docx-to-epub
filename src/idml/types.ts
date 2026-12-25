@@ -51,6 +51,8 @@ export interface StoryPara {
   styleName: string;
   /** The size and weight most of its characters are set in, null when it has none. */
   size: number | null;
+  /** The size of each of its lines, where breaks within it part them. */
+  lineSizes?: (number | undefined)[];
   bold: boolean;
   align: "align-center" | "align-right" | null;
   look: ParaLook;

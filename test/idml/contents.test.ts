@@ -1,7 +1,7 @@
 import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import { buildIdmlWith } from "../../src/idml/build.js";
-import { titleInfos } from "../../src/idml/headings.js";
+import { printedContents, titleInfos } from "../../src/idml/headings.js";
 import { readIdml, type IdmlBook } from "../../src/idml/read.js";
 import { textOf } from "../../src/idml/stories.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
@@ -12,18 +12,19 @@ const LINES = ["晨霧籠罩山谷，牧人趕着羊群走過木橋。", "細雨
 const meta = { title: "測試書", author: "作者" } as Parameters<typeof buildIdmlWith>[0]["meta"];
 
 /** A page of a book: its frames, each with its text, size and where it stands. */
+/** A line after an arrow is set at the right. */
 type Frame = [text: string, x: number, y: number, size?: number, width?: number];
 async function make(pages: Frame[][], print = pages) {
-  const spec: BookSpec = { pages: pages.length, stories: {}, items: [] };
+  const spec: BookSpec = { pages: pages.length, stories: {}, items: [], styles: `<ParagraphStyle Self="ParagraphStyle/right" Name="right" Justification="RightAlign"/>` };
   pages.forEach((frames, page) =>
     frames.forEach(([text, x, y, size = 10, width = 380 - x], i) => {
       const story = `s${page}x${i}`;
       const lines = text.split("|");
-      spec.stories[story] = lines.map((line) => para(line, { size })).join("");
+      spec.stories[story] = lines.map((line) => (line.startsWith("→") ? para(line.slice(1), { size, style: "right" }) : para(line, { size }))).join("");
       spec.items.push({ page, story, box: [x, y - 10, x + width, y + 20 * lines.length] });
     }),
   );
-  const bare = (text: string): string => text.replace(/<[^>]*>/g, "");
+  const bare = (text: string): string => text.replace(/<[^>]*>|^→/g, "");
   const pdf = fakePdf(print.map((frames) => frames.flatMap(([text, x, y]) => text.split("|").map((line, i): [number, number, string] => [x, y + 20 * i, bare(line)]))));
   const read = await readIdml({ idml: await makeIdml(spec), pdf });
   return { read, pdf };
@@ -129,6 +130,70 @@ describe("a printed list of contents with its page numbers apart", () => {
   it("joins a title that the list has on two lines without a number", async () => {
     const { read } = await make([[["目錄", 40, 40], ["走過木橋|到湖邊去", 40, 80, 12], ["漁網 3|麥田 4|郵差 5", 40, 140]], [["走過木橋|到湖邊去", 40, 60, 20]], ...[2, 4, 5].map((i): Frame[] => [[["", "", "漁網", "", "麥田", "郵差"][i]!, 40, 60, 12], [LINES[i]!, 40, 100]])]);
     expect(titles(read)).toEqual(["1 走過木橋　到湖邊去", "2 漁網", "2 麥田", "2 郵差"]);
+  });
+});
+
+describe("a printed list of contents with words under its entries", () => {
+  const DOTS = "…………";
+  const list: Frame[][] = [
+    [["目錄", 40, 40, 14], [`前言${DOTS}3`, 40, 80, 8], ["第一章：漁網，湖上時光——水的故事", 40, 110, 13], [`木橋${DOTS}5`, 40, 140, 12], ["牧人趕着羊群走過", 40, 170, 8]],
+    [`燈塔${DOTS}6`, "｜ 甲，《山谷》", "　 乙，《海面》", "夜裏的光……", `麥田${DOTS}7`, "｜ 丙，《田埂》", "　 丁，《春風》", "農夫歇息……", `郵差${DOTS}8`, "｜ 戊，《雪地》", "　 己，《腳印》", "雪停之後……"].map((text, i): Frame => [text, 40, 40 + i * 24, /\d$/.test(text) ? 12 : 9]),
+  ];
+  const plate: Frame[] = [["第一章", 40, 60, 14], ["漁網，湖上時光", 40, 100, 24], ["——水的故事", 40, 150, 16]];
+  const piece = (title: string, i: number, book = ""): Frame[] => [[title, 40, 60, 20], ...(book ? [[book, 40, 100, 12] as Frame] : []), [LINES[i]!, 40, 140], [LINES[(i + 1) % 6]!, 40, 180]];
+  const book = [...list, piece("前言", 0), plate, piece("木橋", 1), piece("燈塔", 2, "—— 甲，《山谷》"), piece("麥田", 3), piece("郵差", 4)];
+
+  it("goes on over its pages, and gives the parts and what is under them", async () => {
+    const { read } = await make(book);
+    expect(titles(read)).toEqual(["1 前言", "1 第一章　漁網，湖上時光", "2 木橋", "2 燈塔", "2 麥田", "2 郵差"]);
+    expect(listed(read)).toEqual(expect.arrayContaining(["甲，《山谷》", "農夫歇息……"].map((text) => expect.stringContaining(text))));
+    expect(listed(read)).not.toContain("—— 甲，《山谷》");
+  });
+
+  it("has no title of the name signed under a preface, though the list has it with its number", async () => {
+    const [first, ...rest] = list;
+    const named = first!.map(([text, ...at], i): Frame => [i === 1 ? "推薦序|甲 (湖邊作家) …………3" : text, ...at]);
+    for (const arrow of ["", "→"]) {
+      const { read } = await make([named, ...rest, [["推薦序", 40, 60, 20], [LINES[0]!, 40, 100], [`${arrow}甲|${arrow}湖邊作家`, 40, 300]], ...book.slice(3)]);
+      expect(titles(read).some((one) => one.includes("甲"))).toBe(!arrow);
+    }
+  });
+
+  it.each([["long", "燈塔", "—— 甲，《山谷裏的牧人和羊群》"], ["short", "燈塔", "甲"], ["under a title on two lines", "燈\u2028塔", "—— 甲，《山谷裏的牧人和羊群》"]])("tells a title from a %s line under it in one paragraph", async (_, title, under) => {
+    const both = `<Content>${title}\u2028</Content></CharacterStyleRange><CharacterStyleRange PointSize="12"><Content>${under}</Content>`;
+    const { read } = await make([...book.slice(0, 5), [[both, 40, 60, 20], [LINES[2]!, 40, 140], [LINES[3]!, 40, 180]], ...book.slice(6)]);
+    expect(titles(read).map((one) => one.replace("\n", ""))).toEqual(["1 前言", "1 第一章　漁網，湖上時光", "2 木橋", "2 燈塔", "2 麥田", "2 郵差"]);
+    expect(read.infos.map(({ text }) => text)).toContain(under);
+  });
+
+  it("keeps the name of a part in small print that the book sets on two lines", async () => {
+    const list: Frame[] = [["目錄", 40, 40, 14], [`木橋${DOTS}2`, 40, 70, 12], ["—— 甲，《山谷》", 40, 90, 9], ["第一部：漁網", 40, 120, 9], [`燈塔${DOTS}4`, 40, 150, 12], [`麥田${DOTS}5`, 40, 180, 12]];
+    const { read } = await make([list, piece("木橋", 1), [["第一部", 100, 160, 20], ["漁網", 100, 200, 20]], piece("燈塔", 2), piece("麥田", 3)]);
+    expect(titles(read).map((one) => one.slice(2))).toEqual(["木橋", expect.stringContaining("第一部"), "燈塔", "麥田"]);
+  });
+
+  it("leaves what is set under a list that says nothing of its entries, and the text of a page with dots and a number", async () => {
+    const plain = [["目錄", 40, 40, 14], ...["木橋", "燈塔", "麥田"].map((text, i): Frame => [`${text}${DOTS}${i + 3}`, 40, 70 + i * 30, 12]), ["封面設計　甲", 40, 180, 9]] as Frame[];
+    const { read } = await make([plain, [["木橋", 100, 60, 20], [LINES[0]!, 40, 140], [`倒數${DOTS}1`, 40, 180], [LINES[1]!, 40, 220]], piece("燈塔", 2), piece("麥田", 3)]);
+    expect(titles(read).map((one) => one.slice(2))).toEqual(["木橋", "燈塔", "麥田"]);
+    expect([...printedContents(read.infos, read.paragraphs.map(({ page }) => `${page}`)).paragraphs]).toEqual([0, 1, 2, 3]);
+    expect(listed(read)).not.toContain(LINES[0]);
+  });
+
+  it("says nothing of an entry by words under a few of them, or as large as a smaller one", async () => {
+    const list: Frame[] = [["目錄", 40, 40, 14], [`推薦序${DOTS}2`, 40, 70, 9], ["甲，《山谷》", 40, 90, 9], [`木橋${DOTS}3`, 40, 120, 12], [`燈塔${DOTS}4`, 40, 150, 12], [`麥田${DOTS}5`, 40, 180, 12]];
+    const { read } = await make([list, [["推薦序", 100, 60, 20], ["甲，《山谷》", 40, 100, 12], [LINES[0]!, 40, 140], [LINES[1]!, 40, 180]], piece("木橋", 1), piece("燈塔", 2), piece("麥田", 3)]);
+    expect(titles(read).map((one) => one.slice(2))).toEqual(["推薦序", "木橋", "燈塔", "麥田"]);
+  });
+
+  it("keeps the names of parts in small print, and the last page with one entry", async () => {
+    const parts: Frame[][] = [
+      [["目錄", 40, 40, 14], ["甲部", 40, 70, 10], [`木橋${DOTS}4`, 40, 100, 12], [`燈塔${DOTS}5`, 40, 130, 12], ["乙部", 40, 160, 10], [`麥田${DOTS}7`, 40, 190, 12]],
+      [`郵差${DOTS}8`, "｜ 戊，《雪地》", "　 己，《腳印》", "雪停之後……"].map((text, i): Frame => [text, 40, 40 + i * 24, i ? 9 : 12]),
+    ];
+    const { read } = await make([...parts, [["甲部", 100, 200, 20]], piece("木橋", 1), piece("燈塔", 2), [["乙部", 100, 200, 20]], piece("麥田", 3), piece("郵差", 4)]);
+    expect(titles(read).map((one) => one.slice(2))).toEqual(["甲部", "木橋", "燈塔", "乙部", "麥田", "郵差"]);
+    expect(listed(read)).toContain("雪停之後……");
   });
 });
 

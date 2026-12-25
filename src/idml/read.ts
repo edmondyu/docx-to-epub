@@ -2,7 +2,7 @@ import type { PdfPictures, PdfSource } from "../tables/pdf.js";
 import type { ParaInfo, ReportItem } from "../types.js";
 import { CAPTION_GAP, byCaption, captionOf, isShort, wayOf, shownImages, sortPictures, strayPictures, type SkippedPicture, type Stray } from "./pictures.js";
 import { linkTypedNotes } from "./foot.js";
-import { LARGER, PROSE, TITLE_CHARS, authorAt, bodyLook, printedContents, suggestTitles } from "./headings.js";
+import { LARGER, PROSE, TITLE_CHARS, authorAt, bodyLook, isEntry, isNumber, isTitleStyle, printedContents, suggestTitles, type Entry } from "./headings.js";
 import { pagedContents, type PagedContents } from "./toc.js";
 import { breakAtTabs, joinFullLines, widenDashes } from "./typeset.js";
 import { areaOf, around, clipped, fromPdf, overlap, readLayout, shifted, turned, type Layout } from "./layout.js";
@@ -39,6 +39,8 @@ export interface BookPara extends StoryPara {
   isCaption: boolean;
   /** Whether it is the author's name, set apart from the title it was one paragraph with. */
   isByline?: boolean;
+  /** Whether it is what was set smaller under a title in one paragraph with it. */
+  isUnderTitle?: boolean;
   /** What it was put together from, when that is printed apart. */
   cells?: BookPara[];
 }
@@ -221,10 +223,12 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
   const lines = joinFullLines(paragraphs, typed.bodies, { print, layout, match, upright, body: bodyLook(infosOf(paragraphs)).size }, numberOf);
   widenDashes(paragraphs, stories.notes, { print, match });
   const namesOf = (): string[] => paragraphs.map(({ page }) => layout.pages[page]!.name);
-  splitAuthors(paragraphs, namesOf());
+  splitTitles(paragraphs, namesOf());
   const infos = infosOf(paragraphs);
-  const paged = pagedContents(infos, paragraphs, print, layout.pages.map(({ name }) => name), { body: bodyLook(infos).size, isVertical });
-  const { contents, joined } = suggestTitles(infos, namesOf(), paged, new Set(paragraphs.flatMap(({ isByline }, at) => (isByline ? [at] : []))));
+  const body = bodyLook(infos).size;
+  const signed = signedIn(paragraphs, body);
+  const paged = pagedContents(infos, paragraphs, print, layout.pages.map(({ name }) => name), { body, isVertical });
+  const { contents, joined } = suggestTitles(infos, namesOf(), paged, new Set(paragraphs.flatMap((para, at) => (para.isByline || para.isUnderTitle || signed.has(para) ? [at] : []))));
   // Only now, as the list of contents may well have the titles without their numbers.
   const numbered = writeNumbers(paragraphs, print, numberOf, unsureCells);
   for (const info of infos) info.text = textOf(paragraphs[info.index]!).trim();
@@ -572,28 +576,70 @@ function bindRows(paragraphs: BookPara[], graphics: Map<string, Graphic>, layout
 }
 
 /**
- * Sets the author's name apart from a title that the printed contents lists without it, where both are one paragraph.
+ * Sets apart from a title that the printed contents lists what is in one paragraph with it: the author's name, or what is set smaller on the lines under it, as the book it is about.
  * Only what another short line has by itself or after a label, as under a preface or in the imprint, is known for a name and not the rest of the title.
  */
-function splitAuthors(paragraphs: BookPara[], names: string[]): void {
+function splitTitles(paragraphs: BookPara[], names: string[]): void {
   const infos = infosOf(paragraphs);
   const { paragraphs: contents, entries } = printedContents(infos, names);
   if (!entries.size) return;
   const short = paragraphs.map((para) => textOf(para)).map((text) => (text.length <= TITLE_CHARS && !PROSE.test(text) ? [text, ...text.split(/[\s：:／/]+/)].map(lettersOf) : []));
   for (let index = paragraphs.length - 1; index >= 0; index -= 1) {
     const para = paragraphs[index]!;
-    if (!para.opensPage || contents.has(index) || para.inlines.length !== 1 || para.inlines[0]!.kind !== "text") continue;
-    const [run] = para.inlines as [Inline & { kind: "text" }];
-    const from = run.text.length - run.text.trimStart().length;
-    const at = authorAt(run.text.trim(), entries);
-    if (at === null) continue;
-    const name = lettersOf(run.text.slice(from + at));
-    if (!short.some((letters, one) => one !== index && letters.includes(name) && letters[0] !== short[index]![0])) continue;
-    const cut = (text: string): Inline[] => [{ ...run, text }];
-    const title = run.text.slice(from, from + at).trimEnd();
-    const author = { ...unmarked(para), inlines: cut(run.text.slice(from + at)), isByline: true, opensPage: false, startsPage: false, blanks: 0, place: para.place && { ...para.place, at: para.place.at + lettersOf(title).length } };
-    paragraphs.splice(index, 1, { ...para, inlines: cut(title) }, author);
+    if (!para.opensPage || contents.has(index)) continue;
+    const cut = cutAuthor(para, index, entries, short) ?? cutLines(para, entries);
+    if (!cut) continue;
+    const [title, rest] = cut;
+    const under = { ...unmarked(para), lineSizes: undefined, opensPage: false, startsPage: false, blanks: 0, place: para.place && { ...para.place, at: para.place.at + lettersOf(textOf(title)).length }, ...rest };
+    paragraphs.splice(index, 1, { ...para, ...title }, under);
   }
+}
+
+type Cut = [title: Pick<BookPara, "inlines"> & Partial<BookPara>, rest: Partial<BookPara>];
+
+function cutAuthor({ inlines }: BookPara, index: number, entries: Map<string, Entry>, short: string[][]): Cut | null {
+  const [run, ...more] = inlines;
+  if (run?.kind !== "text" || more.length) return null;
+  const from = run.text.length - run.text.trimStart().length;
+  const at = authorAt(run.text.trim(), entries);
+  if (at === null) return null;
+  const name = lettersOf(run.text.slice(from + at));
+  if (!short.some((letters, one) => one !== index && letters.includes(name) && letters[0] !== short[index]![0])) return null;
+  const cut = (text: string): Inline[] => [{ ...run, text }];
+  return [{ inlines: cut(run.text.slice(from, from + at).trimEnd()) }, { inlines: cut(run.text.slice(from + at)), isByline: true }];
+}
+
+function cutLines({ inlines, lineSizes = [] }: BookPara, entries: Map<string, Entry>): Cut | null {
+  const breaks = inlines.flatMap(({ kind }, at) => (kind === "break" ? [at] : []));
+  if (breaks.length !== lineSizes.length - 1) return null;
+  const lines = textOf({ inlines }).split("\n").map((text, i) => ({ chars: lettersOf(text).length, size: lineSizes[i] ?? 0 }));
+  /** The size most of some lines is set in. */
+  const mainOf = (some: typeof lines): number => {
+    const chars = new Map<number, number>();
+    for (const one of some) chars.set(one.size, (chars.get(one.size) ?? 0) + one.chars);
+    return [...chars].sort((a, b) => b[1] - a[1])[0]![0];
+  };
+  for (const [i, at] of breaks.entries()) {
+    const [title, rest] = [inlines.slice(0, at), inlines.slice(at + 1)];
+    const [above, under] = [lines.slice(0, i + 1), lines.slice(i + 1)].map((some) => some.filter(({ chars }) => chars));
+    if (!above!.length || !under!.length || !isEntry(entries, textOf({ inlines: title }))) continue;
+    // The list may have a second title too, after a dash.
+    if (/^\s*[—―─]/.test(textOf({ inlines: rest })) && isEntry(entries, textOf({ inlines }))) return null;
+    if (Math.min(...above!.map(({ size }) => size)) >= Math.max(under![0]!.size, mainOf(under!)) * LARGER) return [{ inlines: title, size: mainOf(above!), lineSizes: undefined }, { inlines: rest, size: mainOf(under!), isUnderTitle: true }];
+  }
+  return null;
+}
+
+/** The lines at the end of a piece, or under its title, with the name or the office of who wrote it. */
+function signedIn(paragraphs: BookPara[], body: number): Set<BookPara> {
+  const signed = new Set<BookPara>();
+  const isLarge = (para: BookPara | undefined): boolean => (para?.size ?? 0) >= body * LARGER;
+  for (let i = paragraphs.length - 1; i >= 0; i -= 1) {
+    const [para, next] = [paragraphs[i]!, paragraphs[i + 1]];
+    const isLine = para.align === "align-right" && !para.opensPage && para.size !== null && para.size <= body && !isTitleStyle(para.styleName) && !isNumber(textOf(para));
+    if (isLine && (!next || next.opensPage || isLarge(next) || isLarge(paragraphs[i - 1]) || signed.has(next))) signed.add(para);
+  }
+  return signed;
 }
 
 function infosOf(paragraphs: BookPara[]): ParaInfo[] {
