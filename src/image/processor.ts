@@ -1,4 +1,4 @@
-import type { ImageBox, ImageProcessor } from "../types.js";
+import type { ImageBox, ImageCrop, ImageProcessor } from "../types.js";
 
 /** The display box of an illustration: a portrait screen limits a landscape picture by its width. */
 export const IMAGE_BOX: ImageBox = { maxWidth: 1200, maxHeight: 1600 };
@@ -22,6 +22,8 @@ export interface ImageCodec {
    * scaled down to fit the box when there is one.
    */
   toJpeg(data: Uint8Array, box?: ImageBox): Promise<Uint8Array>;
+  /** An upright PNG of the pixels in `cropBox`, which leaves none when it is null. */
+  crop(data: Uint8Array, crop: ImageCrop): Promise<Uint8Array>;
 }
 
 const startsWith = (data: Uint8Array, bytes: number[], at = 0): boolean =>
@@ -37,6 +39,9 @@ function sniff(data: Uint8Array): string | null {
   if (startsWith(data, ascii("RIFF")) && startsWith(data, ascii("WEBP"), 8)) return "image/webp";
   return null;
 }
+
+/** Whether the bytes are text such as SVG. */
+const isMarkup = (data: Uint8Array): boolean => /^\s*</.test(new TextDecoder().decode(data.subarray(0, 100)));
 
 /** Whether an ICC profile's description names it sRGB. */
 function isSrgbProfile(icc: Uint8Array): boolean {
@@ -76,11 +81,17 @@ export function createImageProcessor(codec: ImageCodec): ImageProcessor {
   return {
     size: codec.size,
 
+    async crop(data, crop): Promise<Uint8Array> {
+      // One frame would stand for the whole animation, and pixels for vector art.
+      if (sniff(data) === "image/gif" || isMarkup(data)) throw new UnsupportedImageError();
+      return codec.crop(data, crop);
+    },
+
     async fit(data, mediaType, box): Promise<{ data: Uint8Array; mediaType: string }> {
       const type = sniff(data);
       // Animations and vector art are passed through.
       if (type === "image/gif") return { data, mediaType: type };
-      if (mediaType === "image/svg+xml" && /^\s*</.test(new TextDecoder().decode(data.subarray(0, 100)))) {
+      if (mediaType === "image/svg+xml" && isMarkup(data)) {
         return { data, mediaType };
       }
       const jpeg = await codec.toJpeg(data, box);

@@ -1,4 +1,5 @@
 import type { Document, Element } from "@xmldom/xmldom";
+import type { Bookmarks } from "./build/bookmarks.js";
 import type { FootnoteCollector } from "./build/footnotes.js";
 import type { StyleResolver } from "./docx/styles.js";
 import type { TableCapture } from "./tables/capture.js";
@@ -80,6 +81,8 @@ export interface Link {
   target: string;
   /** The address as output, null when it is not. */
   href: string | null;
+  /** The bookmark that a link within the document leads to. */
+  bookmark?: string;
 }
 
 export interface LinkIssue {
@@ -98,9 +101,11 @@ export interface RunContext {
   colours: Set<string>;
   /** The link of each element of the text that has one. */
   links: Map<Element, Link>;
-  /** Whether links are left out, as in a heading, which the table of contents repeats. */
+  /** Whether links to addresses are left out, as in a heading, which the table of contents repeats. */
   plainLinks?: boolean;
   linkIssues: LinkIssue[];
+  /** The links within the book; without it only their words are kept. */
+  bookmarks?: Bookmarks;
   /** [u:] and [gap:] classes that style-standard.css does not define. */
   droppedClasses: Set<string>;
   /** 盤古之白 per w:t and across runs, as the Python does; none when not given. */
@@ -182,6 +187,24 @@ export interface TableShown {
   pictureCells: number;
 }
 
+/** How much of a picture's width or height is cut off each side, from 0 to 1. */
+export interface ImageCrop {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** How Word shows a picture, less its size. */
+export interface ImageShown {
+  /** What the author cut off, which the file still holds. */
+  crop?: ImageCrop;
+  /** How far it is turned clockwise, in degrees. */
+  turn: number;
+  /** Whether its shape is other than a rectangle. */
+  isShaped: boolean;
+}
+
 export interface ImageRef {
   /** The manifest id, such as image_001. */
   id: string;
@@ -193,6 +216,8 @@ export interface ImageRef {
   /** Where the picture first appears in the docx, for the report. */
   paragraph?: number;
   relId?: string;
+  /** How Word shows it, until `processImages` has cropped it so. */
+  shown?: ImageShown;
   /** A table's picture, drawn at the size wanted, which is stored as it is. */
   isTable?: boolean;
 }
@@ -353,6 +378,11 @@ export interface ImageProcessor {
   size(data: Uint8Array): Promise<{ width: number; height: number }>;
   /** Recompressed to fit the box, with the media type of the bytes returned. */
   fit(data: Uint8Array, mediaType: string, box: ImageBox): Promise<{ data: Uint8Array; mediaType: string }>;
+  /**
+   * What is left inside the crop, of the picture as displayed, in a lossless format.
+   * Without it, cropped pictures are output whole and reported.
+   */
+  crop?(data: Uint8Array, crop: ImageCrop): Promise<Uint8Array>;
   /** `changed` when the input was not already an sRGB or grey JPEG, and so was re-encoded. */
   toSrgbJpeg(data: Uint8Array): Promise<{ data: Uint8Array; changed: boolean }>;
 }

@@ -55,7 +55,7 @@ export async function buildWith(input: BuildInput, processor: ImageProcessor): P
 
   // One parse for both: analyze leaves the package through unwrapSdt and stripHidden, which the builder repeats harmlessly.
   const pkg = await openDocx(docx);
-  const analysis = analyzePackage(pkg);
+  const analysis = analyzePackage(pkg, input.structure);
   const built = buildChapters(pkg, {
     bookTitle: meta.title,
     splitLevel,

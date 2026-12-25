@@ -156,3 +156,8 @@ export function inOutsideContent(node: Node): boolean {
 
 /** The descendant elements of a paragraph's own content, in document order. */
 export const contentElements = (root: Element): Generator<Element> => descendantElements(root, isOutsideContent);
+
+export function isInside(element: Element, holder: Element): boolean {
+  for (let node = element.parentNode; node; node = node.parentNode) if (node === holder) return true;
+  return false;
+}

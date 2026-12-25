@@ -3,7 +3,7 @@ import { bodyParagraphs, outerTables, prepareParts } from "../docx/body.js";
 import { openDocx } from "../docx/package.js";
 import { paraNumbering } from "../docx/numbering.js";
 import { StyleResolver } from "../docx/styles.js";
-import { REMOVED_REVISIONS, W, childElements, contentElements, isOn, isUnreadBranch, isW, paraStyleId, symChar, wAttr, wChild, wChildren } from "../docx/xml.js";
+import { isInside, REMOVED_REVISIONS, W, childElements, contentElements, isOn, isUnreadBranch, isW, paraStyleId, symChar, wAttr, wChild, wChildren } from "../docx/xml.js";
 
 /** Stands in a cell's text where Word shows a note's number, which the PDF has as text. */
 export const NOTE = "\u0001";
@@ -166,11 +166,6 @@ function picturesIn(table: Element, cells: WordCell[]): WordTable["pictures"] {
   return { isAny: hasPicture(table), count: picturesOf(table).length, files: picturesOf(table).filter(hasFile).length, isFirstRow: isOnlyPictures(0), isLastRow: isOnlyPictures(rows.length - 1) };
 }
 
-const holds = (table: Element, p: Element): boolean => {
-  for (let node = p.parentNode; node; node = node.parentNode) if (node === table) return true;
-  return false;
-};
-
 /** The tables of a docx that hold more than one cell, and the text around them. */
 export async function readTables(docx: Uint8Array | ArrayBuffer): Promise<WordTables> {
   const pkg = await openDocx(docx, { media: false });
@@ -178,7 +173,7 @@ export async function readTables(docx: Uint8Array | ArrayBuffer): Promise<WordTa
   const { body, noteRoot } = prepareParts(pkg, styles);
   const paragraphs = bodyParagraphs(body);
   const tables = outerTables(body);
-  const owner = paragraphs.map((p) => tables.find((table) => holds(table, p)));
+  const owner = paragraphs.map((p) => tables.find((table) => isInside(p, table)));
   return {
     tables: tables.map((table, i) => {
       const cells = readCells(table, styles);
