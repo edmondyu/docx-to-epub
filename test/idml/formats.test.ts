@@ -179,32 +179,14 @@ describe("how paragraphs are set", () => {
 
 describe("what print has and the EPUB does not", () => {
   const unkept = ({ report }: Made): string | undefined => report.find(({ code }) => code === "format-not-kept")?.detail;
-  const label = para("山谷的早晨有鐘聲和細雨，也有牧人的歌聲在橋邊。");
-  const box: ItemSpec["box"] = [60, 400, 340, 440];
-
-  /** A page with a text on it apart from the running text, and what is drawn there. */
-  async function withDrawn(drawn: ItemSpec[]): Promise<string | undefined> {
-    const words = "山谷的早晨有鐘聲和細雨，也有牧人的歌聲在橋邊。";
-    const pages = Array.from({ length: 5 }, (_, i): [number, number, string][] => [[40, 80, LONG], ...(i === 0 ? [[60, 410, words] as [number, number, string]] : [])]);
-    const pdf = fakePdf(pages);
-    const stories = { ...Object.fromEntries(pages.map((_, i) => [`s${i}`, para(LONG)])), label };
-    const items = [...pages.map((_, i): ItemSpec => ({ page: i, box: [40, 60, 360, 380], story: `s${i}` })), { page: 0, box, story: "label" }, ...drawn];
-    const read = await readIdml({ idml: await makeIdml({ pages: 5, stories, items }), pdf });
+  it("is told of with its pages, as a ground under the title of a chapter", async () => {
+    const styles = `<ParagraphStyle Self="ParagraphStyle/h" Name="Heading 1"/>`;
+    const stories = { t: para("山谷", { style: "h", size: 20 }) + para("牧人甲在黃昏的木橋旁邊寫下這些故事，獻給遠方的朋友。"), b: para(LONG) };
+    const items: ItemSpec[] = [{ page: 0, box: [40, 60, 360, 200], story: "t" }, { page: 0, box: [40, 260, 360, 540], story: "b" }, { page: 0, box: [30, 50, 370, 210], drawn: 'FillColor="Color/grey"' }];
+    const pdf = fakePdf([[[40, 80, "山谷"], [40, 120, "牧人甲在黃昏的木橋旁邊寫下這些故事，獻給遠方的朋友。"], [40, 280, LONG]]]);
+    const read = await readIdml({ idml: await makeIdml({ pages: 1, styles, stories, items }), pdf });
     const { report } = await buildIdmlWith({ book: read, pdf, meta }, await nodeImageProcessor());
-    return unkept({ report } as Made);
-  }
-
-  it("is told of with its pages", async () => {
-    expect(await withDrawn([])).toBeUndefined();
-    expect(await withDrawn([{ page: 0, box: [55, 395, 345, 445], drawn: 'FillColor="Color/x"' }])).toBe("有底色、框線或上下線的方框：PDF 第 1 頁");
-    const line = (y: number): ItemSpec => ({ page: 0, box: [55, y, 345, y], drawn: 'StrokeColor="Color/Black" StrokeWeight="1"', isLine: true });
-    expect(await withDrawn([line(395), line(445)])).toBe("有底色、框線或上下線的方框：PDF 第 1 頁");
-    expect(await withDrawn([line(395)])).toBeUndefined();
-  });
-
-  it("is not the colour of the paper, or what is drawn on every page", async () => {
-    expect(await withDrawn([{ page: 0, box: [0, 0, 400, 600], drawn: 'FillColor="Color/x"' }])).toBeUndefined();
-    expect(await withDrawn([0, 1, 2].map((page) => ({ page, box: [55, 395, 345, 445], drawn: 'FillColor="Color/x"' })))).toBeUndefined();
+    expect(unkept({ report } as Made)).toBe("有底色、框線或上下線的方框：PDF 第 1 頁");
   });
 
   it("tells shaded paragraphs and coloured words", async () => {
@@ -333,6 +315,58 @@ describe("lists of several levels", () => {
   });
 });
 
+/** The text of each box of an EPUB. */
+async function boxes(epub: Uint8Array): Promise<string[]> {
+  const zip = await JSZip.loadAsync(epub);
+  const pages = await Promise.all(Object.keys(zip.files).filter((one) => /chapter_\d+\.xhtml$/.test(one)).sort().map((one) => zip.file(one)!.async("string")));
+  return pages.flatMap((page) => [...page.matchAll(/<div class="box[^"]*">([^]*?)<\/div>/g)].map(([, inner]) => inner!.replace(/<[^>]*>/g, "").replace(/\s+/g, "")));
+}
+
+describe("boxes print draws around text", () => {
+  const ground = 'FillColor="Color/grey"';
+  const line = 'StrokeColor="Color/Black" StrokeWeight="1"';
+  /** Paragraphs, each on its page, and what is drawn there. */
+  const boxed = async (paras: [page: number, y: number, text: string, story?: string][], drawn: ItemSpec[], pages = 5): Promise<{ boxes: string[]; report: ReportItem[] }> => {
+    const own = new Map<string, [number, number, string][]>();
+    for (const [page, y, text, story = `s${page}`] of paras) own.set(story, [...(own.get(story) ?? []), [page, y, text]]);
+    const stories = Object.fromEntries([...own].map(([story, texts]) => [story, texts.map(([, , text]) => para(text)).join("")]));
+    const items = [...own].map(([story, texts]): ItemSpec => ({ page: texts[0]![0], box: [40, texts[0]![1] - 12, 360, texts.at(-1)![1] + 30], story }));
+    const pdf = fakePdf(Array.from({ length: pages }, (_, at) => paras.filter(([page]) => page === at).map(([, y, text]): [number, number, string] => [40, y, text])));
+    const book = await readIdml({ idml: await makeIdml({ pages, stories, items: [...items, ...drawn] }), pdf });
+    const { epub, report } = await buildIdmlWith({ book, pdf, meta }, await nodeImageProcessor());
+    return { boxes: await boxes(epub), report };
+  };
+  const [A, B, C, D] = ["山谷的早晨十分安靜，只有牧人和羊群經過木橋。", "黃昏的鐘聲由遠處傳來，孩子坐在樹下聽故事。", "細雨落在村口的老橋上，沒有人急着趕路回家。", "晨光照進窗內，老人把舊信逐封放回木盒裏面。"] as const;
+
+  it("go on over the page, and end where the ground does", async () => {
+    const made = await boxed([[0, 100, A, "a"], [0, 300, B, "b"], [1, 100, C, "c"], [1, 300, D, "d"]], [{ page: 0, box: [30, 250, 370, 560], drawn: ground }, { page: 1, box: [30, 80, 370, 260], drawn: ground }]);
+    // They are not alike, so each is one of its own.
+    expect(made.boxes).toEqual([B, C]);
+    const alike = await boxed([[0, 100, A, "a"], [1, 100, B, "b"], [2, 100, C, "c"], [3, 100, D, "d"]], [1, 2].map((page) => ({ page, box: [30, 80, 370, 560], drawn: ground })), 8);
+    expect(alike.boxes).toEqual([B + C]);
+    expect(alike.report.map(({ code }) => code)).not.toContain("format-not-kept");
+  });
+
+  it("are between two lines, but not between those that part the entries of a list", async () => {
+    const at = (...ys: number[]): ItemSpec[] => ys.map((y) => ({ page: 0, box: [40, y, 360, y], drawn: line, isLine: true }));
+    expect((await boxed([[0, 100, A, "a"], [0, 300, B, "b"], [1, 100, C]], at(270, 350))).boxes).toEqual([B]);
+    expect((await boxed([[0, 240, A, "a"], [0, 300, B, "b"], [1, 100, C]], at(275, 350))).boxes).toEqual([]);
+    expect((await boxed([[0, 100, A, "a"], [0, 300, B, "b"], [1, 100, C]], at(200, 270, 350))).boxes).toEqual([]);
+  });
+
+  it("are none where the ground is of the paper's colour, or on every page", async () => {
+    const paras: [number, number, string][] = [A, B, C, D, A].map((text, page) => [page, 100, text]);
+    const on = (page: number, colour: string): ItemSpec => ({ page, box: [30, 80, 370, 560], drawn: `FillColor="${colour}"` });
+    expect((await boxed(paras, [on(1, "Color/Paper")])).boxes).toEqual([]);
+    expect((await boxed(paras, [0, 1, 2, 3, 4].map((page) => on(page, "Color/grey")))).boxes).toEqual([]);
+    expect((await boxed(paras, [on(1, "Color/grey")])).boxes).toEqual([B]);
+  });
+
+  it("are none where the whole page has a ground", async () => {
+    expect((await boxed([[0, 100, A], [1, 100, B]], [{ page: 0, box: [0, 0, 400, 600], drawn: ground }])).boxes).toEqual([]);
+  });
+});
+
 describe("what surrounds a paragraph", () => {
   it("is no box where every page has the same two lines", async () => {
     const lines = (page: number): ItemSpec[] => [50, 550].map((y) => ({ page, box: [40, y, 360, y], drawn: 'StrokeColor="Color/Black" StrokeWeight="1"', isLine: true }));
@@ -361,13 +395,14 @@ describe("what surrounds a paragraph", () => {
   it("is a box where the frame of the text has a ground of its own", async () => {
     const pdf = fakePdf([[[40, 80, LONG]], [[40, 80, LONG]], [[40, 80, LONG]]]);
     const box = await readIdml({ idml: await makeIdml({ pages: 3, stories: { a: para(LONG), b: para(LONG), c: para(LONG) }, items: ["a", "b", "c"].map((story, page) => ({ page, box: FRAME, story, ...(page === 1 && { drawn: 'FillColor="Color/C=0 M=20 Y=0 K=0"' }) })) }), pdf });
-    const { report } = await buildIdmlWith({ book: box, pdf, meta }, await nodeImageProcessor());
-    expect(report.find(({ code }) => code === "format-not-kept")?.pages).toEqual([2]);
+    const { epub, report } = await buildIdmlWith({ book: box, pdf, meta }, await nodeImageProcessor());
+    expect(report.map(({ code }) => code)).not.toContain("format-not-kept");
+    expect(await boxes(epub)).toEqual([LONG]);
   });
 
   it("is a box in a book of one page too", async () => {
     const made = await make([[LONG]], { items: [{ page: 0, box: [30, 50, 370, 550], drawn: 'FillColor="Color/C=0 M=20 Y=0 K=0"' }] });
-    expect(made.report.find(({ code }) => code === "format-not-kept")?.pages).toEqual([1]);
+    expect(made.html).toMatch(/<div class="box"><p[^>]*>/);
   });
 
   it("is told of for words of another colour where the text has one of its own", async () => {

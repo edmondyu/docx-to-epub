@@ -1,0 +1,107 @@
+import { areaOf, around, holds, likeness, overlap } from "./layout.js";
+import { append } from "./lists.js";
+import type { BookPara, IdmlBook } from "./read.js";
+import { textOf } from "./stories.js";
+import type { Box, DrawnShape } from "./types.js";
+
+/** Of a frame of text, this much lies on what is drawn as its ground. */
+const COVERED = 0.8;
+/** Of a page, a ground this large is its colour and no box. */
+const WHOLE_PAGE = 0.9;
+/** On this share of the pages, the same shape is of their design, which may be on the left or the right ones only. */
+const DESIGN_SHARE = 0.4;
+/** A box of fewer letters is a label. */
+const BOX_CHARS = 20;
+/** Text this near to a line on its other side, in points, is parted by it from what is between two lines. */
+const NEAR = 20;
+/** Two lines as alike as this in where they begin and end, in points, belong together. */
+const PAIRED = 6;
+/** A letter may stand this far outside what is drawn around it, in points. */
+const OUT = 4;
+/** A box of more characters than this may go on over the page. */
+const LONG_BOX = 200;
+
+/** The boxes print draws around text. */
+export interface BookBoxes {
+  /** The pages that have any. */
+  pages: number[];
+  /** The paragraphs of each, which may go on over several pages. */
+  made: BookPara[][];
+}
+
+/** Whether two lines are above and below, or on either side of, what is between them. */
+const isPair = (a: Box, b: Box): boolean => isAbove(a, b) || isAbove(turned(a), turned(b));
+const isAbove = (a: Box, b: Box): boolean => Math.abs(a.x0 - b.x0) < PAIRED && Math.abs(a.x1 - b.x1) < PAIRED && Math.abs(a.y0 - b.y0) > PAIRED;
+/** Whether a frame is as wide as a box and right above or below it. */
+const isNext = (frame: Box, box: Box): boolean =>
+  Math.abs(frame.x0 - box.x0) < NEAR && Math.abs(frame.x1 - box.x1) < NEAR && !overlap(frame, box) && Math.min(Math.abs(frame.y1 - box.y0), Math.abs(frame.y0 - box.y1)) < NEAR;
+const turned = ({ x0, y0, x1, y1 }: Box): Box => ({ x0: y0, y0: x0, x1: y1, y1: x1 });
+
+/** What is drawn on each page as a box around text: a ground or a line around it, or a line on either side. */
+function drawnBoxes({ pages, shapes }: IdmlBook["layout"], frames: { page: number; box: Box }[]): Map<number, Box[]> {
+  const [framesOn, shapesOn, alike] = [new Map<number, Box[]>(), new Map<number, DrawnShape[]>(), new Map<string, DrawnShape[]>()];
+  for (const { page, box } of frames) append(framesOn, page, box);
+  for (const shape of shapes) {
+    append(shapesOn, shape.page, shape);
+    append(alike, shape.colour, shape);
+  }
+  const isDesign = ({ colour, box }: DrawnShape): boolean => {
+    const own = new Set(alike.get(colour)!.filter((one) => likeness(one.box, box) > COVERED).map(({ page }) => page));
+    return own.size > 1 && own.size > DESIGN_SHARE * pages.length;
+  };
+  const found = new Map<number, Box[]>();
+  for (const [page, own] of shapesOn) {
+    const { width, height } = pages[page]!;
+    const isAround = (box: Box): boolean => !!framesOn.get(page)?.some((frame) => overlap(frame, box) >= COVERED * areaOf(frame));
+    for (const shape of own) if (!shape.isLine && areaOf(shape.box) < WHOLE_PAGE * width * height && isAround(shape.box) && !isDesign(shape)) append(found, page, shape.box);
+    const lines = own.filter((shape) => shape.isLine && !isDesign(shape)).map(({ box }) => box);
+    // Three or more alike part what is between them.
+    for (const line of lines) {
+      const [other, ...more] = lines.filter((one) => one !== line && isPair(line, one));
+      if (!other || more.length || lines.indexOf(other) < lines.indexOf(line)) continue;
+      const box = around(line, other);
+      // So do two with more of the text right outside them, as under each entry of a list.
+      const isRow = isAbove(line, other);
+      if (isAround(box) && !framesOn.get(page)!.some((frame) => (isRow ? isNext(frame, box) : isNext(turned(frame), turned(box))))) append(found, page, box);
+    }
+  }
+  return found;
+}
+
+/**
+ * Which paragraphs of the text print has in boxes, `runs` being those that follow each other with only pictures between them,
+ * each with the title of a chapter before it, if any. `isTitle` tells the titles within a chapter.
+ */
+export function boxesOf({ paragraphs, layout, print }: Pick<IdmlBook, "paragraphs" | "layout" | "print">, runs: { title: BookPara | null; own: BookPara[] }[], isTitle: (para: BookPara) => boolean): BookBoxes {
+  const chars = new Map<string, number>();
+  for (const para of paragraphs) chars.set(para.story, (chars.get(para.story) ?? 0) + textOf(para).trim().length);
+  const isText = ({ story }: { story: string }): boolean => (chars.get(story) ?? 0) >= BOX_CHARS;
+  const drawn = drawnBoxes(layout, layout.frames.filter(isText));
+  /** The box a paragraph begins in. */
+  const boxAt = (para: BookPara): Box | undefined => {
+    const { place, page, story } = para;
+    const [x, y] = place ? [print[place.page]!.x[place.at]!, print[place.page]!.y[place.at]!] : [];
+    // Where its letters are not found, its frame tells.
+    const frames = place ? [] : layout.frames.filter((one) => one.story === story && one.page === page);
+    const frame = frames.length === 1 ? frames[0]!.box : undefined;
+    return drawn.get(page)?.find((box) => (frame ? overlap(frame, box) >= COVERED * areaOf(frame) : x !== undefined && holds(box, x, y!, OUT)));
+  };
+  const made: BookPara[][] = [];
+  for (const { title, own } of runs) {
+    // What is around the title of a chapter is there to adorn it.
+    const adorning = title && boxAt(title);
+    let last: { para: BookPara; box: Box } | null = null;
+    for (const para of own) {
+      const found = boxAt(para);
+      const box = found === adorning ? undefined : found;
+      // One goes on in the box of the next page, unless a title begins another there.
+      if (box && last && (box === last.box || (para.page === last.para.page + 1 && !isTitle(para) && (para.story === last.para.story || likeness(box, last.box) > COVERED)))) made.at(-1)!.push(para);
+      else if (box) made.push([para]);
+      last = box ? { para, box } : null;
+    }
+  }
+  return { pages: [...drawn.keys()], made };
+}
+
+/** Whether a box is so long that it may go on over the page. */
+export const isLongBox = (own: BookPara[]): boolean => own.length > 1 || textOf(own[0]!).length > LONG_BOX;
