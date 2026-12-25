@@ -220,10 +220,13 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
   const trimOf = (number: number, scale: number): Box =>
     scaled(print.filter((one) => one.number === number).map(({ left, top }) => shifted({ x0: 0, y0: 0, x1: across, y1: down }, left, top)).reduce(around), scale);
   return async (pieces, without) => {
-    const { number, box } = pieces.reduce((most, one) => (one.box.x1 - one.box.x0 > most.box.x1 - most.box.x0 ? one : most));
-    const [width, height] = [pieces.reduce((sum, one) => sum + one.box.x1 - one.box.x0, 0), box.y1 - box.y0];
+    const { number, box } = pieces[0]!;
+    const [width, height] = [pieces.reduce((sum, one) => sum + one.box.x1 - one.box.x0, 0), Math.max(...pieces.map((one) => one.box.y1 - one.box.y0))];
     const found = await picturesOn(book, pdf, number);
-    const own = resolution(found, print.find((one) => one.number === number)!.view, box);
+    // The halves of a picture may be stored apart, one coarser than the other.
+    const each = await Promise.all(pieces.map(async (one) => resolution(await picturesOn(book, pdf, one.number), print.find((page) => page.number === one.number)!.view, one.box)));
+    const known = each.filter((one) => one !== null);
+    const own = known.length ? Math.min(...known) : null;
     const isDrawn = own === null && !!found?.sizes;
     const extra = isDrawn ? 2 * (MARGIN + STROKE) : 0;
     const scale = Math.min(SCALE_MAX, IMAGE_BOX.maxWidth / (width + extra), IMAGE_BOX.maxHeight / (height + extra), Math.max(SCALE_MIN, own ?? Infinity));

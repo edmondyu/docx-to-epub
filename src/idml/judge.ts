@@ -61,8 +61,10 @@ export function settle({ candidates }: PageCandidates, reply: unknown): PageJudg
   }
   const byId = new Map(candidates.map((one) => [one.id, one]));
   const judged: Judged[] = [];
-  const decoration = [...found.decoration];
-  const unsure: PageJudgement["unsure"] = apart(found.unsure.map((id) => byId.get(id)!)).map((ids) => ({ ids, reason: "unsure" }));
+  // What the book has already is neither left out nor in doubt.
+  const isLeft = (id: string): boolean => !byId.get(id)!.isTaken;
+  const decoration = found.decoration.filter(isLeft);
+  const unsure: PageJudgement["unsure"] = apart(found.unsure.filter(isLeft).map((id) => byId.get(id)!)).map((ids) => ({ ids, reason: "unsure" }));
   const taken = candidates.filter(({ isTaken }) => isTaken);
   for (const { parts: named, kind, caption = [], words = [] } of found.pictures) {
     const own = named.map((id) => byId.get(id)!).filter(({ isTaken }) => !isTaken);

@@ -439,6 +439,11 @@ describe("a chosen picture", () => {
     expect(got.unsure).toEqual([{ ids: ["P2"], reason: "taken" }, { ids: ["P4"], reason: "cut" }]);
   });
 
+  it("is not told of as left out where the book has it already", () => {
+    const page = pageOf({ id: "P1", kind: "picture", isTaken: true }, { id: "P2", kind: "picture", isTaken: true, box: { x0: 200, y0: 0, x1: 300, y1: 100 } });
+    expect(settle(page, { pictures: [], decoration: ["P1"], unsure: ["P2"] })).toEqual({ judged: [], decoration: [], unsure: [] });
+  });
+
   it("is not put in without the part the book has already", () => {
     const page = pageOf({ id: "P1", kind: "picture", isTaken: true }, { id: "P2", kind: "drawing", box: { x0: 200, y0: 0, x1: 300, y1: 100 } });
     expect(settle(page, saying([{ parts: ["P1", "P2"], kind: "diagram" }]))).toMatchObject({ judged: [], unsure: [{ ids: ["P2"], reason: "taken" }] });

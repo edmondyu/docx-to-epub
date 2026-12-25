@@ -1,5 +1,5 @@
 import { around } from "./layout.js";
-import { lettersOf, type PrintedPage } from "./print.js";
+import { lettersOf, reachIn, type PrintedPage } from "./print.js";
 import type { BookPara } from "./read.js";
 import { gapped, textOf } from "./stories.js";
 import type { Box } from "./types.js";
@@ -22,9 +22,15 @@ export function byReading(a: Box, b: Box, isVertical: boolean): number {
 
 /** The part of a frame its text takes, as frames are often drawn far larger; `rise` is how much of its first line's height counts. */
 export function printedBox({ box, paragraphs }: Placed, print: PrintedPage[], rise = 1): Box {
-  const spots = paragraphs.flatMap(({ place, size }) => (place ? [{ x: print[place.page]!.x[place.at]!, y: print[place.page]!.y[place.at]!, size: size ?? 0 }] : []));
+  const spots = paragraphs.flatMap((para) => {
+    const { place, size } = para;
+    if (!place) return [];
+    const { y } = print[place.page]!;
+    const own = y.slice(place.at, place.at + Math.max(1, reachIn(print, place, para)));
+    return [{ y0: y[place.at]! - (size ?? 0) * rise, y1: own.reduce((most, one) => Math.max(most, one)) }];
+  });
   if (!spots.length || spots.length < paragraphs.length) return box;
-  return { ...box, y0: Math.max(box.y0, Math.min(...spots.map(({ y, size }) => y - size * rise))), y1: Math.min(box.y1, Math.max(...spots.map(({ y }) => y))) };
+  return { ...box, y0: Math.max(box.y0, Math.min(...spots.map(({ y0 }) => y0))), y1: Math.min(box.y1, Math.max(...spots.map(({ y1 }) => y1))) };
 }
 
 /** What two frames may share and still stand apart, in points. */
