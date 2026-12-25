@@ -2,7 +2,7 @@ import { PANGU, fixMeta, outlineOf, packageBook } from "../finish.js";
 import { mergeReport } from "../report.js";
 import type { PdfSource } from "../tables/pdf.js";
 import type { BlankLines, BookMeta, BuildInput, ImageProcessor, OutlineEntry, ReportItem, StructureLabel } from "../types.js";
-import { capturePictures } from "./capture.js";
+import { capturePictures, piecesOf } from "./capture.js";
 import { buildIdmlChapters, type IdmlOptions } from "./chapters.js";
 import { checkIdml } from "./check.js";
 import { skippedItems, strayItems } from "./pictures.js";
@@ -41,7 +41,8 @@ export interface IdmlBuildResult {
   counts: { pictures: number; skipped: number; notes: number };
 }
 
-const REASONS: Record<LeftOut["reason"], string> = {
+/** But for text past its frame, which is told of story by story when the book is read. */
+const REASONS: Record<Exclude<LeftOut["reason"], "overset">, string> = {
   master: "主版頁（書眉、頁碼）",
   hidden: "隱藏或不列印",
   pasteboard: "版面以外",
@@ -57,9 +58,11 @@ const REASONS: Record<LeftOut["reason"], string> = {
 /** Those someone may want in the book after all. */
 const ASKED = new Set<LeftOut["reason"]>(["hidden", "pasteboard", "no-frame", "not-in-pdf", "endnote-story"]);
 const LINE = 60;
+/** A picture in place of a letter is smaller than this, in points. */
+const LETTER_MAX = 24;
 
 function leftOutItems(leftOut: LeftOut[]): ReportItem[] {
-  return (Object.keys(REASONS) as LeftOut["reason"][]).flatMap((reason): ReportItem[] => {
+  return (Object.keys(REASONS) as (keyof typeof REASONS)[]).flatMap((reason): ReportItem[] => {
     const own = leftOut.filter((one) => one.reason === reason);
     if (!own.length) return [];
     const chars = own.reduce((sum, { text }) => sum + text.length, 0);
@@ -93,14 +96,18 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   // What a model settled is told of in its own words.
   const isOpen = ({ number }: { number: number | null }): boolean => number === null || !chosen.settled.has(number);
   const skipped = book.skipped.filter(isOpen);
-  const inBook = [...chosen.plates.filter(({ isImageOnly }) => !isImageOnly), ...[...shown.pictures].flatMap(([id, one]) => (pictures.images.has(id) ? [one] : []))].map(({ page, box }) => {
-    const { number, left, top } = book.print[page + book.match.offset]!;
-    return { number, box: shifted(box, left, top) };
+  const inBook = [...chosen.plates.filter(({ isImageOnly }) => !isImageOnly), ...[...shown.pictures].flatMap(([id, one]) => (pictures.images.has(id) && !one.isUnderCaption ? piecesOf(book, one) : []))].map((one) => {
+    if ("number" in one) return one;
+    const { number, left, top } = book.print[one.page + book.match.offset]!;
+    return { number, box: shifted(one.box, left, top) };
   });
   /** What is in a picture is seen there. */
   const isUntold = ({ number, box }: Mark): boolean => !inBook.some((one) => one.number === number && overlap(one.box, box) > 0.5 * areaOf(box));
+  // One among the words is told of with them.
+  const amongWords = new Set(built.report.flatMap(({ code, pages }) => (code === "picture-in-text" ? (pages ?? []) : [])));
+  const isAmongWords = ({ number, box }: Mark): boolean => amongWords.has(number) && Math.max(box.x1 - box.x0, box.y1 - box.y0) < LETTER_MAX;
   const told = new Set(chosen.report.flatMap(({ code, pages }) => (code === "small-decoration" ? (pages ?? []) : [])));
-  const report = mergeReport(check.report, strayItems(book.stray.filter(isOpen)), book.report, tables, built.report, pictures.report, skippedItems(skipped), chosen.report, untoldItems(book.lettering.filter(isUntold), book.ornaments.filter((one) => isUntold(one) && !told.has(one.number))), orderItems(shown, pictures.images), leftOutItems(built.leftOut), finished);
+  const report = mergeReport(check.report, strayItems(book.stray.filter(isOpen)), book.report, tables, built.report, pictures.report, skippedItems(skipped), chosen.report, untoldItems(book.lettering.filter(isUntold), book.ornaments.filter((one) => isUntold(one) && !told.has(one.number) && !isAmongWords(one))), orderItems(shown, pictures.images), leftOutItems(built.leftOut), finished);
   return {
     epub, report, outline: outlineOf(built.chapters), blankLines: built.blankLines, leftOut: built.leftOut,
     counts: { pictures: pictures.images.size + chosen.plates.length, skipped: skipped.length + chosen.unsure + shown.pictures.size - pictures.images.size, notes: check.notes },

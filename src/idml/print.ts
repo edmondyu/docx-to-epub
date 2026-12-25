@@ -1,11 +1,11 @@
-import type { PdfSource, PdfText } from "../tables/pdf.js";
+import type { PdfPictures, PdfSource, PdfText } from "../tables/pdf.js";
+import { lettersOf } from "../text/letters.js";
 import type { ReportItem } from "../types.js";
 import type { IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
-import type { LayoutPage, TextFrame } from "./types.js";
+import type { Box, LayoutPage, StoryPara, TextFrame } from "./types.js";
 
-/** Letters and digits alone, as the two files space and punctuate alike but store it differently. */
-export const lettersOf = (text: string): string => text.normalize("NFKC").replace(/[^\p{L}\p{N}]/gu, "");
+export { lettersOf };
 
 /** One page of the book as the PDF prints it, one half where the PDF has spreads. */
 export interface PrintedPage {
@@ -14,6 +14,10 @@ export interface PrintedPage {
   /** For each unit of `letters`, where it stands from the top left of the trimmed page, its run shared out evenly. */
   x: number[];
   y: number[];
+  /** How many letters the PDF's page draws before each of them. */
+  before?: number[];
+  /** How many letters the PDF's page has in all. */
+  drawn?: number;
   /** The page of the PDF, counted from 1. */
   number: number;
   /** The PDF's page, as its [x0, y0, x1, y1]. */
@@ -60,12 +64,15 @@ export async function readPrint(source: PdfSource, size: { width: number; height
     const top = y1 - cut[3] + (cut[3] - cut[1] - size.height) / 2;
     const halves = isSpread ? [left, left + size.width] : [left];
     if (isRightToLeft) halves.reverse();
-    const pages = halves.map((at): PrintedPage => ({ letters: "", x: [], y: [], number, view, left: at, top }));
+    const pages = halves.map((at): PrintedPage => ({ letters: "", x: [], y: [], before: [], number, view, left: at, top }));
     const texts: string[][] = pages.map(() => []);
+    let drawn = 0;
     for (const item of items) {
       const { transform } = item;
       const letters = lettersOf(item.str);
       if (!letters) continue;
+      const first = drawn;
+      drawn += letters.length;
       const [across, down] = lengthOf(item);
       const x = transform[4]! - x0;
       const y = y1 - transform[5]! - top;
@@ -75,13 +82,25 @@ export async function readPrint(source: PdfSource, size: { width: number; height
       for (let i = 0; i < letters.length; i += 1) {
         pages[at]!.x.push(x - halves[at]! + (across * i) / letters.length);
         pages[at]!.y.push(y + (down * i) / letters.length);
+        pages[at]!.before!.push(first + i);
       }
     }
-    pages.forEach((page, i) => { page.letters = texts[i]!.join(""); });
+    pages.forEach((page, i) => Object.assign(page, { letters: texts[i]!.join(""), drawn }));
     printed.push(...pages);
     onPage?.(number);
   }
   return printed;
+}
+
+/** Which letters of a page are hidden under a picture that is drawn over them, `shown` being where each does. */
+export function hiddenIn({ x, y, before, drawn, left, top }: PrintedPage, shown: Box[], { hides, letters }: Pick<PdfPictures, "hides" | "letters"> = {}): (i: number) => boolean {
+  // Where the two count otherwise, which is drawn first is not known.
+  if (!before || !hides || drawn !== letters) return () => false;
+  const over = shown.flatMap((box, i) => (hides[i] ? [{ box, under: hides[i] }] : []));
+  return (i) => {
+    const [across, down] = [x[i]! + left, y[i]! + top];
+    return over.some(({ box, under }) => before[i]! < under && across >= box.x0 && across <= box.x1 && down >= box.y0 && down <= box.y1);
+  };
 }
 
 /** Where a paragraph begins in print: the printed page, counted from 0, and the unit of its letters. */
@@ -109,6 +128,28 @@ export function reachOf(printed: string, at: number, letters: string): number {
   while (end > PROBE_MIN && !letters.includes(printed.slice(at + end - PROBE_MIN, at + end))) end -= 1;
   // The last word may only be spelt another way.
   return end <= PROBE_MIN || (all === letters.length && all - end < PROBE_MIN) ? all : end;
+}
+
+/** How many units of print a paragraph takes from its place on the page. */
+export const reachIn = (print: PrintedPage[], { page, at }: Place, para: Pick<StoryPara, "inlines">): number => reachOf(print[page]!.letters, at, lettersOf(textOf(para)));
+
+/** A paragraph with where it is printed, or where each of its cells is. */
+type Spot = Pick<StoryPara, "inlines"> & { place: Place | null; cells?: Spot[] };
+
+/** For each page as printed, which of the paragraphs each of its letters is of, where that begins on it. */
+export function ownersOf(paragraphs: Spot[], print: PrintedPage[]): Map<number, Map<number, number>> {
+  const owners = new Map<number, Map<number, number>>();
+  paragraphs.forEach((para, index) => {
+    for (const one of para.cells ?? [para]) {
+      const { place } = one;
+      if (!place) continue;
+      const own = owners.get(place.page) ?? new Map<number, number>();
+      owners.set(place.page, own);
+      const length = reachIn(print, place, one);
+      for (let i = 0; i < length; i += 1) own.set(place.at + i, index);
+    }
+  });
+  return owners;
 }
 const SURE = 12;
 /** Far off, a piece this long is looked for. */
@@ -226,7 +267,8 @@ export function compareWithPrint({ paragraphs, notes, leftOut, layout, print, ma
   const pageOf = (page: number): string => (printedOf(page) ? `PDF 第 ${printedOf(page)} 頁` : `INDD 第 ${layout.pages[page]?.name ?? "?"} 頁`);
   // Text may run on over a page, with a folio in between.
   const all = gramsOf(print.map(({ letters }) => letters).join(""));
-  const own = paragraphs.map((para) => ({ para, letters: lettersOf(textOf(para)) }));
+  // What is kept apart in one paragraph is printed apart.
+  const own = paragraphs.flatMap((para) => (para.cells ?? [para]).map((one) => ({ para, letters: lettersOf(textOf(one)) })));
   const bodies = [...notes.values()].flat().map((para) => lettersOf(textOf(para)));
 
   const unproved: string[] = [];

@@ -64,3 +64,22 @@ describe("pdfPictures", () => {
     expect(path("endPath", 0, 0, 0, 2, 5, 5, 10, 10, 20, 30, 4)).toEqual([]);
   });
 });
+
+describe("what a picture hides", () => {
+  const glyphs = [..."山谷，雨"].map((unicode) => ({ unicode }));
+  const NAMES_USED = ["showText", "paintImageXObject", "setGState", "paintImageMaskXObject"] as const;
+  const ops = Object.fromEntries(NAMES_USED.map((name, i) => [name, i + 1]));
+  const hides = (...steps: [(typeof NAMES_USED)[number], ...unknown[]][]) => pdfPictures({ fnArray: steps.map(([name]) => ops[name]!), argsArray: steps.map(([, ...args]) => args) }, ops).hides;
+
+  it("is the letters drawn before it, not those after it", () => {
+    expect(hides(["paintImageXObject", "a"], ["showText", glyphs], ["paintImageXObject", "b"])).toEqual([0, 3]);
+  });
+  it("is nothing where it lets them show", () => {
+    for (const setting of [["ca", 0.4], ["BM", "multiply"], ["SMask", {}]]) expect(hides(["showText", glyphs], ["setGState", [setting]], ["paintImageXObject", "a"])).toEqual([0]);
+    expect(hides(["showText", glyphs], ["setGState", [["ca", 1], ["BM", "source-over"]]], ["paintImageXObject", "a"])).toEqual([3]);
+    expect(hides(["showText", glyphs], ["paintImageMaskXObject", "a"])).toEqual([0]);
+  });
+  it("goes by settings that a later change does not name", () => {
+    expect(hides(["showText", glyphs], ["setGState", [["BM", "multiply"]]], ["setGState", [["ca", 1]]], ["paintImageXObject", "a"])).toEqual([0]);
+  });
+});

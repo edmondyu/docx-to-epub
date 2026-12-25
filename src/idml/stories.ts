@@ -31,6 +31,9 @@ const NONE: Properties = new Map();
 const cleaned = (text: string): string =>
   text.replace(UNSEEN, "").replace(/[\t\u00a0\u2000-\u200a\u202f\u205f]/g, " ");
 
+/** The words of several paragraphs as of one, kept apart. */
+export const gapped = (paragraphs: Pick<StoryPara, "inlines">[]): Inline[] => paragraphs.flatMap((para, i): Inline[] => (i ? [{ kind: "gap" }, ...para.inlines] : para.inlines));
+
 export const textOf = ({ inlines }: Pick<StoryPara, "inlines">): string =>
   inlines.map((one) => (one.kind === "text" ? one.text : one.kind === "break" ? "\n" : one.kind === "gap" ? "\u3000" : "")).join("");
 
@@ -281,7 +284,7 @@ class StoryReader {
     const out = this.outOf(cursor);
     for (const paragraphs of rows.values()) {
       if (!paragraphs.length) continue;
-      const inlines = paragraphs.flatMap((para, i): Inline[] => (i ? [{ kind: "gap" }, ...para.inlines] : para.inlines));
+      const inlines = gapped(paragraphs);
       out.push({ ...paragraphs[0]!, inlines, table, blanks: 0, startsPage: false, align: null });
     }
     cursor.blanks = 0;

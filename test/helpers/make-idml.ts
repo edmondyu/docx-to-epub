@@ -18,6 +18,8 @@ export interface ItemSpec {
 
 export interface BookSpec {
   pages: number;
+  /** Two pages to a spread, side by side. */
+  isFacing?: boolean;
   stories: Record<string, string>;
   items: ItemSpec[];
   masterStories?: string[];
@@ -39,11 +41,18 @@ export const note = (text: string): string => `<Footnote><ParagraphStyleRange Ap
 const path = ([x0, y0, x1, y1]: ItemSpec["box"]): string =>
   `<Properties><PathGeometry><GeometryPathType><PathPointArray>${[[x0, y0], [x0, y1], [x1, y1], [x1, y0]].map(([x, y]) => `<PathPointType Anchor="${x} ${y}"/>`).join("")}</PathPointArray></GeometryPathType></PathGeometry></Properties>`;
 
-export async function makeIdml({ pages, stories, items, masterStories = [], styles = "", layers = [], map = "" }: BookSpec): Promise<Uint8Array> {
+export async function makeIdml({ pages, stories, items, masterStories = [], styles = "", layers = [], map = "", isFacing = false }: BookSpec): Promise<Uint8Array> {
   const zip = new JSZip();
-  const spread = (page: number): string => {
-    const own = items.map((item, i) => ({ ...item, id: item.id ?? `i${i}` })).filter((item) => item.page === page);
-    return `<Spread Self="s${page}" ItemTransform="1 0 0 1 0 ${page * 1000}"><Page Self="p${page}" Name="${page + 1}" GeometricBounds="0 0 ${PAGE.height} ${PAGE.width}" ItemTransform="1 0 0 1 0 0"/>${own
+  const across = isFacing ? 2 : 1;
+  const spread = (index: number): string => {
+    const [first, end] = [index * across, Math.min(pages, (index + 1) * across)];
+    const left = (page: number): number => (page - first) * PAGE.width;
+    const own = items
+      .map((item, i) => ({ ...item, id: item.id ?? `i${i}` }))
+      .filter(({ page }) => page >= first && page < end)
+      .map(({ box: [x0, y0, x1, y1], ...item }) => ({ ...item, box: [x0 + left(item.page), y0, x1 + left(item.page), y1] as ItemSpec["box"] }));
+    const sheets = Array.from({ length: end - first }, (_, i) => `<Page Self="p${first + i}" Name="${first + i + 1}" GeometricBounds="0 0 ${PAGE.height} ${PAGE.width}" ItemTransform="1 0 0 1 ${left(first + i)} 0"/>`);
+    return `<Spread Self="s${index}" ItemTransform="1 0 0 1 0 ${index * 1000}">${sheets.join("")}${own
       .map(({ id, box, story, file, next = "n", previous = "n", layer = "l1" }) =>
         story !== undefined
           ? `<TextFrame Self="${id}" ParentStory="${story}" NextTextFrame="${next}" PreviousTextFrame="${previous}" ItemLayer="${layer}">${path(box)}</TextFrame>`
@@ -51,7 +60,7 @@ export async function makeIdml({ pages, stories, items, masterStories = [], styl
       )
       .join("")}</Spread>`;
   };
-  const numbers = Array.from({ length: pages }, (_, i) => i);
+  const numbers = Array.from({ length: Math.ceil(pages / across) }, (_, i) => i);
   zip.file(
     "designmap.xml",
     `<Document>${map}${layers.map(({ id, isVisible }) => `<Layer Self="${id}" Visible="${isVisible}"/>`).join("")}<MasterSpread src="MasterSpreads/m.xml"/>${numbers.map((i) => `<Spread src="Spreads/${i}.xml"/>`).join("")}</Document>`,

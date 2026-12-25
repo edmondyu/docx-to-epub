@@ -1,7 +1,7 @@
 import type { PdfSource } from "../tables/pdf.js";
-import { areaOf, around, clipped, fromPdf, joinedBy, likeness, overlap, shifted } from "./layout.js";
-import { SLIGHT, shownBoxes } from "./pictures.js";
-import { lettersOf, reachOf } from "./print.js";
+import { areaOf, around, boxOn, clipped, fromPdf, joinedBy, likeness, overlap, shifted } from "./layout.js";
+import { SLIGHT, shownImages } from "./pictures.js";
+import { reachIn } from "./print.js";
 import type { IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
 import type { Box } from "./types.js";
@@ -103,14 +103,9 @@ export async function pageCandidates(book: IdmlBook, source: PdfSource, number: 
     return own.length ? own.reduce(around) : box;
   };
   const isThere = (box: Box): boolean => box.x1 > box.x0 - 0.01 && box.y1 > box.y0 - 0.01 && box.x1 - box.x0 + box.y1 - box.y0 > 1;
-  const graphics = layout.graphics.flatMap(({ page, box, whole }) => {
-    const half = halves.find(({ at }) => at === page + match.offset);
-    const here = (one: Box): Box => clipped(shifted(one, half!.page.left, half!.page.top), trim);
-    return half ? [{ box: here(box), ...(whole && { whole: here(whole) }) }] : [];
-  });
   const shapesOf = (boxes: Box[], kind: "images" | "drawings" | "rules"): Shape[] =>
     boxes.filter(isThere).map((box) => ({ images: 0, drawings: 0, rules: 0, box: onPages(box), [kind]: 1 }));
-  const images = shapesOf(shownBoxes((found?.images ?? []).map(placed), graphics), "images");
+  const images = shapesOf(shownImages({ layout, print, offset: match.offset }, number, found?.images ?? []), "images");
   // A line or two by themselves part the text, and belong to no picture they come near.
   const isLine = ({ box }: Shape): boolean => Math.min(box.x1 - box.x0, box.y1 - box.y0) < THIN;
   const rules = joined(shapesOf((found?.rules ?? []).map(placed), "rules").filter((one) => !isGround(one))).filter((one) => one.rules >= RULES || !isLine(one));
@@ -135,8 +130,11 @@ export async function pageCandidates(book: IdmlBook, source: PdfSource, number: 
       } else words.push({ box: clipped(shifted(frame, page.left, page.top), trim), text, paragraphs: [index] });
       return;
     }
-    const end = para.place.at + reachOf(page.letters, para.place.at, lettersOf(text));
-    const [xs, ys] = [page.x.slice(para.place.at, end), page.y.slice(para.place.at, end)];
+    const spots = (para.cells ?? [para]).flatMap((one) => {
+      const { place } = one;
+      return place && print[place.page] === page ? Array.from({ length: reachIn(print, place, one) }, (_, i) => place.at + i) : [];
+    });
+    const [xs, ys] = [spots.map((i) => page.x[i]!), spots.map((i) => page.y[i]!)];
     if (!xs.length) return;
     const pad = (para.size ?? 10) * 0.6;
     const box = { x0: page.left + Math.min(...xs) - pad / 2, y0: page.top + Math.min(...ys) - pad, x1: page.left + Math.max(...xs) + pad, y1: page.top + Math.max(...ys) + pad };
@@ -162,10 +160,11 @@ export async function pageCandidates(book: IdmlBook, source: PdfSource, number: 
 
   // What InDesign says was placed goes first, as it is whole there.
   for (const graphic of layout.graphics) {
-    const half = halves.find(({ at }) => at === graphic.page + match.offset);
+    // The part of it that is on this page may be the smaller.
+    const half = halves.find(({ at }) => at === graphic.page + match.offset) ?? halves.find(({ at }) => graphic.pages.includes(at - match.offset));
     if (!half) continue;
     const { left, top } = half.page;
-    const box = onPages(clipped(shifted(graphic.box, left, top), trim));
+    const box = onPages(clipped(shifted(boxOn(layout, graphic, half.at - match.offset), left, top), trim));
     if (areaOf(box) > 0) add({ kind: "picture", box, repeats: files.get(graphic.file)?.size ?? 0, isTaken: book.pictures.has(graphic.id), isCut: graphic.pages.some((page) => print[page + match.offset]?.number !== number) });
   }
   for (const { box, images, rules: lines } of all.filter(isGround)) if (!lines || lines >= RULES) add({ kind: lines ? "table" : images ? "picture" : "drawing", box, repeats: 0, isTaken: false });

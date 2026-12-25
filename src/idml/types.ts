@@ -55,7 +55,7 @@ export interface StoryPara {
 
 /** Text of the file that is not in the EPUB, and why. */
 export interface LeftOut {
-  reason: "master" | "hidden" | "pasteboard" | "no-frame" | "not-in-pdf" | "running-head" | "endnote-story" | "contents" | "note-number" | "in-picture" | "title-ornament";
+  reason: "master" | "hidden" | "pasteboard" | "no-frame" | "not-in-pdf" | "running-head" | "endnote-story" | "contents" | "note-number" | "in-picture" | "title-ornament" | "overset";
   /** One paragraph. */
   text: string;
   /** The page it is on as InDesign names it, null when on none. */
@@ -66,6 +66,8 @@ export interface TextFrame {
   story: string;
   page: number;
   box: Box;
+  /** The columns its text runs through, where more than one. */
+  columns?: number;
 }
 
 /** A placed picture, with the shape that shows it. */
@@ -78,6 +80,8 @@ export interface Graphic {
   box: Box;
   /** All of it, where the shape it is pasted into shows less. */
   whole?: Box;
+  /** Whether its caption is printed over it, so that images alone are to be drawn. */
+  isUnderCaption?: boolean;
   /** The name of the file it was placed from. */
   file: string;
 }

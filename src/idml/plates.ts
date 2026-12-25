@@ -1,13 +1,16 @@
 import type { ImageProcessor, ImageRef, ReportItem } from "../types.js";
 import type { PdfSource } from "../tables/pdf.js";
 import type { PageCandidates } from "./candidates.js";
-import { cutter, pictureFile, type Without } from "./capture.js";
+import { pagesOf } from "./lists.js";
+import { cutter, pictureFile, picturesOn, type Without } from "./capture.js";
 import { largerOf, settle, type Judged } from "./judge.js";
 import { areaOf, around, clipped, overlap, shifted } from "./layout.js";
 import { isLetteringAt } from "./lettering.js";
 import { originsOf, type Origin } from "./origins.js";
-import { PROBE_MIN, lettersOf, reachOf } from "./print.js";
-import { byReading, type BookPara, type IdmlBook } from "./read.js";
+import { PROBE_MIN, hiddenIn, lettersOf, ownersOf } from "./print.js";
+import { byReading } from "./order.js";
+import { shownImages } from "./pictures.js";
+import type { BookPara, IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
 import type { Box } from "./types.js";
 
@@ -54,6 +57,8 @@ const TOUCH = 0.1;
 const WORDS_MAX = 60;
 const CAPTION_MAX = 200;
 const SENTENCES = /[。！？!?].*[。！？!?]/s;
+/** A page with a title and nothing else has no more letters than this. */
+const OPENER_LETTERS = 40;
 /** Of its page, what is taken for decoration must take this much to be told of page by page. */
 const NOTICED = 0.1;
 
@@ -69,7 +74,6 @@ const WHY: Record<Why, string> = {
   blank: "在 PDF 的位置是空白",
 };
 
-const pagesOf = (numbers: number[]): number[] => [...new Set(numbers)].sort((a, b) => a - b);
 const linesOf = (rows: { number: number; text: string }[]): string => [...new Set(rows.map(({ number, text }) => `PDF 第 ${number} 頁：${text}`))].join("\n");
 
 /** Cuts out the pictures a model chose, numbered on from `count`; `titles` are the paragraphs that stay in the text whatever it says. */
@@ -81,20 +85,12 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
   const kept: number[] = [];
   const low: { number: number; text: string }[] = [];
   const unsure: { number: number; text: string }[] = [];
-  const decoration: { large: { number: number; text: string }[]; small: number[] } = { large: [], small: [] };
+  const decoration: { large: { number: number; text: string }[]; openers: { number: number; text: string }[]; small: number[] } = { large: [], openers: [], small: [] };
   const taken = new Set<number>();
   const flowing = new Set(paragraphs.filter((para) => !para.isPlaced && textOf(para).trim()).map(({ story }) => story));
   /** The pages with running text that the PDF has no letters of, while it may have those of the rest. */
   const outlined = new Set(paragraphs.filter((para) => !para.place && flowing.has(para.story) && lettersOf(textOf(para)).length >= PROBE_MIN).map(({ page: on }) => on));
-  /** For each page as printed, the paragraph each of its letters is of, where that begins on it. */
-  const owners = new Map<number, Map<number, number>>();
-  paragraphs.forEach(({ place, ...para }, index) => {
-    if (!place) return;
-    const own = owners.get(place.page) ?? new Map<number, number>();
-    owners.set(place.page, own);
-    const length = reachOf(print[place.page]!.letters, place.at, lettersOf(textOf(para)));
-    for (let i = 0; i < length; i += 1) own.set(place.at + i, index);
-  });
+  const owners = ownersOf(paragraphs, print);
   const origins = new Map<number, Map<number, Origin>>();
   const originOf = (at: number, i: number): Origin => {
     const own = origins.get(at) ?? originsOf(book, at, owners.get(at));
@@ -109,12 +105,15 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
 
   for (const { page, reply } of [...judged].sort((a, b) => a.page.number - b.page.number)) {
     const { number, candidates } = page;
+    const [told, small] = [plates.length + unsure.length + decoration.large.length, decoration.small.length];
     const result = settle(page, reply);
     const byId = new Map(candidates.map((one) => [one.id, one]));
     const doubt = (why: Why): void => void unsure.push({ number, text: WHY[why] });
     for (const { reason } of result.unsure) doubt(reason);
     settled.add(number);
     const texts = candidates.filter(({ kind }) => kind === "text");
+    const drawings = await picturesOn(book, pdf, number);
+    const images = shownImages({ layout, print, offset: match.offset }, number, drawings?.images ?? []);
     const halves = print.flatMap((printed, at) => (printed.number === number && layout.pages[at - match.offset] ? [{ printed, at: at - match.offset, own: layout.pages[at - match.offset]! }] : []));
 
     const ready = new Map<Judged, (at: number) => Plate>();
@@ -133,7 +132,15 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       }));
       const isOutlined = isTextPage || inside.some((one) => one.paragraphs.some((index) => !paragraphs[index]!.place));
       /** The paragraphs with letters printed there, and what other letters there are. */
-      const printed = new Set(halves.flatMap(({ printed: { x, y, left, top }, at }) => x.flatMap((across, i) => (across + left > box.x0 && across + left < box.x1 && y[i]! + top > box.y0 && y[i]! + top < box.y1 ? [owners.get(at + match.offset)?.get(i) ?? originOf(at + match.offset, i)] : []))));
+      const printed = new Set(halves.flatMap(({ printed: own, at }): (number | Origin)[] => {
+        const { x, y, left, top } = own;
+        const isHidden = hiddenIn(own, images, drawings);
+        return x.flatMap((across, i): (number | Origin)[] => {
+          if (across + left <= box.x0 || across + left >= box.x1 || y[i]! + top <= box.y0 || y[i]! + top >= box.y1) return [];
+          const owner = owners.get(at + match.offset)?.get(i);
+          return owner !== undefined ? [owner] : isHidden(i) && originOf(at + match.offset, i) === "head" ? [] : [originOf(at + match.offset, i)];
+        });
+      }));
       const isPrinted = printed.size > 0;
       let words: number[] = [];
       let without: Without | undefined;
@@ -160,7 +167,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
         if (printed.has("file") || (isOutlined && !isImage)) return "words";
         without = isOutlined ? "all-but-images" : "text";
       }
-      const found = without && (await pdf.pictures?.(number));
+      const found = without && drawings;
       if (found && (without === "text" ? found.hasDrawnText : found.hasDrawnMask)) return "words";
       const { data, low: size } = await cut(number, box, without);
       if (!data) return "blank";
@@ -200,6 +207,10 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       if (one.share >= NOTICED) decoration.large.push({ number, text: `約佔版面 ${Math.round(one.share * 100)}%` });
       else decoration.small.push(number);
     }
+    // What stands with a title alone on its page is seldom there for nothing.
+    const isOpener = halves.some(({ printed, at }) => printed.letters.length <= OPENER_LETTERS && paragraphs.some((para, index) => titles.has(index) && para.page === at));
+    const hasOwn = [...book.pictures.values()].some(({ pages }) => halves.some(({ at }) => pages.includes(at)));
+    if (isOpener && !hasOwn && decoration.small.length > small && plates.length + unsure.length + decoration.large.length === told) decoration.openers.push({ number, text: "章名頁" });
   }
 
   const report: ReportItem[] = [];
@@ -212,6 +223,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
   }
   add("yellow", "pictures-unsure", `有 ${unsure.length} 個圖片沒有放入 EPUB，請按頁碼核對；如需要，請自行補圖`, unsure);
   add("yellow", "pictures-decoration", `AI 認為有 ${decoration.large.length} 個較大的圖案是裝飾，沒有放入 EPUB，請按頁碼核對`, decoration.large);
+  add("yellow", "opener-decoration", `有 ${decoration.openers.length} 頁章名頁的插圖沒有放入 EPUB（AI 認為是裝飾），請按頁碼核對`, decoration.openers);
   if (decoration.small.length) report.push({ level: "green", code: "small-decoration", message: `AI 認為有 ${decoration.small.length} 個細小圖案是裝飾，沒有放入 EPUB`, pages: pagesOf(decoration.small) });
   add("yellow", "judged-low-resolution", `由 AI 判斷放入的圖片有 ${low.length} 張解像度偏低，放大會不清晰；如有原圖，請更換`, low);
   return { plates, settled, unsure: unsure.length, report };

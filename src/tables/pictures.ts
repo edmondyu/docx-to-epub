@@ -1,4 +1,13 @@
+import { lettersOf } from "../text/letters.js";
 import type { PdfPictures } from "./pdf.js";
+
+/** How many letters each glyph stands for, as a book says the same few thousand over and over. */
+const counts = new Map<string, number>();
+function lettersIn(glyph: string): number {
+  const known = counts.get(glyph) ?? lettersOf(glyph).length;
+  counts.set(glyph, known);
+  return known;
+}
 
 /** What pdf.js's `getOperatorList` resolves with. */
 export interface OperatorList {
@@ -55,19 +64,43 @@ function isDrawing(path: ArrayLike<number>): boolean {
 
 const UNIT = [0, 0, 1, 1];
 
+interface Look {
+  fill: boolean;
+  stroke: boolean;
+  clips: boolean;
+  /** The settings by which what is drawn lets what is under it show, and whether its group does. */
+  faint: { ca: boolean; BM: boolean; SMask: boolean };
+  isInFaint: boolean;
+}
+
+const PLAIN = { ca: false, BM: false, SMask: false };
+
+/** What of the settings lets what is under show after a change, which leaves those it does not name. */
+function faintAfter(settings: [string, unknown][] | undefined, was: Look["faint"]): Look["faint"] {
+  const own = new Map(settings);
+  return {
+    ca: own.has("ca") ? own.get("ca") !== 1 : was.ca,
+    BM: own.has("BM") ? own.get("BM") !== "source-over" : was.BM,
+    SMask: own.has("SMask") ? !!own.get("SMask") : was.SMask,
+  };
+}
+const isFaint = ({ faint, isInFaint }: Look): boolean => isInFaint || faint.ca || faint.BM || faint.SMask;
+
 /** The pictures on a page, for `PdfSource.pictures`, from its pdf.js operator list and the `OPS` that name its operators. */
 export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<string, number>): PdfPictures {
   const names = new Map(Object.entries(OPS).map(([name, op]) => [op, name]));
   const images: number[][] = [];
+  const hides: number[] = [];
+  let letters = 0;
   const drawings: number[][] = [];
   const parts: number[] = [];
   const rules: number[][] = [];
   const sizes: (number[] | null)[] = [];
   const saved: Matrix[] = [];
   let matrix: Matrix = [1, 0, 0, 1, 0, 0];
-  const looks: { fill: boolean; stroke: boolean; clips: boolean }[] = [];
+  const looks: Look[] = [];
   /** Whether text is filled or outlined with a pattern, and whether what follows shows only through it. */
-  let look = { fill: false, stroke: false, clips: false };
+  let look: Look = { fill: false, stroke: false, clips: false, faint: PLAIN, isInFaint: false };
   /** Of the groups that are open, whether each is of a mask. */
   const masks: boolean[] = [];
   let [hasDrawnText, hasDrawnMask] = [false, false];
@@ -80,6 +113,7 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
     const image = (own?: Matrix, size: number[] | null = null): void => {
       images.push(boxOf(own ? times(matrix, own) : matrix, UNIT));
       sizes.push(size);
+      hides.push(isFaint(look) || !!names.get(op)?.startsWith("paintImageMask") ? 0 : letters);
     };
     const each = (positions: ArrayLike<number>, [a, b, c, d]: number[]): void => {
       for (let at = 0; at + 1 < positions.length; at += 2) image([a!, b!, c!, d!, positions[at]!, positions[at + 1]!]);
@@ -99,7 +133,9 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
       case "showText":
         hasDrawnText ||= look.fill || look.stroke || look.clips || masks.includes(true);
         hasDrawnMask ||= look.clips || masks.includes(true);
+        for (const glyph of (args[0] ?? []) as ({ unicode?: string } | number)[]) if (typeof glyph === "object") letters += lettersIn(glyph.unicode ?? "");
         break;
+      case "setGState": look = { ...look, faint: faintAfter(args[0] as [string, unknown][], look.faint) }; break;
       case "transform": matrix = times(matrix, args as unknown as Matrix); break;
       case "paintFormXObjectBegin":
         open();
@@ -109,6 +145,8 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
         open();
         const { matrix: own, smask } = (args[0] ?? {}) as { matrix?: ArrayLike<number> | null; smask?: unknown };
         masks.push(!!smask);
+        // Within it what is drawn is told of apart from how it lies on the page.
+        look = { ...look, faint: PLAIN, isInFaint: isFaint(look) || !!smask };
         if (own) matrix = times(matrix, Array.from(own) as Matrix);
         break;
       }
@@ -133,5 +171,5 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
       }
     }
   });
-  return { images, sizes, drawings, parts, rules, ...(hasDrawnText && { hasDrawnText }), ...(hasDrawnMask && { hasDrawnMask }) };
+  return { images, sizes, hides, letters, drawings, parts, rules, ...(hasDrawnText && { hasDrawnText }), ...(hasDrawnMask && { hasDrawnMask }) };
 }

@@ -181,7 +181,8 @@ function readSpread(spread: Element, layout: Layout, threads: Map<string, { fram
       }
       const id = item.getAttribute("Self") ?? "";
       if (FRAMES.has(item.localName!)) {
-        const frame = { story: item.getAttribute("ParentStory") ?? "", page: placed.page, box: placed.box };
+        const columns = Number(child(item, "TextFramePreference")?.getAttribute("TextColumnCount")) || 1;
+        const frame = { story: item.getAttribute("ParentStory") ?? "", page: placed.page, box: placed.box, ...(columns > 1 && { columns }) };
         threads.set(id, { frame, next: item.getAttribute("NextTextFrame") ?? "n", isFirst: (item.getAttribute("PreviousTextFrame") ?? "n") === "n" });
         continue;
       }
@@ -211,4 +212,9 @@ function inThreads(threads: Map<string, { frame: TextFrame; next: string; isFirs
   // A thread whose start is on no page.
   for (const id of threads.keys()) follow(id);
   return frames;
+}
+
+/** Where a graphic lies as seen from a page, which may be the other one of its spread. */
+export function boxOn({ pages }: Layout, { box, page: main }: Pick<Graphic, "box" | "page">, page: number): Box {
+  return shifted(box, pages[main]!.left - pages[page]!.left, pages[main]!.top - pages[page]!.top);
 }

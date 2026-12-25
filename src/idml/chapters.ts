@@ -12,6 +12,7 @@ import { findImprint, imprintTitle } from "./imprint.js";
 import { inlinesHtml, type InlineContext } from "./inline.js";
 import { append } from "./lists.js";
 import { placeOf, type Plate } from "./plates.js";
+import { lettersOf, reachIn } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { notesOf, textOf } from "./stories.js";
 import type { Inline, LeftOut, StoryPara } from "./types.js";
@@ -39,6 +40,8 @@ export interface IdmlChapters {
 }
 
 const EXCERPT = 24;
+/** So many characters on either side tell where something is within a line. */
+const AROUND = 10;
 const EYEBROW = 2;
 const EYEBROW_CHARS = 60;
 const excerpt = (text: string): string => `「${text.replace(/\s+/g, " ").slice(0, EXCERPT)}${text.length > EXCERPT ? "⋯⋯" : ""}」`;
@@ -195,8 +198,8 @@ class Builder {
     const among = this.signs.filter(({ text }) => text);
     if (among.length) {
       this.report.push({
-        level: "yellow", code: "picture-in-text", message: `有 ${among.length} 行文字中間有小圖，可能代替一個字或符號，EPUB 沒有這些小圖，請核對`,
-        detail: among.map(({ page, text, isTitle }) => `PDF 第 ${page} 頁${isTitle ? "標題" : ""}${excerpt(text)}`).join("\n"),
+        level: "yellow", code: "picture-in-text", message: `有 ${among.length} 處文字中間有小圖，可能代替一個字或符號，EPUB 沒有這些小圖，請核對`,
+        detail: among.map(({ page, text, isTitle }) => `PDF 第 ${page} 頁${isTitle ? "標題" : ""}${text}`).join("\n"),
         pages: [...new Set(among.map(({ page }) => page))],
       });
     }
@@ -371,8 +374,31 @@ class Builder {
     return own;
   }
 
+  /** The number of the PDF's page on which a letter of a paragraph is, which may go on over the page. */
+  private numberAt(para: BookPara, letter: number): number {
+    const { print, match } = this.book;
+    let [at, left] = [para.page + match.offset, letter];
+    if (para.place) {
+      const { page } = para.place;
+      const here = reachIn(print, para.place, para);
+      // What stands right at the turn of the page is on either.
+      if (left > here && print[page + 1]) [at, left] = [page + 1, left - here];
+    }
+    return print[at]?.number ?? 0;
+  }
+
   private noteSigns(para: BookPara, isTitle: boolean): void {
-    if (para.inlines.some((one) => one.kind === "graphic" && !this.images.has(one.id))) this.signs.push({ page: this.printedPages([para])[0] ?? 0, text: textOf(para).trim(), isTitle });
+    const text = textOf(para).trim();
+    const isMissing = (one?: Inline): boolean => one?.kind === "graphic" && !this.images.has(one.id);
+    // The shapes of one drawing follow each other.
+    const missing = para.inlines.flatMap((one, i) => (isMissing(one) && !isMissing(para.inlines[i - 1]) ? [i] : []));
+    if (missing.length && !text) this.signs.push({ page: this.printedPages([para])[0] ?? 0, text, isTitle });
+    else for (const i of missing) {
+      const [before, after] = [textOf({ inlines: para.inlines.slice(0, i) }), textOf({ inlines: para.inlines.slice(i + 1) })];
+      // Each is told of by the words on either side.
+      const [head, tail] = [before.replace(/\s+/g, " ").slice(-AROUND), after.replace(/\s+/g, " ").slice(0, AROUND)];
+      this.signs.push({ page: this.numberAt(para, lettersOf(before).length), text: `「${before.length > AROUND ? "⋯⋯" : ""}${head}〔圖〕${tail}${after.length > AROUND ? "⋯⋯" : ""}」`, isTitle });
+    }
   }
 
   private paragraph(para: BookPara, ornaments: Set<BookPara>): void {

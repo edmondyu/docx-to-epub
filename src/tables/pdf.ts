@@ -32,6 +32,10 @@ export interface PdfPictures {
   images: number[][];
   /** The width and height of each of `images` in pixels, null where not known. */
   sizes?: (number[] | null)[];
+  /** How many letters are drawn before each of `images`, which hides those under it; 0 when it lets them show. */
+  hides?: number[];
+  /** How many letters the page draws in all, as `hides` counts them. */
+  letters?: number;
   /** Shapes with curves or slanted lines, which may be pictures too. */
   drawings: number[][];
   /** How many outlines each of `drawings` has. */

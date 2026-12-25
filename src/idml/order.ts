@@ -1,0 +1,155 @@
+import { around } from "./layout.js";
+import { lettersOf, type PrintedPage } from "./print.js";
+import type { BookPara } from "./read.js";
+import { gapped, textOf } from "./stories.js";
+import type { Box } from "./types.js";
+
+/** What stands in a frame of its own on a page. */
+export interface Placed {
+  box: Box;
+  paragraphs: BookPara[];
+}
+
+/** Which of two frames is read first: from the top, or from the right where text is set vertically. */
+export function byReading(a: Box, b: Box, isVertical: boolean): number {
+  if (isVertical) {
+    const shared = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+    return shared > 0.5 * Math.min(a.x1 - a.x0, b.x1 - b.x0) ? a.y0 - b.y0 : b.x1 - a.x1;
+  }
+  const shared = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+  return shared > 0.5 * Math.min(a.y1 - a.y0, b.y1 - b.y0) ? a.x0 - b.x0 : a.y0 - b.y0;
+}
+
+/** The part of a frame its text takes, as frames are often drawn far larger; `rise` is how much of its first line's height counts. */
+export function printedBox({ box, paragraphs }: Placed, print: PrintedPage[], rise = 1): Box {
+  const spots = paragraphs.flatMap(({ place, size }) => (place ? [{ x: print[place.page]!.x[place.at]!, y: print[place.page]!.y[place.at]!, size: size ?? 0 }] : []));
+  if (!spots.length || spots.length < paragraphs.length) return box;
+  return { ...box, y0: Math.max(box.y0, Math.min(...spots.map(({ y, size }) => y - size * rise))), y1: Math.min(box.y1, Math.max(...spots.map(({ y }) => y))) };
+}
+
+/** What two frames may share and still stand apart, in points. */
+export const TOUCH = 2;
+/** The words over a column have at most this many letters, and so does a label. */
+const HEAD = 15;
+const LABEL = 12;
+/** So few labels in a row may only happen to stand beside something. */
+const LABELS_MIN = 3;
+/** The share of the labels that must have something on their line. */
+const ALIGNED = 0.8;
+/** Labels stand nearer than this to what they are of, to the size of their letters, and columns of their own further apart. */
+const GUTTER = 2.5;
+/** Of the labels' height, what stands beside them takes this much at the least. */
+const BESIDE = 0.5;
+/** Lines less than this apart, to the size of their letters, are one. */
+const LINE = 0.6;
+
+/** Letters a line has on average at the least where it may be more than a label or an amount. */
+const LINES = 5;
+
+type Span = (one: Placed) => [from: number, to: number];
+
+/** Parts frames where nothing stands between them along a way. */
+function parted(own: Placed[], span: Span): Placed[][] {
+  const out: Placed[][] = [];
+  let end = -Infinity;
+  for (const one of [...own].sort((a, b) => span(a)[0] - span(b)[0])) {
+    const [from, to] = span(one);
+    if (from >= end - TOUCH && end < to) out.push([one]);
+    else out.at(-1)!.push(one);
+    end = Math.max(end, to);
+  }
+  return out;
+}
+
+const lengthOf = ({ paragraphs }: Placed): number => paragraphs.reduce((sum, para) => sum + lettersOf(textOf(para)).length, 0);
+const isWords = ({ paragraphs }: Placed): boolean => paragraphs.every((para) => !para.isPicture && para.table === null && para.inlines.every(({ kind }) => kind === "text" || kind === "break"));
+
+/**
+ * The frames of a page in the order they are read, a column to its end before the next, and labels each with what stands on its line.
+ * `isUnsure` tells that some may be either.
+ */
+export function inReadingOrder(all: Placed[], print: PrintedPage[], isVertical: boolean): { order: Placed[]; isUnsure: boolean } {
+  const boxes = new Map<Placed, Box>();
+  const boxOf = (one: Placed): Box => {
+    const known = boxes.get(one) ?? printedBox(one, print);
+    boxes.set(one, known);
+    return known;
+  };
+  /** The way lines follow each other, and the way they run. */
+  const along: Span = (one) => (isVertical ? [-boxOf(one).x1, -boxOf(one).x0] : [boxOf(one).y0, boxOf(one).y1]);
+  const across: Span = (one) => (isVertical ? [one.box.y0, one.box.y1] : [boxOf(one).x0, boxOf(one).x1]);
+  let isUnsure = false;
+
+  const isHead = (one: Placed): boolean => isWords(one) && one.paragraphs.length === 1 && lengthOf(one) <= HEAD;
+  const isOver = (one: Placed, column: Placed): boolean => Math.min(across(one)[1], across(column)[1]) > Math.max(across(one)[0], across(column)[0]);
+  const lineOf = ({ place }: BookPara): number | null => (!place ? null : isVertical ? -print[place.page]!.x[place.at]! : print[place.page]!.y[place.at]!);
+  const isLined = (one: Placed): boolean => isWords(one) && one.paragraphs.every((para) => lineOf(para) !== null);
+  const areLabels = (one: Placed): boolean => one.paragraphs.length >= LABELS_MIN && isLined(one) && one.paragraphs.every((para) => lettersOf(textOf(para)).length <= LABEL);
+
+  /** Whether each of a row of frames is the head of a column under it, which have no labels beside them. */
+  const areHeads = (row: Placed[], under: Placed[] | undefined): boolean =>
+    !!under && row.length > 1 && !under.some((one) => areLabels(one) && !row.some((head) => isOver(head, one))) && row.every((one) => isHead(one) && under.some((other) => Math.abs(across(other)[0] - across(one)[0]) <= TOUCH)) && parted([...row, ...under], across).length >= row.length;
+
+  /** Joins labels with what stands on their lines in the columns after them, null when nothing does. */
+  const inRows = (labels: Placed, others: Placed[]): { rows: Placed; columns: Placed[] } | null => {
+    const lines = labels.paragraphs.map((para) => ({ at: lineOf(para)!, near: (para.size ?? 10) * LINE, own: [para] }));
+    const [from, to] = along(labels);
+    const columns: Placed[] = [];
+    for (const one of others.filter((other) => across(other)[0] >= across(labels)[1] - TOUCH).sort((a, b) => across(a)[0] - across(b)[0])) {
+      if (Math.min(to, along(one)[1]) - Math.max(from, along(one)[0]) < BESIDE * (to - from) || !isLined(one)) continue;
+      const found = one.paragraphs.map((para) => ({ para, line: lines.filter(({ at, near }) => at <= lineOf(para)! + near).at(-1) }));
+      const met = new Set(found.flatMap(({ para, line }) => (line && Math.abs(line.at - lineOf(para)!) <= line.near ? [line] : [])));
+      if (found.some(({ line }) => !line) || met.size < ALIGNED * lines.length) break;
+      if (across(one)[0] - across(columns.at(-1) ?? labels)[1] > GUTTER * (labels.paragraphs[0]!.size ?? 10)) {
+        isUnsure ||= !columns.length;
+        break;
+      }
+      columns.push(one);
+      for (const { para, line } of found) line!.own.push(para);
+    }
+    if (!columns.length) return null;
+    // Lines as long as those beside them may be of two columns, as a poem's.
+    if ([labels, ...columns].every((one) => lengthOf(one) >= LINES * one.paragraphs.length)) {
+      isUnsure = true;
+      return null;
+    }
+    return { rows: { box: [labels, ...columns].map(({ box }) => box).reduce(around), paragraphs: lines.map(({ own }) => joinedPara(own)) }, columns };
+  };
+
+  const sorted = (own: Placed[]): Placed[] => [...own].sort((a, b) => byReading(boxOf(a), boxOf(b), isVertical));
+
+  const bands: { own: Placed[]; hasHeads: boolean }[] = [];
+  for (const own of parted(all, along)) {
+    const last = bands.at(-1);
+    if (last && areHeads(last.own, own)) {
+      // A table may have a head over its labels too, while a list that says its own amounts is whole without the next.
+      if (own.some((one) => areLabels(one) && !one.paragraphs.some((para) => /\d/.test(lettersOf(textOf(para)))) && inRows(one, own.filter((other) => other !== one)))) isUnsure = true;
+      last.own.push(...own);
+      last.hasHeads = true;
+    } else bands.push({ own, hasHeads: false });
+  }
+  const order: Placed[] = [];
+  for (const { own, hasHeads } of bands) {
+    if (hasHeads) {
+      order.push(...parted(own, across).flatMap(sorted));
+      continue;
+    }
+    let rest = own;
+    for (const labels of sorted(own).filter(areLabels)) {
+      const found = rest.includes(labels) ? inRows(labels, rest.filter((one) => one !== labels)) : null;
+      if (!found) continue;
+      const { rows, columns } = found;
+      rest = [...rest.filter((one) => one !== labels && !columns.includes(one)), rows];
+      // The heads of a table's columns are a row too.
+      const heads = order.slice(-columns.length);
+      if (columns.length > 1 && heads.length === columns.length && heads.every((one, i) => isHead(one) && isOver(one, columns[i]!))) {
+        order.splice(-columns.length, columns.length, { box: heads.map(({ box }) => box).reduce(around), paragraphs: [joinedPara(heads.flatMap(({ paragraphs }) => paragraphs))] });
+      }
+    }
+    order.push(...sorted(rest));
+  }
+  return { order, isUnsure };
+}
+
+/** Several paragraphs as one, their words kept apart. */
+const joinedPara = (own: BookPara[]): BookPara => ({ ...own[0]!, inlines: gapped(own), cells: own });

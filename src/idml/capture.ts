@@ -2,10 +2,10 @@ import { encodePng } from "../tables/png.js";
 import type { PdfPictures, PdfSource, Raster } from "../tables/pdf.js";
 import { IMAGE_BOX } from "../image/processor.js";
 import type { ImageProcessor, ImageRef, ReportItem } from "../types.js";
-import { around, fromPdf, overlap, shifted } from "./layout.js";
+import { around, boxOn, clipped, fromPdf, overlap, shifted } from "./layout.js";
 import { usualSize } from "./print.js";
 import type { IdmlBook } from "./read.js";
-import type { Box } from "./types.js";
+import type { Box, Graphic } from "./types.js";
 
 /** Pixels to the point, 432 to the inch, past which a page takes too much memory to draw. */
 const SCALE_MAX = 6;
@@ -183,6 +183,18 @@ export interface Cut {
   low: string | null;
 }
 
+/** What was read of the pictures on a book's pages, as reading a page takes long. */
+const pages = new WeakMap<IdmlBook, Map<number, Promise<PdfPictures>>>();
+export async function picturesOn(book: IdmlBook, pdf: PdfSource, number: number): Promise<PdfPictures | undefined> {
+  const known = pages.get(book) ?? new Map<number, Promise<PdfPictures>>();
+  pages.set(book, known);
+  const own = known.get(number) ?? pdf.pictures?.(number);
+  if (!own) return undefined;
+  known.set(number, own);
+  own.catch(() => known.delete(number));
+  return own;
+}
+
 /** What was cut out of a book, kept however often it is built, as that takes longest and no choice changes it. */
 const cuts = new WeakMap<IdmlBook, Map<string, Promise<Cut>>>();
 
@@ -193,35 +205,81 @@ export function cutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor
   const cut = pageCutter(book, pdf, processor);
   return (number, box, without) => {
     const key = [number, box.x0, box.y0, box.x1, box.y1, without].join();
-    const made = known.get(key) ?? cut(number, box, without);
+    const made = known.get(key) ?? cut([{ number, box }], without);
     known.set(key, made);
     made.catch(() => known.delete(key));
     return made;
   };
 }
 
-function pageCutter({ print, layout }: IdmlBook, pdf: PdfSource, processor: ImageProcessor): (number: number, box: Box, without?: Without) => Promise<Cut> {
+function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): (pieces: Piece[], without?: Without) => Promise<Cut> {
+  const { print, layout } = book;
   const draw = drawer(pdf);
   /** The page as trimmed, both of a spread, in pixels. */
   const { width: across, height: down } = usualSize(layout.pages);
   const trimOf = (number: number, scale: number): Box =>
     scaled(print.filter((one) => one.number === number).map(({ left, top }) => shifted({ x0: 0, y0: 0, x1: across, y1: down }, left, top)).reduce(around), scale);
-  let known: { number: number; found?: PdfPictures; view: number[] } = { number: 0, view: [] };
-  return async (number, box, without) => {
-    const [width, height] = [box.x1 - box.x0, box.y1 - box.y0];
-    if (known.number !== number) known = { number, found: await pdf.pictures?.(number), view: print.find((one) => one.number === number)!.view };
-    const own = resolution(known.found, known.view, box);
-    const isDrawn = own === null && !!known.found?.sizes;
+  return async (pieces, without) => {
+    const { number, box } = pieces.reduce((most, one) => (one.box.x1 - one.box.x0 > most.box.x1 - most.box.x0 ? one : most));
+    const [width, height] = [pieces.reduce((sum, one) => sum + one.box.x1 - one.box.x0, 0), box.y1 - box.y0];
+    const found = await picturesOn(book, pdf, number);
+    const own = resolution(found, print.find((one) => one.number === number)!.view, box);
+    const isDrawn = own === null && !!found?.sizes;
     const extra = isDrawn ? 2 * (MARGIN + STROKE) : 0;
     const scale = Math.min(SCALE_MAX, IMAGE_BOX.maxWidth / (width + extra), IMAGE_BOX.maxHeight / (height + extra), Math.max(SCALE_MIN, own ?? Infinity));
-    const at = scaled(box, scale);
-    const page = await draw(number, scale, without);
-    const picture = isDrawn ? drawingIn(page, at, trimOf(number, scale), scale) : tightened(cropped(page, at));
+    let picture: Raster;
+    if (pieces.length > 1) {
+      const halves: Raster[] = [];
+      for (const one of pieces) {
+        const at = scaled(one.box, scale);
+        // As many rows of each, however their pages lie.
+        const y0 = Math.round(at.y0);
+        halves.push(cropped(await draw(one.number, scale, without), { ...at, y0, y1: y0 + Math.floor(height * scale) }));
+      }
+      picture = tightened(sideBySide(halves));
+    } else {
+      const at = scaled(box, scale);
+      const page = await draw(number, scale, without);
+      picture = isDrawn ? drawingIn(page, at, trimOf(number, scale), scale) : tightened(cropped(page, at));
+    }
     if (!picture.data.length || isBlank(picture)) return { data: null, low: null };
     const { data } = await processor.toSrgbJpeg(await encodePng(untinted(picture)));
     const isLow = own !== null && (own < SCALE_LOW || Math.max(width, height) * own < EDGE_LOW);
     return { data, low: isLow ? `${Math.round(width * own)} × ${Math.round(height * own)}` : null };
   };
+}
+
+/** A part of a picture on one page of the PDF, from the top left of that. */
+export interface Piece {
+  number: number;
+  box: Box;
+}
+
+/** Where the PDF has a picture, which it may have in halves on two pages, from left to right. */
+export function piecesOf({ layout, print, match }: IdmlBook, graphic: Graphic): Piece[] {
+  const out: Piece[] = [];
+  for (const on of [...graphic.pages].sort((a, b) => layout.pages[a]!.left - layout.pages[b]!.left)) {
+    const { width, height } = layout.pages[on]!;
+    const printed = print[on + match.offset]!;
+    const seen = clipped(boxOn(layout, graphic, on), { x0: 0, y0: 0, x1: width, y1: height });
+    const piece = { number: printed.number, box: shifted(seen, printed.left, printed.top) };
+    const last = out.at(-1);
+    if (last?.number === piece.number) last.box = around(last.box, piece.box);
+    else out.push(piece);
+  }
+  return out;
+}
+
+/** Puts rasters side by side, all as high as the first. */
+function sideBySide(rasters: Raster[]): Raster {
+  const [width, height] = [rasters.reduce((sum, one) => sum + one.width, 0), rasters[0]!.height];
+  const out = new Uint8ClampedArray(width * height * 4);
+  let left = 0;
+  for (const one of rasters) {
+    for (let y = 0; y < Math.min(height, one.height); y += 1) out.set(one.data.subarray(y * one.width * 4, (y + 1) * one.width * 4), (y * width + left) * 4);
+    left += one.width;
+  }
+  return { data: out, width, height };
 }
 
 /** The `at`th picture of the book, counted from 1, as a file of the EPUB. */
@@ -243,7 +301,7 @@ export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor:
   for (const [id, graphic] of [...book.pictures].sort(([, a], [, b]) => a.page - b.page)) {
     onPicture?.(done += 1, book.pictures.size);
     const page = book.print[graphic.page + book.match.offset]!;
-    const { data, low: size } = await cut(page.number, shifted(graphic.box, page.left, page.top));
+    const { data, low: size } = await cut(piecesOf(book, graphic), graphic.isUnderCaption ? "all-but-images" : undefined);
     if (!data) {
       failed.push(page.number);
       continue;
