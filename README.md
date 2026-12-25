@@ -244,10 +244,10 @@ const structure = [...labels.values()];
 A mostly textual book can be made from its InDesign file, converted to IDML, and the PDF sent to print:
 
 ```ts
-import { buildIdml, readIdml } from "@likecoin/docx-to-epub/idml";
+import { buildIdml, readIdml, titleInfos } from "@likecoin/docx-to-epub/idml";
 
 const book = await readIdml({ idml, pdf });
-// book.infos has a suggested headingLevel for each paragraph; let someone confirm them.
+// titleInfos(book) has a suggested headingLevel for each paragraph; let someone confirm them.
 const { epub, report } = await buildIdml({ book, pdf, cover, meta, structure });
 ```
 

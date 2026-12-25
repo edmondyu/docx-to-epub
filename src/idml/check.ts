@@ -143,7 +143,7 @@ const EXCERPT = 40;
 const LISTED = 20;
 
 /** Proves that the EPUB has all the text of the IDML but what is named in `leftOut`, nothing more, and each note where it belongs. */
-export async function checkIdml(idml: Uint8Array, built: Uint8Array, omitted: LeftOut[]): Promise<{ ledger: { deleted: number; added: number }; notes: number; report: ReportItem[] }> {
+export async function checkIdml(idml: Uint8Array, built: Uint8Array, omitted: LeftOut[]): Promise<{ notes: number; report: ReportItem[] }> {
   const epub = await readable(built);
   const leftOut = omitted.map((one) => ({ ...one, text: kept(one.text) }));
   const [source, book, uses] = await Promise.all([readSource(idml), epubBlocks(epub), readNotes(epub)]);
@@ -179,5 +179,5 @@ export async function checkIdml(idml: Uint8Array, built: Uint8Array, omitted: Le
       detail: [...real, ...left].slice(0, LISTED).map(({ before, text }) => `「${shown(before)}」→「${shown(text.slice(0, EXCERPT))}」`).join("\n"),
     });
   }
-  return { ledger, notes: uses.length, report };
+  return { notes: uses.length, report };
 }

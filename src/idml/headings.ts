@@ -1,6 +1,7 @@
 import { opensPart } from "../rules/unnumbered-headings.js";
 import { parseChineseNumber } from "../rules/chapter-numbers.js";
 import type { ParaInfo } from "../types.js";
+import { append } from "./lists.js";
 import { lettersOf } from "./print.js";
 
 type Level = 1 | 2 | 3;
@@ -27,7 +28,7 @@ const NAMED = /(?:^|[^a-z])h(?:eading)?\s*-?\s*([1-3])(?!\d)|標題\s*([1-3])/i;
 /** A section numbered under its chapter, as 1.2 or 1.2.3. */
 const SECTION = /^\s*\d{1,3}\s*[.．]\s*\d{1,3}(\s*[.．]\s*\d{1,3})?(?!\d)/;
 /** How far below a chapter's number its name may stand, with a picture or an epigraph between. */
-const NUMBER_REACH = 4;
+export const NUMBER_REACH = 4;
 /** Lines that look alike must be this many to be taken for titles by their looks. */
 const ALIKE = 3;
 const BRACKETS = /^[\s〈《【「『（(\\/|｜]+|[\s〉》】」』）)\\/|｜]+$/g;
@@ -57,6 +58,16 @@ const isMatter = ({ text }: ParaInfo): boolean => opensPart(withoutBook(text).re
 /** Two entries on one line, as 解說／甲（作家） 推薦序／乙. */
 const entriesIn = (line: string): string[] => line.split(/(?<=[）)])\s+(?=[^\s／/]{1,8}[／/])/);
 const BULLET = /^[•·‧●○◆◇■□▪▶►※*＊-]/;
+
+/** The paragraphs that may be titles, for someone to look over: a title set in two is one, and the printed contents go. */
+export function titleInfos({ infos, contents, joined }: { infos: ParaInfo[]; contents: Set<number>; joined: Map<number, number> }): ParaInfo[] {
+  const seconds = new Set(joined.values());
+  return infos.flatMap((info) => {
+    if (contents.has(info.index) || seconds.has(info.index)) return [];
+    const second = joined.get(info.index);
+    return second === undefined ? [info] : [{ ...info, text: joinedTitle([info.text.trim(), infos[second]!.text.trim()]) }];
+  });
+}
 
 /** Finds the printed list of contents: its paragraphs, and the letters of its entries with the level of each. */
 export function printedContents(infos: ParaInfo[], pages: string[]): { paragraphs: Set<number>; entries: Map<string, Entry> } {
@@ -133,12 +144,12 @@ export function suggestTitles(infos: ParaInfo[], pages: string[]): Titles {
   infos.forEach((_, at) => {
     if (!isOpen(at) || !lettersOf(texts[at]!)) return;
     const key = [texts[at]!, withoutBook(texts[at]!)].map(keyOf).find((one) => entries.has(one));
-    if (key !== undefined) found.set(key, [...(found.get(key) ?? []), at]);
+    if (key !== undefined) append(found, key, at);
     for (let next = at + 1; next <= at + NUMBER_REACH && next < infos.length; next += 1) {
       const both = keyOf(`${texts[at]} ${texts[next]}`);
       if (!isOpen(next) || !lettersOf(texts[next]!) || !entries.has(both) || joined.has(at)) continue;
       joined.set(at, next);
-      found.set(both, [...(found.get(both) ?? []), at]);
+      append(found, both, at);
     }
   });
   const isListed = new Set<number>();
@@ -174,7 +185,7 @@ export function suggestTitles(infos: ParaInfo[], pages: string[]): Titles {
   infos.forEach(({ styleName, fontSizePt, bold }, at) => {
     if (!isOpen(at)) return;
     const look = [styleName, fontSizePt, bold].join("|");
-    looks.set(look, [...(looks.get(look) ?? []), at]);
+    append(looks, look, at);
   });
   const deepest = (): Level => Math.max(1, ...infos.map(({ headingLevel }) => headingLevel)) as Level;
   const below = Math.min(3, deepest() + 1) as Level;
@@ -210,6 +221,9 @@ export function suggestTitles(infos: ParaInfo[], pages: string[]): Titles {
 /** The other name of a title set on two lines, as ／德國 beside Germany. */
 export const SECOND_NAME = /^\s*[／/]/;
 
+/** What parts a title from the part of it that follows. */
+export const titleGap = (part: string): string => (SECOND_NAME.test(part) ? "" : "\u3000");
+
 /** The words of a title set in several paragraphs, as the book has them. */
 export const joinedTitle = (parts: string[]): string =>
-  [...parts].sort((a, b) => Number(SECOND_NAME.test(a)) - Number(SECOND_NAME.test(b))).reduce((title, part) => title + (SECOND_NAME.test(part) ? "" : "\u3000") + part);
+  [...parts].sort((a, b) => Number(SECOND_NAME.test(a)) - Number(SECOND_NAME.test(b))).reduce((title, part) => title + titleGap(part) + part);

@@ -3,6 +3,7 @@ import type { ParaInfo, ReportItem } from "../types.js";
 import { captionOf, sortPictures, strayPictures, type SkippedPicture } from "./pictures.js";
 import { suggestTitles } from "./headings.js";
 import { readLayout, type Layout } from "./layout.js";
+import { append } from "./lists.js";
 import { openIdml } from "./package.js";
 import { compareWithPrint, findPlace, lettersOf, matchPages, readPrint, usualSize, type PageMatch, type Place, type PrintedPage } from "./print.js";
 import { readStories, textOf } from "./stories.js";
@@ -20,6 +21,8 @@ export interface BookPara extends StoryPara {
   isPlaced: boolean;
   /** Whether it is the first on its page to begin there, after text that ended on another. */
   opensPage: boolean;
+  /** Whether it is a picture that stands on its page, not text. */
+  isPicture: boolean;
   /** Whether it is the caption of the picture before it. */
   isCaption: boolean;
 }
@@ -45,8 +48,6 @@ export interface IdmlBook {
   print: PrintedPage[];
   match: PageMatch;
   isVertical: boolean;
-  tables: number;
-  emptyTables: number;
   report: ReportItem[];
 }
 
@@ -90,7 +91,7 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
   const print = await readPrint(pdf, usualSize(layout.pages), layout.isRightToLeft, onPage);
 
   const frames = new Map<string, TextFrame[]>();
-  for (const frame of layout.frames) frames.set(frame.story, [...(frames.get(frame.story) ?? []), frame]);
+  for (const frame of layout.frames) append(frames, frame.story, frame);
   const upright = new Set([...pkg.stories].filter(([, xml]) => /StoryOrientation="Vertical"/.test(xml)).map(([id]) => id));
   const verticalFrames = layout.frames.filter(({ story }) => upright.has(story)).length;
   const isVertical = verticalFrames * 2 > layout.frames.length;
@@ -135,17 +136,17 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
       continue;
     }
     if (own.length >= FLOW_FRAMES) flows.push(placeFlow(paragraphs, own, print, match.offset));
-    else for (const [page, one] of placeApart(paragraphs, own, print, match.offset)) placed.set(page, [...(placed.get(page) ?? []), one]);
+    else for (const [page, one] of placeApart(paragraphs, own, print, match.offset)) append(placed, page, one);
   }
   const { single, skipped } = sortPictures({ layout, print, offset: match.offset, stories });
-  for (const graphic of single) placed.set(graphic.page, [...(placed.get(graphic.page) ?? []), { box: graphic.box, paragraphs: [pictureOf(graphic)] }]);
+  for (const graphic of single) append(placed, graphic.page, { box: graphic.box, paragraphs: [pictureOf(graphic)] });
   const paragraphs = inOrder(flows, placed, layout, isVertical, print);
   const infos = infosOf(paragraphs);
   const { contents, joined } = suggestTitles(infos, paragraphs.map(({ page }) => layout.pages[page]!.name));
   const book = { paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical };
   const drawn = await strayPictures({ layout, print, offset: match.offset, pdf, paragraphs });
   const report = [...drawn, ...readItems(stories.unread, paragraphs, stories.notes, contents, (page) => print[page + match.offset]?.number ?? null), ...compareWithPrint(book)];
-  return { data: idml, ...book, infos, contents, joined, pictures: new Map(single.map((one) => [one.id, one])), skipped, tables: stories.tables, emptyTables: stories.emptyTables, report };
+  return { data: idml, ...book, infos, contents, joined, pictures: new Map(single.map((one) => [one.id, one])), skipped, report };
 }
 
 /** Short stories at a page's edge that say the same on several pages, or only its number. */
@@ -176,7 +177,7 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
     const size = Math.max(0, ...paragraphs.map((para) => para.size ?? 0));
     if (text !== "" && text === lettersOf(name)) heads.add(id);
     else if (text !== "" && size < body * SMALL_PRINT && (said.get(text) ?? 0) > size) small.push({ id, text, page, box, size, isMaster: said.get(text) === Infinity });
-    found.set(text, [...(found.get(text) ?? []), { id, page }]);
+    append(found, text, { id, page });
   }
   // Once in the book it may as well be the title on the imprint page, unless others stand where it does.
   for (const { id, text, box, size, isMaster } of small) {
@@ -190,7 +191,7 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
   return heads;
 }
 
-const withPlace = (para: StoryPara, page: number, place: Place | null, isPlaced: boolean): BookPara => ({ ...para, page, place, isPlaced, opensPage: false, isCaption: false });
+const withPlace = (para: StoryPara, page: number, place: Place | null, isPlaced: boolean): BookPara => ({ ...para, page, place, isPlaced, opensPage: false, isPicture: false, isCaption: false });
 
 /** A title too short to be found in print, or outlined there. */
 const TITLE_LETTERS = 30;
@@ -217,7 +218,7 @@ function placeFlow(paragraphs: StoryPara[], frames: TextFrame[], print: PrintedP
 
 const PLAIN = { styleName: "", size: null, bold: false, align: null, startsPage: false, blanks: 0, table: null };
 
-const pictureOf = ({ id, page }: Graphic): BookPara => withPlace({ ...PLAIN, story: `picture-${id}`, inlines: [{ kind: "graphic", id, ornament: null }] }, page, null, true);
+const pictureOf = ({ id, page }: Graphic): BookPara => ({ ...withPlace({ ...PLAIN, story: `picture-${id}`, inlines: [{ kind: "graphic", id, ornament: null }] }, page, null, true), isPicture: true });
 
 /** Finds a paragraph where its frame is printed, which tells apart words said more than once on the page. */
 function placeInBox(para: StoryPara, frames: TextFrame[], print: PrintedPage[], offset: number, isTaken: (place: Place) => boolean): Place | null {
@@ -268,7 +269,7 @@ function placeApart(paragraphs: StoryPara[], frames: TextFrame[], print: Printed
 function inOrder(flows: BookPara[][], placed: Map<number, Placed[]>, layout: Layout, isVertical: boolean, print: PrintedPage[]): BookPara[] {
   const running = new Map<number, BookPara[]>();
   for (const flow of [...flows].sort((a, b) => a[0]!.page - b[0]!.page)) {
-    for (const para of flow) running.set(para.page, [...(running.get(para.page) ?? []), para]);
+    for (const para of flow) append(running, para.page, para);
   }
   const boxes = new Map<number, Box>();
   const flowStories = new Set(flows.map((flow) => flow[0]!.story));
@@ -287,7 +288,6 @@ function inOrder(flows: BookPara[][], placed: Map<number, Placed[]>, layout: Lay
     /** Before which paragraph of the running text a frame is read. */
     const before = (one: Placed): number => {
       const { box, paragraphs: [first] } = one;
-      const isPicture = first?.story.startsWith("picture-");
       if (flow) {
         const shared = isVertical ? Math.min(box.x1, flow.x1) - Math.max(box.x0, flow.x0) : 0;
         if (shared > 0.5 * (box.x1 - box.x0)) {
@@ -296,7 +296,7 @@ function inOrder(flows: BookPara[][], placed: Map<number, Placed[]>, layout: Lay
         }
       }
       // A picture the text runs around comes after the paragraphs of its page, so as not to part them.
-      if (isPicture) return text.length;
+      if (first?.isPicture) return text.length;
       // A frame may begin well above its words, even above the title they follow; by the middle of a line, as others are told by its foot.
       const start = isVertical ? width - box.x1 : printedBox(one, print, 0.5).y0;
       const at = text.findIndex((para) => (startOf(para) ?? -Infinity) > start);
@@ -361,7 +361,7 @@ function bySpot(lines: BookPara[], pictures: Placed[]): Map<Placed, BookPara[]> 
 
 /** Puts the caption of each picture right after it, and one that several share after the last. */
 function bindCaptions(own: BookPara[], apart: Placed[]): void {
-  const isPicture = ({ paragraphs: [first] }: Placed): boolean => first?.story.startsWith("picture-") ?? false;
+  const isPicture = ({ paragraphs: [first] }: Placed): boolean => first?.isPicture ?? false;
   const taken = new Set<Placed>();
   for (const { box, paragraphs } of apart.filter(isPicture)) {
     const caption = captionOf(box, apart.filter((one) => !isPicture(one) && !taken.has(one)));
@@ -369,7 +369,7 @@ function bindCaptions(own: BookPara[], apart: Placed[]): void {
     taken.add(caption);
     own.splice(own.indexOf(caption.paragraphs[0]!), caption.paragraphs.length);
     const isShared = caption.paragraphs.filter((para) => SPOT.test(textOf(para))).length > 1;
-    const last = isShared ? own.map((para) => para.story.startsWith("picture-")).lastIndexOf(true) : own.indexOf(paragraphs[0]!);
+    const last = isShared ? own.map((para) => para.isPicture).lastIndexOf(true) : own.indexOf(paragraphs[0]!);
     const each = isShared ? bySpot(caption.paragraphs, apart.filter(isPicture)) : null;
     if (each) for (const [picture, lines] of each) own.splice(own.indexOf(picture.paragraphs[0]!) + 1, 0, ...lines);
     else own.splice(last + 1, 0, ...caption.paragraphs);

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { buildIdmlWith, type IdmlBuildResult } from "../../src/idml/build.js";
 import { capturePictures } from "../../src/idml/capture.js";
 import { checkIdml } from "../../src/idml/check.js";
+import { titleInfos } from "../../src/idml/headings.js";
 import { findPlace, readPrint, type PrintedPage } from "../../src/idml/print.js";
 import { readIdml, type IdmlBook } from "../../src/idml/read.js";
 import { uprightPdf } from "../../src/idml/upright.js";
@@ -168,6 +169,19 @@ describe("a book from InDesign", () => {
     expect(built.outline.map(({ title: one }) => one)).toEqual(["一\u3000山谷", "二\u3000鐘聲"]);
   });
 
+  it("lists a title set in two as one, without the printed contents, and settles both halves by the first", async () => {
+    const contents = ["目錄", "一 山谷 1", "二 鐘聲 2"].map((line) => para(line)).join("");
+    const body = [para("一"), para("山谷"), para(LINES[0]!), para("二"), para("鐘聲"), para(LINES[2]!)].join("");
+    const spec = book({ body, pages: 4, stories: { contents }, items: [{ page: 3, box: [40, 60, 360, 540], story: "contents" }] });
+    const pdf = fakePdf([[[40, 80, "一"], [40, 100, "山谷"], [40, 120, LINES[0]!]], [[40, 80, "二"], [40, 100, "鐘聲"], [40, 120, LINES[2]!]], [], [[40, 80, "目錄"], [40, 100, "一山谷1"], [40, 120, "二鐘聲2"]]]);
+    const read = await readIdml({ idml: await makeIdml(spec), pdf });
+    const listed = titleInfos(read);
+    expect(listed.map(({ text }) => text)).toEqual(["一\u3000山谷", LINES[0], "二\u3000鐘聲", LINES[2]]);
+    const { built, html } = await make(spec, pdf, [{ index: listed[0]!.index, role: "body" }, { index: listed[2]!.index, role: "h2" }]);
+    expect(built.outline).toEqual([]);
+    expect(html.join("")).toMatch(/<p>山谷<\/p>.*<h2[^>]*>二\u3000鐘聲<\/h2>/s);
+  });
+
   it("cuts out a picture that stands alone, with its caption, and lists the others by page", async () => {
     const spec = book({
       stories: { caption: para("圖一：木橋") },
@@ -322,6 +336,24 @@ describe("a book from InDesign", () => {
     const { built } = await make(book({ items: boxes.map((box, i) => ({ page: 0, box, file: `${i}.jpg`, id: `p${i}` })) }), pdf);
     expect(built.counts.pictures).toBe(2);
     expect(drawn).toEqual([1]);
+  });
+
+  it("cuts the pictures of a book once however often it is built, and again where that failed", async () => {
+    const pdf = fakePdf(PRINT);
+    const { page, box } = { page: 0, box: [100, 300, 300, 400] as [number, number, number, number] };
+    const read = await readIdml({ idml: await makeIdml(book({ items: [{ page, box, file: "a.jpg" }] })), pdf });
+    const render = pdf.render.bind(pdf);
+    let drawn = 0;
+    pdf.render = (number, scale) => { drawn += 1; return drawn === 1 ? Promise.reject(new Error("closed")) : render(number, scale); };
+    const told: number[][] = [];
+    const processor = await nodeImageProcessor();
+    const build = (): Promise<IdmlBuildResult> => buildIdmlWith({ book: read, pdf, meta, onPicture: (...counts) => told.push(counts) }, processor);
+    await expect(build()).rejects.toThrow("closed");
+    const [first, second] = [await build(), await build()];
+    expect(drawn).toBe(2);
+    expect(told).toEqual([[1, 1], [1, 1]]);
+    expect(second.counts).toEqual(first.counts);
+    expect(second.report).toEqual(first.report);
   });
 
   it("goes by the coarser way of a picture for its resolution", async () => {

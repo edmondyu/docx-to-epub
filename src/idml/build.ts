@@ -1,5 +1,4 @@
-import { outlineOf } from "../build.js";
-import { PANGU, fixMeta, packageBook } from "../finish.js";
+import { PANGU, fixMeta, outlineOf, packageBook } from "../finish.js";
 import { mergeReport } from "../report.js";
 import type { PdfSource } from "../tables/pdf.js";
 import type { BlankLines, BookMeta, BuildInput, ImageProcessor, OutlineEntry, ReportItem, StructureLabel } from "../types.js";
@@ -24,7 +23,7 @@ export interface IdmlBuildInput {
     /** Spaces between Chinese and Latin text; on unless false. */
     pangu?: boolean;
   };
-  onPicture?: (done: number) => void;
+  onPicture?: (done: number, total: number) => void;
 }
 
 export interface IdmlBuildResult {
@@ -70,10 +69,10 @@ function leftOutItems(leftOut: LeftOut[]): ReportItem[] {
 /** Builds the EPUB of a book read by `readIdml`, with its report. */
 export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProcessor): Promise<IdmlBuildResult> {
   const { book, options = {} } = input;
-  const shown = options.keepContents ? book : withoutContentsPictures(book);
+  const shown = withoutContentsPictures(book);
   const pdf = uprightPdf(input.pdf);
   const meta = fixMeta(input.meta);
-  const pictures = await capturePictures(shown, pdf, processor, input.onPicture);
+  const pictures = await picturesOf(book, () => capturePictures(shown, pdf, processor, input.onPicture));
   const built = buildIdmlChapters(book, meta.title, input.structure ?? [], pictures.images, { ...options, pangu: options.pangu === false ? undefined : PANGU, language: meta.lang });
   const { epub, report: finished } = await packageBook({
     meta, chapters: built.chapters, images: built.images, cover: input.cover, dominantFont: built.dominantFont, autolink: options.autolink !== false, processor,
@@ -85,6 +84,19 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
     epub, report, outline: outlineOf(built.chapters), blankLines: built.blankLines, leftOut: built.leftOut,
     counts: { pictures: pictures.images.size, skipped: book.skipped.length + shown.pictures.size - pictures.images.size, notes: check.notes },
   };
+}
+
+type Pictures = Awaited<ReturnType<typeof capturePictures>>;
+const captured = new WeakMap<IdmlBook, Promise<Pictures>>();
+
+/** The pictures of a book, cut out once however often it is built, as that takes longest and no choice changes them. */
+function picturesOf(book: IdmlBook, capture: () => Promise<Pictures>): Promise<Pictures> {
+  const known = captured.get(book);
+  if (known) return known;
+  const own = capture();
+  captured.set(book, own);
+  own.catch(() => captured.delete(book));
+  return own;
 }
 
 /** The pictures among the printed list of contents go with it. */

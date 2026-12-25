@@ -69,14 +69,15 @@ export interface Layout {
   isRightToLeft: boolean;
 }
 
-const areaOf = ({ x0, y0, x1, y1 }: Box): number => Math.max(0, x1 - x0) * Math.max(0, y1 - y0);
+export const areaOf = ({ x0, y0, x1, y1 }: Box): number => Math.max(0, x1 - x0) * Math.max(0, y1 - y0);
 export const overlap = (a: Box, b: Box): number =>
   areaOf({ x0: Math.max(a.x0, b.x0), y0: Math.max(a.y0, b.y0), x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1) });
 
 /** A picture that only bleeds over the fold, by about 3 mm, is not on the page there. */
 const FOLD_BLEED = 14;
 
-const isHidden = (item: Element, layers: Set<string>): boolean =>
+/** Whether an object is not printed, by its own setting or its layer's. */
+export const isHidden = (item: Element, layers: Set<string>): boolean =>
   item.getAttribute("Visible") === "false" || item.getAttribute("Nonprinting") === "true" || layers.has(item.getAttribute("ItemLayer") ?? "");
 
 /** Where the text frames and pictures of a book stand. */
@@ -128,7 +129,7 @@ function readSpread(spread: Element, layout: Layout, threads: Map<string, { fram
     }
   };
 
-  const walk = (parent: Element, matrix: Matrix, group: string | null): void => {
+  const walk = (parent: Element, matrix: Matrix): void => {
     for (const item of childElements(parent)) {
       if (!isItem(item)) continue;
       if (!isShown || isHidden(item, layout.hiddenLayers)) {
@@ -136,9 +137,8 @@ function readSpread(spread: Element, layout: Layout, threads: Map<string, { fram
         continue;
       }
       const inner = times(matrixOf(item), matrix);
-      const id = item.getAttribute("Self") ?? "";
       if (item.localName === "Group") {
-        walk(item, inner, group ?? id);
+        walk(item, inner);
         continue;
       }
       const points = outline(item);
@@ -147,18 +147,19 @@ function readSpread(spread: Element, layout: Layout, threads: Map<string, { fram
         leave(item, "pasteboard");
         continue;
       }
+      const id = item.getAttribute("Self") ?? "";
       if (FRAMES.has(item.localName!)) {
         const frame = { story: item.getAttribute("ParentStory") ?? "", page: placed.page, box: placed.box };
         threads.set(id, { frame, next: item.getAttribute("NextTextFrame") ?? "n", isFirst: (item.getAttribute("PreviousTextFrame") ?? "n") === "n" });
         continue;
       }
       const file = placedFile(item);
-      if (file !== null) layout.graphics.push({ id, ...placed, group, file, isAnchored: false });
+      if (file !== null) layout.graphics.push({ id, ...placed, file });
       // What is pasted into a shape is shown through it.
-      walk(item, inner, group ?? id);
+      walk(item, inner);
     }
   };
-  walk(spread, own, null);
+  walk(spread, own);
 }
 
 /** The frames with each thread in its own order, at the place of its first frame. */

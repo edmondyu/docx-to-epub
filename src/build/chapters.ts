@@ -10,7 +10,7 @@ import { A, VML, W, ancestor, contentElements, isLineBreak, isNs, isPageBreak, i
 import { chapterFile } from "../epub/chapter.js";
 import { panguSpace } from "../text/pangu.js";
 import { numberedLineBreaks } from "../text/numbered-lines.js";
-import { SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
+import { ADDED_BREAK, SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
 import { contentsItems, findContentsPages } from "./contents-page.js";
 import { frontPageItems, isPageBreakMark, pageBreakAt, pageBreakItems, placePageBreaks, trimPageBreaks } from "./page-breaks.js";
 import { dropStart, isPlain, letters, placeReferences } from "./note-text.js";
@@ -78,9 +78,6 @@ export interface ChaptersOptions {
   tables?: TableCapture;
   tablesAsRows?: number[];
 }
-
-/** A scene break in place of blank lines, marked so the conservation check knows it is not from the text. */
-const ADDED_BREAK = `<p class="star" data-source="break">${SCENE_BREAK}</p>`;
 
 const REVIEW_TEXT_MAX_CHARS = 40;
 

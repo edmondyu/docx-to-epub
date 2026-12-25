@@ -1,6 +1,7 @@
 import type { Element } from "@xmldom/xmldom";
 import { childElements, parseXml } from "../docx/xml.js";
-import { FRAMES, isItem, placedFile, shapeOf, type Layout } from "./layout.js";
+import { FRAMES, isHidden, isItem, placedFile, shapeOf, type Layout } from "./layout.js";
+import { append } from "./lists.js";
 import { child, childrenOf, propertiesOf, type IdmlPackage } from "./package.js";
 import { alignOf, isBold, marksOf, opensPage, paragraphStyle, sizeOf, type IdmlStyles } from "./styles.js";
 import type { Inline, Marks, StoryPara } from "./types.js";
@@ -14,11 +15,7 @@ export interface Stories {
   outsideNotes: StoryPara[];
   /** Stories read within others, whose frames are anchored there. */
   anchored: Set<string>;
-  /** The files of the pictures anchored in the text, by the id of their shape. */
-  graphics: Map<string, { file: string; story: string }>;
   tables: number;
-  /** Tables without a word, which only draw a grid. */
-  emptyTables: number;
   /** Text under a condition that is hidden, or in anchored frames that are. */
   hidden: string[];
   /** Kinds of elements in the text that are not known, and so not read. */
@@ -73,7 +70,7 @@ class StoryReader {
   private readonly links: Map<string, string>;
   private readonly hiddenConditions: Set<string>;
   private readonly found: Stories = {
-    paragraphs: new Map(), notes: new Map(), outsideNotes: [], anchored: new Set(), graphics: new Map(), tables: 0, emptyTables: 0, hidden: [], unread: new Set(),
+    paragraphs: new Map(), notes: new Map(), outsideNotes: [], anchored: new Set(), tables: 0, hidden: [], unread: new Set(),
   };
   private readonly roots = new Map<string, Element>();
 
@@ -269,14 +266,12 @@ class StoryReader {
       this.ranges(cell, inner);
       return { column, row, paragraphs: inner.out };
     });
-    if (cells.every(({ paragraphs }) => !paragraphs.length)) {
-      this.found.emptyTables += 1;
-      return;
-    }
+    // Without a word, it only draws a grid.
+    if (cells.every(({ paragraphs }) => !paragraphs.length)) return;
     this.found.tables += 1;
     const table = this.found.tables;
     const rows = new Map<number, StoryPara[]>();
-    for (const { row, paragraphs } of cells.sort((a, b) => a.row - b.row || a.column - b.column)) rows.set(row, [...(rows.get(row) ?? []), ...paragraphs]);
+    for (const { row, paragraphs } of cells.sort((a, b) => a.row - b.row || a.column - b.column)) append(rows, row, ...paragraphs);
     this.open(range, cursor).isRest = true;
     this.end(cursor);
     const out = this.outOf(cursor);
@@ -291,7 +286,7 @@ class StoryReader {
 
   /** An object anchored in the text: a picture stays in its place, and a frame's text follows the paragraph. */
   private item(node: Element, range: Element, cursor: Cursor): void {
-    if (node.getAttribute("Visible") === "false" || node.getAttribute("Nonprinting") === "true" || this.layout.hiddenLayers.has(node.getAttribute("ItemLayer") ?? "")) return;
+    if (isHidden(node, this.layout.hiddenLayers)) return;
     const draft = this.open(range, cursor);
     if (FRAMES.has(node.localName!)) {
       const id = node.getAttribute("ParentStory") ?? "";
@@ -305,7 +300,6 @@ class StoryReader {
     const id = node.getAttribute("Self") ?? "";
     const file = placedFile(node);
     if (file !== null || node.localName === "Polygon") {
-      this.found.graphics.set(id, { file: file ?? "", story: cursor.story });
       const { width, height, corners } = shapeOf(node);
       draft.inlines.push({ kind: "graphic", id, ornament: height <= ORNAMENT_HEIGHT ? [file, width, height, corners].join("|") : null });
     }

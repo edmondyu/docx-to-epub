@@ -5,20 +5,18 @@ import { imageHtml } from "../build/images.js";
 import { classifyPages, type Page } from "../build/pages.js";
 import { chapterFile } from "../epub/chapter.js";
 import { panguSpace } from "../text/pangu.js";
-import { SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
+import { ADDED_BREAK, SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
 import type { BlankLines, Chapter, FontClass, ImageRef, PanguOptions, ReportItem, StructureLabel } from "../types.js";
-import { SECOND_NAME, isNumber, joinedTitle } from "./headings.js";
+import { NUMBER_REACH, SECOND_NAME, isNumber, joinedTitle, titleGap } from "./headings.js";
 import { findImprint, imprintTitle } from "./imprint.js";
 import { inlinesHtml, type InlineContext } from "./inline.js";
+import { append } from "./lists.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
 import type { Inline, LeftOut, StoryPara } from "./types.js";
 
 export interface IdmlOptions {
   splitLevel?: 1 | 2;
-  navLevel?: 1 | 2 | 3;
-  /** The printed list of contents stays, though its page numbers mean nothing in an EPUB. */
-  keepContents?: boolean;
   /** The paragraphs, by `BlankLines.paragraph`, whose blank lines before them become a scene break. */
   sceneBreaks?: number[];
   pangu?: PanguOptions;
@@ -43,8 +41,8 @@ const EYEBROW_CHARS = 60;
 const excerpt = (text: string): string => `「${text.replace(/\s+/g, " ").slice(0, EXCERPT)}${text.length > EXCERPT ? "⋯⋯" : ""}」`;
 const titleOf = (para: StoryPara): string => textOf(para).trim().replace(/\s*\n\s*/g, "");
 
-/** How far below a chapter's number its title may stand, with a picture or an epigraph between. */
-const NUMBER_REACH = 4;
+/** The deepest titles that the table of contents lists. */
+const NAV_LEVEL = 2;
 
 /** The number a note's text was typed with, which the EPUB sets itself. */
 const TYPED_NUMBER = /^\s*[\d０-９]{1,3}\s*[｜|.．、)）:：]\s*/;
@@ -66,7 +64,6 @@ class Builder {
   private readonly dominantFont: FontClass;
   private readonly isBoldUsual: boolean;
   private readonly splitLevel: 1 | 2;
-  private readonly navLevel: Level;
   private anchors = 0;
   /** Where in the current chapter the last printed page to open began. */
   private opened: { page: number; at: number } | null = null;
@@ -81,26 +78,24 @@ class Builder {
     private readonly opts: IdmlOptions,
   ) {
     this.splitLevel = opts.splitLevel ?? 1;
-    this.navLevel = Math.max(opts.navLevel ?? 2, this.splitLevel) as Level;
     this.leftOut = [...book.leftOut];
     this.levels = book.infos.map(({ headingLevel }) => headingLevel);
     for (const { index, role } of labels) if (index in this.levels) this.levels[index] = role === "body" ? 0 : (Number(role[1]) as Level);
+    // A title set in two is one to whoever settles the titles.
+    for (const [first, second] of book.joined) this.levels[second] = this.levels[first]!;
     this.dominantFont = dominantFont(book.paragraphs);
     this.isBoldUsual = isMostlyBold(book.paragraphs);
     // The notes of a list of contents that goes are not numbered.
-    const gone = new Set(opts.keepContents ? [] : [...book.contents].flatMap((index) => notesOf(book.paragraphs[index]!)));
+    const gone = new Set([...book.contents].flatMap((index) => notesOf(book.paragraphs[index]!)));
     this.footnotes = new Footnotes(new Map([...book.notes].filter(([id]) => !gone.has(id)).map(([id, paragraphs]) => [id, this.note(paragraphs)])));
   }
 
   build(): IdmlChapters {
     const { paragraphs, contents } = this.book;
     const ornaments = this.ornaments();
-    const isLeft = (index: number): boolean => contents.has(index) && !this.opts.keepContents;
-    const order = this.joinNumbers(paragraphs.map((_, index) => [index]).filter(([index]) => !isLeft(index!)));
-    for (const index of contents) {
-      if (isLeft(index)) this.leave("contents", paragraphs[index]!);
-    }
-    if (contents.size && !this.opts.keepContents) {
+    const order = this.joinNumbers(paragraphs.map((_, index) => [index]).filter(([index]) => !contents.has(index!)));
+    for (const index of contents) this.leave("contents", paragraphs[index]!);
+    if (contents.size) {
       const pictures = [...contents].flatMap((index) => paragraphs[index]!.inlines).filter((one) => one.kind === "graphic" && this.book.pictures.has(one.id)).length;
       this.report.push({ level: "green", code: "contents-dropped", message: `已刪去印刷目次${pictures ? `和當中 ${pictures} 張圖` : ""}，EPUB 有自己的目錄`, pages: this.printedPages([...contents].map((index) => paragraphs[index]!)) });
     }
@@ -131,7 +126,7 @@ class Builder {
         if (before && !para.isPlaced && before.story === para.story) {
           const { blanks } = para;
           spacings.push({ paragraph: index!, blanks, at: excerpt(textOf(para).trim()), chapter: this.pages.length });
-          if (blanks && this.opts.sceneBreaks?.includes(index!)) this.push(`<p class="star" data-source="break">${SCENE_BREAK}</p>`);
+          if (blanks && this.opts.sceneBreaks?.includes(index!)) this.push(ADDED_BREAK);
         }
         this.paragraph(para, ornaments);
         before = para;
@@ -143,7 +138,7 @@ class Builder {
 
     const blankLines = unusualBlankLines(spacings);
     if (!this.opts.sceneBreaks) {
-      this.report.push(...droppedBlankLines(blankLines).map((item) => ({ ...item, message: `有 ${blankLines.length} 處空行可能用來分隔場景，EPUB 不會保留；如要分隔，請選擇保留` })));
+      this.report.push(...droppedBlankLines(blankLines, ""));
     }
     if (this.signs.length) {
       this.report.push({
@@ -229,7 +224,7 @@ class Builder {
       const shapes = inlines.flatMap((one) => (one.kind === "graphic" ? [one.ornament] : []));
       if (para.isPlaced || !shapes.length || shapes.includes(null) || textOf(para).trim() || inlines.some(({ kind }) => kind === "note")) continue;
       const key = shapes.join();
-      alike.set(key, [...(alike.get(key) ?? []), para]);
+      append(alike, key, para);
     }
     return new Set([...alike.values()].filter((same) => same.length >= ORNAMENT_USES).flat());
   }
@@ -239,7 +234,7 @@ class Builder {
   }
 
   private note(paragraphs: StoryPara[]): string[] {
-    const ctx: InlineContext = { dominantFont: this.dominantFont, isBoldUsual: this.isBoldUsual, pangu: this.opts.pangu, note: () => "" };
+    const ctx: InlineContext = { ...this.context(), note: () => "" };
     return paragraphs.map(({ inlines }, i) => inlinesHtml(i ? inlines : this.withoutNumber(inlines), ctx).replaceAll("<br/>", " ")).filter(Boolean);
   }
 
@@ -270,14 +265,14 @@ class Builder {
       this.endPage();
       this.cur = this.newPage(title, level, true);
       this.cur.parts.push(...eyebrow);
-    } else if (level <= this.navLevel) {
+    } else if (level <= NAV_LEVEL) {
       this.anchors += 1;
       id = ` id="nav${this.anchors}"`;
       this.page().subnav.push({ id: id.slice(5, -1), title, level });
     }
     for (const para of paragraphs) this.noteSigns(para, true);
     const align = paragraphs[0]!.align;
-    const inner = paragraphs.map(({ inlines }) => inlinesHtml(inlines, this.context(true))).reduce((title, part, i) => title + (SECOND_NAME.test(titleOf(paragraphs[i]!)) ? "" : "\u3000") + part);
+    const inner = paragraphs.map(({ inlines }) => inlinesHtml(inlines, this.context(true))).reduce((title, part, i) => title + titleGap(titleOf(paragraphs[i]!)) + part);
     this.push(`<h${level}${id}${align ? ` class="${align}"` : ""}>${inner}</h${level}>`);
   }
 
@@ -297,7 +292,7 @@ class Builder {
   private paragraph(para: BookPara, ornaments: Set<BookPara>): void {
     const text = textOf(para).trim();
     if (ornaments.has(para)) {
-      this.push(`<p class="star" data-source="break">${SCENE_BREAK}</p>`);
+      this.push(ADDED_BREAK);
       return;
     }
     const pictures = para.inlines.flatMap((one) => (one.kind === "graphic" ? (this.images.get(one.id) ?? []) : []));

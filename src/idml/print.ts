@@ -16,6 +16,8 @@ export interface PrintedPage {
   y: number[];
   /** The page of the PDF, counted from 1. */
   number: number;
+  /** The PDF's page, as its [x0, y0, x1, y1]. */
+  view: number[];
   /** The trimmed page's top left within the PDF's page, in points. */
   left: number;
   top: number;
@@ -58,7 +60,7 @@ export async function readPrint(source: PdfSource, size: { width: number; height
     const top = y1 - cut[3] + (cut[3] - cut[1] - size.height) / 2;
     const halves = isSpread ? [left, left + size.width] : [left];
     if (isRightToLeft) halves.reverse();
-    const pages = halves.map((at): PrintedPage => ({ letters: "", x: [], y: [], number, left: at, top }));
+    const pages = halves.map((at): PrintedPage => ({ letters: "", x: [], y: [], number, view, left: at, top }));
     const texts: string[][] = pages.map(() => []);
     for (const item of items) {
       const { transform } = item;

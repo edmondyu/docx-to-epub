@@ -1,8 +1,9 @@
 import { encodePng } from "../tables/png.js";
-import type { PdfSource, Raster } from "../tables/pdf.js";
+import type { PdfPictures, PdfSource, Raster } from "../tables/pdf.js";
 import { IMAGE_BOX } from "../image/processor.js";
 import type { ImageProcessor, ImageRef, ReportItem } from "../types.js";
 import { overlap } from "./layout.js";
+import type { PrintedPage } from "./print.js";
 import type { IdmlBook } from "./read.js";
 import type { Box, Graphic } from "./types.js";
 
@@ -92,16 +93,20 @@ function drawer(pdf: PdfSource): PdfSource["render"] {
  * Cuts the pictures out of the PDF as it draws them, never the files inside it,
  * which may be cropped, masked, sliced or in the colours of print.
  */
-export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, onPicture?: (done: number) => void): Promise<{ images: Map<string, ImageRef>; report: ReportItem[] }> {
+export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, onPicture?: (done: number, total: number) => void): Promise<{ images: Map<string, ImageRef>; report: ReportItem[] }> {
   const images = new Map<string, ImageRef>();
   const low: { number: number; size: string }[] = [];
   const failed: number[] = [];
   const draw = drawer(pdf);
+  let found: { number: number; pictures?: PdfPictures } = { number: 0 };
+  let done = 0;
   for (const [id, graphic] of [...book.pictures].sort(([, a], [, b]) => a.page - b.page)) {
+    onPicture?.(done += 1, book.pictures.size);
     const page = book.print[graphic.page + book.match.offset]!;
     const { box } = graphic;
     const [width, height] = [box.x1 - box.x0, box.y1 - box.y0];
-    const own = await resolution(pdf, page, graphic);
+    if (found.number !== page.number) found = { number: page.number, pictures: await pdf.pictures?.(page.number) };
+    const own = resolution(found.pictures, page, graphic);
     const scale = Math.min(SCALE_MAX, IMAGE_BOX.maxWidth / width, IMAGE_BOX.maxHeight / height, Math.max(SCALE_MIN, own ?? Infinity));
     const at = { x0: (page.left + box.x0) * scale, y0: (page.top + box.y0) * scale, x1: (page.left + box.x1) * scale, y1: (page.top + box.y1) * scale };
     const picture = tightened(cropped(await draw(page.number, scale), at));
@@ -113,7 +118,6 @@ export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor:
     const { data } = await processor.toSrgbJpeg(await encodePng(untinted(picture)));
     const name = `image_${String(images.size + 1).padStart(3, "0")}`;
     images.set(id, { id: name, href: `Images/${name}.jpg`, data, mediaType: "image/jpeg", alt: "" });
-    onPicture?.(images.size);
   }
   const report: ReportItem[] = [];
   if (low.length) {
@@ -136,8 +140,8 @@ function density([across, down]: number[], width: number, height: number): numbe
 }
 
 /** The pixels to the point of the largest picture the PDF has there, null for a drawing or when not known. */
-async function resolution(pdf: PdfSource, page: { number: number; left: number; top: number }, { box }: Graphic): Promise<number | null> {
-  const [found, { view }] = [await pdf.pictures?.(page.number), await pdf.page(page.number)];
+function resolution(found: PdfPictures | undefined, page: PrintedPage, { box }: Graphic): number | null {
+  const { view } = page;
   if (!found?.sizes) return null;
   let best: { share: number; scale: number } | null = null;
   found.images.forEach(([x0, y0, x1, y1], i) => {

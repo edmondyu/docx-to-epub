@@ -76,11 +76,8 @@ export interface Graphic {
   pages: number[];
   /** Its visible box, from the top left of `page`. */
   box: Box;
-  /** The outermost group it is in, null when in none. */
-  group: string | null;
   /** The name of the file it was placed from. */
   file: string;
-  isAnchored: boolean;
 }
 
 export interface LayoutPage {

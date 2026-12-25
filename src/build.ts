@@ -2,16 +2,13 @@ import { analyzePackage } from "./analyze.js";
 import { buildChapters } from "./build/chapters.js";
 import { checkConservation } from "./conservation/index.js";
 import { openDocx } from "./docx/package.js";
-import { chapterFile } from "./epub/chapter.js";
-import { PANGU, fixMeta, packageBook } from "./finish.js";
+import { PANGU, fixMeta, outlineOf, packageBook } from "./finish.js";
 import { mergeReport } from "./report.js";
 import type {
   BuildInput,
   BuildResult,
-  Chapter,
   ConservationResult,
   ImageProcessor,
-  OutlineEntry,
   ReportItem,
 } from "./types.js";
 
@@ -48,11 +45,6 @@ function conservationItems(result: ConservationResult): ReportItem[] {
     },
   ];
 }
-
-export const outlineOf = (chapters: Chapter[]): OutlineEntry[] =>
-  chapters.flatMap((chapter, i) =>
-    chapter.nav ? [{ file: chapterFile(i), level: chapter.level, title: chapter.title }] : [],
-  );
 
 /** analyze, chapters, images, text passes, packaging, then epubcheck and conservation on the result. */
 export async function buildWith(input: BuildInput, processor: ImageProcessor): Promise<BuildResult> {

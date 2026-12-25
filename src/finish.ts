@@ -1,9 +1,10 @@
 import { processCover, processImages } from "./build/assets.js";
+import { chapterFile } from "./epub/chapter.js";
 import { houseAppendix, measureColophonColumn } from "./epub/css.js";
 import { writeEpub } from "./epub/zip.js";
 import { autolink } from "./text/autolink.js";
 import { applyHouseTypo, fixEllipsis } from "./text/typo.js";
-import type { BookMeta, BuildInput, Chapter, FontClass, ImageProcessor, ImageRef, PanguOptions, ReportItem } from "./types.js";
+import type { BookMeta, BuildInput, Chapter, FontClass, ImageProcessor, ImageRef, OutlineEntry, PanguOptions, ReportItem } from "./types.js";
 import { validateEpub } from "./validate.js";
 
 export const PANGU: PanguOptions = { dash: "tight", ellipsis: "tight" };
@@ -17,6 +18,10 @@ export const fixMeta = (meta: BookMeta): BookMeta => ({
   description: meta.description && fixEllipsis(meta.description),
   tags: meta.tags?.map(fixEllipsis),
 });
+
+/** The table of contents, as the page shows it. */
+export const outlineOf = (chapters: Chapter[]): OutlineEntry[] =>
+  chapters.flatMap((chapter, i) => (chapter.nav ? [{ file: chapterFile(i), level: chapter.level, title: chapter.title }] : []));
 
 /**
  * The Python's chapter_xhtml passes, in its order:

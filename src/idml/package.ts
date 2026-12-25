@@ -36,7 +36,7 @@ export async function openIdml(data: Uint8Array): Promise<IdmlPackage> {
   };
   const designmap = await read("designmap.xml");
   const sources = (name: string): string[] =>
-    childElements(parseXml(designmap).documentElement!).filter(({ localName }) => localName === name).map((part) => part.getAttribute("src") ?? "");
+    childrenOf(parseXml(designmap).documentElement!, name).map((part) => part.getAttribute("src") ?? "");
   const stories = new Map<string, string>();
   for (const path of Object.keys(zip.files)) {
     const id = /^Stories\/Story_(.+)\.xml$/.exec(path)?.[1];

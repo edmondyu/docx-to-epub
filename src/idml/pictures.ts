@@ -1,11 +1,12 @@
 import type { PdfSource } from "../tables/pdf.js";
 import type { ReportItem } from "../types.js";
-import { overlap, type Layout } from "./layout.js";
+import { areaOf, overlap, type Layout } from "./layout.js";
+import { append } from "./lists.js";
 import { lettersOf, type PrintedPage } from "./print.js";
 import { textOf, type Stories } from "./stories.js";
 import type { Box, Graphic, StoryPara } from "./types.js";
 
-type Reason = "not-in-pdf" | "spread" | "full-page" | "text-over" | "composite" | "decoration" | "anchored" | "tiny";
+type Reason = "not-in-pdf" | "spread" | "full-page" | "text-over" | "composite" | "decoration" | "tiny";
 
 export interface SkippedPicture {
   reason: Reason;
@@ -30,7 +31,6 @@ const TOUCHING = 0.03;
 /** Text this near a picture's edge, such as a folio under it, is not on it. */
 const EDGE = 6;
 
-const area = ({ x0, y0, x1, y1 }: Box): number => Math.max(0, x1 - x0) * Math.max(0, y1 - y0);
 const within = ({ x0, y0, x1, y1 }: Box, x: number, y: number): boolean => x > x0 + EDGE && x < x1 - EDGE && y > y0 + EDGE && y < y1 - EDGE;
 
 /** Tells the pictures that stand on their own, which can be cut out of the PDF, from all that take judgement. */
@@ -54,7 +54,7 @@ export function sortPictures({ layout, print, offset, stories }: { layout: Layou
     const printed = print[page + offset];
     const visible = { x0: Math.max(0, box.x0), y0: Math.max(0, box.y0), x1: Math.min(width, box.x1), y1: Math.min(height, box.y1) };
     const others = layout.graphics.filter((other) => other !== graphic && other.page === page);
-    const crosses = (other: Box): boolean => overlap(visible, other) > TOUCHING * Math.min(area(visible), area(other));
+    const crosses = (other: Box): boolean => overlap(visible, other) > TOUCHING * Math.min(areaOf(visible), areaOf(other));
     const hasText =
       printed?.x.some((x, i) => within(visible, x, printed.y[i]!)) ||
       // Words outlined for print are only in the InDesign file.
@@ -62,9 +62,9 @@ export function sortPictures({ layout, print, offset, stories }: { layout: Layou
     const reason: Reason | null =
       !printed ? "not-in-pdf"
       : pages.length > 1 ? "spread"
-      : (pagesOf.get(file)?.size ?? 0) >= REPEATED && area(visible) < SMALL * width * height ? "decoration"
+      : (pagesOf.get(file)?.size ?? 0) >= REPEATED && areaOf(visible) < SMALL * width * height ? "decoration"
       : visible.x1 - visible.x0 < TINY && visible.y1 - visible.y0 < TINY ? "tiny"
-      : area(visible) >= FULL_PAGE * width * height ? "full-page"
+      : areaOf(visible) >= FULL_PAGE * width * height ? "full-page"
       : hasText ? "text-over"
       : others.some((other) => crosses(other.box)) ? "composite"
       : null;
@@ -89,28 +89,28 @@ export async function strayPictures({ layout, print, offset, pdf, paragraphs }: 
   /** Small pictures by their size: one on many pages decorates them. */
   const small = new Map<string, number[]>();
   for (let number = 1; number <= pdf.numPages; number += 1) {
-    const [{ images, drawings }, { view }] = [await pdf.pictures(number), await pdf.page(number)];
+    const { images, drawings } = await pdf.pictures(number);
     print.forEach((printed, at) => {
       const page = layout.pages[at - offset];
       if (printed.number !== number || !page) return;
       const onPage = ([x0, y0, x1, y1]: number[]): Box => {
-        const [left, top] = [view[0]! + printed.left, view[3]! - printed.top];
+        const [left, top] = [printed.view[0]! + printed.left, printed.view[3]! - printed.top];
         return { x0: Math.max(0, x0! - left), y0: Math.max(0, top - y1!), x1: Math.min(page.width, x1! - left), y1: Math.min(page.height, top - y0!) };
       };
       const known = layout.graphics.filter(({ pages: own }) => own.includes(at - offset)).map(({ box: { x0, y0, x1, y1 }, page: main }): Box => {
         const [across, down] = [layout.pages[main]!.left - page.left, layout.pages[main]!.top - page.top];
         return { x0: x0 + across, y0: y0 + down, x1: x1 + across, y1: y1 + down };
       });
-      const isStray = (box: Box): boolean => area(box) > 0 && !known.some((one) => overlap(one, box) > 0.5 * area(box));
+      const isStray = (box: Box): boolean => areaOf(box) > 0 && !known.some((one) => overlap(one, box) > 0.5 * areaOf(box));
       const whole = page.width * page.height;
-      const stray = images.map(onPage).filter((box) => area(box) > NOTICED * whole && Math.min(box.x1 - box.x0, box.y1 - box.y0) > STRIP && isStray(box));
+      const stray = images.map(onPage).filter((box) => areaOf(box) > NOTICED * whole && Math.min(box.x1 - box.x0, box.y1 - box.y0) > STRIP && isStray(box));
       for (const box of stray) {
         const size = `${Math.round(box.x1 - box.x0)}×${Math.round(box.y1 - box.y0)}`;
-        if (area(box) < SMALL * whole) small.set(size, [...(small.get(size) ?? []), number]);
+        if (areaOf(box) < SMALL * whole) append(small, size, number);
         else pages.set(number, "圖片");
       }
       const lines = outlined.has(at) ? [] : drawings.map(onPage).filter((box) => isStray(box) && !printed.x.some((x, i) => x >= box.x0 - 2 && x <= box.x1 + 2 && printed.y[i]! >= box.y0 - 2 && printed.y[i]! <= box.y1 + 2));
-      const drawn = lines.length >= DRAWINGS && area({ x0: Math.min(...lines.map(({ x0 }) => x0)), y0: Math.min(...lines.map(({ y0 }) => y0)), x1: Math.max(...lines.map(({ x1 }) => x1)), y1: Math.max(...lines.map(({ y1 }) => y1)) }) > NOTICED * whole;
+      const drawn = lines.length >= DRAWINGS && areaOf({ x0: Math.min(...lines.map(({ x0 }) => x0)), y0: Math.min(...lines.map(({ y0 }) => y0)), x1: Math.max(...lines.map(({ x1 }) => x1)), y1: Math.max(...lines.map(({ y1 }) => y1)) }) > NOTICED * whole;
       if (drawn && !pages.has(number)) pages.set(number, "圖形或標誌");
     });
   }
@@ -153,7 +153,6 @@ const WHY: Record<Reason, string> = {
   "text-over": "圖上有文字",
   composite: "幾幅圖重疊",
   decoration: "多頁重複的圖案",
-  anchored: "文字中的圖",
   tiny: "細小圖案",
 };
 

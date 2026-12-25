@@ -1,3 +1,4 @@
+import { append } from "./lists.js";
 import type { BookPara } from "./read.js";
 import { textOf } from "./stories.js";
 
@@ -23,7 +24,7 @@ export interface Imprint {
 /** Finds the page with the book's imprint: a page of its own that has its number, and most of what else an imprint says. */
 export function findImprint(paragraphs: BookPara[]): Imprint {
   const pages = new Map<number, number[]>();
-  paragraphs.forEach(({ page }, index) => pages.set(page, [...(pages.get(page) ?? []), index]));
+  paragraphs.forEach(({ page }, index) => append(pages, page, index));
   const sure: number[] = [];
   const unsure: number[] = [];
   for (const [page, own] of pages) {
