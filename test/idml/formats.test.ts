@@ -315,6 +315,21 @@ describe("lists of several levels", () => {
   });
 });
 
+describe("what is set in by other means", () => {
+  it("hangs from the sign for it, as far as print has it", async () => {
+    const text = "＊編按：" + LONG;
+    const made = await make([[LONG], [`<Content>＊編按：<?ACE 7?></Content><Content>${LONG}</Content>`], [LONG]], { print: [[40, 80, LONG], [40, 200, text.slice(0, 30)], [60, 216, text.slice(30)], [40, 400, LONG]] });
+    expect(classOf(made, "＊編按")).toContain("h-indent-2em");
+  });
+
+  it("is so as a whole where it is of one line, but only its first line where it goes on", async () => {
+    const [one, more] = ["木橋和鐘聲", LONG];
+    const made = await make([[LONG], [one, 'FirstLineIndent="33"'], [more, 'FirstLineIndent="33"'], [LONG]], { print: [[40, 80, LONG], [73, 120, one], [73, 160, more.slice(0, 20)], [40, 176, more.slice(20)], [40, 300, LONG]] });
+    expect(classOf(made, one)).toMatch(/m-left-\d+per indent-0/);
+    expect(classOf(made, more) ?? "").not.toContain("m-left");
+  });
+});
+
 /** The text of each box of an EPUB. */
 async function boxes(epub: Uint8Array): Promise<string[]> {
   const zip = await JSZip.loadAsync(epub);

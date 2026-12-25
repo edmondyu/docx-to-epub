@@ -521,6 +521,19 @@ describe("a chosen picture", () => {
     expect((await cutWith(["P2"], [[200, 220], [280, 295]]))[0]).toBe(1);
   });
 
+  it("of a title page drawn as shapes is all of the page", async () => {
+    const made = await make({ images: [LARGE], reply: all("plate") });
+    const { page } = made.judged[0]!;
+    const own = page.candidates.find(({ kind }) => kind !== "text")!;
+    page.candidates = [[200, 220], [250, 300], [500, 510]].map(([y0, y1], i) => ({ ...own, id: `P${i + 1}`, kind: "drawing", image: 0, box: { x0: 100, x1: 300, y0: y0!, y1: y1! } }));
+    const print = made.book.print.map((one) => (one.number === 2 ? { ...one, letters: "", x: [], y: [] } : one));
+    const reply = { pictures: [{ parts: ["P3"], kind: "logo" }], decoration: ["P1"], unsure: ["P2"] };
+    const paragraphs = [{ ...made.book.paragraphs[0]!, page: 2, isPlaced: true }];
+    const { plates, report } = await cutPlates({ ...made.book, paragraphs, print, lettering: [{ number: 2, box: { x0: 100, x1: 300, y0: 200, y1: 220 } }] }, made.pdf, await nodeImageProcessor(), [{ page, reply }], new Set([0]), 0);
+    expect(plates.map(({ box: { y0, y1 } }) => [Math.round(y0), Math.round(y1)])).toEqual([[200, 510]]);
+    expect(report.map(({ code }) => code)).toEqual(["pictures-judged", "pictures-wordless"]);
+  });
+
   it("named whole and by its half is no more of an image for that", async () => {
     const made = await make({ images: [LARGE], reply: all("plate") });
     const { page } = made.judged[0]!;
@@ -612,6 +625,24 @@ describe("a chosen picture", () => {
       expect(own).toContain('class="copyright"');
       expect(own).not.toContain("<img");
       expect(files.filter((html) => html.includes("<img"))).toHaveLength(1);
+    });
+
+    const IMPRINT: [number, string][] = ["山谷的書", "作　者　甲", "出　版　某某出版社", "出版日期　二〇二五年一月", "國際書號　ISBN 978-0-00-000000-0", "版權所有　翻印必究"].map((text, i) => [80 + i * 20, text]);
+    const CHAPTER: [number, string][] = [[80, "第一章"], [110, LINES[0]!]];
+
+    it("is none where it fills an empty page before the text or after its imprint, which is told of", async () => {
+      const paper = { lines: [], images: [[0, 0, 400, 600]] };
+      const { built, files } = await build([paper, { lines: CHAPTER }, paper, { lines: [[80, "第二章"], [110, LINES[1]!]] }, { lines: IMPRINT }, paper], [0, 2]);
+      expect(files.filter((html) => html.includes("<img"))).toHaveLength(1);
+      expect(find(built, "pictures-outside")?.pages).toEqual([1, 6]);
+      expect(files.at(-1)).toContain("翻印必究");
+    });
+
+    it("stands before an imprint that ends the book", async () => {
+      const { built, files } = await build([{ lines: CHAPTER }, { lines: IMPRINT }, { lines: [], images: [[100, 100, 300, 400]] }], [0]);
+      expect(files.findIndex((html) => html.includes("<img"))).toBe(files.length - 2);
+      expect(files.at(-1)).toContain("翻印必究");
+      expect(find(built, "pictures-wordless")?.pages).toEqual([3]);
     });
 
     it.each([["set apart", false], ["of the running text", true]])("goes with the title it stands over, whatever short line %s is between", async (_, isFlow) => {

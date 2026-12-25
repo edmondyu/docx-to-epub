@@ -149,10 +149,13 @@ class Builder {
 
     const imprint = this.imprint();
     this.notesToEnd(order, imprint);
+    const imprintFrom = this.imprintToEnd(order, imprint);
     const isTitle = ([index]: number[]): boolean => this.levels[index!]! > 0 && titleOf(paragraphs[index!]!) !== "";
     const placed = new Map<number, Plate[]>();
     for (const plate of plates) {
-      const at = placeOf(plate, order, this.book, isTitle, imprint);
+      const own = placeOf(plate, order, this.book, isTitle, imprint);
+      const isAfter = own === order.length && imprintFrom >= 0 && paragraphs[order[imprintFrom]![0]!]!.page !== plate.page;
+      const at = isAfter ? imprintFrom : own;
       append(placed, at, plate);
       for (const index of plate.words) this.leave("in-picture", paragraphs[index]!);
     }
@@ -305,6 +308,16 @@ class Builder {
       const text = textOf({ inlines: typed(one.inlines) }).trim();
       if (text) this.leftOut.push({ reason, text, page: this.book.layout.pages[para.page]!.name });
     }
+  }
+
+  /** Keeps an imprint that only pictures come after the last of the book, and gives where it begins, -1 where there is text after it. */
+  private imprintToEnd(order: number[][], imprint: Set<number>): number {
+    const { paragraphs } = this.book;
+    const from = order.findIndex(([index]) => imprint.has(index!));
+    if (from < 0 || order.slice(from).some(([index]) => !imprint.has(index!) && !paragraphs[index!]!.isPicture)) return -1;
+    const own = order.splice(from).sort(([a], [b]) => Number(imprint.has(a!)) - Number(imprint.has(b!)));
+    order.push(...own);
+    return order.findIndex(([index]) => imprint.has(index!));
   }
 
   /** Moves the typed notes that no mark in the text refers to, to the end of their chapter. */

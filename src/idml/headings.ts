@@ -287,11 +287,17 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
     const at = own.sort((a, b) => isExact(b) - isExact(a) || sizeAt(b) - sizeAt(a) || a - b)[0]!;
     return { at, own: [at, ...(keyOfLine(at) === key ? [] : [joined.get(at)!])], ...entries.get(key)! };
   });
-  let isUnder = false;
+  /** The size in the book of the last title at the top that smaller ones on the list are under. */
+  let above: number | null = null;
+  /** The looks of the titles at the top. One as large as that has its place there too, where the list has it smaller. */
+  const tops = new Set<string>();
   for (const { own, level, isSmall } of places.sort((a, b) => a.at - b.at)) {
-    if (level === 1 && !isSmall && !isMatter(infos[own[0]!]!)) isUnder = true;
+    if (level === 1 && !isSmall && !isMatter(infos[own[0]!]!)) above = sizeAt(own[0]!);
+    const look = (at: number): string => `${infos[at]!.styleName}|${sizeAt(at)}`;
+    const isLower = isSmall && above !== null && !(tops.has(look(own[0]!)) && sizeAt(own[0]!) >= above);
+    if (level === 1 && !isLower && infos[own[0]!]!.styleName) tops.add(look(own[0]!));
     for (const at of own) {
-      set(at, isSmall && isUnder ? 2 : level);
+      set(at, isLower ? 2 : level);
       isListed.add(at);
     }
   }
@@ -321,7 +327,10 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
     append(looks, look, at);
   });
   const deepest = (): Level => Math.max(1, ...infos.map(({ headingLevel }) => headingLevel)) as Level;
-  const below = Math.min(3, deepest() + 1) as Level;
+  const least = deepest() + 1;
+  const named = [...looks.values()].map((own) => infos[own[0]!]!).flatMap(({ styleName, fontSizePt }) => (NAMED.test(styleName) ? [{ level: Number(NAMED.exec(styleName)!.slice(1).find(Boolean)), size: fontSizePt ?? 0 }] : []));
+  /** The level of titles that nothing names: under all that the list has, and under those of larger styles that say what they are. */
+  const belowAt = (size: number): Level => Math.min(3, Math.max(least, ...named.flatMap((one) => (one.size > size ? [one.level + 1] : [])))) as Level;
   const hasTitles = isListed.size > 0;
 
   for (const own of looks.values()) {
@@ -334,6 +343,7 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
     if (!open.length || lines.filter(isLikely).length < lines.length * 0.8) continue;
     const listed = own.filter((at) => isListed.has(at));
     const first = lines[0]!;
+    const below = belowAt(first.fontSizePt ?? 0);
     const numbers = lines.map(({ text }) => numberOf(text));
     if (named) for (const at of open) set(at, Number(named[1] ?? named[2]) as Level);
     else if (listed.length >= own.length * 0.8) for (const at of open.filter((one) => isTitleLike(infos[one]!))) set(at, usual(listed.map((one) => infos[one]!.headingLevel as Level)));

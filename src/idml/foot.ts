@@ -129,7 +129,7 @@ function noteLists(paragraphs: BookPara[]): NoteList[] {
  * Makes notes of the book of those typed at the foot of its pages or the end of its chapters, where each has one mark in the text and each mark one note.
  * Of those without one, the ones at the foot of a page go to the end of their chapter, as `isLooseNote`, and the others stay. All are told of.
  */
-export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryPara[]>, { body, pageOf, nameOf, numberOf }: { body: number; pageOf: (para: BookPara, letter: number) => number; nameOf: (page: number) => string; numberOf: (page: number) => number | null }): { leftOut: LeftOut[]; report: ReportItem[]; typedNotes: TypedNote[] } {
+export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryPara[]>, { body, pageOf, nameOf, numberOf }: { body: number; pageOf: (para: BookPara, letter: number) => number; nameOf: (page: number) => string; numberOf: (page: number) => number | null }): { leftOut: LeftOut[]; report: ReportItem[]; typedNotes: TypedNote[]; bodies: BookPara[] } {
   const all = paragraphs.flatMap((para) => marksIn(para, pageOf));
   const isNear = (mark: Mark, page: number): boolean => mark.page <= page && mark.page >= page - BEHIND;
   const lists = noteLists(paragraphs);
@@ -162,6 +162,7 @@ export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryP
     body: note.paragraphs.map(textOf), number: note.number ? textOf(note.number) : note.prefix, isNumberApart: !!note.number,
   }));
   const gone = new Set<BookPara>();
+  const bodies: BookPara[] = [];
   const kept = lists.flatMap(({ notes: listNotes }) => listNotes.filter((note) => !linked.has(note)));
   // Nothing is left under a title whose notes are all at their marks.
   for (const { title, notes: listNotes } of lists) {
@@ -174,7 +175,9 @@ export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryP
     const id = `${TYPED}${note.page}-${note.n}-${note.story}`;
     mark.para.inlines = replaced(mark.para.inlines, mark.at, mark.text.length, [{ kind: "note", id }]);
     const [first, ...rest] = note.paragraphs;
-    notes.set(id, [{ ...first!, inlines: replaced(first!.inlines, 0, note.prefix.length) }, ...rest]);
+    const own = [{ ...first!, inlines: replaced(first!.inlines, 0, note.prefix.length) }, ...rest];
+    notes.set(id, own);
+    bodies.push(...own);
     const leave = (text: string, page: number): void => void leftOut.push({ reason: "note-number", text: text.trim(), page: nameOf(page) });
     leave(note.number ? textOf(note.number) : note.prefix, note.page);
     leave(mark.text, mark.page);
@@ -213,5 +216,5 @@ export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryP
   };
   tell("typed-notes-loose", loose, "已移到該章末尾");
   tell("typed-notes-kept", kept, "已照原樣保留在章末");
-  return { leftOut, report, typedNotes };
+  return { leftOut, report, typedNotes, bodies };
 }

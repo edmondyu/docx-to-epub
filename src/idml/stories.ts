@@ -269,7 +269,7 @@ class StoryReader {
       else if (part.nodeType === 7 && part.nodeName === "ACE" && part.nodeValue?.trim() === RIGHT_TAB) {
         noteColumns(this.open(range, cursor), text);
         text += "\u3000";
-      }
+      } else if (part.nodeType === 7 && part.nodeName === "ACE" && part.nodeValue?.trim() === INDENT_HERE) this.open(range, cursor).isSetInHere = true;
     }
     this.write(text, range, run, link, cursor);
   }
@@ -364,6 +364,8 @@ function joined(inlines: Inline[]): Inline[] {
 
 /** The special character that sets what follows it at the right edge. */
 const RIGHT_TAB = "8";
+/** What sets the lines after it in to where it stands. */
+const INDENT_HERE = "7";
 
 /** Frames whose tops are about this near, in points, stand side by side. */
 const ROW = 10;
@@ -408,7 +410,7 @@ function labelsApart(paragraphs: StoryPara[]): StoryPara[] {
   });
 }
 
-function splitAt(inlines: Inline[], at: number): [Inline[], Inline[]] {
+export function splitAt(inlines: Inline[], at: number): [Inline[], Inline[]] {
   const [before, after]: [Inline[], Inline[]] = [[], []];
   let left = at;
   for (const one of inlines) {

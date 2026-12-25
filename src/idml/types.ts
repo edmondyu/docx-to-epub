@@ -38,6 +38,8 @@ export type Inline =
 export interface StoryPara {
   /** Where in its text the first tab stands, which may set a label apart in a column of its own. */
   tab?: number;
+  /** Whether its other lines are set in to a letter of the first, by the sign for it. */
+  isSetInHere?: true;
   /** Whether a tab parts words of it, as in a row of a table. */
   isColumned?: true;
   /** Whether it may begin with such a label, but too few lines around it do to tell. */

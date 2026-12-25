@@ -5,6 +5,7 @@ import { pagesOf } from "./lists.js";
 import { cutter, pictureFile, picturesOn, type Without } from "./capture.js";
 import { largerOf, settle, type Judged } from "./judge.js";
 import { areaOf, around, clipped, overlap, shifted } from "./layout.js";
+import { imprintOf } from "./imprint.js";
 import { isLetteringAt } from "./lettering.js";
 import { originsOf, type Origin } from "./origins.js";
 import { PROBE_MIN, hiddenIn, lettersOf, ownersOf } from "./print.js";
@@ -47,6 +48,8 @@ export interface Plates {
 }
 
 const FULL = 0.6;
+/** A picture of the whole page takes this much of it. */
+const WHOLE = 0.9;
 /** A page of running text has more letters than this, whatever its folio and head. */
 const FEW_LETTERS = 20;
 /** A picture this much of which is an image has nothing else to lose when only images are drawn. */
@@ -84,6 +87,13 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
   const plates: Plate[] = [];
   const settled = new Set<number>();
   const kept: number[] = [];
+  // Before the first title and after an imprint that ends the text there are only a title page, the papers of the binding and such.
+  const firstTitle = paragraphs.find((_, index) => titles.has(index))?.page ?? -1;
+  const lastText = paragraphs.reduce((last, para) => (textOf(para).trim() ? Math.max(last, para.page) : last), -1);
+  const isEnded = [...imprintOf(book)].some((index) => paragraphs[index]!.page === lastText);
+  const isFrontAt = (at: number): boolean => at < firstTitle;
+  const papers: { number: number; text: string }[] = [];
+  const wordless: { number: number; text: string }[] = [];
   const low: { number: number; text: string }[] = [];
   const unsure: { number: number; text: string }[] = [];
   const decoration: { large: { number: number; text: string }[]; openers: { number: number; text: string }[]; small: number[] } = { large: [], openers: [], small: [] };
@@ -110,21 +120,37 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     const result = settle(page, reply);
     const byId = new Map(candidates.map((one) => [one.id, one]));
     const doubt = (why: Why): void => void unsure.push({ number, text: WHY[why] });
-    for (const { reason } of result.unsure) doubt(reason);
     settled.add(number);
     const texts = candidates.filter(({ kind }) => kind === "text");
     const drawings = await picturesOn(book, pdf, number);
     const images = shownImages({ layout, print, offset: match.offset }, number, drawings?.images ?? []);
     const halves = print.flatMap((printed, at) => (printed.number === number && layout.pages[at - match.offset] ? [{ printed, at: at - match.offset, own: layout.pages[at - match.offset]! }] : []));
 
+    const isOutside = halves.length > 0 && halves.every(({ at }) => isFrontAt(at) || (isEnded && at > lastText));
+    const isEmpty = halves.every(({ printed }) => !printed.letters.length);
+    const pageArea = areaOf(page.trim);
+    if (isOutside && isEmpty) {
+      const whole = result.judged.filter(({ box }) => overlap(box, page.trim) >= WHOLE * pageArea);
+      result.judged = result.judged.filter((one) => !whole.includes(one));
+      if (whole.length) papers.push({ number, text: "整頁圖" });
+    }
     const lines = book.lettering.flatMap((line) => (line.number === number ? [line.box] : []));
+    // A title page drawn as shapes goes in as one, as part of it would say but the name of the author.
+    if (isOutside && isEmpty && lines.length && result.judged.length) {
+      const all = candidates.filter(({ kind, box, isTaken }) => kind !== "text" && !isTaken && areaOf(box) < FULL * pageArea);
+      result.judged = [{ ...result.judged[0]!, kind: "logo", parts: all.map(({ id }) => id), box: all.map(({ box }) => box).reduce(around), caption: [], words: [] }];
+      result.decoration = result.decoration.filter((id) => !all.some((one) => one.id === id));
+      result.unsure = result.unsure.filter(({ ids }) => !ids.every((id) => all.some((one) => one.id === id)));
+    }
     const isBare = halves.every(({ printed }) => printed.letters.length <= OPENER_LETTERS);
     const isIn = (line: Box, { box }: Judged): boolean => overlap(box, line) > 0.5 * areaOf(line);
     /** Whether it is but the lesser of the lettering a page such as that of the title has, the rest of which is left out. */
     const isSomeLettering = (one: Judged): boolean => {
-      if (!isBare || one.parts.some((id) => byId.get(id)!.kind === "picture") || !lines.some((line) => isIn(line, one))) return false;
+      if (!isBare || (isOutside && isEmpty) || one.parts.some((id) => byId.get(id)!.kind === "picture") || !lines.some((line) => isIn(line, one))) return false;
       return areaOf(one.box) < lines.filter((line) => !result.judged.some((other) => isIn(line, other))).reduce((sum, line) => sum + areaOf(line), 0);
     };
+
+    for (const { reason } of result.unsure) doubt(reason);
 
     const ready = new Map<Judged, (at: number) => Plate>();
     const make = async (one: Judged): Promise<Why | null> => {
@@ -205,8 +231,10 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       if (why) doubt(why);
     }
     // They go in as the reply reads them, whichever was cut out first.
-    for (const plate of result.judged.flatMap((one) => ready.get(one) ?? [])) {
-      plates.push(plate(count + plates.length + 1));
+    for (const cutOut of result.judged.flatMap((one) => ready.get(one) ?? [])) {
+      const plate = cutOut(count + plates.length + 1);
+      plates.push(plate);
+      if (isOutside && !plate.isFull && !plate.image.alt) wordless.push({ number, text: "圖" });
       kept.push(number);
     }
     for (const id of result.decoration) {
@@ -232,6 +260,8 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     const pages = pagesOf(kept);
     report.push({ level: "yellow", code: "pictures-judged", message: `有 ${kept.length} 張圖片由 AI 判斷後放入 EPUB，請核對圖片、圖說和位置`, detail: pages.map((number) => `PDF 第 ${number} 頁：${kept.filter((one) => one === number).length} 張`).join("\n"), pages });
   }
+  add("yellow", "pictures-outside", `有 ${papers.length} 頁在正文之前或版權頁之後，整頁是圖而沒有文字，可能是襯紙，沒有放入 EPUB；如需要，請自行補圖`, papers);
+  add("yellow", "pictures-wordless", `書名頁等位置有 ${wordless.length} 張圖可能是字樣，未能認出圖中文字，圖片說明留空，請自行補上`, wordless.map(({ number }) => ({ number, text: `${wordless.filter((one) => one.number === number).length} 張` })));
   add("yellow", "pictures-unsure", `有 ${unsure.length} 個圖片沒有放入 EPUB，請按頁碼核對；如需要，請自行補圖`, unsure);
   add("yellow", "pictures-decoration", `AI 認為有 ${decoration.large.length} 個較大的圖案是裝飾，沒有放入 EPUB，請按頁碼核對`, decoration.large);
   add("yellow", "opener-decoration", `有 ${decoration.openers.length} 頁章名頁的插圖沒有放入 EPUB（AI 認為是裝飾），請按頁碼核對`, decoration.openers);

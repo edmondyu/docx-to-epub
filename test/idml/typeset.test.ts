@@ -38,11 +38,54 @@ describe("lines broken by hand", () => {
     expect((await make(LINES, { edge: 40 + 15 * 16, size: 16 })).texts[0]).toBe(LINES.join("\n"));
   });
 
+  it("are joined in smaller print where the paragraph shows by itself how long a line is", async () => {
+    const lines = ["牧人趕着羊群慢慢走過村口的老木", "橋，孩子圍坐在樹下聽老人說起從", "前山谷的故事。"];
+    const makeSmall = async (breaks: string): Promise<string> => {
+      const pdf = fakePdf([[...lines.flatMap((line, i) => [...line].map((letter, at): [number, number, string] => [60 + at * 8, 80 + i * 16, letter])), [40, 300, REST]]]);
+      const text = lines[0]! + "\u2028" + lines[1]! + breaks + lines[2]!;
+      const spec = { pages: 1, stories: { body: para(text, { size: 8 }) + para(REST.repeat(9), { size: 10 }) }, items: [{ page: 0, box: [40, 60, 360, 400] as [number, number, number, number], story: "body" }] };
+      return textOf((await readIdml({ idml: await makeIdml(spec), pdf })).paragraphs[0]!);
+    };
+    expect(await makeSmall("")).toBe(lines.join(""));
+    // With each line broken by hand it may be a poem.
+    expect(await makeSmall("\u2028")).toBe(lines.join("\n"));
+  });
+
+  it("are joined before what a word is in another language, where the sentence goes on after it", async () => {
+    expect((await make(["牧人名叫阿蘭", " （Alain）走過木橋。"])).texts[0]).toBe("牧人名叫阿蘭（Alain）走過木橋。");
+    const title = ["牧人名叫阿蘭", "（Alain）"];
+    expect((await make(title)).texts[0]).toBe(title.join("\n"));
+  });
+
+  it("are told of in a text of Latin script with a break after each", async () => {
+    const lines = ["the bridge over the old river", "was no longer what", "it was."];
+    const { texts, codes } = await make(lines);
+    expect(texts[0]).toBe(lines.join("\n"));
+    expect(codes).toContain("lines-unsure");
+  });
+
   it("are joined after words that are quoted, but not where each line is a sentence", async () => {
     const quoted = ["牧人說：「走過村口的老木橋。」", LINES[1]!];
     expect((await make(quoted, { edge: 192 })).texts[0]).toBe(quoted.join(""));
     const verse = [quoted[0]!, quoted[0]!, LINES[1]!];
     expect((await make(verse, { edge: 192 })).texts[0]).toBe(verse.join("\n"));
+  });
+});
+
+describe("a tab", () => {
+  const read = async (first: string, print: [number, number, string][]): Promise<IdmlBook> => {
+    const spec = { pages: 1, stories: { body: para(first) + para(REST.repeat(9), { size: 10 }) }, items: [{ page: 0, box: [40, 60, 360, 400] as [number, number, number, number], story: "body" }] };
+    return readIdml({ idml: await makeIdml(spec), pdf: fakePdf([[...print, [40, 300, REST]]]) });
+  };
+
+  it("that begins a line in print is a line break", async () => {
+    expect(textOf((await read("走過木橋，\t聽見鐘聲。", [[40, 80, "走過木橋，"], [40, 100, "聽見鐘聲。"]])).paragraphs[0]!)).toBe("走過木橋，\n聽見鐘聲。");
+    expect(textOf((await read("走過木橋，\t聽見鐘聲。", [[40, 80, "走過木橋，"], [200, 80, "聽見鐘聲。"]])).paragraphs[0]!)).toBe("走過木橋， 聽見鐘聲。");
+  });
+
+  it("before the name of an author sets it apart at the end of the line", async () => {
+    const { paragraphs } = await read("山谷的鐘聲\t文／甲乙丙", [[40, 80, "山谷的鐘聲"], [280, 80, "文／甲乙丙"]]);
+    expect(paragraphs.slice(0, 2).map((one) => [textOf(one), one.align])).toEqual([["山谷的鐘聲", null], ["文／甲乙丙", "align-right"]]);
   });
 });
 

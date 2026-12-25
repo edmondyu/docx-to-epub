@@ -3,7 +3,8 @@ import { holds, type Layout } from "./layout.js";
 import { pagesOf } from "./lists.js";
 import { NOTED, lettersOf, reachIn, type PageMatch, type Place, type PrintedPage } from "./print.js";
 import type { BookPara } from "./read.js";
-import { isRun, textOf } from "./stories.js";
+import { unmarked } from "./marks.js";
+import { isRun, splitAt, textOf } from "./stories.js";
 import type { Inline, StoryPara } from "./types.js";
 
 /** A line that ends no further than this from the edge of its frame, in its own size and from where its last letter begins, is full. */
@@ -61,6 +62,10 @@ const isListed = (lines: string[], at: number): boolean => NUMBERED.test(lines[a
 
 /** Whether what a line break stood between are words of Latin script, which need a space for it but after a hyphen. */
 const isBetweenWords = (before: string, after: string): boolean => /[!-\u024f–—][“”‘’]*$/.test(before) && /^[“”‘’]*[!-\u024f]/.test(after) && !/(?:\S[-–—]|\/)$|(?:\/\/|www\.)\S*$/.test(before);
+/** What a word is in another language, within a sentence that goes on after it. */
+const GLOSS = /^ ?[（(][^（）()\n]*\p{Script=Latin}[^（）()\n]*[）)][\p{Script=Han}，、]/u;
+/** Whether lines of Latin script go on in the middle of a sentence, each broken by hand. */
+const isLatinRun = (lines: string[]): boolean => lines.length > 1 && !/\p{Script=Han}/u.test(lines.join("")) && lines.slice(1).filter((line) => /^\s*[a-z]/.test(line)).length * 2 > lines.length - 1;
 /** An address that ends here, or whose next part cannot be told from words after it. */
 const ADDRESS = /(?:\/\/|www\.)\S*[^\s/?&=._%-]$/;
 
@@ -71,18 +76,87 @@ function runningStories(paragraphs: BookPara[], layout: Layout, upright: Set<str
   return new Set(paragraphs.filter((para) => textOf(para).split("\n").some((line) => lettersOf(line).length * (para.size ?? 0) > RUNNING * (extents.get(para.story) ?? Infinity))).map(({ story }) => story));
 }
 
+/** What an author's name after a title begins with. */
+const BYLINE = /^\s*(?:撰?文|作者|文字|採訪|整理|口述|[編翻]?譯)\s*[／/｜|:：]/;
+
+/**
+ * Begins a line where print does after a tab that ends the one before, as in a poem, which on a screen would only be a space.
+ * An author's name that a tab sets at the end of the line of a title becomes a paragraph there.
+ */
+export function breakAtTabs(paragraphs: BookPara[], { print, layout, match, upright }: Omit<Print, "body">): void {
+  for (let index = paragraphs.length - 1; index >= 0; index -= 1) {
+    const para = paragraphs[index]!;
+    const { tab, place, size, story } = para;
+    if (tab === undefined || !place || !size || para.table !== null || para.isPicture || para.cells) continue;
+    const text = textOf(para);
+    const [before, after] = [text.slice(0, tab), text.slice(tab)];
+    const [own, next] = [lettersOf(before), lettersOf(after)];
+    if (!own || !next || !/^\s/.test(after) || /^\d+$/.test(next)) continue;
+    const [head, tail] = splitAt(para.inlines, tab);
+    const trimmed = tail.map((one, i) => (i === 0 && isRun(one) ? { ...one, text: one.text.trimStart() } : one)).filter((one) => !isRun(one) || one.text);
+    const { letters, x, y } = print[place.page]!;
+    const [last, first] = [place.at + own.length - 1, place.at + own.length];
+    if (BYLINE.test(after)) {
+      paragraphs.splice(index, 1, { ...para, inlines: head, tab: undefined, isColumned: undefined }, { ...unmarked(para), inlines: trimmed, align: "align-right", isByline: true, isColumned: undefined, opensPage: false, startsPage: false, blanks: 0, place: { ...place, at: first } });
+      continue;
+    }
+    if (letters.slice(place.at, first) !== own || letters[first] !== next[0]) continue;
+    const isUpright = upright.has(story);
+    const [along, across] = isUpright ? [y, x] : [x, y];
+    if (Math.abs(across[first]! - across[last]!) < size || along[first]! > along[last]!) continue;
+    const frame = layout.frames.find((one) => one.story === story && one.page === place.page - match.offset && holds(one.box, x[last]!, y[last]!, size));
+    // A full line goes on in the next by itself.
+    if (!frame || (isUpright ? frame.box.y1 : frame.box.x1) - along[last]! <= 2 * FULL * size) continue;
+    Object.assign(para, { inlines: [...head, { kind: "break" }, ...trimmed], tab: undefined, isColumned: undefined });
+  }
+}
+
+/**
+ * How far the lines of a paragraph go that end by themselves, among so many letters of a page from `from` on, but for those that end at `ends`.
+ * Null where none does, as in a poem.
+ */
+function fullLine(size: number, printed: PrintedPage, from: number, count: number, ends: Set<number>, isUpright: boolean): number | null {
+  const [along, across] = isUpright ? [printed.y, printed.x] : [printed.x, printed.y];
+  let most: number | null = null;
+  for (let i = Math.max(0, from); i < from + count - 1; i += 1) {
+    if (ends.has(i) || along[i + 1]! >= along[i]! || Math.abs(across[i + 1]! - across[i]!) < size) continue;
+    most = Math.max(most ?? 0, along[i]!);
+  }
+  return most;
+}
+
 /**
  * Joins what is broken into lines by hand only because the line is full in print, which a screen has no use for.
  * A break after a line with room left, as in a poem, is meant, and so may be any in a title or in small print.
  */
-export function joinFullLines(paragraphs: BookPara[], { print, layout, match, upright, body }: Print, numberOf: (page: number) => number | null): ReportItem[] {
+export function joinFullLines(paragraphs: BookPara[], notes: BookPara[], { print, layout, match, upright, body }: Print, numberOf: (page: number) => number | null): ReportItem[] {
   const pages: number[] = [];
+  const unsure: BookPara[] = [];
   const running = runningStories(paragraphs, layout, upright);
-  for (const para of paragraphs) {
+  for (const para of [...paragraphs, ...notes]) {
     const { size, place, inlines, story } = para;
-    if (para.align || para.table !== null || para.isPicture || !running.has(story) || !size || !place || Math.abs(size - body) > SAME * body || !inlines.some(({ kind }) => kind === "break")) continue;
+    if (para.align || para.table !== null || para.isPicture || !size || !place || size > (1 + SAME) * body || !inlines.some(({ kind }) => kind === "break")) continue;
     const reach = reachIn(print, place, para);
     const lines = textOf(para).split("\n");
+    const isUpright = upright.has(story);
+    // Other than in the running text, the paragraph has to show by itself how long a line is.
+    const isOfText = running.has(story) && size >= (1 - SAME) * body;
+    const breaks = inlines.flatMap(({ kind }, index) => {
+      const before = kind === "break" ? lettersOf(textOf({ inlines: inlines.slice(0, index) })).length : 0;
+      const end = before ? endOf(print, place, reach, lettersOf(textOf({ inlines: inlines.slice(0, index) }))) : null;
+      return end ? [{ end, before }] : [];
+    });
+    const all = lettersOf(textOf(para)).length;
+    const mostOn = new Map<number, number | null>();
+    for (const { end: { page, at }, before } of breaks) {
+      if (mostOn.has(page)) continue;
+      const own = new Set(breaks.flatMap(({ end }) => (end.page === page ? [end.at] : [])));
+      const [from, count] = page === place.page ? [place.at, reach] : [at + 1 - (before - reach), all - reach];
+      mostOn.set(page, fullLine(size, print[page]!, from, count, own, isUpright));
+    }
+    const isBroken = [...mostOn.values()].every((most) => most === null);
+    if (isBroken && breaks.length && isLatinRun(lines)) unsure.push(para);
+    if (!isOfText && isBroken && !lines.some((line) => GLOSS.test(line))) continue;
     /** The page the line before a break is on, where it is full. */
     const fullOn = (index: number): number | null => {
       const before = textOf({ inlines: inlines.slice(0, index) });
@@ -90,25 +164,40 @@ export function joinFullLines(paragraphs: BookPara[], { print, layout, match, up
       const isQuoted = CLOSES.test(before);
       if ((ENDS.test(before) && !(isQuoted && lines.length === 2)) || ADDRESS.test(before) || /\n\s*$/.test(before) || isListed(lines, before.split("\n").length - 1)) return null;
       const after = textOf({ inlines: inlines.slice(index + 1) });
-      if (!after.trim() || /^\s/.test(after) || (isQuoted && /^[「『“‘]/.test(after))) return null;
+      if (!after.trim() || (isBroken && !GLOSS.test(after) ? /^\s/ : /^\s{2}/).test(after) || (isQuoted && /^[「『“‘]/.test(after))) return null;
       const end = endOf(print, place, reach, lettersOf(before));
       if (!end) return null;
+      if (GLOSS.test(after)) return end.page - match.offset;
       const [x, y] = [print[end.page]!.x[end.at]!, print[end.page]!.y[end.at]!];
       const frame = layout.frames.find((one) => one.story === story && one.page === end.page - match.offset && holds(one.box, x, y, size));
       if (!frame || (frame.columns ?? 1) > 1) return null;
+      const most = mostOn.get(end.page) ?? null;
+      const isFull = most !== null && most - (isUpright ? y : x) <= FULL * size;
+      if (isFull) return frame.page;
+      if (!isOfText || /^\s/.test(after)) return null;
       const signs = isQuoted ? /[\p{P}\p{S}\s]*$/u.exec(before)![0].trim().length : 0;
-      return (upright.has(story) ? frame.box.y1 - y : frame.box.x1 - x) <= (FULL + signs) * size ? frame.page : null;
+      return (isUpright ? frame.box.y1 - y : frame.box.x1 - x) <= (FULL + signs) * size ? frame.page : null;
     };
+    let isJoined = false;
     para.inlines = inlines.flatMap((one, index): Inline[] => {
       const page = one.kind === "break" ? fullOn(index) : null;
-      if (page === null) return [one];
+      if (page === null) {
+        // The space that began a line stands within one now.
+        const own = isJoined && isRun(one) ? [{ ...one, text: one.text.trimStart() }] : [one];
+        isJoined = false;
+        return own;
+      }
+      isJoined = true;
       pages.push(page);
       const near = inlines.slice(0, index).filter(isRun).at(-1);
       return near && isBetweenWords(near.text, textOf({ inlines: inlines.slice(index + 1) })) ? [{ ...near, text: " " }] : [];
     });
   }
-  if (!pages.length) return [];
-  return [{ level: "green", code: "lines-joined", message: `有 ${pages.length} 處句子因排滿一行而手動換行，已接回同一段`, pages: pagesOf(pages.flatMap((page) => numberOf(page) ?? [])) }];
+  const own = (list: number[]): number[] => pagesOf(list.flatMap((page) => numberOf(page) ?? []));
+  return [
+    ...(unsure.length ? [{ level: "yellow" as const, code: "lines-unsure", message: `有 ${unsure.length} 段英文每行都手動換行，未能確定是詩還是排版需要，已保留換行，請核對`, pages: own(unsure.map(({ page }) => page)) }] : []),
+    ...(pages.length ? [{ level: "green" as const, code: "lines-joined", message: `有 ${pages.length} 處句子因排滿一行而手動換行，已接回同一段`, pages: own(pages) }] : []),
+  ];
 }
 
 /** The signs that a file may have one of for a dash that print draws two letters wide. */

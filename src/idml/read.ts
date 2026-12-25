@@ -4,7 +4,7 @@ import { CAPTION_GAP, byCaption, captionOf, isShort, wayOf, shownImages, sortPic
 import { linkTypedNotes } from "./foot.js";
 import { LARGER, PROSE, TITLE_CHARS, authorAt, bodyLook, printedContents, suggestTitles } from "./headings.js";
 import { pagedContents, type PagedContents } from "./toc.js";
-import { joinFullLines, widenDashes } from "./typeset.js";
+import { breakAtTabs, joinFullLines, widenDashes } from "./typeset.js";
 import { areaOf, around, fromPdf, overlap, readLayout, shifted, type Layout } from "./layout.js";
 import { isAddress } from "./inline.js";
 import { append, middleOf, pagesOf } from "./lists.js";
@@ -207,7 +207,8 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
   const numberOf = (page: number): number | null => print[page + match.offset]?.number ?? null;
   const typed = linkTypedNotes(paragraphs, stories.notes, { body: bodyLook(infosOf(paragraphs)).size, pageOf: (para, letter) => (pageAt(print, para, letter) ?? para.page + match.offset) - match.offset, nameOf: (page) => layout.pages[page]!.name, numberOf });
   leftOut.push(...typed.leftOut);
-  const lines = joinFullLines(paragraphs, { print, layout, match, upright, body: bodyLook(infosOf(paragraphs)).size }, numberOf);
+  breakAtTabs(paragraphs, { print, layout, match, upright });
+  const lines = joinFullLines(paragraphs, typed.bodies, { print, layout, match, upright, body: bodyLook(infosOf(paragraphs)).size }, numberOf);
   widenDashes(paragraphs, stories.notes, { print, match });
   const namesOf = (): string[] => paragraphs.map(({ page }) => layout.pages[page]!.name);
   splitAuthors(paragraphs, namesOf());
