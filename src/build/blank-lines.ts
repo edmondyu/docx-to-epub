@@ -31,15 +31,18 @@ export function unusualBlankLines(spacings: Spacing[]): BlankLines[] {
     .map(({ paragraph, blanks, at }) => ({ paragraph, blanks, at }));
 }
 
+/** Where the blank lines are, one to a line. */
+export const blankLinesDetail = (found: BlankLines[]): string => found.map(({ blanks, at }) => `${at}之前空 ${blanks} 行`).join("\n");
+
 /** Reports unusual blank lines, as the EPUB drops them all until the author chooses. */
-export function droppedBlankLines(found: BlankLines[], otherWay = "，或在 Word 該處加入一行「＊＊＊」"): ReportItem[] {
+export function droppedBlankLines(found: BlankLines[]): ReportItem[] {
   if (!found.length) return [];
   return [
     {
       level: "yellow",
       code: "blank-lines-dropped",
-      message: `有 ${found.length} 處空行可能用來分隔場景，EPUB 不會保留；如要分隔，請選擇保留${otherWay}`,
-      detail: found.map(({ blanks, at }) => `${at}之前空 ${blanks} 行`).join("\n"),
+      message: `有 ${found.length} 處空行可能用來分隔場景，EPUB 不會保留；如要分隔，請選擇保留，或在 Word 該處加入一行「＊＊＊」`,
+      detail: blankLinesDetail(found),
     },
   ];
 }

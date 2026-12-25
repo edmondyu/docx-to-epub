@@ -518,7 +518,7 @@ describe("a book from InDesign", () => {
     const at = (page: number, story: string): ItemSpec => ({ page, box: [40, 20, 200, 30], story });
     const head = para(title, { size: 20 });
     const once = await make(book({ body: head + LINES.map((line) => para(line)).join(""), stories: { small }, items: [at(2, "small")] }), fakePdf(PRINT));
-    const said = ({ html }: { html: string[] }): number => html.join("").split(`<p>${title}</p>`).length - 1;
+    const said = ({ html }: { html: string[] }): number => [...html.join("").matchAll(new RegExp(`<p[^>]*>${title}</p>`, "g"))].length;
     expect(said(once)).toBe(2);
     const twice = await make(book({ body: head + LINES.map((line) => para(line)).join(""), stories: { small, again: small }, items: [at(1, "again"), at(2, "small")] }), fakePdf(PRINT));
     expect(item(twice, "left-out-running-head")).toBeDefined();

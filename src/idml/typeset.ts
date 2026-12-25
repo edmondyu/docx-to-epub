@@ -21,6 +21,8 @@ const NUMBERED = /[\s.．·…⋯_]\d[\d,.]*\s*$/;
 const RUNNING = 2;
 /** What a sentence or a line that is whole ends with. */
 const ENDS = /[。！？!?；;：:」』”’）)》〉…⋯]\s*$/;
+/** What ends a quotation. */
+const CLOSES = /[」』”’]\s*$/;
 
 interface Print {
   print: PrintedPage[];
@@ -84,15 +86,18 @@ export function joinFullLines(paragraphs: BookPara[], { print, layout, match, up
     /** The page the line before a break is on, where it is full. */
     const fullOn = (index: number): number | null => {
       const before = textOf({ inlines: inlines.slice(0, index) });
-      if (ENDS.test(before) || ADDRESS.test(before) || /\n\s*$/.test(before) || isListed(lines, before.split("\n").length - 1)) return null;
+      // What is quoted may well end where the line does, but where there are several lines, each is meant.
+      const isQuoted = CLOSES.test(before);
+      if ((ENDS.test(before) && !(isQuoted && lines.length === 2)) || ADDRESS.test(before) || /\n\s*$/.test(before) || isListed(lines, before.split("\n").length - 1)) return null;
       const after = textOf({ inlines: inlines.slice(index + 1) });
-      if (!after.trim() || /^\s/.test(after)) return null;
+      if (!after.trim() || /^\s/.test(after) || (isQuoted && /^[「『“‘]/.test(after))) return null;
       const end = endOf(print, place, reach, lettersOf(before));
       if (!end) return null;
       const [x, y] = [print[end.page]!.x[end.at]!, print[end.page]!.y[end.at]!];
       const frame = layout.frames.find((one) => one.story === story && one.page === end.page - match.offset && holds(one.box, x, y, size));
       if (!frame || (frame.columns ?? 1) > 1) return null;
-      return (upright.has(story) ? frame.box.y1 - y : frame.box.x1 - x) <= FULL * size ? frame.page : null;
+      const signs = isQuoted ? /[\p{P}\p{S}\s]*$/u.exec(before)![0].trim().length : 0;
+      return (upright.has(story) ? frame.box.y1 - y : frame.box.x1 - x) <= (FULL + signs) * size ? frame.page : null;
     };
     para.inlines = inlines.flatMap((one, index): Inline[] => {
       const page = one.kind === "break" ? fullOn(index) : null;

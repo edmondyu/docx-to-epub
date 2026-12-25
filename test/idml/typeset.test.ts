@@ -37,6 +37,13 @@ describe("lines broken by hand", () => {
     expect((await make(whole, { edge: 200 })).texts[0]).toBe(whole.join("\n"));
     expect((await make(LINES, { edge: 40 + 15 * 16, size: 16 })).texts[0]).toBe(LINES.join("\n"));
   });
+
+  it("are joined after words that are quoted, but not where each line is a sentence", async () => {
+    const quoted = ["牧人說：「走過村口的老木橋。」", LINES[1]!];
+    expect((await make(quoted, { edge: 192 })).texts[0]).toBe(quoted.join(""));
+    const verse = [quoted[0]!, quoted[0]!, LINES[1]!];
+    expect((await make(verse, { edge: 192 })).texts[0]).toBe(verse.join("\n"));
+  });
 });
 
 describe("a larger line that is no title", () => {

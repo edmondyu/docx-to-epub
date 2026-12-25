@@ -9,6 +9,7 @@ import { originsOf, type Origin } from "../../src/idml/origins.js";
 import { readLayout } from "../../src/idml/layout.js";
 import { cropped } from "../../src/idml/capture.js";
 import { shownBoxes } from "../../src/idml/pictures.js";
+import { IdmlStyles } from "../../src/idml/styles.js";
 import { lettersOf, reachOf } from "../../src/idml/print.js";
 import { readIdml, type IdmlBook } from "../../src/idml/read.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
@@ -58,7 +59,7 @@ describe("the images of a page", () => {
 describe("a picture pasted into a frame", () => {
   const shape = (id: string, [x0, y0, x1, y1]: number[], inner: string): string =>
     `<Rectangle Self="${id}"><Properties><PathGeometry><GeometryPathType><PathPointArray>${[[x0, y0], [x0, y1], [x1, y1], [x1, y0]].map((at) => `<PathPointType Anchor="${at.join(" ")}"/>`).join("")}</PathPointArray></GeometryPathType></PathGeometry></Properties>${inner}</Rectangle>`;
-  const boxesOf = (items: string) => readLayout({ designmap: "<Document/>", masters: [], preferences: "", spreads: [`<x><Spread><Page Name="1" GeometricBounds="0 0 600 400"/>${items}</Spread></x>`] } as unknown as Parameters<typeof readLayout>[0]).graphics.map(({ box: seen, whole }) => (whole ? [seen, whole] : seen));
+  const boxesOf = (items: string) => readLayout({ designmap: "<Document/>", masters: [], preferences: "", spreads: [`<x><Spread><Page Name="1" GeometricBounds="0 0 600 400"/>${items}</Spread></x>`] } as unknown as Parameters<typeof readLayout>[0], new IdmlStyles("<Styles/>")).graphics.map(({ box: seen, whole }) => (whole ? [seen, whole] : seen));
   const picture = (box: number[]): string => shape("p", box, `<Image><Link LinkResourceURI="file:/x/a.jpg"/></Image>`);
   it("is as large as what shows of it", () => {
     expect(boxesOf(shape("f", [100, 100, 200, 200], picture([0, 0, 400, 600])))).toEqual([[{ x0: 100, y0: 100, x1: 200, y1: 200 }, { x0: 0, y0: 0, x1: 400, y1: 600 }]]);

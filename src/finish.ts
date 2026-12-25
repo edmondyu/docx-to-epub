@@ -56,6 +56,8 @@ export async function packageBook(book: {
   images: ImageRef[];
   cover: BuildInput["cover"];
   dominantFont: FontClass;
+  /** More CSS of the book's own. */
+  css?: string;
   autolink: boolean;
   processor: ImageProcessor;
 }): Promise<{ epub: Uint8Array; report: ReportItem[] }> {
@@ -70,7 +72,7 @@ export async function packageBook(book: {
     chapters,
     images: images.images,
     cover: cover.cover,
-    houseAppendix: houseAppendix({ dominantFont: book.dominantFont, colophonEm }),
+    houseAppendix: houseAppendix({ dominantFont: book.dominantFont, colophonEm }) + (book.css ?? ""),
   });
   return { epub, report: [...images.report, ...cover.report, ...typo, ...(await validateEpub(epub))] };
 }
