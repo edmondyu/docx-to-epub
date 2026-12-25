@@ -426,7 +426,7 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
   for (const own of styled.values()) {
     // One of the text too tells nothing, while whom a letter is to may be set as its titles are.
     if (own.filter((at) => isLong(infos[at]!.text) || PROSE.test(infos[at]!.text)).length > own.length * 0.2) continue;
-    const like = own.filter((at) => infos[at]!.headingLevel || (isTitleOrQuestion(infos[at]!) && lettersAt(at).length > 1));
+    const like = own.filter((at) => infos[at]!.headingLevel || (isTitleOrQuestion(infos[at]!) && lettersAt(at).length > 1 && !isNumber(infos[at]!.text) && !BULLET.test(infos[at]!.text)));
     const titled = like.filter((at) => infos[at]!.headingLevel);
     if (titled.length < ALIKE || titled.length < like.length * 0.8) continue;
     const level = usual(titled.map((at) => infos[at]!.headingLevel as Level));

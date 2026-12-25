@@ -169,7 +169,7 @@ export function inReadingOrder(all: Placed[], print: PrintedPage[], isVertical: 
 }
 
 /** Several paragraphs as one, their words kept apart. */
-const joinedPara = (own: BookPara[]): BookPara => ({ ...own[0]!, inlines: gapped(own), cells: own });
+const joinedPara = (own: BookPara[]): BookPara => ({ ...own[0]!, charStyle: undefined, inlines: gapped(own), cells: own });
 
 /** Nothing but signs that lead from what is before each to what is after it. */
 export const ARROWS = /^[\s←-↓⇐-⇓⇦-⇩➔➜➡]+$/;

@@ -286,10 +286,12 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
     const [width, height] = [pieces.reduce((sum, one) => sum + one.box.x1 - one.box.x0, 0), Math.max(...pieces.map((one) => one.box.y1 - one.box.y0))];
     const found = await picturesOn(book, pdf, number);
     const { view } = print.find((page) => page.number === number)!;
+    const images = (found?.images ?? []).map((one) => fromPdf(one, view));
     const running = (found?.rules ?? []).filter((one) => book.running.has(spotOf(one))).map((one): Box => {
       const { x0, y0, x1, y1 } = fromPdf(one, view);
       return { x0: x0 - 1, y0: y0 - 1, x1: x1 + 1, y1: y1 + 1 };
-    });
+      // One on an image or at its edge is of it.
+    }).filter((one) => !images.some((image) => overlap(image, one) > 0));
     // The halves of a picture may be stored apart, one coarser than the other.
     const each = await Promise.all(pieces.map(async (one) => resolution(await picturesOn(book, pdf, one.number), print.find((page) => page.number === one.number)!.view, one.box)));
     const known = each.filter((one) => one !== null);

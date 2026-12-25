@@ -697,13 +697,15 @@ describe("the lines that dress the pages", () => {
 
   it("do not make a picture near them wider", async () => {
     const { book, pdf } = await make({ images: [[100, 200, 300, 400], [360, 300, 400, 301]], reply: all("photo") });
-    pdf.pictures = () => Promise.resolve({ images: [[100, 200, 300, 400]], sizes: [[800, 800]], drawings: [], rules: [LINE] });
-    const widthOf = async (running: Set<string>): Promise<number> => {
+    const widthOf = async (running: Set<string>, images = [[100, 200, 300, 400]]): Promise<number> => {
+      pdf.pictures = () => Promise.resolve({ images, sizes: images.map(() => [800, 800]), drawings: [], rules: [LINE] });
       const { data } = await cutter({ ...book, running }, pdf, await nodeImageProcessor())(2, { x0: 0, y0: 150, x1: 400, y1: 450 });
       const { width, height } = await sharp(data!).metadata();
       return width / height;
     };
     expect(await widthOf(new Set())).toBeCloseTo(1.5, 1);
     expect(await widthOf(new Set([LINE.join()]))).toBeCloseTo(1, 1);
+    // One on an image is of it.
+    expect(await widthOf(new Set([LINE.join()]), [[100, 200, 400, 400]])).toBeCloseTo(1.5, 1);
   });
 });

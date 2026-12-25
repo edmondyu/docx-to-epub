@@ -140,6 +140,9 @@ describe("a title known by the character style of its words", () => {
     expect(levelsOf([])).toEqual([2, 2, 2, 2, 2, 0]);
     expect(levelsOf(["老師：", "老師："])).toEqual([2, 2, 2, 2, 2, 0, 0, 0]);
     expect(levelsOf([], false)).toEqual([2, 2, 2, 2, 0, 0]);
+    // Neither an item of a list nor a number alone.
+    expect(levelsOf(["•木橋"])).toEqual([2, 2, 2, 2, 2, 0, 0]);
+    expect(levelsOf(["十一"])).toEqual([2, 2, 2, 2, 2, 0, 0]);
   });
 
   it("is none where the text is in that style too", () => {

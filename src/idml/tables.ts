@@ -73,7 +73,12 @@ function cellsOf({ inlines, columnsAt = [] }: Pick<BookPara, "inlines" | "column
 function saidIn({ inlines, columnsAt }: BookPara): string[] {
   const cells = partedAt(inlines, (one) => one.kind === "gap" && !one.isWithin);
   if (cells.length < 2 && columnsAt?.length) return cellsOf({ inlines, columnsAt });
-  return cells.flatMap((own) => unbroken(cellsOf({ inlines: own.map((one) => (one.kind === "break" ? { kind: "gap" } : one)) }).join("\n")) || []);
+  return cells.flatMap((own) => {
+    const lines = partedAt(own, ({ kind }) => kind === "gap" || kind === "break");
+    // Those with a number or a sign of their own are a list.
+    const isItem = (line: Inline[]): boolean => line.some((one) => one.kind === "text" && one.isAuto);
+    return unbroken(lines.map((line, i) => (i && isItem(line) ? "、" : i ? "\n" : "") + cellsOf({ inlines: line }).join("")).join("")) || [];
+  });
 }
 
 /** Whether it has what a picture of the words would lose. */
