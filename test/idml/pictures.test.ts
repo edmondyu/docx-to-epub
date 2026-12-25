@@ -239,9 +239,46 @@ describe("a chosen picture", () => {
   it("is not one the book has, nor half of one that goes on over the page", () => {
     const right = { x0: 200, y0: 0, x1: 300, y1: 100 };
     const page = pageOf({ id: "P1", kind: "picture", isTaken: true }, { id: "P2", kind: "picture", box: { x0: 0, y0: 0, x1: 100, y1: 140 } }, { id: "P3", kind: "picture", box: right }, { id: "P4", kind: "picture", isCut: true, box: { x0: 0, y0: 300, x1: 100, y1: 400 } });
-    const got = settle(page, saying([{ parts: ["P2"], kind: "photo" }, { parts: ["P1", "P3"], kind: "photo" }, { parts: ["P4"], kind: "photo" }]));
+    const got = settle(page, saying([{ parts: ["P2"], kind: "photo" }, { parts: ["P3"], kind: "photo" }, { parts: ["P4"], kind: "photo" }], ["P1"]));
     expect(got.judged).toEqual([{ kind: "photo", parts: ["P3"], box: right, caption: [] }]);
     expect(got.unsure).toEqual([{ ids: ["P2"], reason: "taken" }, { ids: ["P4"], reason: "cut" }]);
+  });
+
+  it("is not put in without the part the book has already", () => {
+    const page = pageOf({ id: "P1", kind: "picture", isTaken: true }, { id: "P2", kind: "drawing", box: { x0: 200, y0: 0, x1: 300, y1: 100 } });
+    expect(settle(page, saying([{ parts: ["P1", "P2"], kind: "diagram" }]))).toMatchObject({ judged: [], unsure: [{ ids: ["P2"], reason: "taken" }] });
+  });
+
+  it.each([["the text that goes on from the page before", 'said'], ["a running head and folio", "head"], ["numbers of its own", "chart"]])("tells %s from what is printed in it", async (_, what) => {
+    const drawn = vi.fn();
+    const long = "這一段由上一頁開始，一直寫到這一頁才完結，說的是山谷的往事。";
+    const texts: Record<string, [number, number, string][]> = { said: [[60, 60, long.slice(16)]], head: [[180, 580, "12鐘聲集"]], chart: [[190, 300, "2025"]] };
+    const made = await make({ images: [[150, 45, 300, 590]], texts: texts[what]!, reply: all("diagram"), change: (pdf) => {
+      const own = pdf.renderWithout!.bind(pdf);
+      pdf.renderWithout = (number, scale, how) => (drawn(how), own(number, scale, how));
+    } });
+    const { book } = made;
+    book.paragraphs[1] = { ...book.paragraphs[1]!, inlines: [{ kind: "text", text: long, marks: {} as never }] };
+    // The lines of its own page stand clear of the picture.
+    made.judged[0]!.page.candidates = made.judged[0]!.page.candidates.filter(({ kind }) => kind !== "text");
+    book.leftOut.push({ reason: "running-head", text: "鐘聲集", page: "2" });
+    const [own] = made.judged[0]!.page.candidates;
+    Object.assign(own!, { box: what === "said" ? { x0: 150, y0: 45, x1: 300, y1: 70 } : what === "head" ? { x0: 150, y0: 520, x1: 300, y1: 590 } : { x0: 150, y0: 200, x1: 300, y1: 400 } });
+    drawn.mockClear();
+    await cut({ ...made, book: { ...book } });
+    expect(drawn.mock.calls).toEqual(what === "chart" ? [] : [["text"]]);
+  });
+
+  it("is drawn from its images alone where a title over it is printed as outlines beside live text", async () => {
+    const drawn = vi.fn();
+    const made = await make({ images: [LARGE], reply: all("plate") });
+    made.book.paragraphs[2] = { ...made.book.paragraphs[2]!, place: null };
+    // Running text without letters is none of the page's items.
+    const { page } = made.judged[0]!;
+    page.candidates = page.candidates.filter(({ paragraphs }) => !paragraphs.includes(2));
+    made.pdf.renderWithout = (number, scale, how) => (drawn(how), made.pdf.render(number, scale));
+    await cut({ ...made, book: { ...made.book } });
+    expect(drawn.mock.calls).toEqual([["all-but-images"]]);
   });
 
   it("is offered as cut when it goes on over the page, and as no ornament for want of a file", async () => {
@@ -258,10 +295,13 @@ describe("a chosen picture", () => {
   });
 
   describe("in its book", () => {
-    const build = async (pages: { lines: [number, string][]; images?: number[][] }[], titles: number[], extra = ""): Promise<{ built: IdmlBuildResult; files: string[] }> => {
+    const build = async (pages: { lines: [number, string][]; images?: number[][] }[], titles: number[], extra = "", isFlow = false): Promise<{ built: IdmlBuildResult; files: string[] }> => {
       const idml = await makeIdml({
         pages: pages.length, stories: Object.fromEntries(pages.map(({ lines }, i) => [`s${i}`, lines.map(([, text]) => para(text)).join("") + (i ? "" : extra)])),
-        items: pages.map((_, page) => ({ page, story: `s${page}`, box: [40, 40, 360, 560] })),
+        // A story over three frames is running text.
+        items: pages.flatMap((_, page): ItemSpec[] => (isFlow
+          ? [0, 1, 2].map((k) => ({ page, story: `s${page}`, id: `f${page}${k}`, previous: k ? `f${page}${k - 1}` : "n", next: k < 2 ? `f${page}${k + 1}` : "n", box: [40, 40 + k * 175, 360, 210 + k * 175] }))
+          : [{ page, story: `s${page}`, box: [40, 40, 360, 560] }])),
       });
       const pdf = fakePdf(pages.map(({ lines }) => lines.map(([y, text]) => [40, y, text])), { images: Object.fromEntries(pages.map(({ images = [] }, i) => [i + 1, images.map((own) => ({ box: own, size: [1600, 2400] }))])) });
       const book = await readIdml({ idml, pdf });
@@ -284,11 +324,18 @@ describe("a chosen picture", () => {
       expect(files.filter((html) => html.includes("<img"))).toHaveLength(1);
     });
 
-    it("goes with the title it stands over, whatever short line is between", async () => {
-      const { files } = await build([{ lines: [[80, "第一章"], [110, LINES[0]!]] }, { lines: [[300, "木橋鎮"], [340, "第二章"], [380, LINES[1]!]], images: [[100, 80, 300, 250]] }], [0, 3]);
+    it.each([["set apart", false], ["of the running text", true]])("goes with the title it stands over, whatever short line %s is between", async (_, isFlow) => {
+      const { files } = await build([{ lines: [[80, "第一章"], [110, LINES[0]!]] }, { lines: [[300, "木橋鎮"], [340, "第二章"], [380, LINES[1]!]], images: [[100, 80, 300, 250]] }], [0, 3], "", isFlow);
       const own = files.find((html) => html.includes("<h1") && html.includes("第二章"))!;
       expect(own).toContain("木橋鎮");
       expect(own).toContain("<img");
+    });
+
+    it("goes with the first title of the book too", async () => {
+      const { files } = await build([{ lines: [[300, "木橋鎮"], [340, "第一章"], [380, LINES[1]!]], images: [[100, 80, 300, 250]] }, { lines: [[80, "第二章"], [110, LINES[0]!]] }], [1, 3]);
+      const own = files.find((html) => html.includes("<h1") && html.includes("第一章"))!;
+      expect(own).toMatch(/<img.*木橋鎮/s);
+      expect(files).toHaveLength(2);
     });
 
     it("is not told of as missing", async () => {

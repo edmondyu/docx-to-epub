@@ -52,15 +52,16 @@ export function settle({ candidates }: PageCandidates, reply: unknown): PageJudg
   const unsure: PageJudgement["unsure"] = found.unsure.length ? [{ ids: found.unsure, reason: "unsure" }] : [];
   const taken = candidates.filter(({ isTaken }) => isTaken);
   for (const { parts: named, kind, caption = [] } of found.pictures) {
-    // What the book has already stays as it is.
     const own = named.map((id) => byId.get(id)!).filter(({ isTaken }) => !isTaken);
+    // The book has it already.
     if (!own.length) continue;
     const parts = own.map(({ id }) => id);
     const box = own.map((one) => one.box).reduce(around);
     if (own.every(({ share, repeats }) => share < SMALL && repeats >= ORNAMENT_PAGES)) decoration.push(...parts);
     else if (kind === "table") unsure.push({ ids: parts, reason: "table" });
     else if (own.some(({ isCut }) => isCut)) unsure.push({ ids: parts, reason: "cut" });
-    else if (taken.some((one) => overlap(one.box, box) > SAME * Math.min(areaOf(one.box), areaOf(box)))) unsure.push({ ids: parts, reason: "taken" });
+    // Of a picture the book has in part, the rest would stand apart from it.
+    else if (own.length < named.length || taken.some((one) => overlap(one.box, box) > SAME * Math.min(areaOf(one.box), areaOf(box)))) unsure.push({ ids: parts, reason: "taken" });
     else judged.push({ kind, parts, box, caption });
   }
   return { judged, decoration, unsure };

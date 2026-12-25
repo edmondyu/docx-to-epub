@@ -42,6 +42,12 @@ export interface Plates {
 const FULL = 0.6;
 /** A page of running text has more letters than this, whatever its folio and head. */
 const FEW_LETTERS = 20;
+/** The share of a page at its edges where folios and running heads stand. */
+const EDGE = 0.16;
+/** This many letters on either side of what a picture catches tell whose text it is. */
+const CONTEXT = 6;
+/** Fewer letters than this together may be of anything. */
+const TELLING = 4;
 /** A picture this much of which is an image has nothing else to lose when only images are drawn. */
 const IMAGE = 0.5;
 /** A frame of text this much of which is within a picture stands in it. */
@@ -53,6 +59,7 @@ const SENTENCES = /[。！？!?].*[。！？!?]/s;
 /** Of its page, what is taken for decoration must take this much to be told of page by page. */
 const NOTICED = 0.1;
 
+type Origin = "text" | "head" | "file";
 type Why = "unsure" | "no-reply" | "table" | "taken" | "cut" | "words" | "blank" | "no-page";
 const WHY: Record<Why, string> = {
   unsure: "AI 沒有把握",
@@ -80,7 +87,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
   const decoration: { large: { number: number; text: string }[]; small: number[] } = { large: [], small: [] };
   const taken = new Set<number>();
   const flowing = new Set(paragraphs.filter((para) => !para.isPlaced && textOf(para).trim()).map(({ story }) => story));
-  /** For each page as printed, the paragraph each of its letters is of; a folio or a label within a placed file is of none. */
+  /** For each page as printed, the paragraph each of its letters is of, where that begins on it. */
   const owners = new Map<number, Map<number, number>>();
   paragraphs.forEach(({ place, ...para }, index) => {
     if (!place) return;
@@ -88,6 +95,24 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     owners.set(place.page, own);
     for (let i = 0; i < lettersOf(textOf(para)).length; i += 1) own.set(place.at + i, index);
   });
+  const said = [...paragraphs, ...[...book.notes.values()].flat()].map((para) => lettersOf(textOf(para))).join("\n");
+  const heads = book.leftOut.filter(({ reason }) => reason === "running-head" || reason === "master").map(({ text }) => lettersOf(text)).join("\n");
+  /** What a letter is of that no paragraph beginning on its page has: text that goes on from the page before or a note, a running head, or a placed file. */
+  const originOf = (at: number, i: number): Origin => {
+    const { letters, x, y } = print[at]!;
+    const page = layout.pages[at - match.offset]!;
+    // Numbers further in are of a chart.
+    const isAtEdge = Math.min(x[i]! / page.width, 1 - x[i]! / page.width, y[i]! / page.height, 1 - y[i]! / page.height) < EDGE;
+    const own = owners.get(at);
+    let [from, to] = [i, i + 1];
+    while (from > 0 && i - from < CONTEXT && !own?.has(from - 1)) from -= 1;
+    while (to < letters.length && to - i <= CONTEXT && !own?.has(to)) to += 1;
+    const near = letters.slice(from, to);
+    // A folio runs on into the head beside it.
+    const words = near.replace(/\d/g, "");
+    if (isAtEdge && (!words || heads.includes(words))) return "head";
+    return near.length >= TELLING && said.includes(near) ? "text" : "file";
+  };
   /** Whether a paragraph can be taken from where it stands. */
   const isFree = (index: number): boolean => {
     const para = paragraphs[index]!;
@@ -104,6 +129,9 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     const texts = candidates.filter(({ kind }) => kind === "text");
     const halves = print.flatMap((printed, at) => (printed.number === number && layout.pages[at - match.offset] ? [{ printed, at: at - match.offset, own: layout.pages[at - match.offset]! }] : []));
 
+    /** The pages with running text that the PDF has no letters of, while it may have those of the rest. */
+    const outlined = new Set(paragraphs.filter((para) => !para.place && flowing.has(para.story) && textOf(para).trim()).map(({ page: on }) => on));
+
     const make = async ({ box: drawn, kind, parts, caption }: Judged): Promise<Why | null> => {
       if (!halves.some(({ printed: { left, top }, own }) => overlap(drawn, { x0: left, y0: top, x1: left + own.width, y1: top + own.height }) > 0)) return "no-page";
       const inside = texts.filter((one) => overlap(one.box, drawn) > 0.5 * areaOf(one.box));
@@ -112,13 +140,13 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       const box = isLabelled ? clipped([drawn, ...inside.map((one) => one.box)].reduce(around), page.trim) : drawn;
       if (inside.some((one) => one.paragraphs.some((index) => paragraphs[index]!.table !== null))) return "table";
       // Where text runs through the picture and the PDF has no letters, it is printed as outlines, as shapes.
-      const isTextPage = halves.some(({ printed: { left, top, letters }, at }) => letters.length < FEW_LETTERS && layout.frames.some(({ story, page: on, box: frame }) => {
+      const isTextPage = halves.some(({ printed: { left, top, letters }, at }) => (letters.length < FEW_LETTERS || outlined.has(at)) && layout.frames.some(({ story, page: on, box: frame }) => {
         const own = shifted(frame, left, top);
         return on === at && flowing.has(story) && overlap(own, box) > TOUCH * areaOf(own);
       }));
       const isOutlined = isTextPage || inside.some((one) => one.paragraphs.some((index) => !paragraphs[index]!.place));
-      /** The paragraphs with letters printed there, and whether there are letters of none. */
-      const printed = new Set(halves.flatMap(({ printed: { x, y, left, top }, at }) => x.flatMap((across, i) => (across + left > box.x0 && across + left < box.x1 && y[i]! + top > box.y0 && y[i]! + top < box.y1 ? [owners.get(at + match.offset)?.get(i) ?? null] : []))));
+      /** The paragraphs with letters printed there, and what other letters there are. */
+      const printed = new Set(halves.flatMap(({ printed: { x, y, left, top }, at }) => x.flatMap((across, i) => (across + left > box.x0 && across + left < box.x1 && y[i]! + top > box.y0 && y[i]! + top < box.y1 ? [owners.get(at + match.offset)?.get(i) ?? originOf(at + match.offset, i)] : []))));
       const isPrinted = printed.size > 0;
       let words: number[] = [];
       let without: Without | undefined;
@@ -131,15 +159,14 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
         const said = words.map((index) => textOf(paragraphs[index]!).trim());
         if (!words.every(isFree) || said.join("").length > WORDS_MAX || said.some((text) => SENTENCES.test(text))) return "words";
         // The end of a line beside it is none of its words, and can go only where no word of its own would go too.
-        if ([...printed].some((index) => index !== null && !words.includes(index))) {
-          if (words.length || printed.has(null) || !pdf.renderWithout) return "words";
-          without = "text";
-        }
+        const isAlone = !words.length && !printed.has("file") && !!pdf.renderWithout;
+        if (!isAlone && [...printed].some((one) => one === "text" || (typeof one === "number" && !words.includes(one)))) return "words";
+        if (isAlone && isPrinted) without = "text";
       } else if (isPrinted || isOutlined) {
         // Shapes may be words printed as outlines, which only images can be told from.
         if (!pdf.renderWithout || (isOutlined && !hasImage)) return "words";
-        // Letters of no paragraph may be a folio, or words of the picture that would be lost.
-        if (!isImage && (isOutlined || printed.has(null))) return "words";
+        // Words of its own file would be lost.
+        if (printed.has("file") || (isOutlined && !isImage)) return "words";
         without = isOutlined ? "all-but-images" : "text";
       }
       const { data, low: size } = await cut(number, box, without);

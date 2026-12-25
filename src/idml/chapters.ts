@@ -74,7 +74,7 @@ class Builder {
   private readonly splitLevel: 1 | 2;
   private anchors = 0;
   /** Where in the current chapter the last printed page to open began. */
-  private opened: { page: number; at: number; isPicture: boolean } | null = null;
+  private opened: { page: number; at: number; isPicture: boolean; isPlate: boolean } | null = null;
   /** Lines of text with a small picture among them, which may stand for a letter. */
   private readonly signs: { page: number; text: string; isTitle: boolean }[] = [];
 
@@ -152,7 +152,7 @@ class Builder {
         else this.closeImprint();
         before = null;
       }
-      if (para.opensPage) this.opened = { page: para.page, at: from ?? this.cur?.parts.length ?? 0, isPicture: para.isPicture || from !== null };
+      if (para.opensPage) this.opened = { page: para.page, at: from ?? this.cur?.parts.length ?? 0, isPicture: para.isPicture, isPlate: from !== null };
       if (level && titleOf(para)) {
         if (level <= this.splitLevel) isFront = false;
         this.heading([para, ...joined.map((one) => paragraphs[one]!)], level);
@@ -361,11 +361,14 @@ class Builder {
   /** Takes back what is set above a title on the page it opens: pictures, and short lines such as the name of a place. */
   private eyebrow({ page }: BookPara): string[] {
     const { cur, opened } = this;
-    if (!cur || !opened || opened.page !== page || opened.at === 0) return [];
+    if (!cur || !opened || opened.page !== page || (opened.at === 0 && !opened.isPlate)) return [];
     const above = cur.parts.slice(opened.at);
     const lines = above.filter((html) => !/<img|^<p class="caption"/.test(html));
     if (lines.length > EYEBROW || lines.some((html) => html.length > EYEBROW_CHARS) || above.some((html) => /noteref|<h/.test(html))) return [];
-    return cur.parts.splice(opened.at);
+    const own = cur.parts.splice(opened.at);
+    // A page that a picture began has nothing else.
+    if (!cur.parts.length) this.cur = null;
+    return own;
   }
 
   private noteSigns(para: BookPara, isTitle: boolean): void {
