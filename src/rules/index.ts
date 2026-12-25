@@ -18,6 +18,16 @@ export {
   type HeadingLevel,
 } from "./chapter-numbers.js";
 
+export {
+  PICTURE_PROMPT,
+  PICTURE_RESPONSE_SCHEMA,
+  PICTURE_TEXT_MAX,
+  parsePictureResponse,
+  pictureContents,
+  type PictureItem,
+  type PictureJudgement,
+  type PictureKind,
+} from "./pictures.js";
 export { findUnnumberedHeadings } from "./unnumbered-headings.js";
 
 /** A heading the manuscript already styles, as in `AnalyzeResult.outline`. */

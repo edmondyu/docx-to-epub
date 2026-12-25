@@ -7,9 +7,10 @@ import { chapterFile } from "../epub/chapter.js";
 import { panguSpace } from "../text/pangu.js";
 import { SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
 import type { BlankLines, Chapter, FontClass, ImageRef, PanguOptions, ReportItem, StructureLabel } from "../types.js";
-import { SECOND_NAME, isNumber, joinedTitle } from "./headings.js";
+import { SECOND_NAME, isNumber, joinedTitle, titleOrnament } from "./headings.js";
 import { findImprint, imprintTitle } from "./imprint.js";
 import { inlinesHtml, type InlineContext } from "./inline.js";
+import { placeOf, type Plate } from "./plates.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
 import type { Inline, LeftOut, StoryPara } from "./types.js";
@@ -24,6 +25,8 @@ export interface IdmlOptions {
   pangu?: PanguOptions;
   /** The book's language, for what the build has to name itself. */
   language?: string;
+  /** The pictures a model chose. */
+  plates?: Plate[];
 }
 
 type Level = 1 | 2 | 3;
@@ -41,7 +44,12 @@ const EXCERPT = 24;
 const EYEBROW = 2;
 const EYEBROW_CHARS = 60;
 const excerpt = (text: string): string => `「${text.replace(/\s+/g, " ").slice(0, EXCERPT)}${text.length > EXCERPT ? "⋯⋯" : ""}」`;
-const titleOf = (para: StoryPara): string => textOf(para).trim().replace(/\s*\n\s*/g, "");
+const wholeTitleOf = (para: StoryPara): string => textOf(para).trim().replace(/\s*\n\s*/g, "");
+const titleOf = (para: StoryPara): string => {
+  const text = wholeTitleOf(para);
+  const ornament = titleOrnament(text);
+  return ornament ? text.slice(ornament[0].length, -ornament[1].length).trim() : text;
+};
 
 /** How far below a chapter's number its title may stand, with a picture or an epigraph between. */
 const NUMBER_REACH = 4;
@@ -96,7 +104,9 @@ class Builder {
     const { paragraphs, contents } = this.book;
     const ornaments = this.ornaments();
     const isLeft = (index: number): boolean => contents.has(index) && !this.opts.keepContents;
-    const order = this.joinNumbers(paragraphs.map((_, index) => [index]).filter(([index]) => !isLeft(index!)));
+    const { plates = [] } = this.opts;
+    const moved = new Set(plates.flatMap(({ caption, words }) => [...caption, ...words]));
+    const order = this.joinNumbers(paragraphs.map((_, index) => [index]).filter(([index]) => !isLeft(index!) && !moved.has(index!)));
     for (const index of contents) {
       if (isLeft(index)) this.leave("contents", paragraphs[index]!);
     }
@@ -106,12 +116,29 @@ class Builder {
     }
 
     const imprint = this.imprint();
+    const isTitle = ([index]: number[]): boolean => this.levels[index!]! > 0 && titleOf(paragraphs[index!]!) !== "";
+    const placed = new Map<number, Plate[]>();
+    for (const plate of plates) {
+      const at = placeOf(plate, order, this.book, isTitle, imprint);
+      placed.set(at, [...(placed.get(at) ?? []), plate]);
+      for (const index of plate.words) this.leave("in-picture", paragraphs[index]!);
+    }
     let isImprint = false;
     const spacings: Spacing[] = [];
     let isFront = true;
     let lastPage = -1;
     let before: BookPara | null = null;
-    order.forEach(([index, ...joined]) => {
+    const plate = (at: number): void => {
+      for (const { page, image, caption } of placed.get(at) ?? []) {
+        if (isFront && !isImprint && page !== lastPage) this.endPage();
+        this.push(imageHtml(image, [], image.alt));
+        for (const index of caption) this.push(`<p class="caption">${inlinesHtml(paragraphs[index]!.inlines, this.context())}</p>`);
+        lastPage = page;
+        before = null;
+      }
+    };
+    order.forEach(([index, ...joined], at) => {
+      plate(at);
       const para = paragraphs[index!]!;
       const level = this.levels[index!]!;
       if (imprint.has(index!) !== isImprint) {
@@ -138,6 +165,7 @@ class Builder {
       }
       lastPage = para.page;
     });
+    plate(order.length);
     if (isImprint) this.closeImprint();
     this.endPage();
 
@@ -155,7 +183,7 @@ class Builder {
     classifyPages(this.pages, this.bookTitle);
     groupFigures(this.pages);
     const chapters = this.pages.map(({ untitled: _untitled, parts, ...page }) => ({ ...page, html: parts.join("\n") }));
-    return { chapters, images: [...this.images.values()], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, report: this.report };
+    return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image)], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, report: this.report };
   }
 
   /** The paragraphs of the imprint, unless someone made a title of one of them. */
@@ -258,6 +286,19 @@ class Builder {
     });
   }
 
+  /** The runs of a title less the marks print sets around it, which are named as left out. */
+  private withoutOrnament(para: BookPara): Inline[] {
+    const ornament = titleOrnament(wholeTitleOf(para));
+    if (!ornament) return para.inlines;
+    for (const text of ornament) this.leftOut.push({ reason: "title-ornament", text, page: this.book.layout.pages[para.page]!.name });
+    const out = para.inlines.map((one) => ({ ...one }));
+    const texts = out.flatMap((one) => (one.kind === "text" && one.text.trim() ? [one] : []));
+    const [first, last] = [texts[0]!, texts.at(-1)!];
+    first.text = first.text.trimStart().slice(ornament[0].length);
+    last.text = last.text.trimEnd().slice(0, -ornament[1].length);
+    return out;
+  }
+
   private spaced(text: string): string {
     return this.opts.pangu ? panguSpace(text, this.opts.pangu) : text;
   }
@@ -277,7 +318,7 @@ class Builder {
     }
     for (const para of paragraphs) this.noteSigns(para, true);
     const align = paragraphs[0]!.align;
-    const inner = paragraphs.map(({ inlines }) => inlinesHtml(inlines, this.context(true))).reduce((title, part, i) => title + (SECOND_NAME.test(titleOf(paragraphs[i]!)) ? "" : "\u3000") + part);
+    const inner = paragraphs.map((para) => inlinesHtml(this.withoutOrnament(para), this.context(true))).reduce((title, part, i) => title + (SECOND_NAME.test(titleOf(paragraphs[i]!)) ? "" : "\u3000") + part);
     this.push(`<h${level}${id}${align ? ` class="${align}"` : ""}>${inner}</h${level}>`);
   }
 

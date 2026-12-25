@@ -16,10 +16,11 @@ export function uprightPdf(source: PdfSource): PdfSource {
     };
     return { page, width, height, at, isTurned: rotate % 360 !== 0 };
   };
-  const { pictures } = source;
+  const { pictures, renderWithout } = source;
   return {
     numPages: source.numPages,
     render: (number, scale) => source.render(number, scale),
+    ...(renderWithout && { renderWithout: (number, scale, what) => renderWithout.call(source, number, scale, what) }),
     async page(number): Promise<PdfPage> {
       const { page, width, height, at, isTurned } = await turned(number);
       if (!isTurned) return page;
@@ -40,7 +41,7 @@ export function uprightPdf(source: PdfSource): PdfSource {
           const [p, q] = [at(x0!, y0!), at(x1!, y1!)];
           return [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])];
         };
-        return { ...found, images: found.images.map(placed), drawings: found.drawings.map(placed) };
+        return { ...found, images: found.images.map(placed), drawings: found.drawings.map(placed), rules: found.rules?.map(placed) };
       },
     }),
   };

@@ -86,6 +86,10 @@ export function fakePdf(pages: [x: number, y: number, text: string][][], { image
         sizes: (images[number] ?? []).map(({ size }) => size),
         drawings: [],
       }),
+    // Text is not drawn in any case.
+    renderWithout(number, scale) {
+      return this.render(number, scale);
+    },
     render: (number, scale) => {
       const raster = { width: Math.ceil(width * scale), height: Math.ceil(height * scale), data: new Uint8ClampedArray(Math.ceil(width * scale) * Math.ceil(height * scale) * 4).fill(255) };
       for (const { box } of images[number] ?? []) {

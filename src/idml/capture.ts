@@ -4,7 +4,7 @@ import { IMAGE_BOX } from "../image/processor.js";
 import type { ImageProcessor, ImageRef, ReportItem } from "../types.js";
 import { overlap } from "./layout.js";
 import type { IdmlBook } from "./read.js";
-import type { Box, Graphic } from "./types.js";
+import type { Box } from "./types.js";
 
 /** Pixels to the point, 432 to the inch, past which a page takes too much memory to draw. */
 const SCALE_MAX = 6;
@@ -79,13 +79,44 @@ const isBlank = ({ data }: Raster): boolean => {
 };
 
 /** Draws a page once for all that is cut out of it at one scale, and keeps one at a time, as each takes much memory. */
-function drawer(pdf: PdfSource): PdfSource["render"] {
+function drawer(pdf: PdfSource): (number: number, scale: number, without?: Without) => Promise<Raster> {
   let last: { key: string; raster?: Raster } = { key: "" };
-  return async (number, scale) => {
-    const key = `${number}@${scale}`;
+  return async (number, scale, without) => {
+    const key = `${number}@${scale}@${without}`;
     if (last.key !== key) last = { key };
-    return (last.raster ??= await pdf.render(number, scale));
+    return (last.raster ??= await (without ? pdf.renderWithout!(number, scale, without) : pdf.render(number, scale)));
   };
+}
+
+export type Without = Parameters<NonNullable<PdfSource["renderWithout"]>>[2];
+
+export interface Cut {
+  /** A JPEG, null when nothing is printed there. */
+  data: Uint8Array | null;
+  /** The size in pixels the PDF has the picture in, when that is too few. */
+  low: string | null;
+}
+
+/** Cuts what is in a box, from the top left of the PDF's page, out of the page as it is drawn. */
+export function cutter(pdf: PdfSource, processor: ImageProcessor): (number: number, box: Box, without?: Without) => Promise<Cut> {
+  const draw = drawer(pdf);
+  return async (number, box, without) => {
+    const [width, height] = [box.x1 - box.x0, box.y1 - box.y0];
+    const own = await resolution(pdf, number, box);
+    const scale = Math.min(SCALE_MAX, IMAGE_BOX.maxWidth / width, IMAGE_BOX.maxHeight / height, Math.max(SCALE_MIN, own ?? Infinity));
+    const at = { x0: box.x0 * scale, y0: box.y0 * scale, x1: box.x1 * scale, y1: box.y1 * scale };
+    const picture = tightened(cropped(await draw(number, scale, without), at));
+    if (!picture.data.length || isBlank(picture)) return { data: null, low: null };
+    const { data } = await processor.toSrgbJpeg(await encodePng(untinted(picture)));
+    const isLow = own !== null && (own < SCALE_LOW || Math.max(width, height) * own < EDGE_LOW);
+    return { data, low: isLow ? `${Math.round(width * own)} × ${Math.round(height * own)}` : null };
+  };
+}
+
+/** The `at`th picture of the book, counted from 1, as a file of the EPUB. */
+export function pictureFile(at: number, data: Uint8Array, alt = ""): ImageRef {
+  const id = `image_${String(at).padStart(3, "0")}`;
+  return { id, href: `Images/${id}.jpg`, data, mediaType: "image/jpeg", alt };
 }
 
 /**
@@ -96,23 +127,17 @@ export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor:
   const images = new Map<string, ImageRef>();
   const low: { number: number; size: string }[] = [];
   const failed: number[] = [];
-  const draw = drawer(pdf);
+  const cut = cutter(pdf, processor);
   for (const [id, graphic] of [...book.pictures].sort(([, a], [, b]) => a.page - b.page)) {
     const page = book.print[graphic.page + book.match.offset]!;
-    const { box } = graphic;
-    const [width, height] = [box.x1 - box.x0, box.y1 - box.y0];
-    const own = await resolution(pdf, page, graphic);
-    const scale = Math.min(SCALE_MAX, IMAGE_BOX.maxWidth / width, IMAGE_BOX.maxHeight / height, Math.max(SCALE_MIN, own ?? Infinity));
-    const at = { x0: (page.left + box.x0) * scale, y0: (page.top + box.y0) * scale, x1: (page.left + box.x1) * scale, y1: (page.top + box.y1) * scale };
-    const picture = tightened(cropped(await draw(page.number, scale), at));
-    if (!picture.data.length || isBlank(picture)) {
+    const { x0, y0, x1, y1 } = graphic.box;
+    const { data, low: size } = await cut(page.number, { x0: page.left + x0, y0: page.top + y0, x1: page.left + x1, y1: page.top + y1 });
+    if (!data) {
       failed.push(page.number);
       continue;
     }
-    if (own !== null && (own < SCALE_LOW || Math.max(width, height) * own < EDGE_LOW)) low.push({ number: page.number, size: `${Math.round(width * own)} × ${Math.round(height * own)}` });
-    const { data } = await processor.toSrgbJpeg(await encodePng(untinted(picture)));
-    const name = `image_${String(images.size + 1).padStart(3, "0")}`;
-    images.set(id, { id: name, href: `Images/${name}.jpg`, data, mediaType: "image/jpeg", alt: "" });
+    if (size) low.push({ number: page.number, size });
+    images.set(id, pictureFile(images.size + 1, data));
     onPicture?.(images.size);
   }
   const report: ReportItem[] = [];
@@ -136,14 +161,14 @@ function density([across, down]: number[], width: number, height: number): numbe
 }
 
 /** The pixels to the point of the largest picture the PDF has there, null for a drawing or when not known. */
-async function resolution(pdf: PdfSource, page: { number: number; left: number; top: number }, { box }: Graphic): Promise<number | null> {
-  const [found, { view }] = [await pdf.pictures?.(page.number), await pdf.page(page.number)];
+async function resolution(pdf: PdfSource, number: number, box: Box): Promise<number | null> {
+  const [found, { view }] = [await pdf.pictures?.(number), await pdf.page(number)];
   if (!found?.sizes) return null;
   let best: { share: number; scale: number } | null = null;
   found.images.forEach(([x0, y0, x1, y1], i) => {
     const size = found.sizes![i];
     if (!size) return;
-    const own = { x0: x0! - view[0]! - page.left, y0: view[3]! - y1! - page.top, x1: x1! - view[0]! - page.left, y1: view[3]! - y0! - page.top };
+    const own = { x0: x0! - view[0]!, y0: view[3]! - y1!, x1: x1! - view[0]!, y1: view[3]! - y0! };
     const share = overlap(own, box);
     if (share > 0 && (!best || share > best.share)) best = { share, scale: density(size, x1! - x0!, y1! - y0!) };
   });

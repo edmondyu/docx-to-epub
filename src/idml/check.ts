@@ -155,7 +155,7 @@ export async function checkIdml(idml: Uint8Array, built: Uint8Array, omitted: Le
   const all = [...written, ...out].map(({ n }) => n).join("");
   // A number typed at the head of a note is named on its own in `leftOut`.
   const isThere = (n: string): boolean => all.includes(n) || all.includes(n.replace(/^\p{N}+[\p{P}\p{S}]*/u, ""));
-  const hidden = leftOut.filter(({ reason }) => reason === "hidden").map(({ text }) => norm(text));
+  const hidden = leftOut.filter(({ reason }) => reason === "hidden" || reason === "title-ornament").map(({ text }) => norm(text));
   const lost = source.blocks.filter((text) => !isThere(normalOf(text)) && !without(normalOf(text), hidden).some(isThere));
   if (ledger.deleted || ledger.added || lost.length) {
     report.push({

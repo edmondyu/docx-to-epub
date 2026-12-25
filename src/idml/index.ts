@@ -1,12 +1,23 @@
 import { browserImageProcessor } from "../image/browser.js";
 import type { ImageProcessor } from "../types.js";
+import type { PdfSource } from "../tables/pdf.js";
+import { encodePng } from "../tables/png.js";
+import type { PictureItem } from "../rules/pictures.js";
 import { buildIdmlWith, type IdmlBuildInput, type IdmlBuildResult } from "./build.js";
+import { pageCandidates, type PageCandidates } from "./candidates.js";
+import { judgeItems } from "./judge.js";
+import { judgedScale, numberedPage } from "./numbered.js";
+import type { IdmlBook } from "./read.js";
 
 export { readIdml } from "./read.js";
 export type { BookPara, IdmlBook, ReadInput } from "./read.js";
 export type { IdmlBuildInput, IdmlBuildResult } from "./build.js";
 export type { IdmlOptions } from "./chapters.js";
 export { joinedTitle } from "./headings.js";
+export { pagesToJudge } from "./candidates.js";
+export type { PageCandidates } from "./candidates.js";
+export type { JudgedPage } from "./plates.js";
+export type { PictureItem, PictureJudgement } from "../rules/pictures.js";
 export { IdmlError } from "./package.js";
 export type { SkippedPicture } from "./pictures.js";
 export type { LeftOut } from "./types.js";
@@ -16,6 +27,23 @@ export { pdfPictures } from "../tables/pictures.js";
 export { pdfTrims } from "../tables/trims.js";
 export type { PdfPage, PdfPictures, PdfSource, PdfText, Raster } from "../tables/pdf.js";
 export type { BlankLines, BookMeta, CoverImage, ImageProcessor, OutlineEntry, ParaInfo, ReportItem, StructureLabel } from "../types.js";
+
+/** A page to show a model, by the prompt and `pictureContents` of the rules; `page` goes back into the build with its reply. */
+export interface PageToJudge {
+  page: PageCandidates;
+  items: PictureItem[];
+  /** The page with a number on each candidate, as a JPEG. */
+  image: Uint8Array;
+}
+
+/** Makes ready one of `pagesToJudge`, null when nothing on it is in question. */
+export async function pageToJudge({ book, pdf, number, images = browserImageProcessor }: { book: IdmlBook; pdf: PdfSource; number: number; images?: ImageProcessor }): Promise<PageToJudge | null> {
+  const page = await pageCandidates(book, pdf, number);
+  if (page.candidates.every(({ kind, isTaken }) => kind === "text" || isTaken)) return null;
+  const scale = judgedScale(page);
+  const { data } = await images.toSrgbJpeg(await encodePng(numberedPage(await pdf.render(number, scale), page, scale)));
+  return { page, items: judgeItems(page), image: data };
+}
 
 /** Builds the EPUB of a book read by `readIdml`, with images processed on a canvas unless `images` is given. */
 export const buildIdml = (input: IdmlBuildInput & { images?: ImageProcessor }): Promise<IdmlBuildResult> =>

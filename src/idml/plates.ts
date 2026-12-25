@@ -1,0 +1,205 @@
+import type { ImageProcessor, ImageRef, ReportItem } from "../types.js";
+import type { PdfSource } from "../tables/pdf.js";
+import type { PageCandidates } from "./candidates.js";
+import { cutter, pictureFile, type Without } from "./capture.js";
+import { settle, type Judged } from "./judge.js";
+import { overlap } from "./layout.js";
+import { byReading, type BookPara, type IdmlBook } from "./read.js";
+import { textOf } from "./stories.js";
+import type { Box } from "./types.js";
+
+/** A page shown to a model, with its reply as it came, null when none did. */
+export interface JudgedPage {
+  page: PageCandidates;
+  reply: unknown;
+}
+
+/** A picture a model chose, cut out and ready to stand in the text. */
+export interface Plate {
+  image: ImageRef;
+  /** Its page in the InDesign file, the first read of a spread, counted from 0. */
+  page: number;
+  /** On that page, from its top left. */
+  box: Box;
+  /** Whether it is the ground of its page, with whatever text there is over it. */
+  isFull: boolean;
+  /** The paragraphs that say what it is of, which go under it. */
+  caption: number[];
+  /** The paragraphs drawn in it, which leave the running text for its alternative text. */
+  words: number[];
+}
+
+export interface Plates {
+  plates: Plate[];
+  /** The pages of the PDF whose every candidate is settled, for or against. */
+  settled: Set<number>;
+  /** What was left out for someone to look at. */
+  unsure: number;
+  report: ReportItem[];
+}
+
+const FULL = 0.6;
+/** A page of running text has more letters than this, whatever its folio and head. */
+const FEW_LETTERS = 20;
+/** A frame of text this much of which is within a picture stands in it. */
+const TOUCH = 0.1;
+/** Words of a picture longer than this together are text to read, and stay so. */
+const WORDS_MAX = 60;
+const CAPTION_MAX = 200;
+const SENTENCES = /[。！？!?].*[。！？!?]/s;
+/** Of its page, what is taken for decoration must take this much to be told of page by page. */
+const NOTICED = 0.1;
+
+type Why = "unsure" | "no-reply" | "table" | "words" | "blank";
+const WHY: Record<Why, string> = {
+  unsure: "AI 沒有把握",
+  "no-reply": "AI 沒有回覆或回覆無法使用",
+  table: "表格，暫不擷取成圖",
+  words: "圖和文字未能分開",
+  blank: "在 PDF 的位置是空白",
+};
+
+const area = ({ x0, y0, x1, y1 }: Box): number => Math.max(0, x1 - x0) * Math.max(0, y1 - y0);
+const pagesOf = (numbers: number[]): number[] => [...new Set(numbers)].sort((a, b) => a - b);
+const linesOf = (rows: { number: number; text: string }[]): string => [...new Set(rows.map(({ number, text }) => `PDF 第 ${number} 頁：${text}`))].join("\n");
+
+/** Cuts out the pictures a model chose, numbered on from `count`; `titles` are the paragraphs that stay in the text whatever it says. */
+export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, judged: JudgedPage[], titles: Set<number>, count: number): Promise<Plates> {
+  const { paragraphs, print, match, layout, contents } = book;
+  const cut = cutter(pdf, processor);
+  const plates: Plate[] = [];
+  const settled = new Set<number>();
+  const kept: number[] = [];
+  const low: { number: number; text: string }[] = [];
+  const unsure: { number: number; text: string }[] = [];
+  const decoration: { large: { number: number; text: string }[]; small: number[] } = { large: [], small: [] };
+  const taken = new Set<number>();
+  const flowing = new Set(paragraphs.filter((para) => !para.isPlaced && textOf(para).trim()).map(({ story }) => story));
+  /** Whether a paragraph can be taken from where it stands. */
+  const isFree = (index: number): boolean => {
+    const para = paragraphs[index]!;
+    return para.isPlaced && para.table === null && !para.isCaption && !titles.has(index) && !contents.has(index) && !taken.has(index) && !para.inlines.some(({ kind }) => kind === "note" || kind === "graphic");
+  };
+
+  for (const { page, reply } of [...judged].sort((a, b) => a.page.number - b.page.number)) {
+    const { number, candidates } = page;
+    const result = settle(page, reply);
+    const byId = new Map(candidates.map((one) => [one.id, one]));
+    const doubt = (why: Why): void => void unsure.push({ number, text: WHY[why] });
+    for (const { reason } of result.unsure) doubt(reason);
+    if (!result.unsure.some(({ reason }) => reason === "no-reply")) settled.add(number);
+    const texts = candidates.filter(({ kind }) => kind === "text");
+    const halves = print.flatMap((printed, at) => (printed.number === number && layout.pages[at - match.offset] ? [{ printed, at: at - match.offset, own: layout.pages[at - match.offset]! }] : []));
+
+    const make = async ({ box, kind, parts, caption }: Judged): Promise<Why | null> => {
+      const inside = texts.filter((one) => overlap(one.box, box) > 0.5 * area(one.box));
+      if (inside.some((one) => one.paragraphs.some((index) => paragraphs[index]!.table !== null))) return "table";
+      // Where text runs through the picture and the PDF has no letters, it is printed as outlines, as shapes.
+      const isTextPage = halves.some(({ printed: { left, top, letters }, at }) => letters.length < FEW_LETTERS && layout.frames.some(({ story, page: on, box: { x0, y0, x1, y1 } }) => {
+        const own = { x0: x0 + left, y0: y0 + top, x1: x1 + left, y1: y1 + top };
+        return on === at && flowing.has(story) && overlap(own, box) > TOUCH * area(own);
+      }));
+      const isOutlined = isTextPage || inside.some((one) => one.paragraphs.some((index) => !paragraphs[index]!.place));
+      const isPrinted = halves.some(({ printed: { x, y, left, top } }) => x.some((across, i) => across + left > box.x0 && across + left < box.x1 && y[i]! + top > box.y0 && y[i]! + top < box.y1));
+      let words: number[] = [];
+      let without: Without | undefined;
+      const hasImage = parts.some((id) => byId.get(id)!.kind === "picture");
+      if (kind === "diagram" || kind === "logo") {
+        // Its labels are drawn with it, so none may be said again in the text.
+        words = inside.flatMap((one) => one.paragraphs);
+        if (isTextPage) return "words";
+        const said = words.map((index) => textOf(paragraphs[index]!).trim());
+        if (!words.every(isFree) || said.join("").length > WORDS_MAX || said.some((text) => SENTENCES.test(text))) return "words";
+        // The end of a line beside it is none of its words.
+        if (!words.length && isPrinted && hasImage && pdf.renderWithout) without = "all-but-images";
+      } else if (isPrinted || isOutlined) {
+        // Shapes may be words printed as outlines, which only images can be told from.
+        if (!pdf.renderWithout || (isOutlined && !hasImage)) return "words";
+        without = hasImage ? "all-but-images" : "text";
+      }
+      const { data, low: size } = await cut(number, box, without);
+      if (!data) return "blank";
+      if (size) low.push({ number, text: size });
+      const under = caption.map((id) => byId.get(id)!).filter((one) => !inside.includes(one) && one.text.length <= CAPTION_MAX && one.paragraphs.every(isFree)).flatMap((one) => one.paragraphs);
+      for (const index of [...words, ...under]) taken.add(index);
+      // Of a spread, the page most of it is on, or the first read when it takes both.
+      const shares = halves.map((half) => {
+        const { left, top } = half.printed;
+        return { half, share: overlap(box, { x0: left, y0: top, x1: left + half.own.width, y1: top + half.own.height }) / (half.own.width * half.own.height) };
+      });
+      const { half, share } = shares.filter((one) => one.share > 0.5 * Math.max(...shares.map((other) => other.share))).sort((a, b) => a.half.at - b.half.at)[0]!;
+      const { left, top } = half.printed;
+      plates.push({
+        image: pictureFile(count + plates.length + 1, data, words.map((index) => textOf(paragraphs[index]!).trim()).join("、")),
+        page: half.at, box: { x0: box.x0 - left, y0: box.y0 - top, x1: box.x1 - left, y1: box.y1 - top }, isFull: share >= FULL, caption: under, words,
+      });
+      kept.push(number);
+      return null;
+    };
+    for (const one of result.judged) {
+      const why = await make(one);
+      if (why) doubt(why);
+    }
+    for (const id of result.decoration) {
+      const one = byId.get(id)!;
+      // A spread offered whole and by its pages is one thing.
+      if (result.judged.some(({ box }) => overlap(box, one.box) >= 0.9 * Math.min(area(box), area(one.box)))) continue;
+      if (one.share >= NOTICED) decoration.large.push({ number, text: `約佔版面 ${Math.round(one.share * 100)}%` });
+      else decoration.small.push(number);
+    }
+  }
+
+  const report: ReportItem[] = [];
+  const add = (level: ReportItem["level"], code: string, message: string, rows: { number: number; text: string }[]): void => {
+    if (rows.length) report.push({ level, code, message, detail: linesOf(rows), pages: pagesOf(rows.map(({ number }) => number)) });
+  };
+  if (kept.length) {
+    const pages = pagesOf(kept);
+    report.push({ level: "yellow", code: "pictures-judged", message: `有 ${kept.length} 張圖片由 AI 判斷後放入 EPUB，請核對圖片、圖說和位置`, detail: pages.map((number) => `PDF 第 ${number} 頁：${kept.filter((one) => one === number).length} 張`).join("\n"), pages });
+  }
+  add("yellow", "pictures-unsure", `有 ${unsure.length} 個圖片沒有放入 EPUB，請按頁碼核對；如需要，請自行補圖`, unsure);
+  add("yellow", "pictures-decoration", `AI 認為有 ${decoration.large.length} 個較大的圖案是裝飾，沒有放入 EPUB，請按頁碼核對`, decoration.large);
+  if (decoration.small.length) report.push({ level: "green", code: "small-decoration", message: `AI 認為有 ${decoration.small.length} 個細小圖案是裝飾，沒有放入 EPUB`, pages: pagesOf(decoration.small) });
+  add("yellow", "judged-low-resolution", `由 AI 判斷放入的圖片有 ${low.length} 張解像度偏低，放大會不清晰；如有原圖，請更換`, low);
+  return { plates, settled, unsure: unsure.length, report };
+}
+
+/** Before which group of `order`, the paragraphs as they are read, a picture stands. */
+export function placeOf({ page, box, isFull }: Plate, order: number[][], { paragraphs, layout, pictures, print, match, isVertical }: IdmlBook, isTitle: (group: number[]) => boolean, imprint: Set<number>): number {
+  const pageOf = (group: number[]): number => paragraphs[group[0]!]!.page;
+  const numberOf = (at: number): number | undefined => print[at + match.offset]?.number;
+  const next = order.findIndex((group) => pageOf(group) >= page);
+  if (next < 0) return order.length;
+  // On its own beside the page of the same spread that opens a chapter, it opens that chapter too.
+  const isOpener = pageOf(order[next]!) === page + 1 && numberOf(page) === numberOf(page + 1) && isTitle(order[next]!);
+  if (pageOf(order[next]!) !== page && !isOpener) return next;
+  const on = pageOf(order[next]!);
+  let end = next;
+  while (order[end] && pageOf(order[end]!) === on) end += 1;
+  const title = order.slice(next, end).findIndex(isTitle);
+  const afterTitle = title < 0 ? next : next + title + 1;
+  if (isFull || isOpener) return afterTitle;
+
+  /** Whether running text starts before the picture, null where print does not show it. */
+  const startsBefore = ({ place }: BookPara): boolean | null => {
+    if (!place || place.page !== page + match.offset) return null;
+    const own = print[place.page]!;
+    return isVertical ? own.x[place.at]! > (box.x0 + box.x1) / 2 : own.y[place.at]! < (box.y0 + box.y1) / 2;
+  };
+  const boxOf = ({ story, place, size, inlines }: BookPara): Box | undefined => {
+    const [first] = inlines;
+    if (first?.kind === "graphic" && pictures.has(first.id)) return pictures.get(first.id)!.box;
+    const frame = layout.frames.find((one) => one.story === story && one.page === page)?.box;
+    return frame && place ? { ...frame, y0: Math.max(frame.y0, print[place.page]!.y[place.at]! - (size ?? 0)) } : frame;
+  };
+  const isShown = order.slice(next, end).some(([index]) => startsBefore(paragraphs[index!]!) !== null);
+  let at = isShown ? next : end;
+  for (let i = next; i < end; i += 1) {
+    const para = paragraphs[order[i]![0]!]!;
+    const own = para.isPlaced ? boxOf(para) : undefined;
+    if (para.isPlaced ? own && byReading(own, box, isVertical) < 0 : startsBefore(para)) at = i + 1;
+  }
+  // The mark of a publisher stays within the imprint, and what stands over a title that opens its page is of its chapter.
+  const isInImprint = order.slice(next, end).every(([index]) => imprint.has(index!));
+  return Math.max(at, isInImprint ? next + 1 : title === 0 ? afterTitle : next);
+}

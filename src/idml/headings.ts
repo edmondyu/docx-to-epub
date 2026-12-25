@@ -205,6 +205,23 @@ export function suggestTitles(infos: ParaInfo[], pages: string[]): Titles {
 /** The other name of a title set on two lines, as ／德國 beside Germany. */
 export const SECOND_NAME = /^\s*[／/]/;
 
+const SLASH = /[\\/＼／]/;
+/** A mark, or a run of it, at both ends of a line, whose words are between. */
+const FRAMED = /^([\\/＼／|｜~～—–※★☆◆◇■□])\1*(?=[^]*?[\p{L}\p{N}])[^]+?([\\/＼／|｜~～—–※★☆◆◇■□])\2*$/u;
+
+/** The marks print sets on both sides of a title, as in \\一\\, and never punctuation such as 〈一〉, which is of its words. */
+export function titleOrnament(text: string): [string, string] | null {
+  const found = FRAMED.exec(text);
+  if (!found) return null;
+  const [, open, close] = found as unknown as [string, string, string];
+  if (open !== close && !(SLASH.test(open) && SLASH.test(close))) return null;
+  const runOf = (from: string, mark: string): number => [...from].findIndex((one) => one !== mark);
+  const [head, tail] = [runOf(text, open), runOf([...text].reverse().join(""), close)];
+  const inner = text.slice(head, text.length - tail);
+  // Said again within, it parts the words.
+  return inner.includes(open) || inner.includes(close) ? null : [open.repeat(head), close.repeat(tail)];
+}
+
 /** The words of a title set in several paragraphs, as the book has them. */
 export const joinedTitle = (parts: string[]): string =>
   [...parts].sort((a, b) => Number(SECOND_NAME.test(a)) - Number(SECOND_NAME.test(b))).reduce((title, part) => title + (SECOND_NAME.test(part) ? "" : "\u3000") + part);

@@ -34,6 +34,8 @@ export interface PdfPictures {
   sizes?: (number[] | null)[];
   /** Shapes with curves or slanted lines, which may be pictures too. */
   drawings: number[][];
+  /** Straight lines and plain boxes, as the lines of a table. */
+  rules?: number[][];
 }
 
 /** A PDF opened by the caller, as this package brings no PDF reader. */
@@ -45,6 +47,8 @@ export interface PdfSource {
   pictures?(number: number): Promise<PdfPictures>;
   /** Draws a page on white, `scale` pixels to the point. */
   render(number: number, scale: number): Promise<Raster>;
+  /** Draws a page the same less its text, or only its images; without it no picture is cut from under text. */
+  renderWithout?(number: number, scale: number, what: "text" | "all-but-images"): Promise<Raster>;
 }
 
 /** A character and where it stands, from the top left of its page, in points. */

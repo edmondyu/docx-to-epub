@@ -1,0 +1,61 @@
+import { PICTURE_TEXT_MAX, parsePictureResponse, type PictureItem, type PictureKind } from "../rules/pictures.js";
+import type { PageCandidates } from "./candidates.js";
+import type { Box } from "./types.js";
+
+/** A picture to cut out of the page, settled from what the model says. */
+export interface Judged {
+  /** On the PDF's page, from its top left. */
+  box: Box;
+  kind: PictureKind;
+  parts: string[];
+  /** The texts that tell what the picture is of. */
+  caption: string[];
+}
+
+export interface PageJudgement {
+  judged: Judged[];
+  decoration: string[];
+  /** Left out for someone to look at, with the reason. */
+  unsure: { ids: string[]; reason: "unsure" | "no-reply" | "table" }[];
+}
+
+/** A picture under this share of the page may be an ornament; one large painting may well serve several pages. */
+const SMALL = 0.06;
+/** A small picture printed on this many pages dresses them. */
+const ORNAMENT_PAGES = 3;
+
+const around = (a: Box, b: Box): Box => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) });
+
+/** The candidates of a page as the model is told of them: nothing of the book but what is on it. */
+export function judgeItems({ trim, candidates }: PageCandidates): PictureItem[] {
+  const [width, height] = [trim.x1 - trim.x0, trim.y1 - trim.y0];
+  const percent = (value: number, whole: number): number => Math.round((value / whole) * 100);
+  return candidates.map(({ id, kind, box, share, repeats, text }) => {
+    const place = [percent(box.x0 - trim.x0, width), percent(box.y0 - trim.y0, height), percent(box.x1 - trim.x0, width), percent(box.y1 - trim.y0, height)].join(",");
+    const letters = Array.from(text);
+    const words = letters.length > PICTURE_TEXT_MAX ? `${letters.slice(0, PICTURE_TEXT_MAX - 1).join("")}…` : text;
+    return { id, kind, place, share: Math.round(share * 100) / 100, ...(repeats > 1 && share < SMALL && { repeats }), ...(words && { text: words }) };
+  });
+}
+
+/** Settles what to do with a page: the model only names numbers, and a reply that is not as asked for counts as none. */
+export function settle({ candidates }: PageCandidates, reply: unknown): PageJudgement {
+  const found = parsePictureResponse(reply, candidates);
+  if (!found) {
+    const all = candidates.filter(({ kind, isTaken }) => kind !== "text" && !isTaken).map(({ id }) => id);
+    return { judged: [], decoration: [], unsure: all.length ? [{ ids: all, reason: "no-reply" }] : [] };
+  }
+  const byId = new Map(candidates.map((one) => [one.id, one]));
+  const judged: Judged[] = [];
+  const decoration = [...found.decoration];
+  const unsure: PageJudgement["unsure"] = found.unsure.length ? [{ ids: found.unsure, reason: "unsure" }] : [];
+  for (const { parts, kind, caption = [] } of found.pictures) {
+    const own = parts.map((id) => byId.get(id)!);
+    // The book has it already.
+    if (own.every(({ isTaken }) => isTaken)) continue;
+    if (own.every(({ share, repeats }) => share < SMALL && repeats >= ORNAMENT_PAGES)) decoration.push(...parts);
+    else if (kind === "table") unsure.push({ ids: parts, reason: "table" });
+    else judged.push({ kind, parts, box: own.map(({ box }) => box).reduce(around), caption });
+  }
+  return { judged, decoration, unsure };
+}

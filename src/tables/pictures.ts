@@ -53,6 +53,7 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
   const names = new Map(Object.entries(OPS).map(([name, op]) => [op, name]));
   const images: number[][] = [];
   const drawings: number[][] = [];
+  const rules: number[][] = [];
   const sizes: (number[] | null)[] = [];
   const saved: Matrix[] = [];
   let matrix: Matrix = [1, 0, 0, 1, 0, 0];
@@ -89,10 +90,10 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
         const [painted, data, bounds] = args as [number, [ArrayLike<number> | null], ArrayLike<number> | null];
         const path = data?.[0];
         // A path that ends unpainted only clips.
-        if (names.get(painted) !== "endPath" && bounds && path?.length && isDrawing(path)) drawings.push(boxOf(matrix, Array.from(bounds)));
+        if (names.get(painted) !== "endPath" && bounds && path?.length) (isDrawing(path) ? drawings : rules).push(boxOf(matrix, Array.from(bounds)));
         break;
       }
     }
   });
-  return { images, sizes, drawings };
+  return { images, sizes, drawings, rules };
 }

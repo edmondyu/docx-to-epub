@@ -7,6 +7,7 @@ import { capturePictures } from "./capture.js";
 import { buildIdmlChapters, type IdmlOptions } from "./chapters.js";
 import { checkIdml } from "./check.js";
 import { skippedItems } from "./pictures.js";
+import { cutPlates, type JudgedPage } from "./plates.js";
 import type { IdmlBook } from "./read.js";
 import type { LeftOut } from "./types.js";
 import { uprightPdf } from "./upright.js";
@@ -19,7 +20,9 @@ export interface IdmlBuildInput {
   meta: BookMeta;
   /** AI or editor calls on paragraphs, by `IdmlBook.infos`, overriding the levels suggested. */
   structure?: StructureLabel[];
-  options?: Omit<IdmlOptions, "pangu" | "language"> & {
+  /** Pages of `pageToJudge` with what a model replied; the pictures of pages not here are left out and listed. */
+  judged?: JudgedPage[];
+  options?: Omit<IdmlOptions, "pangu" | "language" | "plates"> & {
     autolink?: boolean;
     /** Spaces between Chinese and Latin text; on unless false. */
     pangu?: boolean;
@@ -47,6 +50,8 @@ const REASONS: Record<LeftOut["reason"], string> = {
   "endnote-story": "尾註框內、註釋以外的文字",
   contents: "印刷目次",
   "note-number": "註釋開頭手打的號碼",
+  "in-picture": "圖內文字，已寫入圖片說明",
+  "title-ornament": "章名兩旁的裝飾符號",
 };
 /** Those someone may want in the book after all. */
 const ASKED = new Set<LeftOut["reason"]>(["hidden", "pasteboard", "no-frame", "not-in-pdf", "endnote-story"]);
@@ -74,17 +79,33 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   const pdf = uprightPdf(input.pdf);
   const meta = fixMeta(input.meta);
   const pictures = await capturePictures(shown, pdf, processor, input.onPicture);
-  const built = buildIdmlChapters(book, meta.title, input.structure ?? [], pictures.images, { ...options, pangu: options.pangu === false ? undefined : PANGU, language: meta.lang });
+  const structure = input.structure ?? [];
+  const roles = new Map(structure.map(({ index, role }) => [index, role]));
+  const titles = new Set(book.infos.filter(({ index, headingLevel }) => (roles.has(index) ? roles.get(index) !== "body" : headingLevel > 0)).map(({ index }) => index));
+  const chosen = await cutPlates(book, pdf, processor, input.judged ?? [], titles, pictures.images.size);
+  const built = buildIdmlChapters(book, meta.title, structure, pictures.images, { ...options, plates: chosen.plates, pangu: options.pangu === false ? undefined : PANGU, language: meta.lang });
   const { epub, report: finished } = await packageBook({
     meta, chapters: built.chapters, images: built.images, cover: input.cover, dominantFont: built.dominantFont, autolink: options.autolink !== false, processor,
   });
   const check = await checkIdml(book.data, epub, built.leftOut);
   const tables: ReportItem[] = tableItems(book);
-  const report = mergeReport(check.report, book.report, tables, built.report, pictures.report, skippedItems(book.skipped), orderItems(shown, pictures.images), leftOutItems(built.leftOut), finished);
+  // What a model settled is told of in its own words.
+  const skipped = book.skipped.filter(({ number }) => number === null || !chosen.settled.has(number));
+  const report = mergeReport(check.report, unsettled(book.report, chosen.settled), tables, built.report, pictures.report, skippedItems(skipped), chosen.report, orderItems(shown, pictures.images), leftOutItems(built.leftOut), finished);
   return {
     epub, report, outline: outlineOf(built.chapters), blankLines: built.blankLines, leftOut: built.leftOut,
-    counts: { pictures: pictures.images.size, skipped: book.skipped.length + shown.pictures.size - pictures.images.size, notes: check.notes },
+    counts: { pictures: pictures.images.size + chosen.plates.length, skipped: skipped.length + chosen.unsure + shown.pictures.size - pictures.images.size, notes: check.notes },
   };
+}
+
+/** Without the pages a model has settled from the pictures the PDF alone has. */
+function unsettled(report: ReportItem[], settled: Set<number>): ReportItem[] {
+  return report.flatMap((item) => {
+    if (item.code !== "pdf-only-picture" || !item.pages?.some((number) => settled.has(number))) return [item];
+    const pages = item.pages.filter((number) => !settled.has(number));
+    const lines = item.detail?.split("\n").filter((_, i) => !settled.has(item.pages![i]!));
+    return pages.length ? [{ ...item, message: item.message.replace(/\d+/, String(pages.length)), detail: lines?.join("\n"), pages }] : [];
+  });
 }
 
 /** The pictures among the printed list of contents go with it. */
