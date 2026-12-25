@@ -7,7 +7,7 @@ import { chapterFile } from "../epub/chapter.js";
 import { panguSpace } from "../text/pangu.js";
 import { ADDED_BREAK, SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
 import type { BlankLines, Chapter, FontClass, ImageRef, PanguOptions, ReportItem, StructureLabel } from "../types.js";
-import { NUMBER_REACH, SECOND_NAME, isNumber, joinedTitle, titleGap } from "./headings.js";
+import { NUMBER_REACH, SECOND_NAME, isNumber, joinedTitle, titleGap, titleOrnament } from "./headings.js";
 import { findImprint, imprintTitle } from "./imprint.js";
 import { inlinesHtml, type InlineContext } from "./inline.js";
 import { append } from "./lists.js";
@@ -39,7 +39,12 @@ const EXCERPT = 24;
 const EYEBROW = 2;
 const EYEBROW_CHARS = 60;
 const excerpt = (text: string): string => `「${text.replace(/\s+/g, " ").slice(0, EXCERPT)}${text.length > EXCERPT ? "⋯⋯" : ""}」`;
-const titleOf = (para: StoryPara): string => textOf(para).trim().replace(/(?<=[\p{Script=Latin}\d,.:;!?])\s*\n\s*(?=[\p{Script=Latin}\d])/gu, " ").replace(/\s*\n\s*/g, "");
+const wholeTitleOf = (para: StoryPara): string => textOf(para).trim().replace(/(?<=[\p{Script=Latin}\d,.:;!?])\s*\n\s*(?=[\p{Script=Latin}\d])/gu, " ").replace(/\s*\n\s*/g, "");
+const titleOf = (para: StoryPara): string => {
+  const text = wholeTitleOf(para);
+  const ornament = titleOrnament(text);
+  return ornament ? text.slice(ornament[0].length, -ornament[1].length).trim() : text;
+};
 
 /** The deepest titles that the table of contents lists. */
 const NAV_LEVEL = 2;
@@ -267,6 +272,30 @@ class Builder {
     });
   }
 
+  /** The runs of a title less the marks print sets around it, which are named as left out. */
+  private withoutOrnament(para: BookPara): Inline[] {
+    const ornament = titleOrnament(wholeTitleOf(para));
+    if (!ornament) return para.inlines;
+    for (const text of ornament) this.leftOut.push({ reason: "title-ornament", text, page: this.book.layout.pages[para.page]!.name });
+    const out = para.inlines.map((one) => ({ ...one }));
+    const texts = out.flatMap((one) => (one.kind === "text" && one.text.trim() ? [one] : []));
+    // The marks may be in several runs.
+    let [head, tail] = [ornament[0].length, ornament[1].length];
+    for (const one of texts) {
+      if (!head) break;
+      const text = one.text.trimStart();
+      one.text = text.slice(head);
+      head -= Math.min(head, text.length);
+    }
+    for (const one of texts.reverse()) {
+      if (!tail) break;
+      const text = one.text.trimEnd();
+      one.text = text.slice(0, Math.max(0, text.length - tail));
+      tail -= Math.min(tail, text.length);
+    }
+    return out;
+  }
+
   private spaced(text: string): string {
     return this.opts.pangu ? panguSpace(text, this.opts.pangu) : text;
   }
@@ -286,7 +315,7 @@ class Builder {
     }
     for (const para of paragraphs) this.noteSigns(para, true);
     const align = paragraphs[0]!.align;
-    const inner = paragraphs.map(({ inlines }) => inlinesHtml(inlines, this.context(true))).reduce((title, part, i) => title + titleGap(titleOf(paragraphs[i]!)) + part);
+    const inner = paragraphs.map((para) => inlinesHtml(this.withoutOrnament(para), this.context(true))).reduce((title, part, i) => title + titleGap(titleOf(paragraphs[i]!)) + part);
     this.push(`<h${level}${id}${align ? ` class="${align}"` : ""}>${inner}</h${level}>`);
   }
 

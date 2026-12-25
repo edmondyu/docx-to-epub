@@ -46,6 +46,7 @@ const REASONS: Record<LeftOut["reason"], string> = {
   "endnote-story": "尾註框內、註釋以外的文字",
   contents: "印刷目次",
   "note-number": "註釋開頭手打的號碼",
+  "title-ornament": "章名兩旁的裝飾符號",
 };
 /** Those someone may want in the book after all. */
 const ASKED = new Set<LeftOut["reason"]>(["hidden", "pasteboard", "no-frame", "not-in-pdf", "endnote-story"]);

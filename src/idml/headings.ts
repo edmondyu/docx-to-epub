@@ -1,5 +1,5 @@
 import { opensPart } from "../rules/unnumbered-headings.js";
-import { parseChineseNumber } from "../rules/chapter-numbers.js";
+import { chapterNumber, parseChineseNumber } from "../rules/chapter-numbers.js";
 import type { ParaInfo } from "../types.js";
 import { append } from "./lists.js";
 import { lettersOf } from "./print.js";
@@ -41,6 +41,21 @@ function numberOf(text: string): number | null {
   const found = /^第?([\d〇零一二三四五六七八九十百]{1,5})[章課回部篇卷節話幕]?$/.exec(bare)?.[1];
   if (!found) return null;
   return /^\d+$/.test(found) ? Number(found) : parseChineseNumber(found);
+}
+
+/** The number a title opens with, as 三、山谷 or 3. The valley. */
+function openingNumber(text: string): number | null {
+  const [, own] = /^([\d〇零一二三四五六七八九十百]{1,5})(?=[\s、.．:：])(?![.．]\d)/.exec(text.trim().replace(BRACKETS, "")) ?? [];
+  if (!own) return null;
+  return /^\d+$/.test(own) ? Number(own) : parseChineseNumber(own);
+}
+
+/** Whether the highest titles found are numbered from one on with none missing, so that no chapter is left to look for. */
+export function hasChapterSequence(infos: Pick<ParaInfo, "text" | "headingLevel">[]): boolean {
+  const titles = infos.filter(({ headingLevel }) => headingLevel);
+  const top = Math.min(...titles.map(({ headingLevel }) => headingLevel));
+  const numbers = titles.filter(({ headingLevel }) => headingLevel === top).flatMap(({ text }) => numberOf(text) ?? chapterNumber(text)?.n ?? openingNumber(text) ?? []);
+  return numbers.length >= ALIKE && numbers.every((n, i) => n === i + 1);
 }
 
 /** The letters of a title in a fixed order, as the contents may say 丹麥 Denmark where the page has Denmark 丹麥. */
@@ -231,6 +246,20 @@ export const SECOND_NAME = /^\s*[／/]/;
 
 /** What parts a title from the part of it that follows. */
 export const titleGap = (part: string): string => (SECOND_NAME.test(part) ? "" : "\u3000");
+
+const SLASH = /[\\/＼／]/;
+const MARK = String.raw`[\\/＼／|｜~～—–※★☆◆◇■□]`;
+/** A mark, or a run of it, at both ends of a line, whose words are between. */
+const FRAMED = new RegExp(String.raw`^((${MARK})\2*)([^]*?[\p{L}\p{N}][^]*?)((${MARK})\5*)$`, "u");
+
+/** The marks print sets on both sides of a title, as in \\一\\, and never punctuation such as 〈一〉, which is of its words. */
+export function titleOrnament(text: string): [string, string] | null {
+  const [, head, open, inner, tail, close] = FRAMED.exec(text) ?? [];
+  if (!head || !open || !inner || !tail || !close) return null;
+  if (open !== close && !(SLASH.test(open) && SLASH.test(close))) return null;
+  // Said again within, it parts the words.
+  return inner.includes(open) || inner.includes(close) ? null : [head, tail];
+}
 
 /** The words of a title set in several paragraphs, as the book has them. */
 export const joinedTitle = (parts: string[]): string =>

@@ -157,7 +157,8 @@ export async function checkIdml(idml: Uint8Array, built: Uint8Array, omitted: Le
   const leftOut = omitted.map((one) => ({ ...one, text: kept(one.text) }));
   const [source, book, uses] = await Promise.all([readSource(idml), epubBlocks(epub), readNotes(epub)]);
   const written = [...book.body, ...book.notes];
-  const out = leftOut.map(({ text }) => asBlock(text));
+  // A run of marks beside a title is not the scene break it would be by itself.
+  const out = leftOut.map(({ reason, text }) => (reason === "title-ornament" ? { ...asBlock(text), n: norm(text) } : asBlock(text)));
   const ledger = charLedger(source.blocks.map(asBlock), [...written, ...out]);
   const report: ReportItem[] = [];
 
@@ -166,7 +167,7 @@ export async function checkIdml(idml: Uint8Array, built: Uint8Array, omitted: Le
   // A number typed at the head of a note is named on its own.
   const typed = new Set(leftOut.filter(({ reason }) => reason === "note-number").map(({ text }) => normalOf(text)));
   const isNoteThere = (n: string): boolean => [...typed].some((number) => n.startsWith(number) && isThere(n.slice(number.length)));
-  const hidden = leftOut.filter(({ reason }) => reason === "hidden").map(({ text }) => norm(text));
+  const hidden = leftOut.filter(({ reason }) => reason === "hidden" || reason === "title-ornament").map(({ text }) => norm(text));
   const lost = source.blocks.filter((text, at) => {
     const ways = [normalOf(text), ...without(normalOf(text), hidden)];
     return !ways.some(isThere) && !(source.heads.has(at) && ways.some(isNoteThere));
