@@ -1,5 +1,6 @@
 import { areaOf, around, holds, likeness, overlap, turned } from "./layout.js";
 import { append } from "./lists.js";
+import { lettersOf, reachIn } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
 import type { Box, DrawnShape } from "./types.js";
@@ -10,6 +11,8 @@ const COVERED = 0.8;
 const WHOLE_PAGE = 0.9;
 /** On this share of the pages, the same shape is of their design, which may be on the left or the right ones only. */
 const DESIGN_SHARE = 0.4;
+/** On this share of the pages with text, the grounds that the PDF has as images are so too. */
+const GROUND_SHARE = 0.9;
 /** A box of fewer letters is a label. */
 const BOX_CHARS = 20;
 /** So few letters above the title of a chapter, in the same box, go with it, as the name of a place. */
@@ -29,7 +32,13 @@ export interface BookBoxes {
   pages: number[];
   /** The paragraphs of each, which may go on over several pages. */
   made: BookPara[][];
+  /** Those of them that are on grounds the PDF has as images, with the notes printed under these between them. */
+  grounded: { own: BookPara[]; notes: BookPara[] }[];
+  /** Whether nearly all the text is on such grounds, which are then of the design of its pages. */
+  isGroundDesign: boolean;
 }
+
+const charsOf = (own: BookPara[]): number => own.reduce((sum, para) => sum + textOf(para).trim().length, 0);
 
 /** Whether two lines are above and below, or on either side of, what is between them. */
 const isPair = (a: Box, b: Box): boolean => isAbove(a, b) || isAbove(turned(a), turned(b));
@@ -69,18 +78,85 @@ function drawnBoxes({ pages, shapes }: IdmlBook["layout"], frames: { page: numbe
   return found;
 }
 
+/** So many letters further on than it is told to, a paragraph may begin, as some before it are outlines. */
+const LATE = 8;
+
+/**
+ * The ground under each paragraph that is on one. Where a paragraph begins is not sure to the letter when print has some as outlines,
+ * so most of its letters on that page tell. One found in the running head instead, or not at all, is looked for between those before and after it.
+ */
+function groundsUnder({ paragraphs, layout, print }: Pick<IdmlBook, "paragraphs" | "layout" | "print">, onGround: Map<number, Box[]>): Map<BookPara, Box> {
+  /** Each that is known to be on one or on none. */
+  const under = new Map<BookPara, Box | null>();
+  /** The first of some boxes that most of some letters are in. */
+  const mostlyIn = (boxes: Box[], on: number, from: number, to: number): Box | null => {
+    const { x, y } = print[on]!;
+    const end = Math.min(to, x.length);
+    return boxes.find((box) => {
+      let within = 0;
+      for (let i = from; i < end; i += 1) if (holds(box, x[i]!, y[i]!, OUT)) within += 1;
+      return within * 2 > end - from;
+    }) ?? null;
+  };
+  const frames = new Map<string, Box[]>();
+  for (const { story, page, box } of layout.frames) if (onGround.has(page)) append(frames, `${page} ${story}`, box);
+  /** Tells of a paragraph by where its letters are, unless they are in none of its frames. */
+  const isSettled = (para: BookPara, on: number, from: number, to: number): boolean => {
+    if (!mostlyIn(frames.get(`${para.page} ${para.story}`) ?? [], on, from, to)) return false;
+    under.set(para, mostlyIn(onGround.get(para.page)!, on, from, to));
+    return true;
+  };
+  const stories = new Map<string, BookPara[]>();
+  for (const para of paragraphs) if (!para.isPicture && onGround.has(para.page)) append(stories, para.story, para);
+  for (const own of stories.values()) {
+    const placed = new Set<BookPara>();
+    for (const para of own) if (para.place && isSettled(para, para.place.page, para.place.at, para.place.at + reachIn(print, para.place, para))) placed.add(para);
+    /** The nearest before and after one that are told of in `of`. */
+    const beside = (at: number, of: { has: (para: BookPara) => boolean }): (BookPara | undefined)[] => {
+      let [before, after] = [at - 1, at + 1];
+      while (own[before] && !of.has(own[before]!)) before -= 1;
+      while (own[after] && !of.has(own[after]!)) after += 1;
+      return [own[before], own[after]];
+    };
+    for (const [i, para] of own.entries()) {
+      const letters = lettersOf(textOf(para));
+      if (placed.has(para) || !letters) continue;
+      const [before, after] = beside(i, placed).map((one) => (one?.page === para.page ? one : undefined));
+      const on = (before ?? after)?.place!.page;
+      if (on === undefined) continue;
+      const from = before ? before.place!.at + Math.ceil(lettersOf(textOf(before)).length / 2) : 0;
+      const between = print[on]!.letters.slice(from, after && after.place!.at + LATE + letters.length);
+      const found = after ? between.lastIndexOf(letters) : between.indexOf(letters);
+      if (found >= 0) isSettled(para, on, from + found, from + found + letters.length);
+    }
+    for (const [i, para] of own.entries()) if (!under.has(para) && beside(i, under).every((one) => one && under.get(one))) under.set(para, onGround.get(para.page)![0]!);
+  }
+  return new Map([...under].filter((one): one is [BookPara, Box] => one[1] !== null));
+}
+
 /**
  * Which paragraphs of the text print has in boxes, `runs` being those that follow each other with only pictures between them,
  * each with the title of a chapter before it, if any. `isTitle` tells the titles within a chapter.
  */
-export function boxesOf({ paragraphs, layout, print }: Pick<IdmlBook, "paragraphs" | "layout" | "print">, runs: { title: BookPara | null; own: BookPara[] }[], isTitle: (para: BookPara) => boolean): BookBoxes {
+export function boxesOf({ paragraphs, layout, print, grounds }: Pick<IdmlBook, "paragraphs" | "layout" | "print" | "grounds">, runs: { title: BookPara | null; own: BookPara[] }[], isTitle: (para: BookPara) => boolean): BookBoxes {
   const chars = new Map<string, number>();
   for (const para of paragraphs) chars.set(para.story, (chars.get(para.story) ?? 0) + textOf(para).trim().length);
   const isText = ({ story }: { story: string }): boolean => (chars.get(story) ?? 0) >= BOX_CHARS;
   const drawn = drawnBoxes(layout, layout.frames.filter(isText));
-  /** The box a paragraph begins in. */
+  const groundPages = new Set(grounds.map(({ page }) => page));
+  const textPages = new Set(runs.flatMap(({ own }) => own.map(({ page }) => page)));
+  const isGroundDesign = grounds.length > 0 && [...textPages].filter((page) => groundPages.has(page)).length >= GROUND_SHARE * textPages.size;
+  const onGround = new Map<number, Box[]>();
+  if (!isGroundDesign) for (const { page, box } of grounds) {
+    append(onGround, page, box);
+    if (drawn.has(page)) drawn.set(page, drawn.get(page)!.filter((one) => likeness(one, box) <= COVERED));
+  }
+  const groundOf = groundsUnder({ paragraphs, layout, print }, onGround);
+  /** The box a paragraph begins in, or the ground that most of it is on. */
   const boxAt = (para: BookPara): Box | undefined => {
     const { place, page, story } = para;
+    const ground = groundOf.get(para);
+    if (ground) return ground;
     const own = drawn.get(page);
     if (place) {
       const { x, y } = print[place.page]!;
@@ -90,6 +166,7 @@ export function boxesOf({ paragraphs, layout, print }: Pick<IdmlBook, "paragraph
     const [frame, ...more] = layout.frames.filter((one) => one.story === story && one.page === page);
     return frame && !more.length ? own?.find((box) => overlap(frame.box, box) >= COVERED * areaOf(frame.box)) : undefined;
   };
+  const notes = new Map<BookPara[], BookPara[]>();
   const made: BookPara[][] = [];
   const adorned = new Set<Box>();
   // What is around the title of a chapter is there to adorn it, with the short lines above it.
@@ -97,23 +174,37 @@ export function boxesOf({ paragraphs, layout, print }: Pick<IdmlBook, "paragraph
   for (const box of ofTitles) if (box) adorned.add(box);
   for (const [at, { own }] of runs.entries()) {
     const next = ofTitles[at + 1];
-    const above = next ? own.filter((para) => boxAt(para) === next).reduce((sum, para) => sum + textOf(para).trim().length, 0) : 0;
+    const above = next ? charsOf(own.filter((para) => boxAt(para) === next)) : 0;
     const adorning = [ofTitles[at], ...(above <= ABOVE_CHARS ? [next] : [])];
     let last: { para: BookPara; box: Box } | null = null;
+    let between: BookPara[] = [];
     for (const para of own) {
       const found = boxAt(para);
+      // A note under the ground of a text that goes on over the page does not part it.
+      if (!found && last && groundOf.has(last.para) && para.isPlaced) {
+        between.push(para);
+        continue;
+      }
       const box = found && adorning.includes(found) ? undefined : found;
-      // One goes on in the box of the next page, unless a title begins another there.
-      if (box && last && (box === last.box || (para.page === last.para.page + 1 && !isTitle(para) && (para.story === last.para.story || likeness(box, last.box) > COVERED)))) made.at(-1)!.push(para);
+      // One goes on in the box of the next page, unless a title begins another there, and a ground until there is text on none.
+      if (box && last && (box === last.box || (groundOf.has(para) && groundOf.has(last.para)) || (para.page === last.para.page + 1 && !isTitle(para) && (para.story === last.para.story || likeness(box, last.box) > COVERED)))) {
+        made.at(-1)!.push(para);
+        if (between.length) append(notes, made.at(-1)!, ...between);
+      }
       else if (box) made.push([para]);
       last = box ? { para, box } : null;
+      between = [];
     }
   }
+  const isOnGround = ([first]: BookPara[]): boolean => groundOf.has(first!);
+  // A few words on one, as on a title page, are a label.
+  const boxes = made.filter((own) => !isOnGround(own) || charsOf(own) >= BOX_CHARS);
+  const used = new Set(made.flat().map(boxAt));
   for (const para of paragraphs) if (para.isCaption) {
     const own = boxAt(para);
-    if (own && !made.some((paras) => paras.some((one) => boxAt(one) === own))) adorned.add(own);
+    if (own && !used.has(own)) adorned.add(own);
   }
-  return { pages: [...drawn].flatMap(([page, own]) => (own.every((box) => adorned.has(box)) ? [] : [page])), made };
+  return { pages: [...drawn].flatMap(([page, own]) => (own.every((box) => adorned.has(box)) ? [] : [page])), made: boxes, grounded: boxes.filter(isOnGround).map((own) => ({ own, notes: notes.get(own) ?? [] })), isGroundDesign };
 }
 
 /** Whether a box is so long that it may go on over the page. */

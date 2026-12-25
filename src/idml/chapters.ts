@@ -13,6 +13,7 @@ import { inlinesHtml, type InlineContext } from "./inline.js";
 import { TYPED } from "./foot.js";
 import { append } from "./lists.js";
 import { titleColour, unkeptItems } from "./unkept.js";
+import { groundItems } from "./grounds.js";
 import { boxesOf, isLongBox, type BookBoxes } from "./boxes.js";
 import { MarkedList, withMark, typed } from "./marks.js";
 import { placeOf, type Plate } from "./plates.js";
@@ -154,6 +155,8 @@ class Builder {
     this.notesToEnd(order, imprint);
     let imprintFrom = this.imprintToEnd(order, imprint);
     const isTitle = ([index]: number[]): boolean => this.levels[index!]! > 0 && titleOf(paragraphs[index!]!) !== "";
+    const boxes = this.setting(order.filter(([index]) => !tables.has(index!)), imprint, isTitle);
+    this.notesUnder(boxes.grounded, order);
     const placed = new Map<number, Plate[]>();
     for (let at = 0; at < order.length; ) {
       const table = tables.get(order[at]![0]!);
@@ -174,8 +177,7 @@ class Builder {
       if (under >= 0) placed.get(at)!.splice(under, 0, plate);
       else append(placed, at, plate);
     }
-    const boxes = this.setting(order, imprint, isTitle);
-    this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint, boxes, moved), ...this.titleSigns(order.filter(isTitle).flat()));
+    this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint, boxes, moved), ...groundItems({ count: boxes.grounded.length, notes: boxes.grounded.reduce((sum, { notes }) => sum + notes.length, 0), pages: this.printedPages(boxes.grounded.map(({ own }) => own[0]!)) }, boxes.isGroundDesign), ...this.titleSigns(order.filter(isTitle).flat()));
     let isImprint = false;
     let tableNumber = 0;
     const spacings: Spacing[] = [];
@@ -558,6 +560,16 @@ class Builder {
     const line = classes.length ? `<p class="${classes.join(" ")}">${html(withMark(para))}</p>` : `<p>${html(withMark(para))}</p>`;
     if (own) this.page().parts.push(line);
     else this.push(line);
+  }
+
+  /** Puts the notes printed under the ground of a text, which are not on it, after the text. */
+  private notesUnder(grounded: BookBoxes["grounded"], order: number[][]): void {
+    const { paragraphs } = this.book;
+    const at = (para: BookPara): number => order.findIndex(([index]) => paragraphs[index!] === para);
+    for (const { own, notes } of grounded) {
+      const moved = notes.map((note) => order.splice(at(note), 1)[0]!);
+      order.splice(at(own.at(-1)!) + 1, 0, ...moved);
+    }
   }
 
   /** Opens the list or the box of some paragraphs. */

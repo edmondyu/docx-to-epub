@@ -1,4 +1,5 @@
 import type { PdfSource } from "../tables/pdf.js";
+import { picturesOn } from "./capture.js";
 import { areaOf, around, boxOn, clipped, fromPdf, joinedBy, likeness, overlap, shifted } from "./layout.js";
 import { SLIGHT, shownImages } from "./pictures.js";
 import { reachIn } from "./print.js";
@@ -88,7 +89,7 @@ export async function pageCandidates(book: IdmlBook, source: PdfSource, number: 
   const { print, match, layout, paragraphs } = book;
   const halves = print.flatMap((page, at) => (page.number === number ? [{ page, at, own: layout.pages[at - match.offset] }] : []));
   const { view } = halves[0]!.page;
-  const found = await pdf.pictures?.(number);
+  const found = await picturesOn(book, pdf, number);
   const size = layout.pages[0]!;
   const boxOfHalf = ({ page: { left, top }, own = size }: (typeof halves)[number]): Box => ({ x0: left, y0: top, x1: left + own.width, y1: top + own.height });
   const trims = halves.map(boxOfHalf);

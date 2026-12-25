@@ -14,6 +14,7 @@ import { originsOf } from "./origins.js";
 import { oversetFrom } from "./overset.js";
 import { markCells, typed as typedRuns, unmarked, writeNumbers } from "./marks.js";
 import { readColours } from "./colours.js";
+import { findGrounds, type Grounds } from "./grounds.js";
 import { openIdml } from "./package.js";
 import { EDGE, GRAM, compareWithPrint, findPlace, gramsOf, nearestPage, hiddenIn, lettersOf, matchPages, ownersOf, pageAt, readPrint, uncovered, usualSize, type PageMatch, type Place, type PrintedPage } from "./print.js";
 import { excerptOn, isRun, readStories, notesOf, textOf } from "./stories.js";
@@ -65,6 +66,9 @@ export interface IdmlBook {
   stray: Stray["stray"];
   lettering: Stray["lettering"];
   ornaments: Stray["ornaments"];
+  /** The grounds that the PDF has as images, which are no pictures, and what is left of the pages with any. */
+  grounds: Grounds["grounds"];
+  cleared: Grounds["cleared"];
   layout: Layout;
   print: PrintedPage[];
   match: PageMatch;
@@ -157,8 +161,11 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
     if (isFlow) flows.push(shown);
     else for (const [page, one] of onPages(shown, own)) append(placed, page, one);
   }
-  const found: PdfPictures[] = [];
-  if (pdf.pictures) for (let number = 1; number <= pdf.numPages; number += 1) found.push(await pdf.pictures(number));
+  const drawn: PdfPictures[] = [];
+  if (pdf.pictures) for (let number = 1; number <= pdf.numPages; number += 1) drawn.push(await pdf.pictures(number));
+  const colours = readColours(pkg.graphic ?? "<Graphic/>");
+  const { grounds, cleared } = await findGrounds(pdf, drawn, { layout, print, offset: match.offset, stories, colours });
+  const found = drawn.map((one, i) => cleared.get(i + 1) ?? one);
   const apart = [...placed.values()].flat();
   const said = [...flows.flat(), ...apart.flatMap((one) => one.paragraphs)];
   const owned = ownersOf(said, print);
@@ -231,7 +238,7 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
     if (own.every((at) => isApart(paragraphs[at]!, at))) adorning.push(...own.filter((at) => !contents.has(at) && textOf(paragraphs[at]!).trim()));
   }
   for (const at of adorning) contents.add(at);
-  const book = { paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical, colours: readColours(pkg.graphic ?? "<Graphic/>"), usual: usualOf(paragraphs, { print, layout, match, isVertical }) };
+  const book = { paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical, colours, grounds, cleared, usual: usualOf(paragraphs, { print, layout, match, isVertical }) };
   const only = strayPictures({ layout, print, offset: match.offset, paragraphs, found });
   const matched = new Set(paged.titles.flatMap(({ own }) => own));
   // A title may stand on the page that faces the one named, if it is not of another entry.
@@ -319,12 +326,21 @@ const withPlace = (para: StoryPara, page: number, place: Place | null, isPlaced:
 /** A title too short to be found in print, or outlined there. */
 const TITLE_LETTERS = 30;
 
+/** So many paragraphs after one tell whether it is printed as far on as it is found. */
+const AHEAD = 5;
+/** One this many pages on from the one before it has leapt over a page. */
+const LEAP = 2;
+
 /** Finds the page of each paragraph of running text, which the InDesign file does not say. */
 function placeFlow(paragraphs: StoryPara[], frames: TextFrame[], print: PrintedPage[], offset: number): BookPara[] {
   const pages = new Set(frames.map(({ page }) => page + offset));
   let at: Place = { page: Math.max(0, frames[0]!.page + offset), at: 0 };
-  const out = paragraphs.map((para) => {
-    const place = findPlace(print, textOf(para), at, undefined, (page) => pages.has(page));
+  const find = (para: StoryPara): Place | null => findPlace(print, textOf(para), at, undefined, (page) => pages.has(page));
+  const out = paragraphs.map((para, i) => {
+    const own = find(para);
+    // The same words said again further on are not it, where what follows it is printed before them.
+    const isAgain = own !== null && own.page >= at.page + LEAP && paragraphs.slice(i + 1, i + 1 + AHEAD).some((next) => (find(next)?.page ?? Infinity) < own.page);
+    const place = isAgain ? null : own;
     const page = (place ?? at).page;
     // Past half of it, so that the same words said again right after are found where they are printed again.
     if (place) at = { page, at: place.at + Math.ceil(lettersOf(textOf(para)).length / 2) };
