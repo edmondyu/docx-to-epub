@@ -7,7 +7,7 @@ import { chapterFile } from "../epub/chapter.js";
 import { panguSpace } from "../text/pangu.js";
 import { ADDED_BREAK, SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
 import type { BlankLines, Chapter, FontClass, ImageRef, PanguOptions, ReportItem, StructureLabel } from "../types.js";
-import { NUMBER_REACH, SECOND_NAME, isNextTitle, isNumber, gapAfter, joinedTitle, titleOrnament, withoutMarks } from "./headings.js";
+import { NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, isNextTitle, isNumber, gapAfter, joinedTitle, titleOrnament, withoutMarks } from "./headings.js";
 import { findImprint, imprintTitle } from "./imprint.js";
 import { inlinesHtml, type InlineContext } from "./inline.js";
 import { TYPED } from "./foot.js";
@@ -52,6 +52,9 @@ const titleOf = (para: StoryPara): string => withoutMarks(wholeTitleOf(para));
 /** The deepest titles that the table of contents lists. */
 const NAV_LEVEL = 2;
 
+/** A line so much larger than the running text heads what follows, title or not. */
+const HEAD_SIZE = 1.25;
+
 /** The number a note's text was typed with, which the EPUB sets itself; 3.5 and 10:30 are of the text, but 1.1998 is a number and a year. */
 const TYPED_NUMBER = /^\s*[\d０-９]{1,3}\s*(?:[｜|)）]|[.．、:：](?![\d０-９])|[.．、:：](?=(?:1[5-9]|20)\d\d(?!\d)))\s*/;
 
@@ -68,6 +71,7 @@ class Builder {
   private readonly leftOut: LeftOut[];
   private readonly report: ReportItem[] = [];
   private readonly levels: (Level | 0)[];
+  private readonly heads: Set<BookPara>;
   private readonly footnotes: Footnotes;
   private readonly dominantFont: FontClass;
   private readonly isBoldUsual: boolean;
@@ -91,6 +95,7 @@ class Builder {
     for (const { index, role } of labels) if (index in this.levels) this.levels[index] = role === "body" ? 0 : (Number(role[1]) as Level);
     // A title set in two is one to whoever settles the titles.
     for (const [first, second] of book.joined) this.levels[second] = this.levels[first]!;
+    this.heads = this.largerLines();
     this.dominantFont = dominantFont(book.paragraphs);
     this.isBoldUsual = isMostlyBold(book.paragraphs);
     // The notes of a list of contents that goes are not numbered.
@@ -386,7 +391,7 @@ class Builder {
     if (!cur || !opened || opened.page !== page || (opened.at === 0 && !opened.isPlate)) return [];
     const above = cur.parts.slice(opened.at);
     const lines = above.filter((html) => !/<img|^<p class="caption"/.test(html));
-    if (lines.length > EYEBROW || lines.some((html) => html.length > EYEBROW_CHARS) || above.some((html) => /noteref|<h/.test(html))) return [];
+    if (lines.length > EYEBROW || lines.some((html) => html.replace(/<\/?span[^>]*>/g, "").length > EYEBROW_CHARS) || above.some((html) => /noteref|<h/.test(html))) return [];
     const own = cur.parts.splice(opened.at);
     // A page that a picture began has nothing else.
     if (!cur.parts.length) this.cur = null;
@@ -413,6 +418,22 @@ class Builder {
     }
   }
 
+  /** The short lines set apart by their size over smaller text, that no one made a title of: they are set bold, as their size is not kept. */
+  private largerLines(): Set<BookPara> {
+    const { paragraphs, infos, contents } = this.book;
+    const { size: body } = bodyLook(infos);
+    const first = this.levels.findIndex((level) => level > 0);
+    const isLarge = (at: number): boolean => !this.levels[at] && (paragraphs[at]?.size ?? 0) >= body * HEAD_SIZE;
+    if (first < 0) return new Set();
+    return new Set(paragraphs.filter((para, at) => {
+      if (at <= first || !isLarge(at) || isLarge(at - 1) || isLarge(at + 1)) return false;
+      const next = paragraphs[at + 1];
+      if (contents.has(at) || para.table !== null || para.isPicture || para.isCaption || !next || next.isPicture || next.page - para.page > 1) return false;
+      const text = textOf(para).trim();
+      return text !== "" && text.length <= TITLE_CHARS && !text.includes("\n");
+    }));
+  }
+
   private paragraph(para: BookPara, ornaments: Set<BookPara>): void {
     const text = textOf(para).trim();
     if (ornaments.has(para)) {
@@ -430,7 +451,7 @@ class Builder {
       this.push(`<p class="star">${isSceneBreak(text) && !para.inlines.some(({ kind }) => kind === "note") ? SCENE_BREAK : inlinesHtml(para.inlines, this.context())}</p>`);
       return;
     }
-    const inner = inlinesHtml(para.inlines, this.context());
+    const inner = inlinesHtml(para.inlines, { ...this.context(), isAllBold: this.heads.has(para) });
     const cls = para.isCaption ? "caption" : para.align;
     this.push(cls ? `<p class="${cls}">${inner}</p>` : `<p>${inner}</p>`);
   }

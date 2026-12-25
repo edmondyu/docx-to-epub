@@ -3,7 +3,7 @@ import type { ReportItem } from "../types.js";
 import { append, pagesOf } from "./lists.js";
 import { lettersOf } from "./print.js";
 import type { BookPara } from "./read.js";
-import { isRun, replaced, runsBefore, textOf } from "./stories.js";
+import { isRun, replaced, runsBefore, runsOf, textOf } from "./stories.js";
 import type { LeftOut, StoryPara, TypedNote } from "./types.js";
 
 /** Notes are set this much smaller than the text. */
@@ -37,8 +37,6 @@ interface Mark {
   at: number;
   text: string;
 }
-
-const runsOf = (para: StoryPara): string => para.inlines.filter(isRun).map(({ text }) => text).join("");
 
 const isRaised = ({ marks }: { marks: { position: string | null } }): boolean => marks.position === "super";
 

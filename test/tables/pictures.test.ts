@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { pdfPictures } from "../../src/tables/pictures.js";
 
 const NAMES = [
-  "save", "restore", "transform", "paintFormXObjectBegin", "paintFormXObjectEnd", "beginGroup", "endGroup", "constructPath", "fill", "endPath",
+  "save", "restore", "transform", "paintFormXObjectBegin", "paintFormXObjectEnd", "beginGroup", "endGroup", "constructPath", "fill", "endPath", "clip",
   "paintImageXObject", "paintImageXObjectRepeat", "paintInlineImageXObjectGroup", "paintImageMaskXObjectGroup",
   "showText", "setFillColorN", "setFillRGBColor", "setStrokeColorN", "shadingFill", "setTextRenderingMode",
 ] as const;
@@ -25,6 +25,14 @@ describe("pdfPictures", () => {
     expect(read(["paintImageXObjectRepeat", "a", 10, 20, [0, 0, 50, 60]]).images).toEqual([[0, 0, 10, 20], [50, 60, 60, 80]]);
     const groups = [{ transform: [10, 0, 0, -20, 0, 20] }];
     expect(read(["paintInlineImageXObjectGroup", {}, groups], ["paintImageMaskXObjectGroup", groups]).images).toEqual([[0, 0, 10, 20], [0, 0, 10, 20]]);
+  });
+
+  it("leaves out what is drawn beyond the shape it is pasted into", () => {
+    const curve = [0, 0, 0, 2, 1, 1, 2, 2, 3, 0, 4];
+    const drawn = (x: number) => ["constructPath", OPS.fill, [curve], [x, 0, x + 3, 2]] as [(typeof NAMES)[number], ...unknown[]];
+    const frame = ["constructPath", OPS.endPath, [[0, 0, 0, 1, 9, 9]], [0, 0, 9, 9]] as [(typeof NAMES)[number], ...unknown[]];
+    expect(read(["save"], ["clip"], frame, drawn(2), drawn(20), ["restore"], drawn(30)).drawings).toEqual([[2, 0, 5, 2], [30, 0, 33, 2]]);
+    expect(read(["paintFormXObjectBegin", null, [0, 0, 9, 9]], drawn(20), ["paintFormXObjectEnd"], drawn(20)).drawings).toEqual([[20, 0, 23, 2]]);
   });
 
   it("counts the outlines of each drawing", () => {

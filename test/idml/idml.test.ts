@@ -72,7 +72,7 @@ describe("a book from InDesign", () => {
   it("follows the caller's titles over its own", async () => {
     const made = await make(book(), fakePdf(PRINT), [{ index: 3, role: "body" }]);
     expect(made.built.outline).toHaveLength(2);
-    expect(made.html[0]).toContain("<p>第二章\u3000鐘聲</p>");
+    expect(made.html[0]).toContain("<p><span class=\"bold\">第二章\u3000鐘聲</span></p>");
   });
 
   it("keeps notes with their references, and bold and italic text", async () => {

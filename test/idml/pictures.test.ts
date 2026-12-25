@@ -500,6 +500,26 @@ describe("a chosen picture", () => {
     expect(report.map(({ code }) => code)).toContain("pictures-unsure");
   });
 
+  it("that is but some of the lettering of its page is left out with the rest, while a drawing is not", async () => {
+    const made = await make({ images: [LARGE], reply: all("plate") });
+    const { page } = made.judged[0]!;
+    const own = page.candidates.find(({ kind }) => kind !== "text")!;
+    const at = (id: string, y0: number, y1: number): Candidate => ({ ...own, id, kind: "drawing", image: 0, box: { x0: 100, x1: 300, y0, y1 } });
+    page.candidates = [at("P1", 200, 220), at("P2", 250, 300)];
+    const print = made.book.print.map((one) => (one.number === 2 ? { ...one, letters: "", x: [], y: [] } : one));
+    const cutWith = async (named: string[], lines: number[][]): Promise<[number, string | undefined]> => {
+      const reply = { pictures: named.map((id) => ({ parts: [id], kind: "logo" })), decoration: ["P1", "P2"].filter((id) => !named.includes(id)), unsure: [] };
+      const plates = await cut({ ...made, judged: [{ page, reply }], book: { ...made.book, paragraphs: [], print, lettering: lines.map(([y0, y1]) => ({ number: 2, box: { x0: 100, x1: 300, y0: y0!, y1: y1! } })) } });
+      return [plates.plates.length, why(plates)];
+    };
+    const both = [[200, 220], [250, 300]];
+    expect(await cutWith(["P1"], both)).toEqual([0, "PDF 第 2 頁：同頁的字是圖形，EPUB 沒有收入，所以這個也沒有放入"]);
+    expect((await cutWith(["P1", "P2"], both))[0]).toBe(2);
+    expect((await cutWith(["P2"], [[200, 220]]))[0]).toBe(1);
+    // A drawing with some words in it is more than the lettering beside it.
+    expect((await cutWith(["P2"], [[200, 220], [280, 295]]))[0]).toBe(1);
+  });
+
   it("named whole and by its half is no more of an image for that", async () => {
     const made = await make({ images: [LARGE], reply: all("plate") });
     const { page } = made.judged[0]!;

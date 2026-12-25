@@ -7,6 +7,8 @@ export interface InlineContext {
   dominantFont: FontClass;
   /** Whether the running text itself is set in a bold font, which then says nothing. */
   isBoldUsual: boolean;
+  /** Whether all of it is set bold, for a line that stands out in print by its size. */
+  isAllBold?: boolean;
   pangu?: PanguOptions;
   note(id: string): string;
   /** Whether links are left out, as in a heading, which the table of contents repeats. */
@@ -14,14 +16,14 @@ export interface InlineContext {
 }
 
 const span = (cls: string, html: string): string => `<span class="${cls}">${html}</span>`;
-const isAddress = (link: string): boolean => /^(?:https?:\/\/|mailto:)\S+$/i.test(link);
+export const isAddress = (link: string): boolean => /^(?:https?:\/\/|mailto:)\S+$/i.test(link);
 
 // The order of wrapping is that of a Word book's runs.
 function wrapped(html: string, marks: Marks, ctx: InlineContext): string {
   let out = html;
   if (marks.position) out = marks.position === "super" ? `<sup>${out}</sup>` : `<sub>${out}</sub>`;
   if (marks.italic) out = span("italic", out);
-  if (marks.bold && !ctx.isBoldUsual && !ctx.isHeading) out = span("bold", out);
+  if ((ctx.isAllBold || (marks.bold && !ctx.isBoldUsual)) && !ctx.isHeading) out = span("bold", out);
   if (marks.underline && !ctx.isHeading) out = `<u>${out}</u>`;
   if (marks.strike) out = span("line-through", out);
   if (marks.dots) out = span("emphasis-dot", out);

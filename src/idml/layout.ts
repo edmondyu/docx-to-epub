@@ -78,6 +78,9 @@ export const likeness = (a: Box, b: Box): number => overlap(a, b) / (areaOf(a) +
 export const around = (a: Box, b: Box): Box => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) });
 export const shifted = ({ x0, y0, x1, y1 }: Box, across: number, down: number): Box => ({ x0: x0 + across, y0: y0 + down, x1: x1 + across, y1: y1 + down });
 
+/** Whether a point is in a box, or no further out of it than `out`. */
+export const holds = ({ x0, y0, x1, y1 }: Box, x: number, y: number, out = 0): boolean => x >= x0 - out && x <= x1 + out && y >= y0 - out && y <= y1 + out;
+
 /** Shapes nearer than this, in points, are of one picture. */
 const NEAR = 9;
 const isNear = (a: Box, b: Box): boolean => a.x0 - NEAR <= b.x1 && b.x0 - NEAR <= a.x1 && a.y0 - NEAR <= b.y1 && b.y0 - NEAR <= a.y1;

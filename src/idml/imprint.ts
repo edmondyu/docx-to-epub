@@ -40,6 +40,9 @@ export function findImprint(paragraphs: BookPara[]): Imprint {
   return { own: null, unsure: [...sure, ...unsure].sort((a, b) => a - b) };
 }
 
+/** The paragraphs of a book's imprint, none when that is not certain. */
+export const imprintOf = ({ paragraphs }: { paragraphs: BookPara[] }): Set<number> => findImprint(paragraphs).own ?? new Set();
+
 /** What the chapter is called in the contents, as print seldom gives the page a title. */
 export function imprintTitle(language = "zh"): string {
   if (/^zh\b/i.test(language)) return /hans|cn|sg/i.test(language) ? "版权页" : "版權頁";

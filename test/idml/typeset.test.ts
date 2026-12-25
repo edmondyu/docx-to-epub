@@ -1,0 +1,133 @@
+import JSZip from "jszip";
+import { describe, expect, it } from "vitest";
+import { buildIdmlWith } from "../../src/idml/build.js";
+import { readIdml, type IdmlBook } from "../../src/idml/read.js";
+import { textOf } from "../../src/idml/stories.js";
+import { nodeImageProcessor } from "../../src/image/node.js";
+import { fakePdf, makeIdml, para } from "../helpers/make-idml.js";
+
+const meta = { title: "測試書", author: "作者" } as Parameters<typeof buildIdmlWith>[0]["meta"];
+const REST = "黃昏時分，遠處傳來悠長的鐘聲。";
+
+/** A page of lines in a frame that ends at `edge`, the first paragraph broken by hand; `gap` is how wide a letter is printed. */
+async function make(lines: string[], { edge = 360, size = 10, widths = {} as Record<string, number> } = {}): Promise<{ read: IdmlBook; texts: string[]; codes: string[] }> {
+  const pdf = fakePdf([[
+    ...lines.flatMap((line, i) => [...line].map((letter, at): [number, number, string] => [40 + [...line.slice(0, at)].reduce((sum, one) => sum + (widths[one] ?? 1), 0) * size, 80 + i * 20, letter])),
+    [40, 300, REST],
+  ]]);
+  const spec = { pages: 1, stories: { body: para(lines.join("\u2028"), { size }) + para(REST.repeat(9), { size: 10 }) }, items: [{ page: 0, box: [40, 60, edge, 400] as [number, number, number, number], story: "body" }] };
+  const read = await readIdml({ idml: await makeIdml(spec), pdf });
+  const { report } = await buildIdmlWith({ book: read, pdf, meta }, await nodeImageProcessor());
+  return { read, texts: read.paragraphs.map((one) => textOf(one)), codes: report.map(({ code }) => code) };
+}
+
+describe("lines broken by hand", () => {
+  const LINES = ["牧人趕着羊群慢慢走過村口的老木", "橋，孩子圍坐聽故事。"];
+
+  it("are joined where the line is full, and told of", async () => {
+    const { texts, codes } = await make(LINES, { edge: 192 });
+    expect(texts[0]).toBe(LINES.join(""));
+    expect(codes).toContain("lines-joined");
+    expect(codes).not.toContain("conservation-failed");
+  });
+
+  it("stay where there is room left, a sentence ends, or the text is of another size", async () => {
+    expect((await make(LINES)).texts[0]).toBe(LINES.join("\n"));
+    const whole = ["牧人趕着羊群慢慢走過村口老木橋。", LINES[1]!];
+    expect((await make(whole, { edge: 200 })).texts[0]).toBe(whole.join("\n"));
+    expect((await make(LINES, { edge: 40 + 15 * 16, size: 16 })).texts[0]).toBe(LINES.join("\n"));
+  });
+});
+
+describe("a larger line that is no title", () => {
+  it("is set bold over the text it heads, but not in a run of such lines", async () => {
+    const line = (text: string, size = 10): string => para(text, { size });
+    const texts: [string, number][] = [["木橋", 20], [REST.repeat(3), 10], ["渡口地圖↓", 14], [REST, 10], ["燈塔。", 14], ["漁網。", 14], [REST, 10]];
+    const pdf = fakePdf([texts.map(([text], i): [number, number, string] => [40, 80 + i * 30, text])]);
+    const spec = { pages: 1, stories: { body: texts.map(([text, size]) => line(text, size)).join("") }, items: [{ page: 0, box: [40, 60, 900, 400] as [number, number, number, number], story: "body" }] };
+    const read = await readIdml({ idml: await makeIdml(spec), pdf });
+    const { epub } = await buildIdmlWith({ book: read, pdf, meta, structure: [{ index: 0, role: "h1" }, ...[2, 4, 5].map((index) => ({ index, role: "body" as const }))] }, await nodeImageProcessor());
+    const zip = await JSZip.loadAsync(epub);
+    const html = (await Promise.all(Object.keys(zip.files).filter((one) => /chapter_\d+\.xhtml$/.test(one)).map((one) => zip.file(one)!.async("string")))).join("");
+    expect(html.match(/<span class="bold">[^<]*/g)).toEqual(['<span class="bold">渡口地圖↓']);
+  });
+});
+
+describe("lines that end at the edge of their frame", () => {
+  /** What becomes of the breaks of a paragraph, each of its lines printed letter by letter from where it is said to begin. */
+  const read = async (raw: string, lines: [number, string][], { isUpright = false } = {}): Promise<string> => {
+    const pdf = fakePdf([[...lines.flatMap(([x, line], i) => [...line].map((letter, at): [number, number, string] => [x + at * 10, 80 + i * 20, letter])), [40, 300, REST]]]);
+    const spec = { pages: 1, stories: { body: para(raw) + para(REST.repeat(9)) }, items: [{ page: 0, box: [40, 60, 200, isUpright ? 125 : 400] as [number, number, number, number], story: "body" }] };
+    let idml = await makeIdml(spec);
+    if (isUpright) {
+      const zip = await JSZip.loadAsync(idml);
+      const path = Object.keys(zip.files).find((one) => one.startsWith("Stories/") && !zip.files[one]!.dir)!;
+      zip.file(path, (await zip.file(path)!.async("string")).replace(/<Story /, '<Story StoryOrientation="Vertical" '));
+      idml = await zip.generateAsync({ type: "uint8array" });
+    }
+    return textOf((await readIdml({ idml, pdf })).paragraphs[0]!);
+  };
+  const FULL = "牧人趕着羊群慢慢走過村口的老木橋";
+
+  it("keep the blank line between them, and the rows of a list", async () => {
+    expect(await read(`${FULL}\u2028\u2028孩子圍坐`, [[40, FULL], [40, ""], [40, "孩子圍坐"]])).toBe(`${FULL}\n\n孩子圍坐`);
+    const rows = ["第一章晨霧籠罩山谷 12", "第二章黃昏時的鐘聲 30"];
+    expect(await read(rows.join("\u2028"), rows.map((row) => [90, row]))).toBe(rows.join("\n"));
+  });
+
+  it("are found past the number of a note", async () => {
+    const short = "羊群";
+    const raw = `<Content>牧人趕着羊群慢慢走過村口的</Content><Footnote><ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/body"><CharacterStyleRange><Content>註文</Content></CharacterStyleRange></ParagraphStyleRange></Footnote><Content>\u2028${short}\u2028孩子圍坐</Content>`;
+    expect(await read(raw, [[44, "牧人趕着羊群慢慢走過村口的123"], [40, short], [40, "孩子圍坐"]])).toContain(`${short}\n孩子圍坐`);
+  });
+
+  it("keep a space between words of Latin script", async () => {
+    const joined = async (first: string, second: string): Promise<string> => read(`${first}\u2028${second}`, [[196 - first.length * 10, first], [40, second]]);
+    expect(await read("Baker and Smith &amp;\u2028Jones", [[44, "Baker and Smith &"], [40, "Jones"]])).toBe("Baker and Smith & Jones");
+    expect(await joined("she said", "“Hello")).toBe("she said “Hello");
+    expect(await read("the end –\u2028then", [[126, "the end –"], [40, "then"]])).toBe("the end – then");
+    expect(await read("the well-\u2028known", [[114, "the well-"], [40, "known"]])).toBe("the well-known");
+    // What follows an address may be of it or not.
+    expect(await joined("www.example.com", "for details")).toBe("www.example.com\nfor details");
+  });
+
+  it("keep their breaks in a frame made to fit them", async () => {
+    const lines = ["晨霧籠罩山谷", "牧人走過木橋", "孩子圍坐聽着"];
+    const pdf = fakePdf([[...lines.flatMap((line, i) => [...line].map((letter, at): [number, number, string] => [40 + at * 10, 80 + i * 20, letter])), [40, 300, REST]]]);
+    const items = [{ page: 0, box: [40, 60, 100, 140] as [number, number, number, number], story: "poem" }, { page: 0, box: [40, 280, 360, 400] as [number, number, number, number], story: "body" }];
+    const { paragraphs } = await readIdml({ idml: await makeIdml({ pages: 1, stories: { poem: para(lines.join("\u2028")), body: para(REST.repeat(9)) }, items }), pdf });
+    expect(paragraphs.map((one) => textOf(one))).toContain(lines.join("\n"));
+  });
+
+  it("go by the way their own story is set", async () => {
+    // Across the frame there is no room left, but down it there is.
+    expect(await read(`${FULL}\u2028孩子圍坐`, [[40, FULL], [40, "孩子圍坐"]], { isUpright: true })).toBe(`${FULL}\n孩子圍坐`);
+  });
+});
+
+describe("words that link to an address", () => {
+  it("are listed with it, but not an address itself", async () => {
+    const text = `${REST}山谷地圖見example.com地圖`;
+    const link = (id: string, inner: string): string => `<HyperlinkTextSource Self="${id}"><Content>${inner}</Content></HyperlinkTextSource>`;
+    const map = ["a", "b"].map((id) => `<HyperlinkURLDestination Self="to-${id}" DestinationURL="https://example.com/${id}"/><Hyperlink Self="h-${id}" Source="${id}"><Properties><Destination type="object">to-${id}</Destination></Properties></Hyperlink>`).join("");
+    const pdf = fakePdf([[[40, 80, text]]]);
+    const idml = await makeIdml({ pages: 1, map, stories: { body: para(`<Content>${REST}</Content>${link("a", "山谷地圖")}<Content>見</Content>${link("b", "example.com")}${link("a", "地圖")}`) }, items: [{ page: 0, box: [40, 60, 900, 400], story: "body" }] });
+    const { report } = await readIdml({ idml, pdf });
+    expect(report.find(({ code }) => code === "links-on-words")).toMatchObject({ level: "yellow", detail: "PDF 第 1 頁：「山谷地圖」連到 https://example.com/a\nPDF 第 1 頁：「地圖」連到 https://example.com/a", pages: [1] });
+  });
+});
+
+describe("a dash of one sign", () => {
+  const LINE = "牧人走過木橋─孩子圍坐聽故事";
+
+  it("is two where print draws it two letters wide", async () => {
+    const { texts, codes } = await make([LINE], { widths: { "─": 2 } });
+    expect(texts[0]).toBe(LINE.replace("─", "——"));
+    expect(codes).not.toContain("conservation-failed");
+  });
+
+  it("stays where print draws it as wide as a letter, or between numbers", async () => {
+    expect((await make([LINE])).texts[0]).toBe(LINE);
+    for (const range of ["3─5月", "３─５月", "Smith ─ Jones"]) expect((await make([`${LINE}在${range}`], { widths: { "─": 2 } })).texts[0]).toBe(`${LINE.replace("─", "——")}在${range}`);
+  });
+});

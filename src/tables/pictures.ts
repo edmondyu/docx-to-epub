@@ -101,17 +101,22 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
   const parts: number[] = [];
   const rules: number[][] = [];
   const sizes: (number[] | null)[] = [];
-  const saved: Matrix[] = [];
   let matrix: Matrix = [1, 0, 0, 1, 0, 0];
-  const looks: Look[] = [];
+  /** What shows is within this box, which the next path makes smaller when `isClipping`. */
+  let clip = [-Infinity, -Infinity, Infinity, Infinity];
+  let isClipping = false;
+  const clipTo = ([x0, y0, x1, y1]: number[]): void => {
+    clip = [Math.max(clip[0]!, x0!), Math.max(clip[1]!, y0!), Math.min(clip[2]!, x1!), Math.min(clip[3]!, y1!)];
+  };
+  const isSeen = ([x0, y0, x1, y1]: number[]): boolean => x1! >= clip[0]! && x0! <= clip[2]! && y1! >= clip[1]! && y0! <= clip[3]!;
   /** Whether text is filled or outlined with a pattern, and whether what follows shows only through it. */
   let look: Look = { fill: false, stroke: false, mode: 0, clips: false, faint: PLAIN, isInFaint: false };
+  const saved: { matrix: Matrix; clip: number[]; look: Look }[] = [];
   /** Of the groups that are open, whether each is of a mask. */
   const masks: boolean[] = [];
   let [hasDrawnText, hasDrawnMask] = [false, false];
   const open = (): void => {
-    saved.push(matrix);
-    looks.push(look);
+    saved.push({ matrix, clip, look });
   };
   fnArray.forEach((op, i) => {
     const args = (argsArray[i] ?? []) as unknown[];
@@ -127,8 +132,7 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
       case "save": open(); break;
       case "endGroup": case "restore": case "paintFormXObjectEnd":
         if (names.get(op) === "endGroup") masks.pop();
-        matrix = saved.pop() ?? matrix;
-        look = looks.pop() ?? look;
+        ({ matrix, clip, look } = saved.pop() ?? { matrix, clip, look });
         break;
       case "setTextRenderingMode": look = { ...look, clips: (args[0] as number) >= 4, mode: (args[0] as number) & 3 }; break;
       case "setFillColorN": look = { ...look, fill: true }; break;
@@ -145,6 +149,7 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
       case "paintFormXObjectBegin":
         open();
         if (args[0]) matrix = times(matrix, Array.from(args[0] as ArrayLike<number>) as Matrix);
+        if (args[1]) clipTo(boxOf(matrix, Array.from(args[1] as ArrayLike<number>)));
         break;
       case "beginGroup": {
         open();
@@ -161,13 +166,17 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
       case "paintImageMaskXObjectRepeat": each(args[5] as ArrayLike<number>, args.slice(1, 5).map((value) => (value as number) || 0)); break;
       case "paintInlineImageXObjectGroup": for (const one of args[1] as { transform: Matrix }[]) image(one.transform); break;
       case "paintImageMaskXObjectGroup": for (const one of args[0] as { transform: Matrix }[]) image(one.transform); break;
+      case "clip": case "eoClip": isClipping = true; break;
       case "constructPath": {
         const [painted, data, bounds] = args as [number, [ArrayLike<number> | null], ArrayLike<number> | null];
         const path = data?.[0];
         if (names.get(painted) !== "endPath") hasDrawnMask ||= masks.includes(true);
+        const box = bounds && boxOf(matrix, Array.from(bounds));
+        const isShown = !!box && isSeen(box);
+        if (isClipping && box) clipTo(box);
+        isClipping = false;
         // A path that ends unpainted only clips.
-        if (names.get(painted) === "endPath" || !bounds || !path?.length) break;
-        const box = boxOf(matrix, Array.from(bounds));
+        if (names.get(painted) === "endPath" || !isShown || !path?.length) break;
         if (isDrawing(path)) {
           drawings.push(box);
           parts.push(partsOf(path));
