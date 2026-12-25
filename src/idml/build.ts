@@ -5,11 +5,12 @@ import type { BlankLines, BookMeta, BuildInput, ImageProcessor, OutlineEntry, Re
 import { capturePictures } from "./capture.js";
 import { buildIdmlChapters, type IdmlOptions } from "./chapters.js";
 import { checkIdml } from "./check.js";
-import { skippedItems, strayItems, untoldItems, type Lettering } from "./pictures.js";
+import { skippedItems, strayItems } from "./pictures.js";
 import { areaOf, overlap, shifted } from "./layout.js";
 import { cutPlates, type JudgedPage } from "./plates.js";
 import type { IdmlBook } from "./read.js";
 import type { LeftOut } from "./types.js";
+import { untoldItems, type Mark } from "./untold.js";
 import { uprightPdf } from "./upright.js";
 
 export interface IdmlBuildInput {
@@ -92,13 +93,14 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   // What a model settled is told of in its own words.
   const isOpen = ({ number }: { number: number | null }): boolean => number === null || !chosen.settled.has(number);
   const skipped = book.skipped.filter(isOpen);
-  const inBook = [...chosen.plates, ...[...shown.pictures].flatMap(([id, one]) => (pictures.images.has(id) ? [one] : []))].map(({ page, box }) => {
+  const inBook = [...chosen.plates.filter(({ isImageOnly }) => !isImageOnly), ...[...shown.pictures].flatMap(([id, one]) => (pictures.images.has(id) ? [one] : []))].map(({ page, box }) => {
     const { number, left, top } = book.print[page + book.match.offset]!;
     return { number, box: shifted(box, left, top) };
   });
   /** What is in a picture is seen there. */
-  const isUntold = ({ number, box }: Lettering): boolean => !inBook.some((one) => one.number === number && overlap(one.box, box) > 0.5 * areaOf(box));
-  const report = mergeReport(check.report, strayItems(book.stray.filter(isOpen)), book.report, tables, built.report, pictures.report, skippedItems(skipped), chosen.report, untoldItems(book.lettering.filter(isUntold), book.ornaments), orderItems(shown, pictures.images), leftOutItems(built.leftOut), finished);
+  const isUntold = ({ number, box }: Mark): boolean => !inBook.some((one) => one.number === number && overlap(one.box, box) > 0.5 * areaOf(box));
+  const told = new Set(chosen.report.flatMap(({ code, pages }) => (code === "small-decoration" ? (pages ?? []) : [])));
+  const report = mergeReport(check.report, strayItems(book.stray.filter(isOpen)), book.report, tables, built.report, pictures.report, skippedItems(skipped), chosen.report, untoldItems(book.lettering.filter(isUntold), book.ornaments.filter((one) => isUntold(one) && !told.has(one.number))), orderItems(shown, pictures.images), leftOutItems(built.leftOut), finished);
   return {
     epub, report, outline: outlineOf(built.chapters), blankLines: built.blankLines, leftOut: built.leftOut,
     counts: { pictures: pictures.images.size + chosen.plates.length, skipped: skipped.length + chosen.unsure + shown.pictures.size - pictures.images.size, notes: check.notes },

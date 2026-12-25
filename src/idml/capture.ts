@@ -16,10 +16,16 @@ const EDGE_LOW = 600;
 
 const scaled = ({ x0, y0, x1, y1 }: Box, scale: number): Box => ({ x0: x0 * scale, y0: y0 * scale, x1: x1 * scale, y1: y1 * scale });
 
+/** A box in whole pixels, kept to the raster. */
+function within({ width, height }: Raster, { x0, y0, x1, y1 }: Box): Box {
+  const kept = (value: number, most: number): number => Math.min(most, Math.max(0, Math.round(value)));
+  return { x0: kept(x0, width), y0: kept(y0, height), x1: kept(x1, width), y1: kept(y1, height) };
+}
+
 /** What of a box is on the raster, which may be nothing. */
-export const cropped = ({ data, width, height }: Raster, box: Box): Raster => {
-  const within = (value: number, most: number): number => Math.min(most, Math.max(0, Math.round(value)));
-  const [x0, y0, x1, y1] = [within(box.x0, width), within(box.y0, height), within(box.x1, width), within(box.y1, height)];
+export const cropped = (raster: Raster, box: Box): Raster => {
+  const { data, width } = raster;
+  const { x0, y0, x1, y1 } = within(raster, box);
   if (x1 <= x0 || y1 <= y0) return { data: new Uint8ClampedArray(0), width: 0, height: 0 };
   const out = new Uint8ClampedArray((x1 - x0) * (y1 - y0) * 4);
   for (let y = y0; y < y1; y += 1) out.set(data.subarray((y * width + x0) * 4, (y * width + x1) * 4), (y - y0) * (x1 - x0) * 4);
@@ -108,14 +114,16 @@ function groundOf({ data, width }: Raster, box: Box, outer: Box): number[] {
 }
 
 /** A drawing cut from its page with paper around. */
-function drawingIn(page: Raster, box: Box, trim: Box, scale: number): Raster {
-  const inPage = ({ x0, y0, x1, y1 }: Box): Box => ({ x0: Math.max(0, Math.round(x0)), y0: Math.max(0, Math.round(y0)), x1: Math.min(page.width, Math.round(x1)), y1: Math.min(page.height, Math.round(y1)) });
-  const plain = cropped(page, box);
+export function drawingIn(page: Raster, box: Box, trim: Box, scale: number): Raster {
+  const inPage = (one: Box): Box => within(page, one);
+  const whole = cropped(page, box);
+  const plain = tightened(whole);
+  // One colour is blank, which paper around it would hide, and a code to scan has its own.
+  if (!plain.data.length || isBlank(plain) || isBlackOnWhite(whole)) return plain;
   const ring = (MARGIN + STROKE) * scale;
   const ground = groundOf(page, inPage(box), inPage({ x0: box.x0 - ring, y0: box.y0 - ring, x1: box.x1 + ring, y1: box.y1 + ring }));
   const ink = inkOf(page, inPage(box), ground);
-  // A code to scan has its own.
-  return !ink || isBlackOnWhite(plain) ? tightened(plain) : cropped(page, widened(page, ink, inPage(trim), scale, ground));
+  return !ink ? plain : cropped(page, widened(page, ink, inPage(trim), scale, ground));
 }
 
 /** The white kept around a picture in black on white, to its longer side. */

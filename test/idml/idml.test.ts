@@ -292,10 +292,11 @@ describe("a book from InDesign", () => {
     expect(await drawn([[0, 0, 400, 600]])).toEqual([undefined, undefined, [3]]);
     // A frame around words is no picture, its sides being all there is of it.
     expect(await drawn([[30, 470, 32, 540], [368, 470, 370, 540], [30, 538, 370, 540], [30, 470, 370, 472]])).toEqual([undefined, undefined, [3]]);
-    // A code to scan is of plain boxes, a line or two are not.
+    // A code to scan is of plain boxes, a few of them are not.
     const code = Array.from({ length: 25 }, (_, i) => [100 + (i % 5) * 10, 200 + Math.floor(i / 5) * 10, 106 + (i % 5) * 10, 206 + Math.floor(i / 5) * 10]);
     expect(await drawn([], [3], code)).toEqual([[3], undefined, undefined]);
-    expect(await drawn([], [3], code.slice(0, 2))).toEqual([undefined, undefined, undefined]);
+    expect(await drawn([], [3], code.slice(0, 2))).toEqual([undefined, undefined, [3]]);
+    expect(await drawn([], [3], [[100, 200, 300, 200.5]])).toEqual([undefined, undefined, undefined]);
   });
 
   it("tells of words drawn as shapes, but not of those the file has", async () => {
@@ -309,6 +310,10 @@ describe("a book from InDesign", () => {
     expect(await of(book())).toMatchObject({ level: "yellow", message: "有 1 頁的圖形可能是文字，EPUB 沒有這些字，請核對", pages: [3] });
     expect(await of(book({ stories: { title: para("星夜長歌") }, items: [{ page: 2, box: [95, 365, 235, 405], story: "title" }] }))).toBeUndefined();
     expect(await of(book(), [1, 2, 3])).toBeUndefined();
+    // Words of the running text that print has as shapes are on their page alone, however far it goes on.
+    const lost = book({ body: [para("第一章　山谷"), para(LINES[0]!), para("山高水長"), para(LINES[1]!), para("第二章　鐘聲"), para(LINES[2]!), para("第三章　細雨"), para(LINES[3]!)].join("") });
+    expect(await of(lost, [1])).toBeUndefined();
+    expect(await of(lost)).toMatchObject({ pages: [3] });
   });
 
   it("knows a picture that shows in part for the one the PDF has whole", async () => {

@@ -329,6 +329,16 @@ describe("the pictures a model chose", () => {
     const chosen = await drawn(({ candidates }) => saying([{ parts: candidates.filter(({ kind }) => kind !== "text").map(({ id }) => id), kind: "logo" }]));
     expect(chosen.built.counts.pictures).toBe(1);
     expect(find(chosen.built, "pdf-only-lettering")).toBeUndefined();
+    expect(find(chosen.built, "pdf-only-ornament")).toBeUndefined();
+
+    // Drawn from its images alone, a picture has none of the words over it.
+    const without = await make({ images: [LARGE], reply: all("photo"), change: (pdf) => {
+      const [page, pictures] = [pdf.page.bind(pdf), pdf.pictures!.bind(pdf)];
+      pdf.page = async (number) => (number === 2 ? { ...(await page(number)), items: [] } : page(number));
+      pdf.pictures = async (number) => ({ ...(await pictures(number)), ...(number === 2 && { drawings: words.map(([x0, , x1]) => [x0!, 10, x1!, 40 + (x1! % 7)]) }) });
+    } });
+    expect(without.built.counts.pictures).toBe(1);
+    expect(find(without.built, "pdf-only-lettering")).toMatchObject({ pages: [2] });
   });
 
   it("tell by page of what was left out", async () => {

@@ -26,6 +26,8 @@ export interface Plate {
   box: Box;
   /** Whether it is the ground of its page, with whatever text there is over it. */
   isFull: boolean;
+  /** Whether what is drawn as shapes was left out of it. */
+  isImageOnly: boolean;
   /** The paragraphs that say what it is of, which go under it. */
   caption: number[];
   /** The paragraphs drawn in it, which leave the running text for its alternative text. */
@@ -170,7 +172,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       const { left, top } = half.printed;
       ready.set(one, (at) => ({
         image: pictureFile(at, data, words.map((index) => textOf(paragraphs[index]!).trim()).join("、")),
-        page: half.at, box: shifted(box, -left, -top), isFull: share >= FULL, caption: under, words,
+        page: half.at, box: shifted(box, -left, -top), isFull: share >= FULL, isImageOnly: without === "all-but-images", caption: under, words,
       }));
       return null;
     };

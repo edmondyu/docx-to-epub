@@ -1,0 +1,137 @@
+import { areaOf, around, joinedBy, overlap, shifted, type Layout } from "./layout.js";
+import { letteringIn, type Drawn } from "./lettering.js";
+import { append } from "./lists.js";
+import { textOf } from "./stories.js";
+import type { ReportItem } from "../types.js";
+import type { Box, StoryPara } from "./types.js";
+
+/** Something on a page of the PDF that no file of the book tells of. */
+export interface Mark {
+  /** The page of the PDF, counted from 1. */
+  number: number;
+  /** On the PDF's page, from its top left. */
+  box: Box;
+}
+
+/** What a page prints that is not yet accounted for, by its trimmed page's top left. */
+export interface Leftovers {
+  number: number;
+  left: number;
+  top: number;
+  area: number;
+  /** Shapes with no letters over them. */
+  bare: Drawn[];
+  /** Shapes with letters over them, less those of placed pictures. */
+  lettered: Box[];
+  /** Images too small to be told of by their size alone. */
+  images: Box[];
+  /** Lines and plain boxes. */
+  plain: Box[];
+  /** The frames of words that the InDesign file has and print has only as shapes. */
+  said: Box[];
+  /** Whether a placed picture has it. */
+  isStray: (box: Box) => boolean;
+  hasLetters: (box: Box) => boolean;
+}
+
+/** The same on this many pages dresses them. */
+export const REPEATED = 3;
+/** An image narrower than this is the edge of one on the next page. */
+const BLEED = 3;
+/** A shape smaller than this on either side, in points, is a mark or a line. */
+const MARK = 24;
+/** What takes more of its page than this lies under the rest. */
+const GROUND = 0.6;
+/** Shapes that fill less than this of what they span stand around something. */
+const HOLLOW = 0.3;
+/** Plain boxes and lines make a picture only by their number, as a code to scan does. */
+const PLAIN = 10;
+
+export const sizeOf = (box: Box): string => `${Math.round(box.x1 - box.x0)}×${Math.round(box.y1 - box.y0)}`;
+const placeOf = (box: Box): string => `${sizeOf(box)}@${Math.round(box.x0)},${Math.round(box.y0)}`;
+const isThin = (box: Box): boolean => Math.min(box.x1 - box.x0, box.y1 - box.y0) <= BLEED;
+
+/** Tells what is alike on several pages from the rest. */
+export function sift<T extends { number: number }>(byLook: Map<string, T[]>, once: (one: T) => void, often: (one: T) => void): void {
+  for (const own of byLook.values()) own.forEach(new Set(own.map(({ number }) => number)).size >= REPEATED ? often : once);
+}
+
+/** The pages on which words of each story may stand that are not found in print: from the last found before them to the next after. */
+export function unfoundPages(paragraphs: { page: number; story: string; place: unknown; inlines: StoryPara["inlines"] }[], frames: Layout["frames"]): (story: string, page: number) => boolean {
+  const stories = new Map<string, typeof paragraphs>();
+  for (const para of paragraphs) append(stories, para.story, para);
+  const spans = new Map<string, [number, number][]>();
+  for (const [story, own] of stories) {
+    let from = -Infinity;
+    own.forEach((para, i) => {
+      if (para.place) from = para.page;
+      else if (textOf(para).trim()) append(spans, story, [from, own.slice(i).find(({ place }) => place)?.page ?? Infinity]);
+    });
+  }
+  const known = new Set(frames.map(({ story, page }) => `${story} ${page}`));
+  return (story, page) => known.has(`${story} ${page}`) && !!spans.get(story)?.some(([from, to]) => page >= from && page <= to);
+}
+
+interface Group {
+  box: Box;
+  area: number;
+  count: number;
+}
+const groupsOf = (boxes: Box[]): Group[] =>
+  joinedBy(boxes.map((box) => ({ box, area: areaOf(box), count: 1 })), (a, b) => ({ box: around(a.box, b.box), area: a.area + b.area, count: a.count + b.count }));
+
+/** Sorts what is left on all pages into lettering, small pictures to be looked at, and what only dresses a page. */
+export function sortLeftovers(pages: Leftovers[]): { lettering: Mark[]; slight: Mark[]; ornaments: Mark[] } {
+  const [lettering, slight, ornaments]: [Mark[], Mark[], Mark[]] = [[], [], []];
+  const lines = new Map<string, Mark[]>();
+  const single = new Map<string, Mark[]>();
+  const loose: { page: Leftovers; boxes: Box[]; plain: Box[] }[] = [];
+  const markOf = ({ number, left, top }: Leftovers, box: Box): Mark => ({ number, box: shifted(box, left, top) });
+
+  for (const page of pages) {
+    const { bare, images, plain, said, isStray, area } = page;
+    const unsaid = [...bare, ...plain.map((box): Drawn => ({ box, parts: 0 }))].filter(({ box }) => !said.some((frame) => overlap(frame, box) > 0.5 * areaOf(box)));
+    const found = letteringIn(unsaid);
+    // Titles alike in size differ in their letters.
+    for (const line of found.lines) append(lines, [placeOf(line.box), ...line.letters.map(({ box, parts }) => `${sizeOf(box)}/${parts}`)].join(" "), markOf(page, line.box));
+    const boxes: Box[] = [];
+    for (const { box } of found.rest.filter((one) => one.parts > 0 && isStray(one.box))) if (areaOf(box) < GROUND * area) boxes.push(box); else ornaments.push(markOf(page, box));
+    boxes.push(...images.filter((box) => !isThin(box)));
+    for (const box of boxes) append(single, placeOf(box), markOf(page, box));
+    for (const box of page.lettered) ornaments.push(markOf(page, box));
+    loose.push({ page, boxes, plain: found.rest.filter((one) => one.parts === 0 && areaOf(one.box) < GROUND * area).map(({ box }) => box) });
+  }
+
+  // What stands in one place on several pages is no part of what is near it on one of them.
+  const often = new Set<string>();
+  for (const [look, own] of single) if (new Set(own.map(({ number }) => number)).size >= REPEATED) often.add(look);
+  const groups = new Map<string, Mark[]>();
+  for (const { page, boxes, plain } of loose) {
+    const { said, isStray, hasLetters } = page;
+    /** Whether shapes only stand around words, or lie under them. */
+    const isAroundWords = ({ box, area }: Group): boolean => area < HOLLOW * areaOf(box) && (hasLetters(box) || said.some((frame) => overlap(frame, box) > 0));
+    for (const box of boxes.filter((one) => often.has(placeOf(one)))) ornaments.push(markOf(page, box));
+    const own = groupsOf(plain).filter(({ box }) => !isThin(box) && isStray(box) && !hasLetters(box));
+    for (const { box } of own.filter(({ count }) => count < PLAIN)) ornaments.push(markOf(page, box));
+    for (const group of [...groupsOf(boxes.filter((one) => !often.has(placeOf(one)))), ...own.filter(({ count }) => count >= PLAIN)]) {
+      const { box } = group;
+      if (Math.min(box.x1 - box.x0, box.y1 - box.y0) >= MARK && !isAroundWords(group)) append(groups, sizeOf(box), markOf(page, box));
+      else ornaments.push(markOf(page, box));
+    }
+  }
+  const dresses = (one: Mark): void => void ornaments.push(one);
+  sift(lines, (one) => void lettering.push(one), dresses);
+  sift(groups, (one) => void slight.push(one), dresses);
+  return { lettering: lettering.sort((a, b) => a.number - b.number), slight, ornaments };
+}
+
+const pagesOf = (marks: Mark[]): number[] => [...new Set(marks.map(({ number }) => number))].sort((a, b) => a - b);
+
+/** Lettering no text says, and what was taken for no picture. */
+export function untoldItems(lettering: Mark[], ornaments: Mark[]): ReportItem[] {
+  const [worded, dressed] = [pagesOf(lettering), pagesOf(ornaments)];
+  return [
+    ...(worded.length ? [{ level: "yellow" as const, code: "pdf-only-lettering", message: `有 ${worded.length} 頁的圖形可能是文字，EPUB 沒有這些字，請核對`, detail: worded.map((number) => `PDF 第 ${number} 頁`).join("\n"), pages: worded }] : []),
+    ...(dressed.length ? [{ level: "green" as const, code: "pdf-only-ornament", message: `有 ${dressed.length} 頁的線框、花紋或細小圖案沒有放入 EPUB`, pages: dressed }] : []),
+  ];
+}
