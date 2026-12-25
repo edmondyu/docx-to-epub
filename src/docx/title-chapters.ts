@@ -32,7 +32,7 @@ export function titleChapters(elements: Element[], styles: StyleResolver, textOf
   const found: TitleChapters = { chapters: [], unsure: [] };
   const kinds = elements.map((p) => (ancestor(p, "tbl") ? null : styleHeadingKind(styles, paraStyleId(p))));
   if (!kinds.includes("title")) return found;
-  const startsPage = (p: Element): boolean => styles.pageBreakBefore(p) || holdsPageBreak(p);
+  const breaksPage = (p: Element): boolean => styles.pageBreakBefore(p) || holdsPageBreak(p);
   const lines = elements.flatMap((p, index) => {
     const text = textOf(p, index).trim();
     const name = withoutTitleMarks(text);
@@ -53,10 +53,11 @@ export function titleChapters(elements: Element[], styles: StyleResolver, textOf
     // Two together, with no picture or new page between them, are lines of one title.
     const isNext: boolean =
       last !== null &&
-      !startsPage(elements[index]!) &&
+      !styles.pageBreakBefore(elements[index]!) &&
+      !hasBreak(elements[index]!, "before", isPicture) &&
       !showsPicture(elements[last.index]!) &&
       !hasBreak(elements[last.index]!, "after", isPicture) &&
-      !elements.slice(last.index + 1, index).some((p) => startsPage(p) || showsPicture(p));
+      !elements.slice(last.index + 1, index).some((p) => breaksPage(p) || showsPicture(p));
     const isSecondLine = isNext && last!.kind === "title";
     const isUnderHeading = isNext && last!.kind !== null && last!.kind !== "title";
     last = line;

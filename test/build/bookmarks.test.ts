@@ -174,14 +174,15 @@ describe("links within the book", () => {
   it("leads into a note, and to a paragraph of note references alone", async () => {
     const paragraphs: ParaSpec[] = [
       h1("第一章"),
-      { runs: "", raw: to("inside", "見註") + to("alone", "見註號") },
-      { runs: "文", footnotes: [{ afterRun: 0, text: { raw: `<w:p>${mark("inside")}${run("渡口的註")}</w:p>` } }] },
+      { runs: "", raw: to("inside", "見註") + to("trailing", "見註末") + to("alone", "見註號") },
+      { runs: "文", footnotes: [{ afterRun: 0, text: { raw: `<w:p>${run("序")}</w:p><w:p>${mark("inside")}</w:p><w:p>${run("渡口的註")}</w:p><w:p>${mark("trailing")}</w:p>` } }] },
       { runs: "", footnotes: [{ afterRun: 0, text: "燈塔的註" }], raw: mark("alone") },
       { runs: "到了。" },
     ];
     const { epub, report } = await build({ docx: await makeDocx({ paragraphs }), meta: { title: "書", author: "某" } });
     const html = await (await JSZip.loadAsync(epub)).file("OEBPS/Text/chapter_001.xhtml")!.async("string");
     expect(html).toContain(`<span id="${/#(\w+)">見註</.exec(html)![1]!}"></span>渡口的註`);
+    expect(/#(\w+)">見註末/.exec(html)![1]).toBe(/#(\w+)">見註</.exec(html)![1]);
     expect(html).toMatch(new RegExp(`<p><span id="${/#(\w+)">見註號/.exec(html)![1]!}"></span><sup><small><a [^>]*id="back_note_2"`));
     expect(lost(report)).toBeUndefined();
     expect((await validateEpub(epub)).filter(({ level }) => level === "red")).toEqual([]);

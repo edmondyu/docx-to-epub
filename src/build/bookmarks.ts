@@ -5,6 +5,7 @@ import { escapeHtml, stripTags, unescapeHtml } from "../text/html.js";
 import { chapterMark, listLines } from "../report.js";
 import type { Link, ReportItem } from "../types.js";
 import type { Page } from "./pages.js";
+import { paragraphText } from "./runs.js";
 
 const LISTED_MAX = 20;
 /** A link still to be pointed at the file its bookmark ends up in. */
@@ -34,7 +35,8 @@ export class Bookmarks {
     if (elements[0] && wanted.has(TOP)) this.places.set(TOP, elements[0]);
     if (wanted.size) {
       this.find(body, elements, wanted);
-      for (const note of notes ? childElements(notes) : []) this.find(note, childElements(note).filter((p) => isW(p, "p")), wanted);
+      // An empty paragraph of a note is not set, so its bookmark goes to the next in that note.
+      for (const note of notes ? childElements(notes) : []) this.find(note, childElements(note).filter((p) => isW(p, "p") && paragraphText(p).trim()), wanted);
     }
     this.targets = new Set(this.places.values());
   }

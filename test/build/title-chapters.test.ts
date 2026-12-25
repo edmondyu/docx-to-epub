@@ -68,6 +68,7 @@ describe("Word's Title style within the text", () => {
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
     expect(await contents([h1("第一章"), body, { ...title("燈塔"), raw: pageBreak }, title("渡口"), body])).toEqual(["第一章", "燈塔", "渡口"]);
     expect(await contents([h1("第一章"), body, { ...title("燈塔"), image: { png } }, title("渡口"), body])).toEqual(["第一章", "燈塔", "渡口"]);
+    expect(await contents([title("第一章"), { ...title("燈塔"), raw: pageBreak }, body, title("第二章"), body])).toEqual(["第一章", "第二章"]);
     expect(await contents([h1("第一章"), body, { ...title("燈塔"), pageBreakBefore: true }, title("副題"), body])).toEqual(["第一章", "燈塔"]);
     expect(await contents([h1("第一章"), body, title("後記 完"), title("番外篇 完")])).toEqual(["第一章"]);
   });
