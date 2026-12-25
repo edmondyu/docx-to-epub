@@ -36,6 +36,10 @@ export interface PdfPictures {
   drawings: number[][];
   /** Straight lines and plain boxes, as the lines of a table. */
   rules?: number[][];
+  /** Whether leaving out text would not do: some is drawn as shapes, for its pattern or gradient, or masks something. */
+  hasDrawnText?: boolean;
+  /** Whether shapes or text mask something, which goes with them when they are left out. */
+  hasDrawnMask?: boolean;
 }
 
 /** A PDF opened by the caller, as this package brings no PDF reader. */

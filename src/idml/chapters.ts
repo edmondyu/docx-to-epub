@@ -70,7 +70,7 @@ class Builder {
   private readonly splitLevel: 1 | 2;
   private anchors = 0;
   /** Where in the current chapter the last printed page to open began. */
-  private opened: { page: number; at: number; isPicture: boolean; isPlate: boolean } | null = null;
+  private opened: { page: number; at: number; isPicture: boolean; isPlate: boolean; isAfterLast: boolean } | null = null;
   /** Lines of text with a small picture among them, which may stand for a letter. */
   private readonly signs: { page: number; text: string; isTitle: boolean }[] = [];
 
@@ -148,7 +148,7 @@ class Builder {
         else this.closeImprint();
         before = null;
       }
-      if (para.opensPage) this.opened = { page: para.page, at: from ?? this.cur?.parts.length ?? 0, isPicture: para.isPicture, isPlate: from !== null };
+      if (para.opensPage) this.opened = { page: para.page, at: from ?? this.cur?.parts.length ?? 0, isPicture: para.isPicture, isPlate: from !== null, isAfterLast: from !== null && !para.startsPage };
       if (level && titleOf(para)) {
         if (level <= this.splitLevel) isFront = false;
         this.heading([para, ...joined.map((one) => paragraphs[one]!)], level);
@@ -163,7 +163,8 @@ class Builder {
           if (blanks && this.opts.sceneBreaks?.includes(index!)) this.push(ADDED_BREAK);
         }
         // Under a picture the chapter before may go on to its end.
-        const isLast = this.opened?.isPicture || (this.opened?.isPlate && SENTENCE_END.test(textOf(para).trim()));
+        // So may it where print goes on over the page, unless the page begins a part of its own.
+        const isLast = this.opened?.isPicture || (this.opened?.isAfterLast && SENTENCE_END.test(textOf(para).trim()));
         if (isLast && !para.isPlaced && !para.startsPage) this.opened = null;
         this.paragraph(para, ornaments);
         before = para;

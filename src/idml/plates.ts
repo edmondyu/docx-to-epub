@@ -151,6 +151,8 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
         if (printed.has("file") || (isOutlined && !isImage)) return "words";
         without = isOutlined ? "all-but-images" : "text";
       }
+      const found = without && (await pdf.pictures?.(number));
+      if (found && (without === "text" ? found.hasDrawnText : found.hasDrawnMask)) return "words";
       const { data, low: size } = await cut(number, box, without);
       if (!data) return "blank";
       if (size) low.push({ number, text: size });

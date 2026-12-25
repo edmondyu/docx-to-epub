@@ -57,6 +57,15 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
   const sizes: (number[] | null)[] = [];
   const saved: Matrix[] = [];
   let matrix: Matrix = [1, 0, 0, 1, 0, 0];
+  const patterns: { fill: boolean; stroke: boolean }[] = [];
+  let pattern = { fill: false, stroke: false };
+  /** Of the groups that are open, whether each is of a mask. */
+  const masks: boolean[] = [];
+  let [hasDrawnText, hasDrawnMask] = [false, false];
+  const open = (): void => {
+    saved.push(matrix);
+    patterns.push(pattern);
+  };
   fnArray.forEach((op, i) => {
     const args = (argsArray[i] ?? []) as unknown[];
     const image = (own?: Matrix, size: number[] | null = null): void => {
@@ -67,16 +76,30 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
       for (let at = 0; at + 1 < positions.length; at += 2) image([a!, b!, c!, d!, positions[at]!, positions[at + 1]!]);
     };
     switch (names.get(op)) {
-      case "save": saved.push(matrix); break;
-      case "restore": case "paintFormXObjectEnd": case "endGroup": matrix = saved.pop() ?? matrix; break;
+      case "save": open(); break;
+      case "endGroup": case "restore": case "paintFormXObjectEnd":
+        if (names.get(op) === "endGroup") masks.pop();
+        matrix = saved.pop() ?? matrix;
+        pattern = patterns.pop() ?? pattern;
+        break;
+      case "setFillColorN": pattern = { ...pattern, fill: true }; break;
+      case "setStrokeColorN": pattern = { ...pattern, stroke: true }; break;
+      case "setFillRGBColor": case "setFillTransparent": pattern = { ...pattern, fill: false }; break;
+      case "setStrokeRGBColor": case "setStrokeTransparent": pattern = { ...pattern, stroke: false }; break;
+      case "showText":
+        hasDrawnText ||= pattern.fill || pattern.stroke || masks.includes(true);
+        hasDrawnMask ||= masks.includes(true);
+        break;
+      case "shadingFill": hasDrawnMask ||= masks.includes(true); break;
       case "transform": matrix = times(matrix, args as unknown as Matrix); break;
       case "paintFormXObjectBegin":
-        saved.push(matrix);
+        open();
         if (args[0]) matrix = times(matrix, Array.from(args[0] as ArrayLike<number>) as Matrix);
         break;
       case "beginGroup": {
-        saved.push(matrix);
-        const own = (args[0] as { matrix?: ArrayLike<number> | null } | undefined)?.matrix;
+        open();
+        const { matrix: own, smask } = (args[0] ?? {}) as { matrix?: ArrayLike<number> | null; smask?: unknown };
+        masks.push(!!smask);
         if (own) matrix = times(matrix, Array.from(own) as Matrix);
         break;
       }
@@ -89,11 +112,12 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
       case "constructPath": {
         const [painted, data, bounds] = args as [number, [ArrayLike<number> | null], ArrayLike<number> | null];
         const path = data?.[0];
+        if (names.get(painted) !== "endPath") hasDrawnMask ||= masks.includes(true);
         // A path that ends unpainted only clips.
         if (names.get(painted) !== "endPath" && bounds && path?.length) (isDrawing(path) ? drawings : rules).push(boxOf(matrix, Array.from(bounds)));
         break;
       }
     }
   });
-  return { images, sizes, drawings, rules };
+  return { images, sizes, drawings, rules, ...(hasDrawnText && { hasDrawnText }), ...(hasDrawnMask && { hasDrawnMask }) };
 }

@@ -7,13 +7,17 @@ export type Origin = "text" | "head" | "file";
 
 /** This many letters in a row, said in text that can reach the page, are of it. */
 const GRAM = 6;
+/** The notes of other pages are many, so more letters in a row tell them. */
+const FAR_GRAM = 10;
+/** Letters stand this far out of their frame at most, in points. */
+const OUT = 12;
 /** The numbers of notes have at most this many digits. */
 const NOTE_DIGITS = 3;
 /** So many paragraphs back, one may still go on over the page. */
 const BACK = 3;
 
 /** Whose the letters of a printed page are, by their positions, of which no paragraph beginning there is the owner. */
-export function originsOf({ paragraphs, notes, leftOut, layout, print, match }: Pick<IdmlBook, "paragraphs" | "notes" | "leftOut" | "layout" | "print" | "match">, at: number, owned: ReadonlyMap<number, unknown> = new Map()): Map<number, Origin> {
+export function originsOf({ paragraphs, notes, leftOut, layout, print, match }: Pick<IdmlBook, "paragraphs" | "notes" | "leftOut" | "layout" | "print" | "match">, at: number, owned: ReadonlyMap<number, number> = new Map()): Map<number, Origin> {
   const out = new Map<number, Origin>();
   const { letters, x, y } = print[at]!;
   const on = at - match.offset;
@@ -24,16 +28,33 @@ export function originsOf({ paragraphs, notes, leftOut, layout, print, match }: 
   const heads = [...new Set(leftOut.filter(({ reason }) => reason === "running-head" || reason === "master").map(({ text }) => lettersOf(text).replace(/\d/g, "")))].filter((head) => head && letters.includes(head)).sort((a, b) => b.length - a.length);
   // Print may set the folios of both pages of a spread one after the other.
   const [before, own, after] = [on - 1, on, on + 1].map((one) => lettersOf(layout.pages[one]?.name ?? ""));
+  const bare = (number: string): string => number.replace(/^0+(?=\d)/, "");
   const folios = new Set([own, before! + own!, own! + after!].filter(Boolean));
 
   const lettersIn = (paras: Pick<BookPara, "inlines">[]): string[] => paras.map((para) => lettersOf(textOf(para))).filter(Boolean);
-  const stories = new Set(layout.frames.filter((frame) => frame.page === on).map(({ story }) => story));
+  const frames = layout.frames.filter((frame) => frame.page === on);
+  const stories = new Set(frames.map(({ story }) => story));
   const goingOn = [...stories].flatMap((story) => paragraphs.filter((para) => para.story === story && para.page < on).slice(-BACK));
   const here = paragraphs.filter((para) => para.page === on);
   const noted = [...goingOn, ...here].flatMap(notesOf).flatMap((id) => notes.get(id) ?? []);
   const reaching = lettersIn([...goingOn, ...here.filter(({ place }) => !place), ...noted]);
   // Those too short to be looked for in print have letters there all the same.
-  const shorts = lettersIn(paragraphs.filter((para) => !para.place && Math.abs(para.page - on) <= 1)).filter((text) => text.length < PROBE_MIN).sort((a, b) => b.length - a.length);
+  const shorts = paragraphs.filter((para) => !para.place && Math.abs(para.page - on) <= 1).map((para) => ({ story: para.story, text: lettersOf(textOf(para)) })).filter(({ text }) => text && text.length < PROBE_MIN).sort((a, b) => b.text.length - a.text.length);
+  const isIn = (story: string, i: number): boolean => frames.some(({ story: one, box }) => one === story && x[i]! >= box.x0 - OUT && x[i]! <= box.x1 + OUT && y[i]! >= box.y0 - OUT && y[i]! <= box.y1 + OUT);
+  /** Whether a stretch is short paragraphs and nothing else, each said as often as the book does. */
+  const isShorts = (from: number, text: string): boolean => {
+    const used = new Set<(typeof shorts)[number]>();
+    for (let i = 0; i < text.length; ) {
+      const own = shorts.find((one) => !used.has(one) && text.startsWith(one.text, i) && isIn(one.story, from + i));
+      if (!own) return false;
+      used.add(own);
+      i += own.text.length;
+    }
+    for (const one of used) shorts.splice(shorts.indexOf(one), 1);
+    return true;
+  };
+  const lastsGoingOn = lettersIn(goingOn);
+  const far = lettersIn([...notes.values()].flat()).join("\n");
   const isSaid = (text: string): boolean => reaching.some((one) => one.includes(text));
 
   const mark = (from: number, length: number, origin: Origin): void => {
@@ -62,7 +83,9 @@ export function originsOf({ paragraphs, notes, leftOut, layout, print, match }: 
         for (let i = text.indexOf(head); i >= 0; i = text.indexOf(head, i + head.length)) if (isAllAtEdge(start + i, head.length)) mark(start + i, head.length, "head");
       }
     }
-    for (const { from: start, text } of [...open(from, to), ...open(from, to, /\d+/g)]) if (folios.has(text) && isAllAtEdge(start, text.length)) mark(start, text.length, "head");
+    // A number within a head, as in Chapter 3, is of it.
+    for (const { from: start, text } of open(from, to, /\d+/g)) if ((out.get(start - 1) === "head" || out.get(start + text.length) === "head") && isAllAtEdge(start, text.length)) mark(start, text.length, "head");
+    for (const { from: start, text } of [...open(from, to), ...open(from, to, /\d+/g)]) if (folios.has(bare(text)) && isAllAtEdge(start, text.length)) mark(start, text.length, "head");
 
     let hasText = false;
     const setText = (start: number, length: number): void => {
@@ -70,11 +93,17 @@ export function originsOf({ paragraphs, notes, leftOut, layout, print, match }: 
       hasText = true;
     };
     for (const { from: start, text } of open(from, to)) {
-      if (!shorts.reduce((rest, one) => rest.replaceAll(one, ""), text)) setText(start, text.length);
+      if (isShorts(start, text)) setText(start, text.length);
     }
     // Numbers of notes break up the text in print.
+    const owner = paragraphs[owned.get(from - 1) ?? -1];
     for (const { from: start, text } of open(from, to, /\D+/g)) {
-      if (reaching.some((one) => one.endsWith(text))) setText(start, text.length);
+      // They also put the last letters of a paragraph past where its own were counted to.
+      const isTail = start === from && !!owner && notesOf(owner).length > 0 && lettersOf(textOf(owner)).endsWith(text);
+      // So few letters may be a label, unless they are the first on the page.
+      const isFirst = letters.slice(0, start).split("").every((_, i) => out.get(i) === "head");
+      if (isTail || [...(isFirst ? lastsGoingOn : []), ...(text.length < PROBE_MIN ? [] : reaching)].some((one) => one.endsWith(text))) setText(start, text.length);
+      else if (text.length >= FAR_GRAM && far.includes(text.slice(0, FAR_GRAM)) && far.includes(text.slice(-FAR_GRAM))) setText(start, text.length);
       else for (let i = 0; i + GRAM <= text.length; i += 1) if (isSaid(text.slice(i, i + GRAM))) setText(start + i, GRAM);
     }
     if (hasText) for (const { from: start, text } of open(from, to, /\d+|\D+/g)) if (isSaid(text) || (/^\d+$/.test(text) && text.length <= NOTE_DIGITS)) mark(start, text.length, "text");

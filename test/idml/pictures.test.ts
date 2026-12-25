@@ -70,15 +70,15 @@ describe("the letters of a page that no paragraph beginning there has", () => {
   const text = (words: string, page: number, more: object = {}): object => ({ story, page, place: null, inlines: [{ kind: "text", text: words, marks: {} }], ...more });
   const GOING_ON = "這一段由上一頁開始，一直寫到這一頁才完結，說的是山谷的往事。";
   /** Each piece on page 12 with where it stands. */
-  const origins = (pieces: [string, number, number][], paragraphs: object[] = [text(GOING_ON, 0)]): Origin[] => {
+  const origins = (pieces: [string, number, number][], paragraphs: object[] = [text(GOING_ON, 0)], { head = "山谷鐘聲", notes = [] as [string, object[]][], owned = [] as [number, number][] } = {}): Origin[] => {
     const at = pieces.flatMap(([words, x, y]) => [...lettersOf(words)].map(() => [x, y] as const));
     const letters = pieces.map(([words]) => lettersOf(words)).join("");
     const size = { width: 400, height: 600 };
     const found = originsOf({
-      paragraphs, notes: new Map(), leftOut: [{ reason: "running-head", text: "山谷鐘聲", page: "12" }], match: { offset: 0 },
-      layout: { pages: [{ name: "11", ...size }, { name: "12", ...size }, { name: "13", ...size }], frames: [{ story, page: 1 }] },
+      paragraphs, notes: new Map(notes), leftOut: [{ reason: "running-head", text: head, page: "12" }], match: { offset: 0 },
+      layout: { pages: [{ name: "11", ...size }, { name: "12", ...size }, { name: "13", ...size }], frames: [{ story, page: 1, box: { x0: 150, y0: 40, x1: 360, y1: 560 } }] },
       print: [{}, { letters, x: at.map(([x]) => x), y: at.map(([, y]) => y) }],
-    } as unknown as Parameters<typeof originsOf>[0], 1);
+    } as unknown as Parameters<typeof originsOf>[0], 1, new Map(owned));
     let i = 0;
     return pieces.map(([words]) => {
       const own = new Set([...lettersOf(words)].map(() => found.get(i++)!));
@@ -95,8 +95,32 @@ describe("the letters of a page that no paragraph beginning there has", () => {
     ["a label of letters that a head has too", [["山", 30, 300]], ["file"]],
     ["a label said elsewhere in the book", [["香港特別行政區", 200, 300]], ["file"], [text("香港特別行政區的山谷。", 0), text(GOING_ON, 0), text(GOING_ON, 0), text(GOING_ON, 0)]],
     ["lines too short to be looked for", [["是的", 200, 300], ["不", 200, 320]], ["text", "text"], [text("是的。", 1), text("不！", 1)]],
+    ["a label that a short line on the page says too", [["甲", 60, 300], ["是的", 200, 300]], ["file", "file"], [text("甲", 1), text("是的。", 1)]],
+    ["a label said more often than the short line", [["甲", 200, 300], ["甲", 200, 400]], ["file", "file"], [text("甲", 1)]],
+    ["a label of the letters some text ends with", [["正文正文", 200, 60], ["12", 200, 580], ["往事", 60, 300]], ["file", "head", "file"]],
   ])("tells %s", (_, pieces, expected, paragraphs) => {
     expect(origins(pieces, paragraphs)).toEqual(expected);
+  });
+
+  it("tells a head with a number of its own, and a folio with noughts before it", () => {
+    expect(origins([["Chapter3", 200, 20], ["012", 200, 580]], undefined, { head: "Chapter 3" })).toEqual(["head", "head"]);
+    expect(origins([["012", 200, 580]])).toEqual(["head"]);
+  });
+
+  it("tells a note said on another page", () => {
+    const note = "見上一冊的附錄，當中有詳細的說明和地圖。";
+    expect(origins([[note, 200, 300]], undefined, { notes: [["n1", [text(note, 0)]]] })).toEqual(["text"]);
+  });
+
+  it("tells the last letters of a paragraph that the numbers of its notes put off", () => {
+    const words = "木橋旁邊的老榕樹";
+    const owner = { ...text(words, 1), place: { page: 1, at: 0 }, inlines: [{ kind: "text", text: words, marks: {} }, { kind: "note", id: "n1" }] };
+    const print: [string, number, number][] = [["木橋旁邊1", 200, 300], ["的老榕", 200, 300], ["樹", 200, 300]];
+    const found = originsOf({
+      paragraphs: [owner], notes: new Map(), leftOut: [], match: { offset: 0 }, layout: { pages: [{ name: "1", width: 400, height: 600 }, { name: "2", width: 400, height: 600 }], frames: [] },
+      print: [{}, { letters: print.map(([one]) => one).join(""), x: Array(9).fill(200), y: Array(9).fill(300) }],
+    } as unknown as Parameters<typeof originsOf>[0], 1, new Map(Array.from({ length: 8 }, (_, i) => [i, 0])));
+    expect([...found]).toEqual([[8, "text"]]);
   });
 });
 
@@ -327,6 +351,16 @@ describe("a chosen picture", () => {
     expect(drawn.mock.calls).toEqual([["text"]]);
   });
 
+  it.each([["text", "hasDrawnText"], ["all-but-images", "hasDrawnMask"]])("is left out where drawing it without %s would show or lose something", async (_, flag) => {
+    const made = await make({ images: [LARGE], reply: all("plate") });
+    if (flag === "hasDrawnMask") made.book.paragraphs[2] = { ...made.book.paragraphs[2]!, place: null };
+    const found = await made.pdf.pictures!(2);
+    made.pdf.pictures = async () => ({ ...found, [flag]: true });
+    const { plates, report } = await cut({ ...made, book: { ...made.book } });
+    expect(plates).toEqual([]);
+    expect(report.map(({ code }) => code)).toContain("pictures-unsure");
+  });
+
   it("is offered as cut when it goes on over the page, and as no ornament for want of a file", async () => {
     const { book, pdf } = await make({ items: [0, 1, 2].map((page) => ({ page, box: [100, 200, 160, 260], file: "a.jpg" })), images: [], reply: () => null });
     const [first] = (await pageCandidates(book, pdf, 2)).candidates;
@@ -341,9 +375,9 @@ describe("a chosen picture", () => {
   });
 
   describe("in its book", () => {
-    const build = async (pages: { lines: [number, string][]; images?: number[][] }[], titles: number[], extra = "", isFlow = false): Promise<{ built: IdmlBuildResult; files: string[] }> => {
+    const build = async (pages: { lines: [number, string][]; images?: number[][] }[], titles: number[], extra = "", isFlow = false, isOwnPage = false): Promise<{ built: IdmlBuildResult; files: string[] }> => {
       const idml = await makeIdml({
-        pages: pages.length, stories: Object.fromEntries(pages.map(({ lines }, i) => [`s${i}`, lines.map(([, text]) => para(text)).join("") + (i ? "" : extra)])),
+        pages: pages.length, stories: Object.fromEntries(pages.map(({ lines }, i) => [`s${i}`, (isOwnPage && i ? lines.map(([, text]) => para(text)).join("").replace("<ParagraphStyleRange ", '<ParagraphStyleRange StartParagraph="NextPage" ') : lines.map(([, text]) => para(text)).join("")) + (i ? "" : extra)])),
         // A story over three frames is running text.
         items: pages.flatMap((_, page): ItemSpec[] => (isFlow
           ? [0, 1, 2].map((k) => ({ page, story: `s${page}`, id: `f${page}${k}`, previous: k ? `f${page}${k - 1}` : "n", next: k < 2 ? `f${page}${k + 1}` : "n", box: [40, 40 + k * 175, 360, 210 + k * 175] }))
@@ -374,6 +408,12 @@ describe("a chosen picture", () => {
       const { files } = await build([{ lines: [[80, "第一章"], [110, LINES[0]!]] }, { lines: [[300, "木橋鎮"], [340, "第二章"], [380, LINES[1]!]], images: [[100, 80, 300, 250]] }], [0, 3], "", isFlow);
       const own = files.find((html) => html.includes("<h1") && html.includes("第二章"))!;
       expect(own).toContain("木橋鎮");
+      expect(own).toContain("<img");
+    });
+
+    it("goes with the title below the words quoted over it on a page of their own", async () => {
+      const { files } = await build([{ lines: [[80, "第一章"], [110, LINES[0]!]] }, { lines: [[280, LINES[2]!], [310, "他終於回家了。"], [340, "第二章"], [380, LINES[1]!]], images: [[100, 80, 300, 250]] }], [0, 4], "", true, true);
+      const own = files.find((html) => html.includes("<h1") && html.includes("第二章"))!;
       expect(own).toContain("<img");
     });
 

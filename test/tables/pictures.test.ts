@@ -4,6 +4,7 @@ import { pdfPictures } from "../../src/tables/pictures.js";
 const NAMES = [
   "save", "restore", "transform", "paintFormXObjectBegin", "paintFormXObjectEnd", "beginGroup", "endGroup", "constructPath", "fill", "endPath",
   "paintImageXObject", "paintImageXObjectRepeat", "paintInlineImageXObjectGroup", "paintImageMaskXObjectGroup",
+  "showText", "setFillColorN", "setFillRGBColor", "shadingFill",
 ] as const;
 const OPS = Object.fromEntries(NAMES.map((name, i) => [name, i + 1]));
 const read = (...steps: [(typeof NAMES)[number], ...unknown[]][]) => pdfPictures({ fnArray: steps.map(([name]) => OPS[name]!), argsArray: steps.map(([, ...args]) => args) }, OPS);
@@ -24,6 +25,21 @@ describe("pdfPictures", () => {
     expect(read(["paintImageXObjectRepeat", "a", 10, 20, [0, 0, 50, 60]]).images).toEqual([[0, 0, 10, 20], [50, 60, 60, 80]]);
     const groups = [{ transform: [10, 0, 0, -20, 0, 20] }];
     expect(read(["paintInlineImageXObjectGroup", {}, groups], ["paintImageMaskXObjectGroup", groups]).images).toEqual([[0, 0, 10, 20], [0, 0, 10, 20]]);
+  });
+
+  it("tells text drawn as shapes for its pattern, until its colour is plain again", () => {
+    expect(read(["setFillColorN"], ["showText"])).toMatchObject({ hasDrawnText: true });
+    expect(read(["save"], ["setFillColorN"], ["restore"], ["showText"])).not.toHaveProperty("hasDrawnText");
+    expect(read(["setFillColorN"], ["setFillRGBColor"], ["showText"])).not.toHaveProperty("hasDrawnText");
+  });
+
+  it("tells shapes and text that mask something from those that do not", () => {
+    const path = ["constructPath", 9, [[0, 0, 0, 1, 9, 9]], [0, 0, 9, 9]] as const;
+    const mask = ["beginGroup", { smask: { subtype: "Luminosity" } }] as const;
+    expect(read([...mask], [...path], ["endGroup"])).toMatchObject({ hasDrawnMask: true });
+    expect(read([...mask], ["shadingFill"], ["endGroup"])).toMatchObject({ hasDrawnMask: true });
+    expect(read([...mask], ["showText"], ["endGroup"])).toMatchObject({ hasDrawnMask: true, hasDrawnText: true });
+    expect(read([...mask], ["paintImageXObject", "a", 4, 6], ["endGroup"], [...path], ["showText"])).not.toHaveProperty("hasDrawnMask");
   });
 
   it("tells drawings from the lines and fills of a table, and from what only clips", () => {
