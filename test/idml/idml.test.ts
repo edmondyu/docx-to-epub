@@ -173,6 +173,12 @@ describe("a book from InDesign", () => {
     expect(built.outline.map(({ title: one }) => one)).toEqual(["一\u3000山谷", "二\u3000鐘聲"]);
   });
 
+  it("does not join a chapter's number to the next chapter, which has its own", async () => {
+    const title = (text: string) => para(text, { style: "title", size: 20 });
+    const { built } = await make(book({ body: [title("第一章"), para(LINES[0]!), title("第二章　鐘聲"), para(LINES[2]!), para(LINES[3]!)].join("") }), fakePdf(PRINT), [0, 2].map((index) => ({ index, role: "h1" })));
+    expect(built.outline.map(({ title: one }) => one)).toEqual(["第一章", "第二章\u3000鐘聲"]);
+  });
+
   it("lists a title set in two as one, without the printed contents, and settles both halves by the first", async () => {
     const contents = ["目錄", "一 山谷 1", "二 鐘聲 2"].map((line) => para(line)).join("");
     const body = [para("一"), para("山谷"), para(LINES[0]!), para("二"), para("鐘聲"), para(LINES[2]!)].join("");
@@ -247,6 +253,17 @@ describe("a book from InDesign", () => {
   it("tells of a picture only the PDF has", async () => {
     const made = await make(book(), fakePdf(PRINT, { images: { 3: [{ box: [100, 200, 300, 400], size: [900, 900] }] } }));
     expect(item(made, "pdf-only-picture")).toMatchObject({ level: "yellow", pages: [3] });
+  });
+
+  it("tells of a logo drawn in one path, but not of a speck", async () => {
+    const drawn = async (box: number[]) => {
+      const pdf = fakePdf(PRINT);
+      const plain = pdf.pictures!;
+      pdf.pictures = async (number) => ({ ...(await plain(number)), ...(number === 3 && { drawings: [box] }) });
+      return item(await make(book(), pdf), "pdf-only-picture");
+    };
+    expect(await drawn([100, 200, 200, 300])).toMatchObject({ pages: [3], detail: "PDF 第 3 頁：圖形或標誌" });
+    expect(await drawn([100, 200, 120, 220])).toBeUndefined();
   });
 
   it("halves the spreads of a PDF", async () => {
@@ -633,12 +650,12 @@ describe("checkIdml", () => {
     });
 
     /** Which pictures of two facing pages are cut out, with a frame of a story over the first. */
-    const cutOut = (graphics: Partial<Graphic>[], printed: [string, string] = ["", ""]): string[] => {
+    const cutOut = (graphics: Partial<Graphic>[], printed: [string, string] = ["", ""], more = 0): string[] => {
       const box = { x0: 100, y0: 200, x1: 300, y1: 400 };
       const words: StoryPara = { inlines: [{ kind: "text", text: "鐘聲從遠處傳來" } as Inline] } as StoryPara;
       const layout = {
         pages: [0, 1].map((at) => ({ name: String(at + 1), left: at * 400, top: 0, width: 400, height: 600 })),
-        frames: [0, 1].map((page) => ({ story: "two", page, box: page ? { x0: 40, y0: 500, x1: 360, y1: 560 } : box })),
+        frames: [0, 1, ...Array<number>(more).fill(1)].map((page) => ({ story: "two", page, box: page ? { x0: 40, y0: 500, x1: 360, y1: 560 } : box })),
         graphics: graphics.map((one, i) => ({ id: `g${i}`, page: 0, pages: [0], box, file: `${i}.jpg`, ...one })),
       } as unknown as Layout;
       const print = printed.map((letters, i): PrintedPage => ({ letters, x: [...letters].map(() => 50), y: [...letters].map(() => 520), number: i + 1, view: [0, 0, 400, 600], left: 0, top: 0 }));
@@ -648,6 +665,9 @@ describe("checkIdml", () => {
     it("cuts out a picture under a frame whose text is printed on the next page, but none under outlined text", () => {
       expect(cutOut([{}], ["", "鐘聲從遠處傳來"])).toEqual(["g0"]);
       expect(cutOut([{}])).toEqual([]);
+      // Nor where the running text itself is outlined, over however many frames.
+      expect(cutOut([{}], ["", ""], 3)).toEqual([]);
+      expect(cutOut([{}], ["", "鐘聲從遠處傳來"], 3)).toEqual(["g0"]);
     });
 
     it("cuts out no picture that one from the page beside it runs over", () => {

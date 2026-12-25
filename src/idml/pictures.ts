@@ -23,7 +23,7 @@ const REPEATED = 3;
 const SMALL = 0.08;
 /** Smaller on both sides than this, in points, it is an ornament. */
 const TINY = 40;
-/** A thread this long is the running text, whose frames run on behind the pictures it flows around. */
+/** A thread this long is the running text. */
 const LONG = 3;
 /** What two boxes may share where they only touch. */
 const TOUCHING = 0.03;
@@ -48,11 +48,17 @@ export function sortPictures({ layout, print, offset, stories }: { layout: Layou
   /** The pages of each story's frames. */
   const threads = new Map<string, number[]>();
   for (const { story, page } of layout.frames) append(threads, story, page);
-  const isOutlined = (story: string): boolean =>
-    (stories.paragraphs.get(story) ?? []).some((para) => {
-      const letters = lettersOf(textOf(para));
-      return letters !== "" && !threads.get(story)!.some((page) => print[page + offset]?.letters.includes(letters.slice(0, 8)));
-    });
+  const told = new Map<string, boolean>();
+  const isOutlined = (story: string): boolean => {
+    const known = told.get(story);
+    if (known !== undefined) return known;
+    const said = (stories.paragraphs.get(story) ?? []).map((para) => lettersOf(textOf(para))).filter(Boolean);
+    const lost = said.filter((letters) => !threads.get(story)!.some((page) => print[page + offset]?.letters.includes(letters.slice(0, 8)))).length;
+    // Of the running text a line here and there is not found, and its frames run on behind pictures.
+    const isLost = threads.get(story)!.length < LONG ? lost > 0 : lost > said.length / 2;
+    told.set(story, isLost);
+    return isLost;
+  };
 
   for (const graphic of layout.graphics) {
     const { box, page, pages, file } = graphic;
@@ -64,7 +70,7 @@ export function sortPictures({ layout, print, offset, stories }: { layout: Layou
     const hasText =
       printed?.x.some((x, i) => within(visible, x, printed.y[i]!)) ||
       // Words outlined for print are only in the InDesign file.
-      layout.frames.some((frame) => frame.page === page && threads.get(frame.story)!.length < LONG && crosses(frame.box) && isOutlined(frame.story));
+      layout.frames.some((frame) => frame.page === page && crosses(frame.box) && isOutlined(frame.story));
     const reason: Reason | null =
       !printed ? "not-in-pdf"
       : pages.length > 1 ? "spread"
@@ -119,7 +125,7 @@ export async function strayPictures({ layout, print, offset, pdf, paragraphs }: 
         else pages.set(number, "圖片");
       }
       const lines = outlined.has(at) ? [] : drawings.map(onPage).filter((box) => isStray(box) && !printed.x.some((x, i) => x >= box.x0 - 2 && x <= box.x1 + 2 && printed.y[i]! >= box.y0 - 2 && printed.y[i]! <= box.y1 + 2));
-      const drawn = lines.length >= DRAWINGS && areaOf({ x0: Math.min(...lines.map(({ x0 }) => x0)), y0: Math.min(...lines.map(({ y0 }) => y0)), x1: Math.max(...lines.map(({ x1 }) => x1)), y1: Math.max(...lines.map(({ y1 }) => y1)) }) > NOTICED * whole;
+      const drawn = (lines.length >= DRAWINGS || lines.some((box) => areaOf(box) > NOTICED * whole)) && areaOf({ x0: Math.min(...lines.map(({ x0 }) => x0)), y0: Math.min(...lines.map(({ y0 }) => y0)), x1: Math.max(...lines.map(({ x1 }) => x1)), y1: Math.max(...lines.map(({ y1 }) => y1)) }) > NOTICED * whole;
       if (drawn && !pages.has(number)) pages.set(number, "圖形或標誌");
     });
   }

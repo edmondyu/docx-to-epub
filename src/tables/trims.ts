@@ -46,10 +46,11 @@ async function inflated(data: Uint8Array): Promise<Uint8Array> {
 }
 
 const NUMBER = "\\s*([-+]?[\\d.]+)";
-const TRIM = new RegExp(`/TrimBox\\s*\\[${NUMBER}${NUMBER}${NUMBER}${NUMBER}\\s*\\]`);
+const TRIM = new RegExp(`^/TrimBox\\s*\\[${NUMBER}${NUMBER}${NUMBER}${NUMBER}\\s*\\]`);
 /** The dictionary of a page is no longer than this on either side of its trim box. */
 const REACH = 65536;
 
+/** The trim box `text` opens with. */
 function trimIn(text: string): number[] | null {
   const found = TRIM.exec(text)?.slice(1).map(Number);
   if (!found?.every(Number.isFinite)) return null;
@@ -75,7 +76,8 @@ export async function pdfTrims(data: Uint8Array): Promise<Map<number, number[]>>
     // The file may say it has more than it does.
     const held = Math.min(Number(count), Math.floor(index.length / 2));
     for (let i = 0; i < held; i += 1) {
-      const trim = trimIn(text.slice(Number(first) + index[i * 2 + 1]!, i + 1 < held ? Number(first) + index[i * 2 + 3]! : undefined));
+      const object = text.slice(Number(first) + index[i * 2 + 1]!, i + 1 < held ? Number(first) + index[i * 2 + 3]! : undefined);
+      const trim = trimIn(object.slice(Math.max(0, object.indexOf("/TrimBox"))));
       if (trim) trims.set(index[i * 2]!, trim);
     }
   }

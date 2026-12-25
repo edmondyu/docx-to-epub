@@ -13,6 +13,11 @@ describe("where a PDF is to be cut", () => {
     expect(await pdfTrims(data)).toEqual(new Map([[7, [10.5, -5, 390, 20]], [9, [1, 2, 3, 4]]]));
   });
 
+  it("is not taken from the page after, where a page keeps its own elsewhere", async () => {
+    const data = bytes("%PDF-1.4\n7 0 obj\n<</Type/Page/TrimBox 10 0 R>>\nendobj\n8 0 obj\n<</Type/Page/TrimBox[1 2 3 4]>>\nendobj\n");
+    expect(await pdfTrims(data)).toEqual(new Map([[8, [1, 2, 3, 4]]]));
+  });
+
   it("is read from a stream that holds the word that closes one, and says it has more than it does", async () => {
     const text = "20 0 <</Note(endstream)/TrimBox[5 6 105 206]>>";
     const stored = deflateSync(Buffer.from(text), { level: 0 });

@@ -46,6 +46,15 @@ describe("what a model says of a page", () => {
     expect(got.unsure).toEqual([{ ids: ["P5"], reason: "unsure" }, { ids: ["P2"], reason: "table" }]);
   });
 
+  it("takes a picture chosen whole and by its half once, and counts those in doubt by picture", () => {
+    const half = { x0: 0, y0: 0, x1: 50, y1: 100 };
+    const page = pageOf({ id: "P1", kind: "picture", box: half }, { id: "P2", kind: "picture" }, { id: "P3", kind: "picture", box: { x0: 200, y0: 0, x1: 300, y1: 100 } });
+    const got = settle(page, saying([{ parts: ["P1"], kind: "photo" }, { parts: ["P2"], kind: "photo" }, { parts: ["P3"], kind: "photo" }]));
+    expect(got.judged.map(({ parts }) => parts)).toEqual([["P2"], ["P3"]]);
+    expect(got.unsure).toEqual([{ ids: ["P1"], reason: "taken" }]);
+    expect(settle(page, saying([], [], ["P1", "P2", "P3"])).unsure).toEqual([{ ids: ["P2", "P1"], reason: "unsure" }, { ids: ["P3"], reason: "unsure" }]);
+  });
+
   it("is asked with numbers, places and the first words alone", () => {
     const page = pageOf({ id: "P1", kind: "picture", share: 0.01, repeats: 4 }, { id: "T1", kind: "text" });
     page.candidates[1]!.text = "甲".repeat(500);

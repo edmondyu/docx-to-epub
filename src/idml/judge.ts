@@ -39,6 +39,17 @@ export function judgeItems({ trim, candidates }: PageCandidates): PictureItem[] 
   });
 }
 
+/** The candidates by picture, as one may be offered whole and by its halves. */
+function apart(candidates: PageCandidates["candidates"]): string[][] {
+  const groups: { box: Box; ids: string[] }[] = [];
+  for (const { id, box } of [...candidates].sort((a, b) => areaOf(b.box) - areaOf(a.box))) {
+    const own = groups.find((one) => overlap(one.box, box) > SAME * areaOf(box));
+    if (own) own.ids.push(id);
+    else groups.push({ box, ids: [id] });
+  }
+  return groups.map(({ ids }) => ids);
+}
+
 /** Settles what to do with a page: the model only names numbers, and a reply that is not as asked for counts as none. */
 export function settle({ candidates }: PageCandidates, reply: unknown): PageJudgement {
   const found = parsePictureResponse(reply, candidates);
@@ -49,7 +60,7 @@ export function settle({ candidates }: PageCandidates, reply: unknown): PageJudg
   const byId = new Map(candidates.map((one) => [one.id, one]));
   const judged: Judged[] = [];
   const decoration = [...found.decoration];
-  const unsure: PageJudgement["unsure"] = found.unsure.length ? [{ ids: found.unsure, reason: "unsure" }] : [];
+  const unsure: PageJudgement["unsure"] = apart(found.unsure.map((id) => byId.get(id)!)).map((ids) => ({ ids, reason: "unsure" }));
   const taken = candidates.filter(({ isTaken }) => isTaken);
   for (const { parts: named, kind, caption = [] } of found.pictures) {
     const own = named.map((id) => byId.get(id)!).filter(({ isTaken }) => !isTaken);
@@ -64,5 +75,12 @@ export function settle({ candidates }: PageCandidates, reply: unknown): PageJudg
     else if (own.length < named.length || taken.some((one) => overlap(one.box, box) > SAME * Math.min(areaOf(one.box), areaOf(box)))) unsure.push({ ids: parts, reason: "taken" });
     else judged.push({ kind, parts, box, caption });
   }
-  return { judged, decoration, unsure };
+  // A spread is offered whole and by its pages, and a reply may choose both.
+  const isAgain = (one: Judged, at: number): boolean => judged.some((other, i) => {
+    const [own, its] = [areaOf(one.box), areaOf(other.box)];
+    return i !== at && (its > own || (its === own && i < at)) && overlap(one.box, other.box) > SAME * own;
+  });
+  const again = new Set(judged.filter(isAgain));
+  for (const { parts } of again) unsure.push({ ids: parts, reason: "taken" });
+  return { judged: judged.filter((one) => !again.has(one)), decoration, unsure };
 }
