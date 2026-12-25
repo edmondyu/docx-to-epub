@@ -17,7 +17,7 @@ import { placeOf, type Plate } from "./plates.js";
 import { lettersOf, pageAt } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { SPACE, settingsOf, usualCss, type Setting } from "./setting.js";
-import { notesOf, replaced, textOf } from "./stories.js";
+import { notesOf, replaced, runsOf, textOf } from "./stories.js";
 import type { Inline, LeftOut, StoryPara } from "./types.js";
 import { unkeptItems } from "./unkept.js";
 
@@ -370,7 +370,7 @@ class Builder {
   }
 
   private withoutNumber(inlines: Inline[]): Inline[] {
-    const text = textOf({ inlines });
+    const text = runsOf({ inlines });
     const number = TYPED_NUMBER.exec(text)?.[0];
     // All of a text such as "3." would be gone.
     if (!number || number.length === text.length) return inlines;

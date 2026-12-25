@@ -243,8 +243,9 @@ class StoryReader {
   }
 
   private hide(node: Element): void {
-    for (const content of Array.from(node.getElementsByTagName("Content"))) {
-      const text = cleaned(content.textContent ?? "").trim();
+    for (const one of Array.from(node.getElementsByTagName("*"))) {
+      if (one.localName !== "Content" && one.localName !== "TextVariableInstance") continue;
+      const text = cleaned((one.localName === "Content" ? one.textContent : one.getAttribute("ResultText")) ?? "").trim();
       if (text) this.found.hidden.push(text);
     }
   }

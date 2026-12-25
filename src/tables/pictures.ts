@@ -121,7 +121,9 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
   fnArray.forEach((op, i) => {
     const args = (argsArray[i] ?? []) as unknown[];
     const image = (own?: Matrix, size: number[] | null = null): void => {
-      images.push(boxOf(own ? times(matrix, own) : matrix, UNIT));
+      const box = boxOf(own ? times(matrix, own) : matrix, UNIT);
+      if (!isSeen(box)) return;
+      images.push(box);
       sizes.push(size);
       hides.push(isFaint(look) || !!names.get(op)?.startsWith("paintImageMask") ? 0 : letters);
     };
