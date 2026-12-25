@@ -174,7 +174,7 @@ class Builder {
     const title = imprintTitle(this.opts.language);
     this.cur = { ...this.newPage(title, 1, true), hidden: true };
     this.push(`<h1 class="displaynone" data-source="name">${title}</h1>`);
-    this.push(`<div class="copyright">`);
+    this.push("<div class=\"copyright\">");
   }
 
   private closeImprint(): void {

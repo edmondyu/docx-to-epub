@@ -285,7 +285,8 @@ function inOrder(flows: BookPara[][], placed: Map<number, Placed[]>, layout: Lay
       return isVertical ? width - (x[place.at] ?? 0) : (y[place.at] ?? 0);
     };
     /** Before which paragraph of the running text a frame is read. */
-    const before = ({ box, paragraphs: [first] }: Placed): number => {
+    const before = (one: Placed): number => {
+      const { box, paragraphs: [first] } = one;
       const isPicture = first?.story.startsWith("picture-");
       if (flow) {
         const shared = isVertical ? Math.min(box.x1, flow.x1) - Math.max(box.x0, flow.x0) : 0;
@@ -296,7 +297,8 @@ function inOrder(flows: BookPara[][], placed: Map<number, Placed[]>, layout: Lay
       }
       // A picture the text runs around comes after the paragraphs of its page, so as not to part them.
       if (isPicture) return text.length;
-      const start = isVertical ? width - box.x1 : box.y0;
+      // A frame may begin well above its words, even above the title they follow; by the middle of a line, as others are told by its foot.
+      const start = isVertical ? width - box.x1 : printedBox(one, print, 0.5).y0;
       const at = text.findIndex((para) => (startOf(para) ?? -Infinity) > start);
       return at < 0 ? text.length : at;
     };
@@ -316,11 +318,11 @@ function inOrder(flows: BookPara[][], placed: Map<number, Placed[]>, layout: Lay
   return out;
 }
 
-/** The part of a frame its text takes, as frames are often drawn far larger. */
-function printedBox({ box, paragraphs }: Placed, print: PrintedPage[]): Box {
+/** The part of a frame its text takes, as frames are often drawn far larger; `rise` is how much of its first line's height counts. */
+function printedBox({ box, paragraphs }: Placed, print: PrintedPage[], rise = 1): Box {
   const spots = paragraphs.flatMap(({ place, size }) => (place ? [{ x: print[place.page]!.x[place.at]!, y: print[place.page]!.y[place.at]!, size: size ?? 0 }] : []));
   if (!spots.length || spots.length < paragraphs.length) return box;
-  return { ...box, y0: Math.max(box.y0, Math.min(...spots.map(({ y, size }) => y - size))), y1: Math.min(box.y1, Math.max(...spots.map(({ y }) => y))) };
+  return { ...box, y0: Math.max(box.y0, Math.min(...spots.map(({ y, size }) => y - size * rise))), y1: Math.min(box.y1, Math.max(...spots.map(({ y }) => y))) };
 }
 
 const TOUCH = 2;

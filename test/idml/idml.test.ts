@@ -91,6 +91,18 @@ describe("a book from InDesign", () => {
     expect(html[1]!.indexOf("題辭一句話")).toBeLessThan(html[1]!.indexOf(LINES[2]!));
   });
 
+  it("goes by the words of a frame that begins above the title they follow", async () => {
+    const items: ItemSpec[] = [{ page: 1, box: [40, 60, 360, 105], story: "quote" }];
+    const print = PRINT.map((lines) => [...lines]);
+    print[1]!.push([40, 95, "題辭一句話"]);
+    for (const size of [10, 18]) {
+      const { html } = await make(book({ stories: { quote: para("題辭一句話", { size }) }, items }), fakePdf(print));
+      expect(html[0]).not.toContain("題辭一句話");
+      expect(html[1]!.indexOf("題辭一句話")).toBeGreaterThan(html[1]!.indexOf("鐘聲</h1>"));
+      expect(html[1]!.indexOf("題辭一句話")).toBeLessThan(html[1]!.indexOf(LINES[2]!));
+    }
+  });
+
   it("drops the printed contents, whose entries say which lines are titles", async () => {
     const contents = para("目錄", { size: 14 }) + para(`<Content>山谷的早晨 1</Content>${note("目次的註")}`) + ["鐘聲 2", "細雨 3"].map((line) => para(line)).join("");
     const body = [para("山谷的早晨"), para(LINES[0]!), para("鐘聲"), para(LINES[2]!), para("細雨"), para(LINES[3]!)].join("");
