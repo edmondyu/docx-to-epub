@@ -11,6 +11,7 @@ import { NUMBER_REACH, SECOND_NAME, isNumber, joinedTitle, titleGap, titleOrname
 import { findImprint, imprintTitle } from "./imprint.js";
 import { inlinesHtml, type InlineContext } from "./inline.js";
 import { append } from "./lists.js";
+import { placeOf, type Plate } from "./plates.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
 import type { Inline, LeftOut, StoryPara } from "./types.js";
@@ -22,6 +23,8 @@ export interface IdmlOptions {
   pangu?: PanguOptions;
   /** The book's language, for what the build has to name itself. */
   language?: string;
+  /** The pictures a model chose. */
+  plates?: Plate[];
 }
 
 type Level = 1 | 2 | 3;
@@ -98,7 +101,9 @@ class Builder {
   build(): IdmlChapters {
     const { paragraphs, contents } = this.book;
     const ornaments = this.ornaments();
-    const order = this.joinNumbers(paragraphs.map((_, index) => [index]).filter(([index]) => !contents.has(index!)));
+    const { plates = [] } = this.opts;
+    const moved = new Set(plates.flatMap(({ caption, words }) => [...caption, ...words]));
+    const order = this.joinNumbers(paragraphs.map((_, index) => [index]).filter(([index]) => !contents.has(index!) && !moved.has(index!)));
     for (const index of contents) this.leave("contents", paragraphs[index]!);
     if (contents.size) {
       const pictures = [...contents].flatMap((index) => paragraphs[index]!.inlines).filter((one) => one.kind === "graphic" && this.book.pictures.has(one.id)).length;
@@ -106,13 +111,40 @@ class Builder {
     }
 
     const imprint = this.imprint();
+    const isTitle = ([index]: number[]): boolean => this.levels[index!]! > 0 && titleOf(paragraphs[index!]!) !== "";
+    const placed = new Map<number, Plate[]>();
+    for (const plate of plates) {
+      const at = placeOf(plate, order, this.book, isTitle, imprint);
+      append(placed, at, plate);
+      for (const index of plate.words) this.leave("in-picture", paragraphs[index]!);
+    }
     let isImprint = false;
     const spacings: Spacing[] = [];
     let isFront = true;
     let lastPage = -1;
     let before: BookPara | null = null;
-    order.forEach(([index, ...joined]) => {
+    const imprintPages = new Set([...imprint].map((index) => paragraphs[index]!.page));
+    /** Sets the pictures that stand there, and tells where those of a page begin. */
+    const plate = (at: number, on?: number): number | null => {
+      let from: number | null = null;
+      for (const { page, image, caption } of placed.get(at) ?? []) {
+        // One printed after the imprint is not of it.
+        if (isImprint && !imprintPages.has(page) && !imprint.has(order[at]?.[0] ?? -1)) {
+          isImprint = false;
+          this.closeImprint();
+        }
+        if (isFront && !isImprint && page !== lastPage) this.endPage();
+        if (page === on) from ??= this.cur?.parts.length ?? 0;
+        this.push(imageHtml(image, [], image.alt));
+        for (const index of caption) this.push(`<p class="caption">${inlinesHtml(paragraphs[index]!.inlines, this.context())}</p>`);
+        lastPage = page;
+        before = null;
+      }
+      return from;
+    };
+    order.forEach(([index, ...joined], at) => {
       const para = paragraphs[index!]!;
+      const from = plate(at, para.page);
       const level = this.levels[index!]!;
       if (imprint.has(index!) !== isImprint) {
         isImprint = !isImprint;
@@ -120,7 +152,7 @@ class Builder {
         else this.closeImprint();
         before = null;
       }
-      if (para.opensPage) this.opened = { page: para.page, at: this.cur?.parts.length ?? 0, isPicture: para.isPicture };
+      if (para.opensPage) this.opened = { page: para.page, at: from ?? this.cur?.parts.length ?? 0, isPicture: para.isPicture || from !== null };
       if (level && titleOf(para)) {
         if (level <= this.splitLevel) isFront = false;
         this.heading([para, ...joined.map((one) => paragraphs[one]!)], level);
@@ -141,6 +173,7 @@ class Builder {
       }
       lastPage = para.page;
     });
+    plate(order.length);
     if (isImprint) this.closeImprint();
     this.endPage();
 
@@ -148,7 +181,13 @@ class Builder {
     if (!this.opts.sceneBreaks) {
       this.report.push(...droppedBlankLines(blankLines, ""));
     }
-    const alone = this.signs.filter(({ text }) => !text);
+    // One that a model chose is in the book after all.
+    const chosen = plates.map(({ page }) => this.numbersOf([page])[0]);
+    const alone = this.signs.filter(({ text, page }) => {
+      const at = text ? -1 : chosen.indexOf(page);
+      if (at >= 0) chosen.splice(at, 1);
+      return !text && at < 0;
+    });
     if (alone.length) {
       this.report.push({
         level: "yellow", code: "picture-between-text", message: `有 ${alone.length} 處文字段落之間有圖，沒有放入 EPUB，請按頁碼核對；如需要，請自行補圖`,
@@ -166,7 +205,7 @@ class Builder {
     classifyPages(this.pages, this.bookTitle);
     groupFigures(this.pages);
     const chapters = this.pages.map(({ untitled: _untitled, parts, ...page }) => ({ ...page, html: parts.join("\n") }));
-    return { chapters, images: [...this.images.values()], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, report: this.report };
+    return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image)], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, report: this.report };
   }
 
   /** The paragraphs of the imprint, unless someone made a title of one of them. */

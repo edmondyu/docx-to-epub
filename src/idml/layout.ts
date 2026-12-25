@@ -70,8 +70,13 @@ export interface Layout {
 }
 
 export const areaOf = ({ x0, y0, x1, y1 }: Box): number => Math.max(0, x1 - x0) * Math.max(0, y1 - y0);
-export const overlap = (a: Box, b: Box): number =>
-  areaOf({ x0: Math.max(a.x0, b.x0), y0: Math.max(a.y0, b.y0), x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1) });
+/** What two boxes share, which is no box when they are apart. */
+export const clipped = (a: Box, b: Box): Box => ({ x0: Math.max(a.x0, b.x0), y0: Math.max(a.y0, b.y0), x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1) });
+export const overlap = (a: Box, b: Box): number => areaOf(clipped(a, b));
+export const around = (a: Box, b: Box): Box => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) });
+export const shifted = ({ x0, y0, x1, y1 }: Box, across: number, down: number): Box => ({ x0: x0 + across, y0: y0 + down, x1: x1 + across, y1: y1 + down });
+/** A box of a PDF, which counts from the bottom, from the top left of its page. */
+export const fromPdf = ([x0, y0, x1, y1]: number[], view: number[]): Box => ({ x0: x0! - view[0]!, y0: view[3]! - y1!, x1: x1! - view[0]!, y1: view[3]! - y0! });
 
 /** A picture that only bleeds over the fold, by about 3 mm, is not on the page there. */
 const FOLD_BLEED = 14;

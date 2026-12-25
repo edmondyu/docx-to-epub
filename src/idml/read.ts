@@ -1,6 +1,6 @@
 import type { PdfSource } from "../tables/pdf.js";
 import type { ParaInfo, ReportItem } from "../types.js";
-import { captionOf, sortPictures, strayPictures, type SkippedPicture } from "./pictures.js";
+import { captionOf, sortPictures, strayPictures, type SkippedPicture, type StrayPicture } from "./pictures.js";
 import { suggestTitles } from "./headings.js";
 import { readLayout, type Layout } from "./layout.js";
 import { append } from "./lists.js";
@@ -44,6 +44,8 @@ export interface IdmlBook {
   /** The pictures to cut out of the PDF, by their ids. */
   pictures: Map<string, Graphic>;
   skipped: SkippedPicture[];
+  /** The pictures only the PDF has, by its pages. */
+  stray: StrayPicture[];
   layout: Layout;
   print: PrintedPage[];
   match: PageMatch;
@@ -144,9 +146,9 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
   const infos = infosOf(paragraphs);
   const { contents, joined } = suggestTitles(infos, paragraphs.map(({ page }) => layout.pages[page]!.name));
   const book = { paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical };
-  const drawn = await strayPictures({ layout, print, offset: match.offset, pdf, paragraphs });
-  const report = [...drawn, ...readItems(stories.unread, paragraphs, stories.notes, contents, (page) => print[page + match.offset]?.number ?? null), ...compareWithPrint(book)];
-  return { data: idml, ...book, infos, contents, joined, pictures: new Map(single.map((one) => [one.id, one])), skipped, report };
+  const stray = await strayPictures({ layout, print, offset: match.offset, pdf, paragraphs });
+  const report = [...readItems(stories.unread, paragraphs, stories.notes, contents, (page) => print[page + match.offset]?.number ?? null), ...compareWithPrint(book)];
+  return { data: idml, ...book, infos, contents, joined, pictures: new Map(single.map((one) => [one.id, one])), skipped, stray, report };
 }
 
 /** Short stories at a page's edge that say the same on several pages, or only its number. */

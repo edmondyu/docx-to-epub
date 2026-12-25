@@ -1,6 +1,6 @@
 import type { PdfSource } from "../tables/pdf.js";
 import type { ReportItem } from "../types.js";
-import { areaOf, overlap, type Layout } from "./layout.js";
+import { areaOf, overlap, shifted, type Layout } from "./layout.js";
 import { append } from "./lists.js";
 import { lettersOf, type PrintedPage } from "./print.js";
 import { textOf, type Stories } from "./stories.js";
@@ -35,8 +35,7 @@ const within = ({ x0, y0, x1, y1 }: Box, x: number, y: number): boolean => x > x
 
 /** Where a graphic lies as seen from a page, which may be the other one of its spread. */
 function boxOn({ pages }: Layout, { box, page: main }: Graphic, page: number): Box {
-  const [across, down] = [pages[main]!.left - pages[page]!.left, pages[main]!.top - pages[page]!.top];
-  return { x0: box.x0 + across, y0: box.y0 + down, x1: box.x1 + across, y1: box.y1 + down };
+  return shifted(box, pages[main]!.left - pages[page]!.left, pages[main]!.top - pages[page]!.top);
 }
 
 /** Tells the pictures that stand on their own, which can be cut out of the PDF, from all that take judgement. */
@@ -87,8 +86,14 @@ const DRAWINGS = 10;
 /** What shows of the next page's picture where the two meet is narrower than this, in points. */
 const STRIP = 24;
 
+export interface StrayPicture {
+  /** The page of the PDF, counted from 1. */
+  number: number;
+  kind: string;
+}
+
 /** The pages of the PDF with pictures the InDesign file has no placed picture for, such as a logo drawn in it. */
-export async function strayPictures({ layout, print, offset, pdf, paragraphs }: { layout: Layout; print: PrintedPage[]; offset: number; pdf: PdfSource; paragraphs: { page: number; place: unknown; inlines: StoryPara["inlines"] }[] }): Promise<ReportItem[]> {
+export async function strayPictures({ layout, print, offset, pdf, paragraphs }: { layout: Layout; print: PrintedPage[]; offset: number; pdf: PdfSource; paragraphs: { page: number; place: unknown; inlines: StoryPara["inlines"] }[] }): Promise<StrayPicture[]> {
   if (!pdf.pictures) return [];
   // Words turned into outlines are drawings too.
   const outlined = new Set(paragraphs.filter((para) => !para.place && lettersOf(textOf(para))).map(({ page }) => page + offset));
@@ -119,11 +124,15 @@ export async function strayPictures({ layout, print, offset, pdf, paragraphs }: 
     });
   }
   for (const numbers of small.values()) if (new Set(numbers).size < REPEATED) for (const number of numbers) pages.set(number, "圖片");
-  if (!pages.size) return [];
-  const found = [...pages].sort(([a], [b]) => a - b);
+  return [...pages].sort(([a], [b]) => a - b).map(([number, kind]) => ({ number, kind }));
+}
+
+/** The pictures only the PDF has, for someone to look at on its page. */
+export function strayItems(stray: StrayPicture[]): ReportItem[] {
+  if (!stray.length) return [];
   return [{
-    level: "yellow", code: "pdf-only-picture", message: `PDF 有 ${pages.size} 頁的圖沒有放入 EPUB，請按頁碼核對；如需要，請自行補圖`,
-    detail: found.map(([number, kind]) => `PDF 第 ${number} 頁：${kind}`).join("\n"), pages: found.map(([number]) => number),
+    level: "yellow", code: "pdf-only-picture", message: `PDF 有 ${stray.length} 頁的圖沒有放入 EPUB，請按頁碼核對；如需要，請自行補圖`,
+    detail: stray.map(({ number, kind }) => `PDF 第 ${number} 頁：${kind}`).join("\n"), pages: stray.map(({ number }) => number),
   }];
 }
 
