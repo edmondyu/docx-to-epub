@@ -239,9 +239,11 @@ export function suggestTitles(infos: ParaInfo[], pages: string[]): Titles {
   for (const own of looks.values()) {
     const open = own.filter((at) => !infos[at]!.headingLevel);
     const lines = own.map((at) => infos[at]!);
-    if (!open.length || lines.filter(isTitleLike).length < lines.length * 0.8) continue;
-    const listed = own.filter((at) => isListed.has(at));
     const named = NAMED.exec(lines[0]!.styleName);
+    // A style that says it is of titles may be of titles that ask something, but not of whole paragraphs.
+    const isLikely = named ? ({ text }: ParaInfo): boolean => text.length <= TITLE_CHARS : isTitleLike;
+    if (!open.length || lines.filter(isLikely).length < lines.length * 0.8) continue;
+    const listed = own.filter((at) => isListed.has(at));
     const first = lines[0]!;
     const numbers = lines.map(({ text }) => numberOf(text));
     if (named) for (const at of open) set(at, Number(named[1] ?? named[2]) as Level);

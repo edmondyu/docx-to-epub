@@ -1,7 +1,7 @@
 import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import { buildIdmlWith, type IdmlBuildResult } from "../../src/idml/build.js";
-import { hasChapterSequence, titleOrnament } from "../../src/idml/headings.js";
+import { hasChapterSequence, suggestTitles, titleOrnament } from "../../src/idml/headings.js";
 import { readIdml } from "../../src/idml/read.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
 import { fakePdf, makeIdml, para, run } from "../helpers/make-idml.js";
@@ -30,6 +30,20 @@ describe("the marks around a title", () => {
     const zip = await JSZip.loadAsync(built.epub);
     for (const path of Object.keys(zip.files).filter((one) => /chapter_\d+\.xhtml$/.test(one))) expect(await zip.file(path)!.async("string")).not.toContain("\\");
     expect(find(built, "conservation-failed")).toBeUndefined();
+  });
+});
+
+describe("a style named for titles", () => {
+  const levels = (styleName: string, lines: string[]): number[] => {
+    const infos = [...lines, LINE.repeat(9)].map((text, index) => ({ index, text, styleName: index < lines.length ? styleName : "body", headingLevel: 0, fontSizePt: 10, bold: false, centered: false, inTable: false, pageBreakBefore: false }) as unknown as Parameters<typeof suggestTitles>[0][number]);
+    suggestTitles(infos, infos.map(() => "1"));
+    return infos.map(({ headingLevel }) => headingLevel);
+  };
+  const ASKING = ["誰在敲鐘？", "為甚麼下雨？", "橋在哪裏？"];
+  it("tells titles that ask something", () => expect(levels("Heading 1", ASKING)).toEqual([1, 1, 1, 0]));
+  it("tells none of whole paragraphs, nor does another style", () => {
+    expect(levels("Heading 1", ASKING.map((text) => text + LINE.repeat(3)))).toEqual([0, 0, 0, 0]);
+    expect(levels("dialogue", ASKING)).toEqual([0, 0, 0, 0]);
   });
 });
 
