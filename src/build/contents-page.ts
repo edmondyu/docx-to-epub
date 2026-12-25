@@ -9,6 +9,8 @@ export interface ContentsLine {
   isHeading: boolean;
   /** Whether it is anything but plain text, such as a picture, a table or a line with a note. */
   isOther: boolean;
+  /** Whether it leads to a place in the book. */
+  isLinked: () => boolean;
 }
 
 const ENTRIES_MIN = 3;
@@ -107,6 +109,7 @@ export function findContentsPages(lines: ContentsLine[], missed: number[] = []):
       strays: paragraphs.filter((at) => unsure.has(at) && /[\p{L}\p{N}]/u.test(lines[at]!.text)),
       isPartial: ahead.length > 0,
       isTitleOnly: false,
+      hasLinks: paragraphs.filter((at) => lines[at]!.isLinked()).length * 2 > paragraphs.length - 1,
     });
     from = end + 1;
   }
@@ -154,5 +157,5 @@ export function contentsItems(found: ContentsPage[], isDropped: boolean | undefi
   }));
   return isDropped
     ? [{ level: "green", code: "contents-page-dropped", message: `已按選擇刪去原稿內的目錄（${lines.length} 行），由電子書目錄代替`, detail }, ...strays, ...partial, ...unclear]
-    : [{ level: "yellow", code: "contents-page-kept", message: "原稿內有目錄頁，頁碼在電子書不適用；電子書另有目錄，可選擇刪去", paragraph: pages[0]!.paragraphs[0]!, detail }, ...strays, ...partial, ...left, ...unclear];
+    : [{ level: "yellow", code: "contents-page-kept", message: `原稿內有目錄頁，${pages.every(({ hasLinks }) => hasLinks) ? "可以點按，但" : ""}頁碼在電子書不適用；電子書另有目錄，可選擇刪去`, paragraph: pages[0]!.paragraphs[0]!, detail }, ...strays, ...partial, ...left, ...unclear];
 }

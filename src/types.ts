@@ -248,6 +248,8 @@ export interface ContentsPage {
   strays: number[];
   /** Whether it is only the line above a table of contents Word made, which is gone already. */
   isTitleOnly: boolean;
+  /** Whether most of its entries lead to their place in the book. */
+  hasLinks: boolean;
 }
 
 /** Blank lines between two body paragraphs that may be a scene break. */

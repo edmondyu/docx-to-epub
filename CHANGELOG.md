@@ -16,6 +16,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `PdfPictures.sizes` gives the size of each image in pixels.
 - Links within the document, by a bookmark, a `HYPERLINK \l` field or a cross-reference with `\h`, lead to their place in the EPUB;
   `internal-link-dropped` lists those without a target, which keep their words.
+- `ContentsPage.hasLinks` tells whether a list of contents in the manuscript leads to the text, as `contents-page-kept` says too.
 - `possible-headings` lists lines such as 番外篇 or 後記 that have no heading style, with their chapters.
 - `ImageProcessor` may have a `crop` method. Without it, cropped pictures are output whole and reported.
 

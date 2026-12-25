@@ -65,6 +65,11 @@ export class Bookmarks {
     if (last) for (const key of between) place(key, last);
   }
 
+  /** Whether a link leads to a bookmark that the book has. */
+  has(link: Link | undefined): boolean {
+    return link?.bookmark !== undefined && this.places.has(keyOf(link.bookmark));
+  }
+
   /** The id for what the paragraphs set, null when no link leads to them. */
   idOf(...elements: Element[]): string | null {
     for (const p of elements) this.pass(p);

@@ -199,6 +199,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
         text,
         isHeading: !inTable[i] && text !== "" && builder.isHeading(p, labels.get(i)),
         isOther: inTable[i]! || paragraphImages(p, pkg).length > 0 || hasNoteReference(p) || parseMarker(text).marker !== null,
+        isLinked: (): boolean => Array.from(contentElements(p)).some((element) => bookmarks.has(ctx.links.get(element))),
       };
     }),
     missedContents,
@@ -206,7 +207,7 @@ export function buildChapters(pkg: DocxPackage, opts: ChaptersOptions): Chapters
   const leftTitles = elements.flatMap((p, i) => (isLeftTitle(p) && !builder.isHeading(p, labels.get(i)) ? [i] : []));
   const contentsPages = [
     ...typedContents,
-    ...leftTitles.map((i) => ({ paragraphs: [i], lines: [paragraphText(elements[i]!).trim()], strays: [], isPartial: false, isTitleOnly: true })),
+    ...leftTitles.map((i) => ({ paragraphs: [i], lines: [paragraphText(elements[i]!).trim()], strays: [], isPartial: false, isTitleOnly: true, hasLinks: false })),
   ].sort((a, b) => a.paragraphs[0]! - b.paragraphs[0]!);
   const dropped = new Set(opts.dropContentsPages ? contentsPages.flatMap(({ paragraphs }) => paragraphs) : []);
   const opening = elements.findIndex((p) => paragraphText(p).trim());
