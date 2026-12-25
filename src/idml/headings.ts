@@ -56,11 +56,9 @@ function openingNumber(text: string): ChapterNumber | null {
   return n === null ? chapterNumber(line) : { unit, n };
 }
 
-/** Whether a title has a number of its own before its name, however the two are parted, and is not another's name. */
-export function hasOwnNumber(text: string): boolean {
-  const n = openingNumber(text)?.n ?? null;
-  // One as large is a year.
-  return (n !== null && n < 1000) || isNumberedTitle(text);
+/** Whether a title is the one after a number alone, and not its name, which may well begin with a number, as 30 歲那年. */
+export function isNextTitle(number: string, title: string): boolean {
+  return isNumberedTitle(title) || openingNumber(title)?.n === (numberOf(number) ?? NaN) + 1;
 }
 
 /** Counters of what holds chapters, which may have been missed. */
@@ -100,6 +98,8 @@ const withoutFolio = (line: string): string => line.replace(/[\s.．·…⋯｜|
 const withoutAuthor = (line: string): string => line.replace(/\s*[／/][^／/]*$/, "");
 
 const isTitleLike = ({ text }: ParaInfo): boolean => text.length <= TITLE_CHARS && !SENTENCE.test(text);
+/** Whether a line may be a title among others like it, where one may well ask something. */
+const isTitleOrQuestion = (info: ParaInfo): boolean => isTitleLike(info) || (info.text.length <= TITLE_CHARS && /[？！?!]$/.test(info.text));
 /** Whether a line is as long as a paragraph, which takes more letters in Latin script. */
 const isLong = (text: string): boolean => text.length > (/\p{Script=Han}/u.test(text) ? 60 : 120);
 /** A title without the name of the book it is about, as 《山谷》解說. */
@@ -277,8 +277,8 @@ export function suggestTitles(infos: ParaInfo[], pages: string[]): Titles {
     else if (listed.length >= own.length * 0.8) for (const at of open.filter((one) => isTitleLike(infos[one]!))) set(at, usual(listed.map((one) => infos[one]!.headingLevel as Level)));
     else if (listed.length > 1 && listed.length * 2 >= own.length) for (const at of open.filter((one) => isTitleLike(infos[one]!))) set(at, below);
     else if (own.length < ALIKE || numbers.every((n) => n !== null)) continue;
-    else if (hasTitles && first.bold && bodyBold !== "true" && (first.fontSizePt ?? 0) >= body && own.every((at) => !infos[at]!.headingLevel)) for (const at of open.filter((one) => !BULLET.test(infos[one]!.text))) set(at, below);
-    else if (!hasTitles && (first.fontSizePt ?? 0) >= body * LARGER) for (const at of open) set(at, 1);
+    else if (hasTitles && first.bold && bodyBold !== "true" && (first.fontSizePt ?? 0) >= body && own.every((at) => !infos[at]!.headingLevel)) for (const at of open.filter((one) => !BULLET.test(infos[one]!.text) && isTitleOrQuestion(infos[one]!))) set(at, below);
+    else if (!hasTitles && (first.fontSizePt ?? 0) >= body * LARGER) for (const at of open.filter((one) => isTitleOrQuestion(infos[one]!))) set(at, 1);
   }
 
   // Chapters headed by numbers alone, among lines that look alike.

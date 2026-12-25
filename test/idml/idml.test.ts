@@ -176,6 +176,8 @@ describe("a book from InDesign", () => {
 
   it("does not join a chapter's number to the next chapter, which has its own", async () => {
     const title = (text: string) => para(text, { style: "title", size: 20 });
+    const name = await make(book({ body: [title("第三章"), para(LINES[0]!), title("30 歲那年"), para(LINES[2]!), para(LINES[3]!)].join("") }), fakePdf(PRINT), [0, 2].map((index) => ({ index, role: "h1" })));
+    expect(name.built.outline.map(({ title: one }) => one)).toEqual(["第三章\u300030 歲那年"]);
     for (const own of [["第一章", "第二章\u3000鐘聲"], ["一", "二 鐘聲"], ["第一回", "第二回鐘聲響起"]]) {
       const { built } = await make(book({ body: [title(own[0]!), para(LINES[0]!), title(own[1]!), para(LINES[2]!), para(LINES[3]!)].join("") }), fakePdf(PRINT), [0, 2].map((index) => ({ index, role: "h1" })));
       expect(built.outline.map(({ title: one }) => one)).toEqual(own);
@@ -269,6 +271,7 @@ describe("a book from InDesign", () => {
     expect(await drawn([100, 200, 120, 220])).toBeUndefined();
     // One on every page dresses them.
     expect(await drawn([100, 200, 200, 300], [1, 2, 3])).toBeUndefined();
+    expect(await drawn([50, 200, 350, 450], [1, 2, 3])).toMatchObject({ pages: [1, 2, 3] });
   });
 
   it("knows a picture that shows in part for the one the PDF has whole", async () => {
@@ -678,7 +681,7 @@ describe("checkIdml", () => {
         graphics: graphics.map((one, i) => ({ id: `g${i}`, page: 0, pages: [0], box, file: `${i}.jpg`, ...one })),
       } as unknown as Layout;
       const print = printed.map((letters, i): PrintedPage => ({ letters, x: [...letters].map(() => 50), y: [...letters].map(() => 520), number: i + 1, view: [0, 0, 400, 600], left: 0, top: 0 }));
-      return sortPictures({ layout, print, offset: 0, stories: { paragraphs: new Map([["two", [words]]]) } as unknown as Stories, flow: flow.map((one) => ({ ...words, story: "two", ...one })) }).single.map(({ id }) => id);
+      return sortPictures({ layout, print, offset: 0, stories: { paragraphs: new Map([["two", [words]]]) } as unknown as Stories, flow: flow.map((one) => ({ ...words, story: "two", ...one, place: one.place && { page: one.page, at: 0, ...one.place } })) as Parameters<typeof sortPictures>[0]["flow"] }).single.map(({ id }) => id);
     };
 
     it("cuts out a picture under a frame whose text is printed on the next page, but none under outlined text", () => {
@@ -689,6 +692,8 @@ describe("checkIdml", () => {
       expect(cutOut([{}], ["", ""], 3, [{ page: -1, place: {} }, { page: -1, place: null }, { page: 1, place: {} }])).toEqual([]);
       expect(cutOut([{}], ["", ""], 3, [{ page: 0, place: null }, { page: 0, place: {} }])).toEqual(["g0"]);
       expect(cutOut([{}], ["", ""], 3, [{ page: -1, place: null }, { page: -1, place: {} }, { page: 1, place: {} }, { page: 1, place: null }])).toEqual(["g0"]);
+      // Print has it on the other page, in other words.
+      expect(cutOut([{}], ["", "鐘聲由遠方傳到木橋邊"], 3, [{ page: 0, place: null }, { page: 1, place: { at: 7 } }])).toEqual(["g0"]);
     });
 
     it("cuts out no picture that one from the page beside it runs over", () => {

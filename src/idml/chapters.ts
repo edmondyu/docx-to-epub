@@ -7,7 +7,7 @@ import { chapterFile } from "../epub/chapter.js";
 import { panguSpace } from "../text/pangu.js";
 import { ADDED_BREAK, SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
 import type { BlankLines, Chapter, FontClass, ImageRef, PanguOptions, ReportItem, StructureLabel } from "../types.js";
-import { NUMBER_REACH, SECOND_NAME, hasOwnNumber, isNumber, joinedTitle, titleGap, titleOrnament, withoutMarks } from "./headings.js";
+import { NUMBER_REACH, SECOND_NAME, isNextTitle, isNumber, joinedTitle, titleGap, titleOrnament, withoutMarks } from "./headings.js";
 import { findImprint, imprintTitle } from "./imprint.js";
 import { inlinesHtml, type InlineContext } from "./inline.js";
 import { append } from "./lists.js";
@@ -259,7 +259,7 @@ class Builder {
       const own = [index!];
       const near = isNumber(titleOf(paragraphs[index!]!)) ? order.slice(at + 1, at + 1 + NUMBER_REACH).find(([one]) => this.levels[one!])?.[0] : undefined;
       // One with a number of its own is the next title, unless the list of contents has the two as one.
-      const next = this.book.joined.get(index!) ?? (near !== undefined && !hasOwnNumber(titleOf(paragraphs[near]!)) ? near : undefined);
+      const next = this.book.joined.get(index!) ?? (near !== undefined && !isNextTitle(titleOf(paragraphs[index!]!), titleOf(paragraphs[near]!)) ? near : undefined);
       if (level && next !== undefined && this.levels[next] === level && paragraphs[next]!.page - paragraphs[index!]!.page <= 1 && !isNumber(titleOf(paragraphs[next]!))) {
         // A name such as ／德國 comes after the one it is set over.
         if (SECOND_NAME.test(titleOf(paragraphs[index!]!))) own.unshift(next);

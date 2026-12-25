@@ -75,6 +75,7 @@ describe("the titles of a style named for them", () => {
     };
     expect(levels("Heading 1", ["Rain", "Bells", "Bridge", "Forest", "The Political Economy of a Valley in the Late Nineteenth Century"])).toEqual([1, 1, 1, 1, 1, 0]);
     expect(levels("章名", ["山谷", "鐘聲", "細雨", "木橋", "誰在敲鐘？"])).toEqual([1, 1, 1, 1, 1, 0]);
+    expect(levels("章名", ["山谷", "鐘聲", "細雨", "木橋", "這一點非常重要。"])).toEqual([1, 1, 1, 1, 0, 0]);
   });
 });
 

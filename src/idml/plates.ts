@@ -114,7 +114,9 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     const texts = candidates.filter(({ kind }) => kind === "text");
     const halves = print.flatMap((printed, at) => (printed.number === number && layout.pages[at - match.offset] ? [{ printed, at: at - match.offset, own: layout.pages[at - match.offset]! }] : []));
 
-    const make = async ({ box: drawn, kind, parts, caption }: Judged): Promise<Why | null> => {
+    const ready = new Map<Judged, (at: number) => Plate>();
+    const make = async (one: Judged): Promise<Why | null> => {
+      const { box: drawn, kind, parts, caption } = one;
       if (!halves.some(({ printed: { left, top }, own }) => overlap(drawn, { x0: left, y0: top, x1: left + own.width, y1: top + own.height }) > 0)) return "no-page";
       const inside = texts.filter((one) => overlap(one.box, drawn) > 0.5 * areaOf(one.box));
       const isLabelled = kind === "diagram" || kind === "logo";
@@ -165,20 +167,22 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       });
       const { half, share } = shares.filter((one) => one.share > 0.5 * Math.max(...shares.map((other) => other.share))).sort((a, b) => a.half.at - b.half.at)[0]!;
       const { left, top } = half.printed;
-      plates.push({
-        image: pictureFile(count + plates.length + 1, data, words.map((index) => textOf(paragraphs[index]!).trim()).join("、")),
+      ready.set(one, (at) => ({
+        image: pictureFile(at, data, words.map((index) => textOf(paragraphs[index]!).trim()).join("、")),
         page: half.at, box: shifted(box, -left, -top), isFull: share >= FULL, caption: under, words,
-      });
-      kept.push(number);
+      }));
       return null;
     };
     // What a larger one shows too waits for it, and is wanted only when that cannot be cut out.
     const larger = new Map(result.judged.map((one) => [one, largerOf(one, result.judged)]));
-    const made = new Set<Judged>();
     for (const one of [...result.judged].sort((a, b) => larger.get(a)!.length - larger.get(b)!.length)) {
-      const why = larger.get(one)!.some((other) => made.has(other)) ? "taken" : await make(one);
+      const why = larger.get(one)!.some((other) => ready.has(other)) ? "taken" : await make(one);
       if (why) doubt(why);
-      else made.add(one);
+    }
+    // They go in as the reply reads them, whichever was cut out first.
+    for (const plate of result.judged.flatMap((one) => ready.get(one) ?? [])) {
+      plates.push(plate(count + plates.length + 1));
+      kept.push(number);
     }
     for (const id of result.decoration) {
       const one = byId.get(id)!;

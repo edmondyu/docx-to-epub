@@ -1,12 +1,13 @@
 import JSZip from "jszip";
 import { describe, expect, it, vi } from "vitest";
 import { buildIdmlWith, type IdmlBuildResult } from "../../src/idml/build.js";
-import { pageCandidates, pagesToJudge, type PageCandidates } from "../../src/idml/candidates.js";
+import { pageCandidates, pagesToJudge, type Candidate, type PageCandidates } from "../../src/idml/candidates.js";
 import { judgeItems, largerOf, settle } from "../../src/idml/judge.js";
 import { judgedScale, numberedPage } from "../../src/idml/numbered.js";
 import { cutPlates, placeOf, type JudgedPage, type Plates } from "../../src/idml/plates.js";
 import { originsOf, type Origin } from "../../src/idml/origins.js";
 import { readLayout } from "../../src/idml/layout.js";
+import { shownBoxes } from "../../src/idml/pictures.js";
 import { lettersOf, reachOf } from "../../src/idml/print.js";
 import { readIdml, type IdmlBook } from "../../src/idml/read.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
@@ -32,6 +33,17 @@ describe("the letters of a paragraph on the page it begins on", () => {
     ["all there are, where the page ends with it", `前文${words.slice(0, 16)}`, 16],
     ["those before the folio, where it goes on", `前文${words.slice(0, 16)}125`, 16],
   ])("are %s", (_, printed, expected) => expect(reachOf(printed, 2, words)).toBe(expected));
+});
+
+describe("the images of a page", () => {
+  const [page, near, seen] = [{ x0: 0, y0: 0, x1: 400, y1: 600 }, { x0: 0, y0: 0, x1: 400, y1: 560 }, { x0: 100, y0: 100, x1: 200, y1: 200 }];
+  it("show in part where they are pasted into a frame, one for each", () => {
+    expect(shownBoxes([page], [{ box: seen, whole: page }])).toEqual([seen]);
+    expect(shownBoxes([near, page], [{ box: seen, whole: page }])).toEqual([near, seen]);
+    expect(shownBoxes([near, page], [{ box: seen, whole: page }, { box: near }])).toEqual([near, seen]);
+    // The PDF may have it cropped already.
+    expect(shownBoxes([page, seen], [{ box: seen, whole: near }])).toEqual([page, seen]);
+  });
 });
 
 describe("a picture pasted into a frame", () => {
@@ -155,6 +167,19 @@ describe("the letters of a page that no paragraph beginning there has", () => {
   it("tells a note said on another page", () => {
     const note = "見上一冊的附錄，當中有詳細的說明和地圖。";
     expect(origins([[note, 200, 300]], undefined, { notes: [["n1", [text(note, 0)]]] })).toEqual(["text"]);
+  });
+
+  it("tells the last few letters after a paragraph that goes on over the page", () => {
+    const last = (words: string, end = "12") => {
+      const found = originsOf({
+        paragraphs: [{ ...text(words, 1), place: { page: 1, at: 0 } }], notes: new Map(), leftOut: [], match: { offset: 0 }, layout: { pages: [{ name: "1", width: 400, height: 600 }, { name: "2", width: 400, height: 600 }], frames: [] },
+        print: [{}, { letters: `木橋旁邊的老榕樹${end}`, x: Array(20).fill(200), y: Array(20).fill(300) }],
+      } as unknown as Parameters<typeof originsOf>[0], 1, new Map(Array.from({ length: 8 }, (_, i) => [i, 0])));
+      return [...new Set(found.values())];
+    };
+    expect(last("木橋旁邊的老榕樹下孩子圍坐聽故事")).toEqual(["text"]);
+    expect(last("木橋旁邊的老榕樹")).toEqual(["file"]);
+    expect(last("木橋旁邊的老榕樹下孩子圍坐聽故事", "山谷地圖")).toEqual(["file"]);
   });
 
   it("tells the last letters of a paragraph that the numbers of its notes put off", () => {
@@ -430,6 +455,19 @@ describe("a chosen picture", () => {
     };
     expect(await taken(false)).toEqual([[600], "PDF 第 2 頁：和已放入的圖重疊"]);
     expect(await taken(true)).toEqual([[200], "PDF 第 2 頁：在 PDF 的位置是空白"]);
+  });
+
+  it("that waited for a larger one stays before those the reply reads after it", async () => {
+    const made = await make({ images: [LARGE], reply: all("plate") });
+    const { page } = made.judged[0]!;
+    const own = page.candidates.find(({ kind }) => kind !== "text")!;
+    const at = (id: string, y0: number, y1: number): Candidate => ({ ...own, id, box: { ...own.box, y0, y1 } });
+    // The rows of a table keep the larger one out.
+    page.candidates = [at("P1", 0, 200), at("P2", 0, 450), at("P3", 450, 600), { ...at("T1", 250, 400), kind: "text", paragraphs: [0] }];
+    const reply = saying(["P1", "P2", "P3"].map((id) => ({ parts: [id], kind: "photo" })));
+    const paragraphs = made.book.paragraphs.map((para, i) => (i ? para : { ...para, table: 0 }));
+    const { plates } = await cut({ ...made, judged: [{ page, reply }], book: { ...made.book, paragraphs } });
+    expect(plates.map(({ box: { y0, y1 }, image }) => [Math.round(y0), Math.round(y1), image.id])).toEqual([[0, 200, "image_001"], [450, 600, "image_002"]]);
   });
 
   it("is offered as cut when it goes on over the page, and as no ornament for want of a file", async () => {

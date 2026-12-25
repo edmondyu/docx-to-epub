@@ -1,5 +1,6 @@
 import type { PdfSource } from "../tables/pdf.js";
-import { areaOf, around, clipped, fromPdf, overlap, shifted } from "./layout.js";
+import { areaOf, around, clipped, fromPdf, likeness, overlap, shifted } from "./layout.js";
+import { shownBoxes } from "./pictures.js";
 import { lettersOf, reachOf } from "./print.js";
 import type { IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
@@ -53,7 +54,6 @@ const OFTEN = 3;
 
 const isNear = (a: Box, b: Box): boolean => a.x0 - NEAR <= b.x1 && b.x0 - NEAR <= a.x1 && a.y0 - NEAR <= b.y1 && b.y0 - NEAR <= a.y1;
 /** What two boxes share, of the two together. */
-const likeness = (a: Box, b: Box): number => overlap(a, b) / (areaOf(a) + areaOf(b) - overlap(a, b) || 1);
 
 interface Shape {
   box: Box;
@@ -118,18 +118,18 @@ export async function pageCandidates(book: IdmlBook, source: PdfSource, number: 
     return own.length ? own.reduce(around) : box;
   };
   const isThere = (box: Box): boolean => box.x1 > box.x0 - 0.01 && box.y1 > box.y0 - 0.01 && box.x1 - box.x0 + box.y1 - box.y0 > 1;
-  /** Of an image pasted into a smaller shape, which the PDF gives whole, the part that shows. */
-  const pasted = layout.graphics.flatMap(({ page, box, whole }) => {
-    const half = whole && halves.find(({ at }) => at === page + match.offset);
-    return half ? [{ whole: clipped(shifted(whole, half.page.left, half.page.top), trim), seen: shifted(box, half.page.left, half.page.top) }] : [];
+  const graphics = layout.graphics.flatMap(({ page, box, whole }) => {
+    const half = halves.find(({ at }) => at === page + match.offset);
+    const here = (one: Box): Box => clipped(shifted(one, half!.page.left, half!.page.top), trim);
+    return half ? [{ box: here(box), ...(whole && { whole: here(whole) }) }] : [];
   });
-  const seenOf = (box: Box): Box => pasted.find(({ whole }) => likeness(whole, box) >= SAME)?.seen ?? box;
-  const shapesOf = (boxes: number[][] | undefined, kind: "images" | "drawings" | "rules"): Shape[] =>
-    (boxes ?? []).map(placed).map((box) => (kind === "images" ? seenOf(box) : box)).filter(isThere).map((box) => ({ images: 0, drawings: 0, rules: 0, box: onPages(box), [kind]: 1 }));
+  const shapesOf = (boxes: Box[], kind: "images" | "drawings" | "rules"): Shape[] =>
+    boxes.filter(isThere).map((box) => ({ images: 0, drawings: 0, rules: 0, box: onPages(box), [kind]: 1 }));
+  const images = shapesOf(shownBoxes((found?.images ?? []).map(placed), graphics), "images");
   // A line or two by themselves part the text, and belong to no picture they come near.
   const isLine = ({ box }: Shape): boolean => Math.min(box.x1 - box.x0, box.y1 - box.y0) < THIN;
-  const rules = joined(shapesOf(found?.rules, "rules").filter((one) => !isGround(one))).filter((one) => one.rules >= RULES || !isLine(one));
-  const all = [...shapesOf(found?.images, "images"), ...shapesOf(found?.drawings, "drawings"), ...rules];
+  const rules = joined(shapesOf((found?.rules ?? []).map(placed), "rules").filter((one) => !isGround(one))).filter((one) => one.rules >= RULES || !isLine(one));
+  const all = [...images, ...shapesOf((found?.drawings ?? []).map(placed), "drawings"), ...rules];
 
   // The words on the page, by the paragraphs they are of.
   const words: { box: Box; text: string; paragraphs: number[] }[] = [];
@@ -207,11 +207,10 @@ export async function pageCandidates(book: IdmlBook, source: PdfSource, number: 
     return own || halves.map(({ page: { letters, x, y, left, top } }) => [...letters].filter((_, i) => left + x[i]! > box.x0 && left + x[i]! < box.x1 && top + y[i]! > box.y0 && top + y[i]! < box.y1).join("")).join("");
   };
   // Print files cut a large image into tiles, so all of them count, by points spread over the box.
-  const tiles = shapesOf(found?.images, "images");
   const imageShare = ({ x0, y0, x1, y1 }: Box): number => {
     const steps = Array.from({ length: POINTS }, (_, i) => (i + 0.5) / POINTS);
     const points = steps.flatMap((across) => steps.map((down) => [x0 + across * (x1 - x0), y0 + down * (y1 - y0)] as const));
-    return points.filter(([x, y]) => tiles.some(({ box }) => x >= box.x0 && x <= box.x1 && y >= box.y0 && y <= box.y1)).length / points.length;
+    return points.filter(([x, y]) => images.some(({ box }) => x >= box.x0 && x <= box.x1 && y >= box.y0 && y <= box.y1)).length / points.length;
   };
   return {
     number, trim,

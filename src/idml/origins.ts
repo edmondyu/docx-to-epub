@@ -106,6 +106,10 @@ export function originsOf({ paragraphs, notes, leftOut, layout, print, match }: 
     }
     // Numbers of notes break up the text in print.
     const owner = paragraphs[owned.get(from - 1) ?? -1];
+    // The last few letters on a page, after a paragraph that goes on over it, are of it too, as a note's number or a word spelt another way.
+    if (owner?.place && to === letters.length && to - from < PROBE_MIN && lettersOf(textOf(owner)).length > from - owner.place.at) {
+      for (const { from: start, text } of open(from, to)) if (isIn(owner.story, start)) setText(start, text.length);
+    }
     for (const { from: start, text } of open(from, to, /\D+/g)) {
       // They also put the last letters of a paragraph past where its own were counted to.
       const isTail = start === from && !!owner && notesOf(owner).length > 0 && lettersOf(textOf(owner)).endsWith(text);

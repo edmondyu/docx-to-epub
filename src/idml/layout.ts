@@ -73,6 +73,8 @@ export const areaOf = ({ x0, y0, x1, y1 }: Box): number => Math.max(0, x1 - x0) 
 /** What two boxes share, which is no box when they are apart. */
 export const clipped = (a: Box, b: Box): Box => ({ x0: Math.max(a.x0, b.x0), y0: Math.max(a.y0, b.y0), x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1) });
 export const overlap = (a: Box, b: Box): number => areaOf(clipped(a, b));
+/** How alike two boxes are, from 0 to 1. */
+export const likeness = (a: Box, b: Box): number => overlap(a, b) / (areaOf(a) + areaOf(b) - overlap(a, b) || 1);
 export const around = (a: Box, b: Box): Box => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) });
 export const shifted = ({ x0, y0, x1, y1 }: Box, across: number, down: number): Box => ({ x0: x0 + across, y0: y0 + down, x1: x1 + across, y1: y1 + down });
 /** A box of a PDF, which counts from the bottom, from the top left of its page. */

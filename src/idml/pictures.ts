@@ -1,8 +1,8 @@
 import type { PdfSource } from "../tables/pdf.js";
 import type { ReportItem } from "../types.js";
-import { areaOf, overlap, shifted, type Layout } from "./layout.js";
+import { areaOf, clipped, likeness, overlap, shifted, type Layout } from "./layout.js";
 import { append } from "./lists.js";
-import { PROBE_MIN, lettersOf, type PrintedPage } from "./print.js";
+import { lettersOf, type Place, type PrintedPage } from "./print.js";
 import { textOf, type Stories } from "./stories.js";
 import type { Box, Graphic, StoryPara } from "./types.js";
 
@@ -38,8 +38,31 @@ function boxOn({ pages }: Layout, { box, page: main }: Pick<Graphic, "box" | "pa
   return shifted(box, pages[main]!.left - pages[page]!.left, pages[main]!.top - pages[page]!.top);
 }
 
+/** Boxes this alike are of one picture. */
+const SAME = 0.6;
+
+/** What shows of each image of a page. The PDF gives one pasted into a smaller shape whole, and each is of one graphic at most. */
+export function shownBoxes(images: Box[], graphics: Pick<Graphic, "box" | "whole">[]): Box[] {
+  const pairs = images
+    .flatMap((image, i) => graphics.map((graphic) => ({ i, graphic, like: Math.max(likeness(image, graphic.box), graphic.whole ? likeness(image, graphic.whole) : 0) })))
+    .filter(({ like }) => like >= SAME)
+    .sort((a, b) => b.like - a.like);
+  const out = [...images];
+  const [placed, used] = [new Set<number>(), new Set<unknown>()];
+  for (const { i, graphic } of pairs) {
+    if (placed.has(i) || used.has(graphic)) continue;
+    placed.add(i);
+    used.add(graphic);
+    if (graphic.whole) out[i] = graphic.box;
+  }
+  return out;
+}
+
+/** Letters not found are elsewhere when they are this many times those printed where they should be. */
+const MISSING = 1.2;
+
 /** Tells the pictures that stand on their own, which can be cut out of the PDF, from all that take judgement. */
-export function sortPictures({ layout, print, offset, stories, flow = [] }: { layout: Layout; print: PrintedPage[]; offset: number; stories: Stories; flow?: { story: string; page: number; place: unknown; inlines: StoryPara["inlines"] }[] }): { single: Graphic[]; skipped: SkippedPicture[] } {
+export function sortPictures({ layout, print, offset, stories, flow = [] }: { layout: Layout; print: PrintedPage[]; offset: number; stories: Stories; flow?: { story: string; page: number; place: Place | null; inlines: StoryPara["inlines"] }[] }): { single: Graphic[]; skipped: SkippedPicture[] } {
   const single: Graphic[] = [];
   const skipped: SkippedPicture[] = [];
   const pagesOf = new Map<string, Set<number>>();
@@ -59,10 +82,16 @@ export function sortPictures({ layout, print, offset, stories, flow = [] }: { la
     const own = flow.filter((para) => para.story === story);
     const next = own.findIndex((para) => para.place && para.page >= page);
     if (own[next]?.page === page) return false;
-    // Those lost between what is found before the page and after it may be on it.
+    // Those lost between what is found before the page and after it may be on it, unless print has as many there in other words.
     const before = (next < 0 ? own : own.slice(0, next)).reverse();
     const last = before.findIndex((para) => para.place);
-    return before.slice(0, last < 0 ? undefined : last).some((para) => lettersOf(textOf(para)).length >= PROBE_MIN);
+    const lengthOf = (para: (typeof own)[number]): number => lettersOf(textOf(para)).length;
+    const lost = before.slice(0, last < 0 ? undefined : last).reduce((sum, para) => sum + lengthOf(para), 0);
+    const pages = threads.get(story)!.map((one) => one + offset);
+    const from = before[last]?.place ? { ...before[last].place, at: before[last].place.at + lengthOf(before[last]) } : { page: Math.min(...pages), at: 0 };
+    const to = own[next]?.place ?? { page: Math.max(...pages) + 1, at: 0 };
+    const between = print.slice(Math.max(0, from.page), Math.max(0, to.page)).reduce((sum, { letters }) => sum + letters.length, 0);
+    return lost > MISSING * Math.max(0, between - from.at + to.at);
   };
 
   for (const graphic of layout.graphics) {
@@ -122,17 +151,23 @@ export async function strayPictures({ layout, print, offset, pdf, paragraphs }: 
         const [left, top] = [printed.view[0]! + printed.left, printed.view[3]! - printed.top];
         return { x0: Math.max(0, x0! - left), y0: Math.max(0, top - y1!), x1: Math.min(page.width, x1! - left), y1: Math.min(page.height, top - y0!) };
       };
-      const known = layout.graphics.filter(({ pages: own }) => own.includes(at - offset)).map(({ page: on, box, whole }) => boxOn(layout, { page: on, box: whole ?? box }, at - offset));
-      const isStray = (box: Box): boolean => areaOf(box) > 0 && !known.some((one) => overlap(one, box) > 0.5 * areaOf(box));
+      const known = layout.graphics.filter(({ pages: own }) => own.includes(at - offset)).map(({ page: on, box, whole }) => {
+        const boxHere = (one: Box): Box => clipped(boxOn(layout, { page: on, box: one }, at - offset), { x0: 0, y0: 0, x1: page.width, y1: page.height });
+        return { box: boxHere(box), ...(whole && { whole: boxHere(whole) }) };
+      });
+      const isStray = (box: Box): boolean => areaOf(box) > 0 && !known.some((one) => overlap(one.box, box) > 0.5 * areaOf(box));
       const whole = page.width * page.height;
-      const stray = images.map(onPage).filter((box) => areaOf(box) > NOTICED * whole && Math.min(box.x1 - box.x0, box.y1 - box.y0) > STRIP && isStray(box));
+      const stray = shownBoxes(images.map(onPage), known).filter((box) => areaOf(box) > NOTICED * whole && Math.min(box.x1 - box.x0, box.y1 - box.y0) > STRIP && isStray(box));
       for (const box of stray) {
         const size = `${Math.round(box.x1 - box.x0)}×${Math.round(box.y1 - box.y0)}`;
         if (areaOf(box) < SMALL * whole) append(small, size, number);
         else pages.set(number, "圖片");
       }
       const lines = outlined.has(at) ? [] : drawings.map(onPage).filter((box) => isStray(box) && !printed.x.some((x, i) => x >= box.x0 - 2 && x <= box.x1 + 2 && printed.y[i]! >= box.y0 - 2 && printed.y[i]! <= box.y1 + 2));
-      if (lines.length < DRAWINGS) for (const box of lines.filter((one) => areaOf(one) > NOTICED * whole)) append(alone, `${Math.round(box.x1 - box.x0)}×${Math.round(box.y1 - box.y0)}`, number);
+      if (lines.length < DRAWINGS) for (const box of lines.filter((one) => areaOf(one) > NOTICED * whole)) {
+        if (areaOf(box) < SMALL * whole) append(alone, `${Math.round(box.x1 - box.x0)}×${Math.round(box.y1 - box.y0)}`, number);
+        else if (!pages.has(number)) pages.set(number, "圖形或標誌");
+      }
       const drawn = lines.length >= DRAWINGS && areaOf({ x0: Math.min(...lines.map(({ x0 }) => x0)), y0: Math.min(...lines.map(({ y0 }) => y0)), x1: Math.max(...lines.map(({ x1 }) => x1)), y1: Math.max(...lines.map(({ y1 }) => y1)) }) > NOTICED * whole;
       if (drawn && !pages.has(number)) pages.set(number, "圖形或標誌");
     });
