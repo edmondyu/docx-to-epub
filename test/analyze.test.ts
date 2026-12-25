@@ -108,7 +108,7 @@ describe("analyze", () => {
     const result = await run({ paragraphs: [{ runs: "第一集", style: "Heading1" }, ...chapters.flat()] });
     expect(result.headingsConsistent).toBe(false);
     const item = result.report.find(({ code }) => code === "headings-inconsistent");
-    expect(item).toMatchObject({ paragraph: 1, detail: "有 5 段寫法像章名，但沒有標題樣式" });
+    expect(item).toMatchObject({ paragraph: 1, detail: expect.stringMatching(/^有 5 段寫法像章名，但沒有標題樣式：\n〈第一集〉「渡口紀事──第1章──題1」\n/) as string });
   });
 
   it("is inconsistent when chapters under styled volumes are unstyled", async () => {

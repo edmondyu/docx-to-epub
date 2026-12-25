@@ -260,6 +260,8 @@ const structure = [...labels.values()];
 | `textbox-present` | red | The document has a text box, which is not supported |
 | `image-missing` | red | A picture's file is not in the docx |
 | `image-unsupported` | red | A picture cannot be decoded and was left out |
+| `image-not-cropped` | yellow | Pictures cropped or shaped in Word that are output whole, as the format (GIF, SVG) or your `images` processor cannot crop; `detail` lists them |
+| `image-crop-unsure` | yellow | Cropped photographs with a camera's orientation, whose crop is to be checked |
 | `cover-missing` | red | No cover was given |
 | `cover-unsupported` | red | The cover is not a JPEG or PNG, or cannot be decoded |
 | `object-unsupported` | red | A chart, SmartArt, shape, linked picture, `altChunk`, or a table or picture in a footnote; `detail` names the kind |
@@ -275,7 +277,8 @@ const structure = [...labels.values()];
 | `word-contents-removed` | green | The table of contents Word made was left out, as the EPUB has its own; `detail` lists its lines |
 | `hidden-toc-page-numbers-removed` | yellow | Web-hidden text, such as contents page numbers, was removed |
 | `hidden-paragraph-mark-kept` | yellow | A paragraph with a hidden mark has visible content and was kept |
-| `headings-inconsistent` | yellow | No Heading 1 nor several Heading 2, some lines look like titles without a heading style, or a long text has fewer than three headings |
+| `headings-inconsistent` | yellow | No Heading 1 nor several Heading 2, some lines look like titles without a heading style, or a long text has fewer than three headings; `detail` lists the lines |
+| `possible-headings` | yellow | Lines such as 番外篇 or 後記, or a chapter number, without a heading style; `detail` lists them with their chapters, and none starts one |
 | `no-headings` | yellow | No chapter heading at all, so the book is a single chapter |
 | `only-second-level-headings` | yellow | Heading 2 but no Heading 1 at split level 1, so the book is a single chapter |
 | `possible-missed-heading` | yellow | A short bold and underlined body line may be a subheading |
@@ -347,6 +350,7 @@ Content that is not ordinary Word text is outside the ledger, so the report cove
 - Type chapter numbers as text. Word's automatic numbering on a heading is not output (`numbering-label-dropped`).
 - A picture inside a heading paragraph is placed after the heading.
 - The Title style marks the book title, and Subtitle an introductory block.
+  A Title paragraph that reads as a preface or a numbered chapter, or has new words after the first chapter, starts a chapter.
 
 **Content**
 
@@ -356,6 +360,8 @@ Content that is not ordinary Word text is outside the ledger, so the report cove
   Use JPEG or PNG. Text in the same paragraph keeps its order: short text after the picture is set as its caption,
   and a picture within a sentence comes after the paragraph (`caption-in-picture-paragraph`, `picture-among-text`).
   A picture just before a chapter heading moves to that chapter's page (see `[keepimg]`).
+- A picture cropped in Word is output as cropped, without the part cut off; GIF and SVG cannot be (`image-not-cropped`).
+- Links to bookmarks and headings, and cross-references with links, lead to the place in the book (`internal-link-dropped`).
 - Add footnotes with Word's footnote feature, text only. Endnotes are not supported (`endnotes-present`).
 - In a list of contents typed by hand, a sentence with its note's number after a space (`It rained. 16`)
   is taken for an entry with its page; `contents-page-strays` lists it, so that you can tell.
@@ -394,6 +400,7 @@ Content that is not ordinary Word text is outside the ledger, so the report cove
 - 章節編號請直接打字。Word 在標題上的自動編號不會輸出（`numbering-label-dropped`）。
 - 標題段落內的圖片會放在標題之後。
 - 「Title」樣式代表書名，「Subtitle」樣式代表引言區塊。
+  用了「Title」樣式的「前言」「後記」等，或第一章之後另一句用「Title」樣式的文字，會當作章名。
 
 **內容**
 
@@ -403,6 +410,8 @@ Content that is not ordinary Word text is outside the ledger, so the report cove
   同段文字按原來次序顯示：圖片後的短文字會當作圖說，句子中間的圖片會移到該段之後
   （`caption-in-picture-paragraph`、`picture-among-text`）。
   緊接章節標題之前的圖片，會移到該章的頁面（可用 `[keepimg]` 保留原位）。
+- 在 Word 內裁切過的圖片會照裁切後的樣子輸出，不包括裁走的部分；GIF 和 SVG 不能裁切（`image-not-cropped`）。
+- 連到書籤、標題的書內連結和交互參照會保留，可按到書內的位置（`internal-link-dropped`）。
 - 註腳請用 Word 的註腳功能，只放文字。不支援章節附註（尾註，`endnotes-present`）。
 - 請勿使用圖表、SmartArt、圖案或連結圖片（`object-unsupported`），請改用圖片。
 - 不支援方程式（`equation-present`）。「插入 › 符號」的字元會列入報告（`symbol-font-char`、`symbol-dropped`），

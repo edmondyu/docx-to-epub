@@ -1,4 +1,5 @@
 import type { ImageProcessor } from "../types.js";
+import { cropBox } from "./crop.js";
 import { JPEG_QUALITY, UnsupportedImageError, createImageProcessor } from "./processor.js";
 
 /** Decoded upright, and converted from any embedded profile when drawn. */
@@ -35,6 +36,21 @@ export const browserImageProcessor: ImageProcessor = createImageProcessor({
     context.drawImage(bitmap, 0, 0, width, height);
     bitmap.close();
     const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: JPEG_QUALITY / 100 });
+    return new Uint8Array(await blob.arrayBuffer());
+  },
+
+  async crop(data, crop) {
+    const bitmap = await decode(data);
+    const box = cropBox(bitmap, crop);
+    if (!box) {
+      bitmap.close();
+      throw new UnsupportedImageError();
+    }
+    const { left, top, width, height } = box;
+    const canvas = new OffscreenCanvas(width, height);
+    canvas.getContext("2d")!.drawImage(bitmap, left, top, width, height, 0, 0, width, height);
+    bitmap.close();
+    const blob = await canvas.convertToBlob({ type: "image/png" });
     return new Uint8Array(await blob.arrayBuffer());
   },
 });

@@ -3,11 +3,13 @@ import { captionAlts } from "./build/alt-captions.js";
 import { bodyParagraphs, docxBody, outerTables, startsFile } from "./docx/body.js";
 import { unwrapFrames } from "./docx/frames.js";
 import { stripHidden } from "./docx/hidden.js";
+import { headingReport } from "./heading-report.js";
 import { openDocx } from "./docx/package.js";
 import { stripContents } from "./docx/contents.js";
 import { stripDirectionMarks } from "./docx/direction.js";
 import { unwrapSdt } from "./docx/sdt.js";
 import { StyleResolver } from "./docx/styles.js";
+import { titleChapters } from "./docx/title-chapters.js";
 import { droppedNumbering, unsupportedContent } from "./docx/unsupported.js";
 import {
   A,
@@ -24,7 +26,6 @@ import {
   wAttr,
   wChild,
 } from "./docx/xml.js";
-import { reviewChapterNumbers, type HeadingLevel } from "./rules/chapter-numbers.js";
 import { TABLE_PRESENT } from "./tables/report.js";
 import type {
   AnalyzeResult,
@@ -33,13 +34,8 @@ import type {
   HiddenResult,
   ParaInfo,
   ReportItem,
+  StructureLabel,
 } from "./types.js";
-
-const TITLE_MAX_CHARS = 40;
-/** Fewer headings than this over more text than this is a book whose chapters are not styled. */
-const HEADINGS_MIN = 3;
-const LONG_TEXT_CHARS = 30_000;
-const MISSED_MIN = 3;
 
 const paragraphsOf = (root: Element): Element[] => Array.from(root.getElementsByTagNameNS(W, "p"));
 
@@ -99,23 +95,6 @@ function paraInfo(p: Element, index: number, styles: StyleResolver): ParaInfo {
 const textBoxes = (body: Element): Element[] =>
   Array.from(body.getElementsByTagNameNS(W, "txbxContent")).filter((box) => !inOutsideContent(box));
 
-/** Bold centred short lines that open a page, likely titles missing a heading style. */
-function unstyledTitles(paragraphs: ParaInfo[]): ParaInfo[] {
-  return paragraphs.filter((para, i) => {
-    const previous = paragraphs[i - 1];
-    const chars = Array.from(para.text.trim()).length;
-    return (
-      para.headingLevel === 0 &&
-      para.bold &&
-      para.centered &&
-      chars > 0 &&
-      chars <= TITLE_MAX_CHARS &&
-      // The break may sit in an otherwise empty paragraph just above.
-      (para.pageBreakBefore || (previous?.pageBreakBefore === true && !previous.text.trim()))
-    );
-  });
-}
-
 /**
  * Reports what stripHidden did, against `ParaInfo.index`.
  * `locate` turns its paragraph position into that index.
@@ -164,8 +143,8 @@ export async function analyze(docx: Uint8Array | ArrayBuffer): Promise<AnalyzeRe
   return analyzePackage(await openDocx(docx, { media: false }));
 }
 
-/** As `analyze`, on an opened package, which it leaves through stripContents, unwrapSdt, unwrapFrames and stripHidden. */
-export function analyzePackage(pkg: DocxPackage): AnalyzeResult {
+/** As `analyze`, on an opened package whose `structure` settles some headings, which it leaves through stripContents, unwrapSdt, unwrapFrames and stripHidden. */
+export function analyzePackage(pkg: DocxPackage, structure?: StructureLabel[]): AnalyzeResult {
   const styles = new StyleResolver(pkg.styles);
   const body = docxBody(pkg);
 
@@ -177,6 +156,7 @@ export function analyzePackage(pkg: DocxPackage): AnalyzeResult {
   const hidden = stripHidden(body, styles);
   const elements = bodyParagraphs(body);
   const paragraphs = elements.map((p, index) => paraInfo(p, index, styles));
+  for (const index of titleChapters(elements, styles, (_, i) => paragraphs[i]!.text)) paragraphs[index]!.headingLevel = 1;
   const indexOf = new Map(elements.map((p, index) => [p, index]));
 
   // A removed paragraph maps to the next surviving one, else to the last.
@@ -261,25 +241,9 @@ export function analyzePackage(pkg: DocxPackage): AnalyzeResult {
   const outline = paragraphs.flatMap(({ index, headingLevel, text }) =>
     headingLevel && text.trim() ? [{ index, level: headingLevel, text }] : [],
   );
-  const suspects = unstyledTitles(paragraphs);
-  // Several Heading 2s with no Heading 1 are chapters styled one level down, while a lone one says little.
-  const hasChapters =
-    outline.some((entry) => entry.level === 1) || outline.filter((entry) => entry.level === 2).length > 1;
-  const known = outline.map(({ index, level }) => ({ index, level }) as HeadingLevel);
-  const missed = reviewChapterNumbers(paragraphs, known).added.filter(({ level }) => level <= 2);
-  const chars = paragraphs.reduce((sum, { text }) => sum + text.trim().length, 0);
-  const isTooFew = outline.filter(({ level }) => level <= 2).length < HEADINGS_MIN && chars > LONG_TEXT_CHARS;
-  const headingsConsistent = hasChapters && suspects.length === 0 && missed.length < MISSED_MIN && !isTooFew;
-  if (!headingsConsistent) {
-    report.push({
-      level: "yellow",
-      code: "headings-inconsistent",
-      message: "章節標題樣式不齊全，請確認目錄",
-      paragraph: suspects[0]?.index ?? missed[0]?.index,
-      detail: missed.length >= MISSED_MIN ? `有 ${missed.length} 段寫法像章名，但沒有標題樣式` : undefined,
-    });
-  }
+  const headings = headingReport(paragraphs, structure);
+  report.push(...headings.items);
 
   const inTable = paragraphs.map((para) => para.inTable);
-  return { paragraphs, outline, headingsConsistent, captionAlts: captionAlts(elements, inTable, pkg, styles), report };
+  return { paragraphs, outline, headingsConsistent: headings.isConsistent, captionAlts: captionAlts(elements, inTable, pkg, styles), report };
 }

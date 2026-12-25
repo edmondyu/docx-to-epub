@@ -137,7 +137,9 @@ const healUnderline = (html: string): string =>
 function linkHtml(html: string, labels: string[], link: Link, ctx: RunContext): string {
   const shown = labels.join("").trim();
   if (!shown) return html;
-  const { href, target } = link;
+  const { href, target, bookmark } = link;
+  const [, before, words, after] = /^(\s*)(.*?)(\s*)$/s.exec(html)!;
+  if (bookmark !== undefined) return ctx.bookmarks ? `${before}${ctx.bookmarks.link(bookmark, words!)}${after}` : html;
   // Word may split one address over several links, so the parts count only when the whole is not it.
   const isOwn = isOwnAddress(shown, target);
   if (href === null || ctx.plainLinks) {
@@ -149,7 +151,6 @@ function linkHtml(html: string, labels: string[], link: Link, ctx: RunContext): 
   const candidates = addresses.length ? addresses : [shown].filter(isAddress);
   const others = isOwn ? [] : candidates.filter((label) => !isOwnAddress(label, target));
   for (const other of others) ctx.linkIssues.push({ kind: "differs", shown: other.trim(), target });
-  const [, before, words, after] = /^(\s*)(.*?)(\s*)$/s.exec(html)!;
   return `${before}<a href="${escapeHtml(href)}">${words}</a>${after}`;
 }
 
@@ -213,7 +214,8 @@ function inlineHtml(root: Element, ctx: RunContext, state: { prev: string }): st
   return done;
 }
 
-/** The inner XHTML of a paragraph: its runs, line breaks and note references. */
+/** The inner XHTML of a paragraph: its runs, line breaks and note references, after the mark of a link to it. */
 export function runsHtml(p: Element, ctx: RunContext): string {
-  return healUnderline(inlineHtml(p, ctx, { prev: "" }).trim());
+  const html = healUnderline(inlineHtml(p, ctx, { prev: "" }).trim());
+  return html && ctx.bookmarks ? `${ctx.bookmarks.anchor(p)}${html}` : html;
 }

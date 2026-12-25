@@ -1,0 +1,114 @@
+import JSZip from "jszip";
+import { describe, expect, it } from "vitest";
+import { build } from "../../src/node.js";
+import { validateEpub } from "../../src/validate.js";
+import { buildBook } from "../helpers/book.js";
+import { makeDocx, type DocSpec, type ParaSpec } from "../helpers/make-docx.js";
+import { mergeDocx } from "../../src/merge.js";
+
+const mark = (name: string): string => `<w:bookmarkStart w:id="1" w:name="${name}"/><w:bookmarkEnd w:id="1"/>`;
+const run = (text: string): string => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
+const to = (name: string, text: string): string => `<w:hyperlink w:anchor="${name}">${run(text)}</w:hyperlink>`;
+const char = (type: string): string => `<w:r><w:fldChar w:fldCharType="${type}"/></w:r>`;
+const field = (code: string, text: string): string =>
+  `${char("begin")}<w:r><w:instrText xml:space="preserve">${code}</w:instrText></w:r>${char("separate")}${run(text)}${char("end")}`;
+const h1 = (runs: string, raw?: string): ParaSpec => ({ runs, style: "Heading1", raw });
+const lost = (review: { code: string; detail?: string }[]) => review.find(({ code }) => code === "internal-link-dropped")?.detail;
+
+describe("links within the book", () => {
+  it("leads from an index to the text, in another file or its own", async () => {
+    const { chapters, review } = await buildBook([
+      h1("索引"),
+      { runs: "", raw: to("one", "渡口") },
+      { runs: "", raw: field(' HYPERLINK \\l "two" ', "燈塔") + run("\u3000") + field(" PAGEREF two \\h ", "12") },
+      { runs: "", raw: field(" PAGEREF two ", "13") },
+      h1("第一章", mark("one")),
+      { runs: "船來了。" },
+      { runs: "燈亮了。", raw: mark("two") + to("ONE", "回到章首") },
+    ]);
+    expect(chapters[0]!.html).toBe(
+      '<h1>索引</h1>\n<p><a href="chapter_002.xhtml#bookmark_1">渡口</a></p>\n' +
+        '<p><a href="chapter_002.xhtml#bookmark_2">燈塔</a>\u3000<a href="chapter_002.xhtml#bookmark_2">12</a></p>\n<p>13</p>',
+    );
+    expect(chapters[1]!.html).toBe(
+      '<h1><span id="bookmark_1"></span>第一章</h1>\n<p>船來了。</p>\n' +
+        '<p><span id="bookmark_2"></span>燈亮了。<a href="#bookmark_1">回到章首</a></p>',
+    );
+    expect(chapters[1]!.title).toBe("第一章");
+    expect(lost(review)).toBeUndefined();
+  });
+
+  it("marks nothing that no link leads to", async () => {
+    const { chapters } = await buildBook([h1("第一章", mark("a")), { runs: "正文", raw: mark("b") }]);
+    expect(chapters[0]!.html).toBe("<h1>第一章</h1>\n<p>正文</p>");
+  });
+
+  it("goes on to the next text from a bookmark on nothing, between paragraphs or on what is left out", async () => {
+    const { chapters, review } = await buildBook({
+      paragraphs: [
+        h1("第一章"),
+        { runs: "", raw: to("empty", "甲") + to("between", "乙") + to("cell", "丙") + to("end", "丁") + to("_top", "首") },
+        { runs: "", raw: mark("empty") },
+        { runs: "一" },
+        { raw: mark("between") },
+        { runs: "二" },
+        { raw: `<w:tbl><w:tr><w:tc><w:p>${mark("cell")}${run("格一")}</w:p></w:tc><w:tc><w:p>${run("格二")}</w:p></w:tc></w:tr></w:tbl>` },
+        { runs: "三", raw: "" },
+        { raw: mark("end") },
+      ],
+    });
+    const html = chapters[0]!.html;
+    const [, a, b, c, d, top] = /#(\w+)">甲.*#(\w+)">乙.*#(\w+)">丙.*#(\w+)">丁.*#(\w+)">首/.exec(html)!;
+    expect(html).toContain(`<p><span id="${a}"></span>一</p>`);
+    expect(html).toContain(`<p><span id="${b}"></span>二</p>`);
+    expect(html).toContain(`<p><span id="${c}"></span>三</p>`);
+    expect(d).toBe(c);
+    expect(html).toContain(`<h1><span id="${top}"></span>第一章</h1>`);
+    expect(lost(review)).toBeUndefined();
+  });
+
+  it("keeps the words where there is no target, and counts them", async () => {
+    const spec = [h1("第一章"), { runs: "見", raw: to("gone", "附表&amp;圖") + to("gone2", "後文") }];
+    const { chapters, review } = await buildBook(spec);
+    expect(chapters[0]!.html).toBe("<h1>第一章</h1>\n<p>見附表&amp;圖後文</p>");
+    expect(review.find(({ code }) => code === "internal-link-dropped")).toMatchObject({
+      level: "yellow", message: expect.stringContaining("有 2 個書內連結") as string, detail: "〈第一章〉附表&圖\n〈第一章〉後文",
+    });
+  });
+
+  it("works from a note, in a list, and in rows of a table, with one mark each", async () => {
+    const table = `<w:tbl>${[["甲", "乙"], ["丙", "丁"], ["戊", "己"]].map(([x, y], i) => `<w:tr><w:tc><w:p>${i === 1 ? mark("row") : ""}${run(x!)}</w:p></w:tc><w:tc><w:p>${run(y!)}</w:p></w:tc></w:tr>`).join("")}</w:tbl>`;
+    const spec: DocSpec = {
+      numbering: [{ numId: 1, fmt: "decimal" }],
+      paragraphs: [
+        h1("第一章"),
+        { runs: "文", footnotes: [{ afterRun: 0, text: { raw: `<w:p>${to("item", "見清單")}</w:p>` } }], raw: to("row", "見表") },
+        { runs: "項目", list: { numId: 1, ilvl: 0 }, raw: mark("item") },
+        { raw: table },
+      ],
+    };
+    const first = await buildBook(spec);
+    const { chapters, review } = await buildBook(spec, { tablesAsRows: [first.tables[0]!.paragraph] });
+    const html = chapters[0]!.html;
+    for (const words of ["見清單", "見表"]) {
+      const id = new RegExp(`href="#(\\w+)">${words}`).exec(html)![1]!;
+      expect(html.split(`id="${id}"`)).toHaveLength(2);
+    }
+    expect(lost(review)).toBeUndefined();
+  });
+
+  it("leads each of several files joined to its own bookmarks, in a valid EPUB", async () => {
+    const file = (n: string) => makeDocx({ paragraphs: [h1(`第${n}章`), { runs: "", raw: to("same", `往${n}`) }, { runs: `終點${n}`, raw: mark("same") }] });
+    const docx = await mergeDocx([{ name: "1.docx", data: await file("一") }, { name: "2.docx", data: await file("二") }]);
+    const { epub, conservation, report } = await build({ docx, meta: { title: "書", author: "某" } });
+    const zip = await JSZip.loadAsync(epub);
+    for (const [name, n] of [["chapter_001", "一"], ["chapter_002", "二"]]) {
+      const html = await zip.file(`OEBPS/Text/${name}.xhtml`)!.async("string");
+      const id = new RegExp(`href="#(\\w+)">往${n}`).exec(html)![1]!;
+      expect(html).toContain(`<span id="${id}"></span>終點${n}`);
+    }
+    expect(conservation.ok).toBe(true);
+    expect((await validateEpub(epub)).filter(({ level }) => level === "red")).toEqual([]);
+    expect(lost(report)).toBeUndefined();
+  });
+});

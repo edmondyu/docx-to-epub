@@ -6,6 +6,24 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Links within the document, by a bookmark, a `HYPERLINK \l` field or a cross-reference with `\h`, lead to their place in the EPUB;
+  `internal-link-dropped` lists those without a target, which keep their words.
+- `possible-headings` lists lines such as 番外篇 or 後記 that have no heading style, with their chapters.
+- `ImageProcessor` may have a `crop` method. Without it, cropped pictures are output whole and reported.
+
+### Changed
+
+- `headings-inconsistent` lists the lines that look like titles. Neither it nor `possible-headings` lists a line that `structure` settles.
+
+### Fixed
+
+- A picture cropped in Word is output as cropped; it was output whole, with what the author had cut off.
+  `image-not-cropped` lists those that cannot be, and `image-crop-unsure` photographs to check.
+- A paragraph in the Title style that reads as a preface or a numbered chapter, or has new words after the first chapter,
+  starts a chapter; it was taken for the book's title and left out of the contents.
+
 ## [0.6.1] - 2026-12-24
 
 ### Changed

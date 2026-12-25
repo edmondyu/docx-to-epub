@@ -76,7 +76,7 @@ describe("links", () => {
     expect(dropped).toBe("正文：檔案 → file:///C:/a.docx\n正文：程式 → javascript:alert(1)\n正文：斷了 → 沒有網址");
   });
 
-  it("says nothing of links within the document", async () => {
+  it("keeps the words of a link within the document that leads nowhere", async () => {
     const { html, dropped } = await paragraph(
       `<w:hyperlink w:anchor="_Toc1">${run("第一節")}</w:hyperlink>` + field(' HYPERLINK \\l "_Toc2" ', run("第二節")),
     );

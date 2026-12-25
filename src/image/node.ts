@@ -1,5 +1,6 @@
 import type Sharp from "sharp";
 import type { ImageProcessor } from "../types.js";
+import { cropBox } from "./crop.js";
 import { JPEG_QUALITY, UnsupportedImageError, createImageProcessor } from "./processor.js";
 
 /** sharp is an optional peer dependency, so it is loaded only when asked for. */
@@ -24,13 +25,15 @@ export async function nodeImageProcessor(): Promise<ImageProcessor> {
   // Warnings, common in camera JPEGs, are let through.
   const open = (data: Uint8Array): ReturnType<typeof Sharp> => sharp(data, { failOn: "error" });
 
+  const size: ImageProcessor["size"] = (data) =>
+    decoding(async () => {
+      const { width, height, orientation = 1 } = await open(data).metadata();
+      // Orientations 5 to 8 lie on their side.
+      return orientation >= 5 ? { width: height!, height: width! } : { width: width!, height: height! };
+    });
+
   return createImageProcessor({
-    size: (data) =>
-      decoding(async () => {
-        const { width, height, orientation = 1 } = await open(data).metadata();
-        // Orientations 5 to 8 lie on their side.
-        return orientation >= 5 ? { width: height!, height: width! } : { width: width!, height: height! };
-      }),
+    size,
 
     toJpeg: (data, box) =>
       decoding(async () => {
@@ -40,6 +43,13 @@ export async function nodeImageProcessor(): Promise<ImageProcessor> {
         }
         const jpeg = image.toColourspace("srgb").jpeg({ quality: JPEG_QUALITY, progressive: true });
         return new Uint8Array(await jpeg.toBuffer());
+      }),
+
+    crop: (data, crop) =>
+      decoding(async () => {
+        const box = cropBox(await size(data), crop);
+        if (!box) throw new Error("Nothing is left of the picture");
+        return new Uint8Array(await open(data).rotate().extract(box).toColourspace("srgb").png().toBuffer());
       }),
   });
 }

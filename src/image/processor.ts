@@ -1,4 +1,4 @@
-import type { ImageBox, ImageProcessor } from "../types.js";
+import type { ImageBox, ImageCrop, ImageProcessor } from "../types.js";
 
 /** The display box of an illustration: a portrait screen limits a landscape picture by its width. */
 export const IMAGE_BOX: ImageBox = { maxWidth: 1200, maxHeight: 1600 };
@@ -22,6 +22,8 @@ export interface ImageCodec {
    * scaled down to fit the box when there is one.
    */
   toJpeg(data: Uint8Array, box?: ImageBox): Promise<Uint8Array>;
+  /** An upright PNG of the pixels in `cropBox`, which leaves none when it is null. */
+  crop(data: Uint8Array, crop: ImageCrop): Promise<Uint8Array>;
 }
 
 const startsWith = (data: Uint8Array, bytes: number[], at = 0): boolean =>
@@ -75,6 +77,12 @@ function isSrgbJpeg(data: Uint8Array): boolean {
 export function createImageProcessor(codec: ImageCodec): ImageProcessor {
   return {
     size: codec.size,
+
+    async crop(data, crop): Promise<Uint8Array> {
+      // One frame would stand for the whole animation.
+      if (sniff(data) === "image/gif") throw new UnsupportedImageError();
+      return codec.crop(data, crop);
+    },
 
     async fit(data, mediaType, box): Promise<{ data: Uint8Array; mediaType: string }> {
       const type = sniff(data);
