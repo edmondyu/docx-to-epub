@@ -96,6 +96,10 @@ describe("numbers InDesign draws before paragraphs", () => {
 });
 
 describe("how paragraphs are set", () => {
+  it("sets lines of a poem in by no more than the sheet has classes for", async () => {
+    expect(classOf(await make([[LONG], ["山谷的早晨", 'LeftIndent="70"'], [LONG]]), "山谷的早晨")).toContain("m-left-033per");
+  });
+
   it("takes what a style is based on, and what is set over it", async () => {
     const base = `<ParagraphStyle Self="ParagraphStyle/base" Name="base" LeftIndent="20"/>`;
     const made = await make([[LONG], ["山谷的早晨", 'BasedOn="base"'], [LONG]], { styles: base });
@@ -275,6 +279,18 @@ describe("numbers and signs InDesign draws, elsewhere than in lists", () => {
     expect(made.report.find(({ code }) => code === "auto-numbers")?.level).toBe("green");
   });
 
+  it("are taken off a note that begins with a break", async () => {
+    const noted = `<Content>${LONG}</Content><Footnote><ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/body"><CharacterStyleRange><Content>\u20281. 山谷在北方的盡頭。</Content></CharacterStyleRange></ParagraphStyleRange></Footnote><Content>${LONG}</Content>`;
+    const made = await read({ body: para(noted) }, [{ page: 0, box: FRAME, story: "body" }], [[[40, 80, LONG], [40, 120, LONG], [40, 500, "1.山谷在北方的盡頭。"]]]);
+    expect(made.html).toContain("山谷在北方的盡頭");
+    expect(failed(made)).toBe(false);
+  });
+
+  it("are not needed to tell of a hidden variable", async () => {
+    const hidden = `<Content>${LONG}</Content><HiddenText><ParagraphStyleRange><CharacterStyleRange><TextVariableInstance ResultText="舊稿第三版"/></CharacterStyleRange></ParagraphStyleRange></HiddenText>`;
+    expect(failed(await read({ body: para(hidden) }, [{ page: 0, box: FRAME, story: "body" }], [[[40, 80, LONG]]]))).toBe(false);
+  });
+
   it("count on through a table, in the order print has the stories", async () => {
     const styles = `<ParagraphStyle Self="ParagraphStyle/n" Name="n" ${number('AppliedNumberingList="NumberingList/a"')}/>`;
     const cell = (at: string, text: string): string => `<Cell Name="${at}"><ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/n"><CharacterStyleRange><Content>${text}</Content></CharacterStyleRange></ParagraphStyleRange></Cell>`;
@@ -347,6 +363,18 @@ describe("what surrounds a paragraph", () => {
     const box = await readIdml({ idml: await makeIdml({ pages: 3, stories: { a: para(LONG), b: para(LONG), c: para(LONG) }, items: ["a", "b", "c"].map((story, page) => ({ page, box: FRAME, story, ...(page === 1 && { drawn: 'FillColor="Color/C=0 M=20 Y=0 K=0"' }) })) }), pdf });
     const { report } = await buildIdmlWith({ book: box, pdf, meta }, await nodeImageProcessor());
     expect(report.find(({ code }) => code === "format-not-kept")?.pages).toEqual([2]);
+  });
+
+  it("is a box in a book of one page too", async () => {
+    const made = await make([[LONG]], { items: [{ page: 0, box: [30, 50, 370, 550], drawn: 'FillColor="Color/C=0 M=20 Y=0 K=0"' }] });
+    expect(made.report.find(({ code }) => code === "format-not-kept")?.pages).toEqual([1]);
+  });
+
+  it("is told of for words of another colour where the text has one of its own", async () => {
+    const [blue, red] = ['FillColor="Color/C=100 M=50 Y=0 K=0"', 'FillColor="Color/C=0 M=100 Y=100 K=0"'];
+    const detail = (await make([[LONG, blue], [LONG, blue], ["山谷的早晨", red], [LONG, blue]])).report.find(({ code }) => code === "format-not-kept")?.detail;
+    expect(detail).toContain("有顏色的文字");
+    expect(detail).toContain("整本書正文的顏色");
   });
 
   it("is black where so much of it is that no other ink shows", () => {

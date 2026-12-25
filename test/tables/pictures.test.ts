@@ -35,6 +35,12 @@ describe("pdfPictures", () => {
     expect(read(["paintFormXObjectBegin", null, [0, 0, 9, 9]], drawn(20), ["paintFormXObjectEnd"], drawn(20)).drawings).toEqual([[20, 0, 23, 2]]);
   });
 
+  it("leaves out an image that is wholly cut away", () => {
+    const image = (x: number) => [["save"], ["transform", 3, 0, 0, 2, x, 0], ["paintImageXObject", "a", 4, 6], ["restore"]] as [(typeof NAMES)[number], ...unknown[]][];
+    const found = read(["paintFormXObjectBegin", null, [0, 0, 9, 9]], ...image(20), ...image(2), ["paintFormXObjectEnd"]);
+    expect(found).toMatchObject({ images: [[2, 0, 5, 2]], sizes: [[4, 6]] });
+  });
+
   it("counts the outlines of each drawing", () => {
     const curve = [0, 0, 0, 2, 1, 1, 2, 2, 3, 0, 4];
     expect(read(["constructPath", OPS.fill, [[...curve, ...curve]], [0, 0, 3, 2]], ["constructPath", OPS.fill, [[0, 0, 0, 1, 3, 0]], [0, 0, 3, 0]])).toMatchObject({ drawings: [[0, 0, 3, 2]], parts: [2], rules: [[0, 0, 3, 0]] });

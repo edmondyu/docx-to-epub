@@ -40,7 +40,10 @@ function boxedPages({ pages, shapes }: IdmlBook["layout"], frames: { page: numbe
     append(shapesOn, shape.page, shape);
     append(alike, shape.colour, shape);
   }
-  const isDesign = ({ colour, box }: DrawnShape): boolean => new Set(alike.get(colour)!.filter((one) => likeness(one.box, box) > COVERED).map(({ page }) => page)).size > DESIGN_SHARE * pages.length;
+  const isDesign = ({ colour, box }: DrawnShape): boolean => {
+    const own = new Set(alike.get(colour)!.filter((one) => likeness(one.box, box) > COVERED).map(({ page }) => page));
+    return own.size > 1 && own.size > DESIGN_SHARE * pages.length;
+  };
   return [...shapesOn].flatMap(([page, own]) => {
     const isBox = (shape: DrawnShape): boolean => framesOn.get(page)!.some((box) => overlap(box, shape.box) >= COVERED * areaOf(box)) && !isDesign(shape);
     if (!framesOn.has(page)) return [];
@@ -88,12 +91,14 @@ export function unkeptItems(book: Pick<IdmlBook, "paragraphs" | "contents" | "la
     const { rules, isShaded } = para.look;
     if (isShaded) tell("段落底色", para.page);
     if (rules.above || rules.below || (rules.right && !rules.left)) tell("段落的上下線或右邊線", para.page);
-    if (!isColour(usual.colour) && para.colours?.some(isColour)) tell("有顏色的文字（EPUB 一律用深色字）", para.page);
+    if (para.colours?.some((colour) => isColour(colour) && colour !== usual.colour)) tell("有顏色的文字（EPUB 一律用深色字）", para.page);
   }
   for (const page of tabledPages(text)) tell("表格或分欄的文字（欄與欄之間只有空格）", page);
   paragraphs.forEach((para, index) => {
     if (isTitle(index) && !contents.has(index) && isColour(para.look.colour)) tell("標題的顏色", para.page);
   });
+  // Once is enough for what the whole book has.
+  if (isColour(usual.colour) && text.length) tell("整本書正文的顏色（EPUB 一律用深色字），由這頁起", text[0]!.page);
   if (!found.size) return [];
   const lines = [...found].flatMap(([what, all]) => {
     const pages = pagesOf(all.filter(Boolean));
