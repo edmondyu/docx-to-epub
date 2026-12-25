@@ -48,12 +48,14 @@ function lengthOf({ transform, width, height = 0, dir }: PdfText): [across: numb
 export async function readPrint(source: PdfSource, size: { width: number; height: number }, isRightToLeft: boolean, onPage?: (done: number) => void): Promise<PrintedPage[]> {
   const printed: PrintedPage[] = [];
   for (let number = 1; number <= source.numPages; number += 1) {
-    const { view, items } = await source.page(number);
-    const [x0, y0, x1, y1] = view as [number, number, number, number];
-    const isSpread = x1 - x0 >= size.width * SPREAD_WIDTHS;
-    // Marks and bleed are alike on all sides.
-    const left = (x1 - x0 - size.width * (isSpread ? 2 : 1)) / 2;
-    const top = (y1 - y0 - size.height) / 2;
+    const { view, trim, items } = await source.page(number);
+    const [x0, , , y1] = view as [number, number, number, number];
+    const isCut = trim && trim[2]! - trim[0]! >= size.width - MARGIN && trim[3]! - trim[1]! >= size.height - MARGIN;
+    const cut = (isCut ? trim : view) as [number, number, number, number];
+    const isSpread = cut[2] - cut[0] >= size.width * SPREAD_WIDTHS;
+    // What is still more than the page is taken to be alike on all sides.
+    const left = cut[0] - x0 + (cut[2] - cut[0] - size.width * (isSpread ? 2 : 1)) / 2;
+    const top = y1 - cut[3] + (cut[3] - cut[1] - size.height) / 2;
     const halves = isSpread ? [left, left + size.width] : [left];
     if (isRightToLeft) halves.reverse();
     const pages = halves.map((at): PrintedPage => ({ letters: "", x: [], y: [], number, left: at, top }));

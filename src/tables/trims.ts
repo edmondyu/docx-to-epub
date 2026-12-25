@@ -1,0 +1,75 @@
+// pdf.js tells how large a page is, not where it is cut, so the PDF's own objects are looked through for that.
+
+const latin1 = (data: Uint8Array): string => {
+  let out = "";
+  for (let i = 0; i < data.length; i += 0x8000) out += String.fromCharCode(...data.subarray(i, i + 0x8000));
+  return out;
+};
+
+/** Where a word stands in the bytes, one place after the other. */
+function* placesOf(data: Uint8Array, word: string): Generator<number> {
+  const codes = Array.from(word, (one) => one.charCodeAt(0));
+  for (let at = data.indexOf(codes[0]!); at >= 0; at = data.indexOf(codes[0]!, at + 1)) {
+    if (codes.every((code, i) => data[at + i] === code)) yield at;
+  }
+}
+
+/** As much as can be unpacked, as what follows a stream may not be of it. */
+async function inflated(data: Uint8Array): Promise<Uint8Array> {
+  const reader = new Blob([data.slice()]).stream().pipeThrough(new DecompressionStream("deflate")).getReader();
+  const chunks: Uint8Array[] = [];
+  try {
+    for (let next = await reader.read(); !next.done; next = await reader.read()) chunks.push(next.value);
+  } catch {
+    // Damaged or locked; its pages count as having no trim.
+  }
+  const out = new Uint8Array(chunks.reduce((sum, { length }) => sum + length, 0));
+  let at = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, at);
+    at += chunk.length;
+  }
+  return out;
+}
+
+const NUMBER = "\\s*([-+]?[\\d.]+)";
+const TRIM = new RegExp(`/TrimBox\\s*\\[${NUMBER}${NUMBER}${NUMBER}${NUMBER}\\s*\\]`);
+/** The dictionary of a page is no longer than this on either side of its trim box. */
+const REACH = 65536;
+
+function trimIn(text: string): number[] | null {
+  const found = TRIM.exec(text)?.slice(1).map(Number);
+  if (!found?.every(Number.isFinite)) return null;
+  const [a, b, c, d] = found as [number, number, number, number];
+  return [Math.min(a, c), Math.min(b, d), Math.max(a, c), Math.max(b, d)];
+}
+
+/** Where each page is to be cut, as [left, bottom, right, top] in the coordinates of its text, by the number of the page's object, which is `ref.num` of a page of pdf.js. */
+export async function pdfTrims(data: Uint8Array): Promise<Map<number, number[]>> {
+  const trims = new Map<number, number[]>();
+  for (const at of placesOf(data, "/ObjStm")) {
+    const head = latin1(data.subarray(at, at + 1024));
+    const own = latin1(data.subarray(Math.max(0, at - 1024), at));
+    const dictionary = own.slice(own.lastIndexOf(" obj") + 1) + head.slice(0, Math.max(0, head.indexOf("stream")));
+    const [, count] = /\/N\s+(\d+)/.exec(dictionary) ?? [];
+    const [, first] = /\/First\s+(\d+)/.exec(dictionary) ?? [];
+    const start = /stream\r?\n/.exec(head);
+    if (!count || !first || !start) continue;
+    const from = at + start.index + start[0].length;
+    const [end] = placesOf(data.subarray(from), "endstream");
+    const packed = data.subarray(from, end === undefined ? undefined : from + end);
+    const text = latin1(dictionary.includes("/FlateDecode") ? await inflated(packed) : packed);
+    const index = text.slice(0, Number(first)).trim().split(/\s+/).map(Number);
+    for (let i = 0; i < Number(count); i += 1) {
+      const trim = trimIn(text.slice(Number(first) + index[i * 2 + 1]!, i + 1 < Number(count) ? Number(first) + index[i * 2 + 3]! : undefined));
+      if (trim) trims.set(index[i * 2]!, trim);
+    }
+  }
+  for (const at of placesOf(data, "/TrimBox")) {
+    const before = latin1(data.subarray(Math.max(0, at - REACH), at));
+    const [, number] = /(\d+)\s+\d+\s+obj(?![^]*\sobj\b)/.exec(before.slice(Math.max(0, before.lastIndexOf(" obj") - 24))) ?? [];
+    const trim = trimIn(latin1(data.subarray(at, at + 200)));
+    if (number && trim) trims.set(Number(number), trim);
+  }
+  return trims;
+}

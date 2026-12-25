@@ -20,6 +20,8 @@ export interface PdfText {
 export interface PdfPage {
   /** The corners of the page, in points. */
   view: number[];
+  /** Where the page is to be cut, in the same coordinates, as `pdfTrims` finds; without it the bleed is taken to be alike on all sides. */
+  trim?: number[];
   /** How far the page is turned to be read, in degrees clockwise, as `render` draws it; 0 unless given. */
   rotate?: number;
   items: PdfText[];

@@ -4,8 +4,9 @@ import { describe, expect, it } from "vitest";
 import { buildIdmlWith, type IdmlBuildResult } from "../../src/idml/build.js";
 import { capturePictures } from "../../src/idml/capture.js";
 import { checkIdml } from "../../src/idml/check.js";
-import { findPlace, type PrintedPage } from "../../src/idml/print.js";
+import { findPlace, readPrint, type PrintedPage } from "../../src/idml/print.js";
 import { readIdml, type IdmlBook } from "../../src/idml/read.js";
+import { uprightPdf } from "../../src/idml/upright.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
 import type { PdfSource } from "../../src/tables/pdf.js";
 import type { StructureLabel } from "../../src/types.js";
@@ -37,6 +38,20 @@ async function make(spec: BookSpec, pdf: PdfSource, structure?: StructureLabel[]
   const zip = await JSZip.loadAsync(built.epub);
   const files = Object.keys(zip.files).filter((path) => /chapter_\d+\.xhtml$/.test(path)).sort();
   return { read, built, html: await Promise.all(files.map((path) => zip.file(path)!.async("string"))), codes: built.report.map(({ code }) => code) };
+}
+/** The same PDF with its pages stored on their side. */
+function turned(pdf: PdfSource): PdfSource {
+  return uprightPdf({
+    ...pdf,
+    page: async (number) => {
+      const { view, trim, items } = await pdf.page(number);
+      // Read a quarter turn clockwise, its left is stored at the bottom.
+      const [, y0, , y1] = view as [number, number, number, number];
+      const at = (x: number, y: number): [number, number] => [y0 + y1 - y, x];
+      const boxOf = ([a, b, c, d]: number[]): number[] => [at(a!, d!), at(c!, b!)].flat();
+      return { view: boxOf(view), trim: trim && boxOf(trim), rotate: 90, items: items.map((one) => ({ ...one, transform: [0, one.transform[0]!, -one.transform[3]!, 0, ...at(one.transform[4]!, one.transform[5]!)] })) };
+    },
+  });
 }
 const item = ({ built }: { built: IdmlBuildResult }, code: string) => built.report.find((one) => one.code === code);
 
@@ -155,6 +170,35 @@ describe("a book from InDesign", () => {
     expect(item(made, "pictures-skipped")).toMatchObject({ level: "yellow", pages: [2] });
     expect(made.codes).not.toContain("picture-low-resolution");
     expect(made.codes).not.toContain("pdf-only-picture");
+  });
+
+  it.each([
+    ["one page at a time", { isSpread: false, isRightToLeft: false, origin: [0, 0] as [number, number] }],
+    ["in spreads, off the corner", { isSpread: true, isRightToLeft: true, origin: [15, -40] as [number, number] }],
+  ])("finds the page in a PDF whose four sides are cut unevenly, %s", async (_, { isSpread, isRightToLeft, origin }) => {
+    const margins = { left: 13, top: 61, right: 37, bottom: 22 };
+    const pdf = fakePdf([[[40, 80, LINES[0]!]]], { isSpread, margins, origin });
+    for (const source of [pdf, turned(pdf)]) {
+      const own = (await readPrint(source, PAGE, isRightToLeft)).find(({ letters }) => letters)!;
+      expect(own).toMatchObject({ number: 1, left: 13, top: 61 });
+      expect(own.x[0]).toBeCloseTo(40);
+      expect(own.y[0]).toBeCloseTo(80);
+    }
+  });
+
+  it("cuts a picture out whole where the four sides are cut unevenly", async () => {
+    const box = [100, 200, 300, 400] as [number, number, number, number];
+    const spec = book({ items: [{ page: 0, box, file: "a.jpg" }] });
+    const images = { 1: [{ box: [...box], size: [1000, 1000] }] };
+    for (const margins of [{ left: 13, top: 61, right: 37, bottom: 22 }, { left: 40, top: 10, right: 5, bottom: 55 }]) {
+      const { built } = await make(spec, fakePdf(PRINT, { margins, images }));
+      const file = Object.values((await JSZip.loadAsync(built.epub)).files).find(({ name }) => name.endsWith("image_001.jpg"))!;
+      const { width, height } = await sharp(await file.async("uint8array")).metadata();
+      // What is missed of it on one side is white on the other, which is cut off.
+      expect(width! / height!).toBeCloseTo(1, 2);
+      const { channels } = await sharp(await file.async("uint8array")).stats();
+      expect(channels[0]!.mean).toBeCloseTo(200, -1);
+    }
   });
 
   it("reads a picture with text over it as none to cut out, and keeps the text", async () => {

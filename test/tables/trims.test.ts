@@ -1,0 +1,26 @@
+import { deflateSync } from "node:zlib";
+import { describe, expect, it } from "vitest";
+import { pdfTrims } from "../../src/tables/trims.js";
+
+const bytes = (...parts: (string | Uint8Array)[]): Uint8Array => new Uint8Array(Buffer.concat(parts.map((part) => (typeof part === "string" ? Buffer.from(part, "latin1") : part))));
+
+describe("where a PDF is to be cut", () => {
+  it("is read by the page's object, whichever corner comes first", async () => {
+    const data = bytes(
+      "%PDF-1.4\n7 0 obj\n<</Type/Page/MediaBox[0 0 500 700]/TrimBox[10.5 20 390 -5]>>\nendobj\n",
+      "8 0 obj\n<</Type/Page/MediaBox[0 0 500 700]>>\nendobj\n9 0 obj <</TrimBox [ 1 2 3 4 ] /Type /Page>> endobj",
+    );
+    expect(await pdfTrims(data)).toEqual(new Map([[7, [10.5, -5, 390, 20]], [9, [1, 2, 3, 4]]]));
+  });
+
+  it("is read from packed objects, and none from damaged ones", async () => {
+    const objects = ["<</Type/Page/TrimBox[5 6 105 206]>>", "<</Type/Page>>", "<</Type/Page/TrimBox[7 8 107 208]>>"];
+    const index = objects.map((_, i) => `${20 + i} ${objects.slice(0, i).join(" ").length + (i ? 1 : 0)}`).join(" ") + " ";
+    const packed = deflateSync(Buffer.from(index + objects.join(" ")));
+    const head = `/First ${index.length}/Length ${packed.length}/N 3/Type/ObjStm>>stream\r\n`;
+    const data = bytes("%PDF-1.5\n3 0 obj\n<</Filter/FlateDecode", head, packed, "\r\nendstream\nendobj\n");
+    expect(await pdfTrims(data)).toEqual(new Map([[20, [5, 6, 105, 206]], [22, [7, 8, 107, 208]]]));
+    const damaged = bytes("3 0 obj\n<</Filter/FlateDecode", head, "not packed at all", "\r\nendstream");
+    expect(await pdfTrims(damaged)).toEqual(new Map());
+  });
+});

@@ -13,6 +13,7 @@ export type { LeftOut } from "./types.js";
 export { VERSION } from "../version.js";
 export { browserImageProcessor } from "../image/browser.js";
 export { pdfPictures } from "../tables/pictures.js";
+export { pdfTrims } from "../tables/trims.js";
 export type { PdfPage, PdfPictures, PdfSource, PdfText, Raster } from "../tables/pdf.js";
 export type { BlankLines, BookMeta, CoverImage, ImageProcessor, OutlineEntry, ParaInfo, ReportItem, StructureLabel } from "../types.js";
 

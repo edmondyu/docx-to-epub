@@ -64,28 +64,32 @@ export async function makeIdml({ pages, stories, items, masterStories = [], styl
   return zip.generateAsync({ type: "uint8array" });
 }
 
-/** A PDF as pdf.js reads it: the lines of each page with where they stand from its top left. */
-export function fakePdf(pages: [x: number, y: number, text: string][][], { images = {}, isSpread = false, bleed = 0 }: { images?: Record<number, { box: number[]; size: number[] }[]>; isSpread?: boolean; bleed?: number } = {}): PdfSource {
-  const width = PAGE.width * (isSpread ? 2 : 1) + bleed * 2;
-  const height = PAGE.height + bleed * 2;
+/** A PDF as pdf.js reads it: the lines of each page with where they stand from its top left, `margins` being what is outside the cut. */
+export function fakePdf(pages: [x: number, y: number, text: string][][], { images = {}, isSpread = false, bleed = 0, margins, origin = [0, 0] }: { images?: Record<number, { box: number[]; size: number[] }[]>; isSpread?: boolean; bleed?: number; margins?: { left: number; top: number; right: number; bottom: number }; origin?: [number, number] } = {}): PdfSource {
+  const { left, top, right, bottom } = margins ?? { left: bleed, top: bleed, right: bleed, bottom: bleed };
+  const [ox, oy] = origin;
+  const width = PAGE.width * (isSpread ? 2 : 1) + left + right;
+  const height = PAGE.height + top + bottom;
   return {
     numPages: pages.length,
     page: (number) =>
       Promise.resolve({
-        view: [0, 0, width, height],
+        view: [ox, oy, ox + width, oy + height],
+        // Given only where the sides differ, as the rest is found without.
+        ...(margins && { trim: [ox + left, oy + bottom, ox + width - right, oy + height - top] }),
         rotate: 0,
-        items: pages[number - 1]!.map(([x, y, str]) => ({ str, transform: [10, 0, 0, 10, x + bleed, height - bleed - y], width: str.length * 10, height: 10 })),
+        items: pages[number - 1]!.map(([x, y, str]) => ({ str, transform: [10, 0, 0, 10, ox + x + left, oy + height - top - y], width: str.length * 10, height: 10 })),
       }) as ReturnType<PdfSource["page"]>,
     pictures: (number) =>
       Promise.resolve({
-        images: (images[number] ?? []).map(({ box: [x0, y0, x1, y1] }) => [x0! + bleed, height - bleed - y1!, x1! + bleed, height - bleed - y0!]),
+        images: (images[number] ?? []).map(({ box: [x0, y0, x1, y1] }) => [ox + x0! + left, oy + height - top - y1!, ox + x1! + left, oy + height - top - y0!]),
         sizes: (images[number] ?? []).map(({ size }) => size),
         drawings: [],
       }),
     render: (number, scale) => {
       const raster = { width: Math.ceil(width * scale), height: Math.ceil(height * scale), data: new Uint8ClampedArray(Math.ceil(width * scale) * Math.ceil(height * scale) * 4).fill(255) };
       for (const { box } of images[number] ?? []) {
-        const [x0, y0, x1, y1] = box.map((value) => Math.round((value + bleed) * scale)) as [number, number, number, number];
+        const [x0, y0, x1, y1] = box.map((value, i) => Math.round((value + (i % 2 ? top : left)) * scale)) as [number, number, number, number];
         for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) raster.data.set([200, (x * 7) % 200, (y * 5) % 200, 255], (y * raster.width + x) * 4);
       }
       return Promise.resolve(raster);

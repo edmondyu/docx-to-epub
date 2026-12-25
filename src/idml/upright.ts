@@ -28,7 +28,9 @@ export function uprightPdf(source: PdfSource): PdfSource {
         const [origin, along, up] = [at(e, f), at(e + a, f + b), at(e + c, f + d)];
         return { ...item, transform: [along[0] - origin[0], along[1] - origin[1], up[0] - origin[0], up[1] - origin[1], ...origin] };
       });
-      return { view: [0, 0, width, height], items };
+      const cut = page.trim && [at(page.trim[0]!, page.trim[1]!), at(page.trim[2]!, page.trim[3]!)];
+      const trim = cut && [Math.min(cut[0]![0], cut[1]![0]), Math.min(cut[0]![1], cut[1]![1]), Math.max(cut[0]![0], cut[1]![0]), Math.max(cut[0]![1], cut[1]![1])];
+      return { view: [0, 0, width, height], ...(trim && { trim }), items };
     },
     ...(pictures && {
       async pictures(number: number): Promise<PdfPictures> {
