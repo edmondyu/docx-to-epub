@@ -83,7 +83,7 @@ export function hasChapterSequence(infos: Pick<ParaInfo, "text" | "headingLevel"
   const { unit } = numbers[0]!;
   if (HOLDS_CHAPTERS.has(unit) || !numbers.every((one, i) => one.unit === unit && one.n === i + 1)) return false;
   return !infos.some(({ text, headingLevel, pageBreakBefore }) => {
-    if (headingLevel || text.length > TITLE_CHARS || /[。．.]\s*$/.test(text)) return false;
+    if (headingLevel || (text.length > TITLE_CHARS && !isNumberedTitle(text)) || /[。．.]\s*$/.test(text)) return false;
     const next = openingNumber(text);
     if (next?.n !== numbers.length + 1 || (next.unit !== unit && (unit || !CHAPTERS.has(next.unit)))) return false;
     // Within a page, a number without a counter may be of a list, and 第四回見面 of the text.

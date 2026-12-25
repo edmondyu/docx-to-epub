@@ -21,6 +21,8 @@ describe("where a PDF is to be cut", () => {
   it("is not taken from words that only say it", async () => {
     const page = (more: string): string => `3 0 obj <</Type /Page /Note (an old (one) \\) /TrimBox [1 1 2 2]) ${more}>> endobj`;
     expect(await pdfTrims(bytes(page("")))).toEqual(new Map());
+    expect(await pdfTrims(bytes("3 0 obj <</Type /Page % /TrimBox [1 1 2 2]\n>> endobj"))).toEqual(new Map());
+    expect(await pdfTrims(bytes("3 0 obj <</Type /Page /TrimBox [1 1 2 2]>> endobj\n3 0\nobj <</Type /Page>> endobj"))).toEqual(new Map());
     expect(await pdfTrims(bytes(page("/TrimBox [10 10 90 90]")))).toEqual(new Map([[3, [10, 10, 90, 90]]]));
   });
 

@@ -108,7 +108,7 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
   const clipTo = ([x0, y0, x1, y1]: number[]): void => {
     clip = [Math.max(clip[0]!, x0!), Math.max(clip[1]!, y0!), Math.min(clip[2]!, x1!), Math.min(clip[3]!, y1!)];
   };
-  const isSeen = ([x0, y0, x1, y1]: number[]): boolean => x1! >= clip[0]! && x0! <= clip[2]! && y1! >= clip[1]! && y0! <= clip[3]!;
+  const isSeen = ([x0, y0, x1, y1]: number[]): boolean => clip[2]! >= clip[0]! && clip[3]! >= clip[1]! && x1! >= clip[0]! && x0! <= clip[2]! && y1! >= clip[1]! && y0! <= clip[3]!;
   /** Whether text is filled or outlined with a pattern, and whether what follows shows only through it. */
   let look: Look = { fill: false, stroke: false, mode: 0, clips: false, faint: PLAIN, isInFaint: false };
   const saved: { matrix: Matrix; clip: number[]; look: Look }[] = [];
