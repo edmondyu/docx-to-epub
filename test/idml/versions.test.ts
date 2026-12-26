@@ -116,6 +116,38 @@ describe("an InDesign file and a PDF of two versions", () => {
   });
 });
 
+describe("pages that the PDF lacks", () => {
+  // Three pages before the text, each with a story of its own.
+  const own = ["山谷來信", "這封信的故事由這裡開始", "木橋和鐘聲"];
+  const front = async (pdf: Page[], widths: Record<number, number>) => {
+    const running = Array.from({ length: 9 }, (_, i) => i);
+    const book = await readIdml({
+      idml: await makeIdml({
+        pages: 12, isFacing: true, widths, stories: { ...Object.fromEntries(own.map((text, i) => [`o${i}`, para(text)])), ...Object.fromEntries(running.map((i) => [`s${i}`, sheet(i).map(([, , text]) => para(text)).join("")])) },
+        items: [...own.map((_, i): ItemSpec => ({ page: i, box: [0, 60, 30, 160], story: `o${i}` })), ...running.map((i): ItemSpec => ({ page: i + 3, box: [40, 60, 360, 160], story: `s${i}` }))],
+      }),
+      pdf: fakePdf(pdf),
+    });
+    return { said: book.paragraphs.map(textOf), left: book.leftOut.map(({ reason, text }) => [reason, text]), differ: book.report.find(({ code }) => code === "versions-differ") };
+  };
+  const text = all.slice(0, 9).map(sheet);
+
+  it("are left out where they are a cover with its spine", async () => {
+    const { said, left, differ } = await front([[[40, 80, own[2]!]], ...text], { 1: 30 });
+    expect(left).toEqual([["not-in-pdf", own[0]], ["not-in-pdf", own[1]]]);
+    expect(said[0]).toBe(own[2]);
+    expect(differ).toBeUndefined();
+  });
+
+  it("are kept and told of where they are as any other, however little they say", async () => {
+    // The PDF has the first two pages, but not the next, so that most are one page off.
+    const { said, left, differ } = await front([[[40, 80, own[0]!]], [[40, 80, own[1]!]], ...text], {});
+    expect(left).toEqual([]);
+    expect(said.slice(0, 3)).toEqual(own);
+    expect(differ).toMatchObject({ level: "yellow", detail: expect.stringContaining("INDD 第 1 頁在 PDF 沒有") });
+  });
+});
+
 describe("a draft past the ends of two frames", () => {
   it("is kept once", async () => {
     const draft = "雨水落在山谷，鐘聲遠去".repeat(40);

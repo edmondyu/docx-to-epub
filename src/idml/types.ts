@@ -151,6 +151,8 @@ export interface LayoutPage {
   label: string;
   /** The place of its file, counted from 1, where the book is of several. */
   file?: number;
+  /** The first page of the spread it is in. */
+  spread: number;
   /** Whether only the PDF has it. */
   isAdded?: true;
   /** The number print has on it, where that is another. */

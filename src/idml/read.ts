@@ -27,7 +27,7 @@ import { uprightPdf } from "./upright.js";
 import { SMALL, usualOf, type Usual } from "./setting.js";
 import { PRIVATE, RARE, codeName } from "./signs.js";
 import { IdmlStyles } from "./styles.js";
-import { folioOf, type Box, type Graphic, type Inline, type LeftOut, type StoryPara, type TextFrame, type TypedNote } from "./types.js";
+import { folioOf, type Box, type Graphic, type Inline, type LayoutPage, type LeftOut, type StoryPara, type TextFrame, type TypedNote } from "./types.js";
 
 /** A paragraph of the text, in the order the book is read. */
 export interface BookPara extends StoryPara {
@@ -50,6 +50,9 @@ export interface BookPara extends StoryPara {
   /** What it was put together from, when that is printed apart. */
   cells?: BookPara[];
 }
+
+/** A page this much off the usual size is a spine or a flap, or beside one. */
+const ODD = 0.05;
 
 /** A book read from its InDesign file and its PDF, to look over and to build from. */
 export interface IdmlBook {
@@ -156,12 +159,15 @@ export async function readIdml({ idml, pdf: source, files = [], onPage }: ReadIn
   const flows: BookPara[][] = [];
   const set: { all: BookPara[]; end: number; own: TextFrame[]; isFlow: boolean }[] = [];
   const missing = new Set(printed.filter(({ own }) => own.length >= FLOW_FRAMES).flatMap(({ own }) => own.map(({ page }) => page)).filter((page) => !isPrinted(page))).size;
-  // Pages the PDF lacks are as a rule the jacket. Where a running text goes on, or the files are of two versions, they may be of the book.
-  const isJacket = !versions.isParted && !versions.gaps.length && !missing;
+  // Of the pages the PDF lacks, only a jacket or a cover is left out, which has a spine or a flap in its spread. Where a running text goes on, or the files are of two versions, even those may be of the book.
+  const usualPage = usualSize(layout.pages);
+  const isOdd = ({ width, height }: LayoutPage): boolean => Math.abs(width - usualPage.width) > ODD * usualPage.width || Math.abs(height - usualPage.height) > ODD * usualPage.height;
+  const covers = new Set(versions.isParted || versions.gaps.length || missing ? [] : layout.pages.filter(isOdd).map(({ spread }) => spread));
+  const isJacket = (page: number): boolean => !isPrinted(page) && covers.has(layout.pages[page]!.spread);
   const unprinted = new Set<number>();
   const placed = new Map<number, Placed[]>();
   for (const { id, paragraphs, own } of printed) {
-    if (isJacket && !own.some(({ page }) => isPrinted(page))) {
+    if (own.every(({ page }) => isJacket(page))) {
       leave("not-in-pdf", paragraphs, own[0]!.page);
       continue;
     }

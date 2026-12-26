@@ -25,6 +25,8 @@ export interface BookSpec {
   pages: number;
   /** Two pages to a spread, side by side. */
   isFacing?: boolean;
+  /** The pages that are not as wide as the others. */
+  widths?: Record<number, number>;
   stories: Record<string, string>;
   items: ItemSpec[];
   masterStories?: string[];
@@ -50,7 +52,7 @@ export const note = (text: string): string => `<Footnote><ParagraphStyleRange Ap
 const path = ([x0, y0, x1, y1]: ItemSpec["box"]): string =>
   `<Properties><PathGeometry><GeometryPathType><PathPointArray>${[[x0, y0], [x0, y1], [x1, y1], [x1, y0]].map(([x, y]) => `<PathPointType Anchor="${x} ${y}"/>`).join("")}</PathPointArray></GeometryPathType></PathGeometry></Properties>`;
 
-export async function makeIdml({ pages, stories, items, masterStories = [], styles = "", graphic = "", fonts = "", layers = [], map = "", isFacing = false }: BookSpec): Promise<Uint8Array> {
+export async function makeIdml({ pages, stories, items, masterStories = [], styles = "", graphic = "", fonts = "", layers = [], map = "", isFacing = false, widths = {} }: BookSpec): Promise<Uint8Array> {
   const zip = new JSZip();
   const across = isFacing ? 2 : 1;
   const spread = (index: number): string => {
@@ -60,7 +62,7 @@ export async function makeIdml({ pages, stories, items, masterStories = [], styl
       .map((item, i) => ({ ...item, id: item.id ?? `i${i}` }))
       .filter(({ page }) => page >= first && page < end)
       .map(({ box: [x0, y0, x1, y1], ...item }) => ({ ...item, box: [x0 + left(item.page), y0, x1 + left(item.page), y1] as ItemSpec["box"] }));
-    const sheets = Array.from({ length: end - first }, (_, i) => `<Page Self="p${first + i}" Name="${first + i + 1}" GeometricBounds="0 0 ${PAGE.height} ${PAGE.width}" ItemTransform="1 0 0 1 ${left(first + i)} 0"/>`);
+    const sheets = Array.from({ length: end - first }, (_, i) => `<Page Self="p${first + i}" Name="${first + i + 1}" GeometricBounds="0 0 ${PAGE.height} ${widths[first + i] ?? PAGE.width}" ItemTransform="1 0 0 1 ${left(first + i)} 0"/>`);
     return `<Spread Self="s${index}" ItemTransform="1 0 0 1 0 ${index * 1000}">${sheets.join("")}${own
       .map(({ id, box, story, file, fileSize, next = "n", previous = "n", layer = "l1", drawn, isLine }) =>
         story !== undefined

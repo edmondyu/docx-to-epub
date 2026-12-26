@@ -242,7 +242,7 @@ function orderIn(paragraphs: string[], print: PrintedPage[]): number | null {
 export function versionItems({ gaps, isParted, isShort, own }: Versions, { missing, kept }: { missing: number; kept: string[] }, paragraphs: string[], print: PrintedPage[], numberOf: (page: number) => number | null): ReportItem[] {
   const order = orderIn(paragraphs, print);
   const isOther = order !== null && order < SAME_ORDER;
-  if (!gaps.length && !isParted && !missing && !isOther) return [];
+  if (!gaps.length && !isParted && !missing && !kept.length && !isOther) return [];
   const done = gaps.length && !isShort ? "已按各章的文字重新對位" : "未能重新對位，圖片和獨立文字的位置可能不準";
   return [{
     level: "yellow", code: "versions-differ",
