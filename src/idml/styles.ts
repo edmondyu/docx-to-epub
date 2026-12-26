@@ -1,7 +1,7 @@
 import type { Element } from "@xmldom/xmldom";
 import { familyClass } from "../build/runs.js";
 import { parseXml } from "../docx/xml.js";
-import type { Marks } from "./types.js";
+import type { Marks, PrintFont } from "./types.js";
 import { propertiesOf } from "./package.js";
 import { isSignFont } from "./signs.js";
 
@@ -59,6 +59,10 @@ export const sizeOf = (properties: Properties): number | null => Number(properti
 
 const EMPTY: Properties = new Map();
 
+const FANGSONG = /fang[\s_-]*song|[仿倣]\s*宋/i;
+/** The class of a font by its name, in Chinese or English. */
+export const printFont = (name: string): PrintFont => (FANGSONG.test(name) ? "f" : familyClass(name));
+
 /** What holds for a run, by its paragraph, its own style unless that is none, and itself. */
 export const wholeOf = (paragraph: Properties, run: Properties, own: Properties): Properties => new Map([...paragraph, ...(run.get("Name")?.startsWith("$ID/") ? EMPTY : run), ...own]);
 
@@ -78,7 +82,7 @@ export function marksOf(paragraph: Properties, run: Properties, own: Properties,
       dots: kenten !== "None",
       position: /Superscript/.test(position) ? "super" : /Subscript/.test(position) ? "sub" : null,
       // A sign is set like the words it stands with.
-      font: familyClass(isSignFont(font) ? (paragraph.get("AppliedFont") ?? "") : font),
+      font: printFont(isSignFont(font) ? (paragraph.get("AppliedFont") ?? "") : font),
       ruby: whole.get("RubyFlag") === "true" ? whole.get("RubyString") || null : null,
       link,
     },

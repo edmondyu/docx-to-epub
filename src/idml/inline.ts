@@ -5,6 +5,8 @@ import type { Inline, Marks } from "./types.js";
 
 export interface InlineContext {
   dominantFont: FontClass;
+  /** Whether the running text itself is set in 仿宋, which then says nothing. */
+  isFangsongUsual: boolean;
   /** Whether the running text itself is set in a bold font, which then says nothing. */
   isBoldUsual: boolean;
   /** Whether all of it is set bold, for a line that stands out in print by its size. */
@@ -21,6 +23,10 @@ export const AUTO = "auto-mark";
 const span = (cls: string, html: string): string => `<span class="${cls}">${html}</span>`;
 export const isAddress = (link: string): boolean => /^(?:https?:\/\/|mailto:)\S+$/i.test(link);
 
+/** The class that a run is shown in. The palette has no 仿宋, whose words are set apart from the text as 楷體; its marks alone are not. */
+const shownFont = (html: string, { font }: Marks, ctx: InlineContext): FontClass =>
+  font !== "f" ? font : ctx.isFangsongUsual || !/[\p{L}\p{N}]/u.test(html.replace(/<[^>]*>|&[^;]*;/g, "")) ? ctx.dominantFont : "k";
+
 // The order of wrapping is that of a Word book's runs.
 function wrapped(html: string, marks: Marks, ctx: InlineContext): string {
   let out = html;
@@ -30,7 +36,8 @@ function wrapped(html: string, marks: Marks, ctx: InlineContext): string {
   if (marks.underline && !ctx.isHeading) out = `<u>${out}</u>`;
   if (marks.strike) out = span("line-through", out);
   if (marks.dots) out = span("emphasis-dot", out);
-  if (marks.font !== ctx.dominantFont && !ctx.isHeading) out = span(`${marks.font}font`, out);
+  const font = shownFont(html, marks, ctx);
+  if (font !== ctx.dominantFont && !ctx.isHeading) out = span(`${font}font`, out);
   return out;
 }
 

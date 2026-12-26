@@ -23,7 +23,7 @@ import { lettersOf, pageAt } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { SPACE, settingsOf, usualCss, type Setting } from "./setting.js";
 import { notesOf, replaced, runsOf, textOf, unbroken } from "./stories.js";
-import type { Inline, LeftOut, StoryPara } from "./types.js";
+import type { Inline, LeftOut, PrintFont, StoryPara } from "./types.js";
 
 export interface IdmlOptions {
   /** The levels of the headings that start a page, 1 alone unless given; the table of contents has every heading, whichever these are. */
@@ -97,6 +97,7 @@ class Builder {
   private readonly heads: Set<BookPara>;
   private readonly footnotes: Footnotes;
   private readonly dominantFont: FontClass;
+  private readonly isFangsongUsual: boolean;
   private readonly isBoldUsual: boolean;
   private readonly splitLevels: ReadonlySet<Level>;
   /** The first paragraph of each heading that starts a page. */
@@ -131,7 +132,9 @@ class Builder {
     // A title set in two is one to whoever settles the titles.
     for (const [first, second] of book.joined) this.levels[second] = this.levels[first]!;
     this.heads = this.largerLines();
-    this.dominantFont = dominantFont(book.paragraphs);
+    const usual = usualFont(book.paragraphs);
+    this.isFangsongUsual = usual === "f";
+    this.dominantFont = usual === "f" ? "m" : usual;
     this.isBoldUsual = isMostlyBold(book.paragraphs);
     // The notes of a list of contents that goes are not numbered.
     const gone = new Set([...book.contents].flatMap((index) => notesOf(book.paragraphs[index]!)));
@@ -451,7 +454,7 @@ class Builder {
   }
 
   private context(isHeading = false): InlineContext {
-    return { dominantFont: this.dominantFont, isBoldUsual: this.isBoldUsual, pangu: this.opts.pangu, note: (id) => this.footnotes.ref(id), isHeading };
+    return { dominantFont: this.dominantFont, isFangsongUsual: this.isFangsongUsual, isBoldUsual: this.isBoldUsual, pangu: this.opts.pangu, note: (id) => this.footnotes.ref(id), isHeading };
   }
 
   /** The paragraphs of a note, without the number it was typed with unless that is gone already. */
@@ -794,8 +797,8 @@ function isMostlyBold(paragraphs: StoryPara[]): boolean {
 }
 
 /** The font most of the text is set in. */
-function dominantFont(paragraphs: StoryPara[]): FontClass {
-  const chars = new Map<FontClass, number>();
+function usualFont(paragraphs: StoryPara[]): PrintFont {
+  const chars = new Map<PrintFont, number>();
   for (const { inlines } of paragraphs) {
     for (const one of inlines) if (one.kind === "text") chars.set(one.marks.font, (chars.get(one.marks.font) ?? 0) + one.text.length);
   }
