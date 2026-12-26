@@ -3,7 +3,7 @@ import type { PdfPictures, PdfSource, Raster } from "../tables/pdf.js";
 import { IMAGE_BOX, WORDS_BOX } from "../image/processor.js";
 import type { ImageBox, ImageProcessor, ImageRef, ReportItem } from "../types.js";
 import { areaOf, around, boxOn, clipped, fromPdf, holds, overlap, shifted } from "./layout.js";
-import { usualSize } from "./print.js";
+import { usualSize, type PrintedPage } from "./print.js";
 import type { IdmlBook } from "./read.js";
 import { remembered } from "./remember.js";
 import type { Box, Graphic } from "./types.js";
@@ -367,10 +367,16 @@ export function pictureFile(at: number, data: Uint8Array, alt = ""): ImageRef {
 /** A page without its text, where the PDF can be drawn so. */
 export const withoutText = (pdf: PdfSource, number: number, scale: number): Promise<Raster> => (pdf.renderWithout ? pdf.renderWithout(number, scale, "text") : pdf.render(number, scale));
 
+/** How wide a letter of a page is, by how far the next or the last of its line stands from it; print tells only where it begins. */
+function widthAt({ x, y }: PrintedPage, at: number): number {
+  const apart = [at, at - 1].flatMap((i) => (x[i + 1] !== undefined && x[i] !== undefined && Math.abs(y[i + 1]! - y[i]!) < OUT ? [x[i + 1]! - x[i]!] : []));
+  return apart.find((own) => own > 0) ?? 0;
+}
+
 export interface Captured {
   images: Map<string, ImageRef>;
-  /** The pictures that are blank in print, and those that are coarse, with their sizes. */
-  flaws: Map<string, { number: number; size?: string }>;
+  /** The pictures that are blank in print, those that are coarse, with their sizes, and those that have letters of the text in them. */
+  flaws: Map<string, { number: number; isBlank?: boolean; size?: string; isLettered?: boolean }>;
 }
 
 /**
@@ -381,32 +387,35 @@ export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor:
   const images = new Map<string, ImageRef>();
   const flaws: Captured["flaws"] = new Map();
   const cut = pageCutter(book, pdf, processor);
-  /** Whether words or signs of the text reach into a picture that is pixels alone, as a long dash does, and nothing drawn is within it. */
-  const isBesideText = async (graphic: Graphic): Promise<boolean> => {
+  /** Whether words or signs of the text reach into a picture that is pixels alone, as a long dash does: "apart" where it can be drawn without them, "mixed" where print has them as one. */
+  const besideText = async (graphic: Graphic): Promise<"apart" | "mixed" | null> => {
     const on = (page: number): Box => boxOn(book.layout, graphic, page);
-    if (!PIXELS.test(graphic.file) || !pdf.renderWithout || !graphic.pages.some((page) => book.layout.frames.some((frame) => frame.page === page && overlap(frame.box, on(page)) > 0))) return false;
+    if (!PIXELS.test(graphic.file) || !pdf.renderWithout || !graphic.pages.some((page) => book.layout.frames.some((frame) => frame.page === page && overlap(frame.box, on(page)) > 0))) return null;
     for (const page of graphic.pages) {
       const printed = book.print[page + book.match.offset];
       if (!printed) continue;
-      const { number, view, left, top } = printed;
+      const { number, view, left, top, x, y } = printed;
       const found = await picturesOn(book, pdf, number);
       // A mask that is drawn would be left out too, and what it shows with it.
-      if (!found || found.hasDrawnMask) return false;
       const own = shifted(on(page), left, top);
-      if ([...found.drawings, ...(found.rules ?? [])].map((one) => fromPdf(one, view)).some((one) => holds(own, one.x0, one.y0, OUT) && holds(own, one.x1, one.y1, OUT))) return false;
+      if (!found) return null;
+      if (found.hasDrawnMask) return x.some((at, i) => holds(own, Math.min(Math.max(at + left, own.x0 + OUT), at + widthAt(printed, i) + left), y[i]! + top, -OUT)) ? "mixed" : null;
+      if ([...found.drawings, ...(found.rules ?? [])].map((one) => fromPdf(one, view)).some((one) => holds(own, one.x0, one.y0, OUT) && holds(own, one.x1, one.y1, OUT))) return null;
     }
-    return true;
+    return "apart";
   };
   let done = 0;
   for (const [id, graphic] of [...book.pictures].sort(([, a], [, b]) => a.page - b.page)) {
     onPicture?.(done += 1, book.pictures.size);
     const page = book.print[graphic.page + book.match.offset]!;
-    const { data, low: size } = await cut(piecesOf(book, graphic), graphic.isUnderCaption || (await isBesideText(graphic)) ? "all-but-images" : undefined);
+    const beside = graphic.isUnderCaption ? "apart" : await besideText(graphic);
+    const { data, low: size } = await cut(piecesOf(book, graphic), beside === "apart" ? "all-but-images" : undefined);
     if (!data) {
-      flaws.set(id, { number: page.number });
+      flaws.set(id, { number: page.number, isBlank: true });
       continue;
     }
-    if (size) flaws.set(id, { number: page.number, size });
+    const isLettered = beside === "mixed";
+    if (size || isLettered) flaws.set(id, { number: page.number, ...(size && { size }), ...(isLettered && { isLettered }) });
     images.set(id, pictureFile(images.size + 1, data));
   }
   return { images, flaws };
@@ -416,13 +425,17 @@ export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor:
 export function flawItems(flaws: Captured["flaws"], shown: ReadonlyMap<string, unknown>): ReportItem[] {
   const own = [...flaws].flatMap(([id, flaw]) => (shown.has(id) ? [flaw] : []));
   const low = own.flatMap(({ number, size }) => (size ? [{ number, size }] : []));
-  const failed = own.flatMap(({ number, size }) => (size ? [] : [number]));
+  const lettered = own.flatMap(({ number, isLettered }) => (isLettered ? [number] : []));
+  const failed = own.flatMap(({ number, isBlank }) => (isBlank ? [number] : []));
   const report: ReportItem[] = [];
   if (low.length) {
     report.push({
       level: "yellow", code: "picture-low-resolution", message: `有 ${low.length} 張圖片解像度偏低，放大會不清晰；如有原圖，請更換`,
       detail: low.map(({ number, size }) => `PDF 第 ${number} 頁：${size}`).join("\n"), pages: low.map(({ number }) => number),
     });
+  }
+  if (lettered.length) {
+    report.push({ level: "yellow", code: "picture-beside-text", message: `有 ${lettered.length} 張圖片的邊緣可能帶有旁邊正文的字（PDF 把字和圖合成一層），請核對；如有原圖，請更換`, detail: lettered.map((number) => `PDF 第 ${number} 頁`).join("\n"), pages: lettered });
   }
   if (failed.length) {
     report.push({ level: "yellow", code: "picture-blank", message: `有 ${failed.length} 張圖片在 PDF 的位置是空白，沒有放入 EPUB，請核對`, detail: failed.map((number) => `PDF 第 ${number} 頁`).join("\n"), pages: failed });

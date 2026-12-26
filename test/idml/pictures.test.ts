@@ -538,6 +538,23 @@ describe("a chosen picture", () => {
     expect(drawn.mock.calls).toEqual([["text"]]);
   });
 
+  it("is told of where print has words of the text in one layer with it", async () => {
+    const running = "霧氣沿着山谷慢慢散開，行人走過木橋，鐘聲由對岸傳來，溪水一直流向遠方的村莊。";
+    const made = (isMasked: boolean, at = 45) => make({
+      stories: { run: para(running) }, items: [{ page: 1, box: [200, 200, 300, 400], file: "umbrella.psd" }, { page: 1, box: [40, 190, 230, 410], story: "run" }],
+      // The last of these begins outside of the picture, and is half in it.
+      texts: [[at, 300, running.slice(0, 16)]], images: [[200, 200, 300, 400]], reply: () => null,
+      change: (pdf) => {
+        const pictures = pdf.pictures!.bind(pdf);
+        pdf.pictures = async (number) => ({ ...(await pictures(number))!, ...(isMasked && { hasDrawnMask: true }) });
+      },
+    });
+    expect(find((await made(true)).built, "picture-beside-text")).toMatchObject({ level: "yellow", pages: [2] });
+    expect(find((await made(false)).built, "picture-beside-text")).toBeUndefined();
+    // Text that only ends beside it is none of it.
+    expect(find((await made(true, 30)).built, "picture-beside-text")).toBeUndefined();
+  });
+
   it.each([["text", "hasDrawnText"], ["all-but-images", "hasDrawnMask"]])("is left out where drawing it without %s would show or lose something", async (_, flag) => {
     const made = await make({ images: [LARGE], reply: all("plate") });
     if (flag === "hasDrawnMask") made.book.paragraphs[2] = { ...made.book.paragraphs[2]!, place: null };

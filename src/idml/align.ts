@@ -1,4 +1,5 @@
 import type { ReportItem } from "../types.js";
+import { fileOfPage, type BookFile } from "./files.js";
 import type { Layout } from "./layout.js";
 import { append, pagesOf } from "./lists.js";
 import { VOTE_CHARS, lettersOf, matchPages, printedOnce, type PageMatch, type PrintedPage } from "./print.js";
@@ -34,10 +35,10 @@ interface Anchor {
 export interface Versions {
   /** The pages of the layout before which some were put in, as it numbers them now, and how many. */
   gaps: { before: number; count: number }[];
-  /** The pages put in, by the same numbers. */
-  added: ReadonlySet<number>;
   /** Whether the pages of the two files part somewhere within the book. */
   isParted: boolean;
+  /** Whether the PDF of one of several files lacks pages, so that those after it are out of place. */
+  isShort?: boolean;
   /** How many pages the InDesign file has of its own. */
   own: number;
 }
@@ -115,9 +116,10 @@ function withPages(layout: Layout, lacks: { page: number; count: number }[]): { 
   layout.pages.forEach((page, at) => {
     const count = lacks.reduce((sum, one) => (one.page === at ? sum + one.count : sum), 0);
     const last = layout.pages[at - 1] ?? page;
-    for (let i = 1; i <= count; i += 1) pages.push({ ...last, printedName: numbered(last, numberedOn + i) });
+    for (let i = 1; i <= count; i += 1) pages.push({ ...last, isAdded: true, printedName: numbered(last, numberedOn + i) });
     const isGoingOn = at === 0 || (/^\d+$/.test(last.name) === /^\d+$/.test(page.name) && Number(page.name) > Number(last.name));
-    numberedOn = isGoingOn ? numberedOn + count : 0;
+    // Each file is numbered by itself, whatever the one before it lacks.
+    numberedOn = (page.file ?? 0) !== (last.file ?? 0) ? 0 : isGoingOn ? numberedOn + count : 0;
     if (count) gaps.push({ before: pages.length, count });
     now.push(pages.length);
     pages.push(numberedOn ? { ...page, printedName: numbered(page, numberedOn) } : page);
@@ -153,29 +155,71 @@ function withPages(layout: Layout, lacks: { page: number; count: number }[]): { 
 /** The number a page has in print that is `added` pages further on, if it has one. */
 const numbered = ({ name }: LayoutPage, added: number): string | undefined => (/^\d+$/.test(name) ? String(Number(name) + added) : undefined);
 
+/** Where the PDF of a file has pages that the file has not, which would put every file after it out of place: before which page, and how many. `isShort` where a PDF lacks pages instead, which nothing here can put right. */
+function betweenFiles(layout: Layout, print: PrintedPage[], stories: Map<string, StoryPara[]>, files: BookFile[]): { lacks: { page: number; count: number }[]; isShort: boolean } {
+  if (files.length < 2) return { lacks: [], isShort: false };
+  const fileOf = fileOfPage(files);
+  const anchors = anchorsOf(layout, print, stories);
+  const offsets = files.map((_, at) => {
+    const own = layout.pages.flatMap(({ file }, page) => (file === at + 1 ? [page] : []));
+    const printed = print.flatMap(({ number }, page) => (fileOf(number) === at ? [page] : []));
+    if (!own.length || !printed.length) return null;
+    const usual = printed[0]! - own[0]!;
+    if (own.length === printed.length) return usual;
+    // The pages it has more of may be before its own.
+    const { offset, votes } = matchPages(anchors.filter(({ page, at: found }) => layout.pages[page]!.file === at + 1 && found !== null && fileOf(print[found]!.number) === at));
+    return votes ? offset : usual;
+  });
+  let now = offsets[0] ?? 0;
+  let isShort = false;
+  const lacks = offsets.flatMap((offset, at) => {
+    const count = offset === null ? 0 : offset - now;
+    isShort ||= count < 0;
+    if (!at || count <= 0) return [];
+    now += count;
+    return [{ page: layout.pages.findIndex(({ file }) => file === at + 1), count }];
+  });
+  return { lacks, isShort };
+}
+
 /**
  * Finds how many pages the two files are apart. Where print has more pages than the InDesign file, as when a chapter was set shorter
  * after the PDF was made, puts empty ones into the layout, so that every page is as far from its own in print as the rest.
  */
-export function matchVersions(layout: Layout, print: PrintedPage[], stories: Map<string, StoryPara[]>): { layout: Layout; match: PageMatch; versions: Versions } {
+export function matchVersions(own: Layout, print: PrintedPage[], stories: Map<string, StoryPara[]>, files: BookFile[] = []): { layout: Layout; match: PageMatch; versions: Versions } {
+  const { lacks, isShort } = betweenFiles(own, print, stories, files);
+  const apart = lacks.length ? withPages(own, lacks) : { layout: own, gaps: [] };
+  const found = matchWithin(apart.layout, print, stories);
+  const { gaps } = found.versions;
+  // Those put in between the files are counted among the pages as they are now.
+  const moved = apart.gaps.map(({ before, count }) => ({ before: before + gaps.reduce((sum, one) => (one.before - one.count - sum <= before ? sum + one.count : sum), 0), count }));
+  const all = [...gaps, ...moved].sort((a, b) => a.before - b.before);
+  return { ...found, versions: { ...found.versions, isParted: found.versions.isParted || isShort, isShort, gaps: all, own: own.pages.length } };
+}
+
+function anchorsOf(layout: Layout, print: PrintedPage[], stories: Map<string, StoryPara[]>): Anchor[] {
   const threads = new Map<string, TextFrame[]>();
   for (const frame of layout.frames) append(threads, frame.story, frame);
-  const anchors = [...stories].flatMap(([id, paragraphs]): Anchor[] => {
+  return [...stories].flatMap(([id, paragraphs]): Anchor[] => {
     const text = paragraphs.map(textOf).join("");
     const own = threads.get(id);
     return paragraphs.length && own ? [{ text, page: own[0]!.page, at: printedOnce(print, text), isFlow: own.length >= FLOW_FRAMES }] : [];
   });
+}
+
+function matchWithin(layout: Layout, print: PrintedPage[], stories: Map<string, StoryPara[]>): { layout: Layout; match: PageMatch; versions: Versions } {
+  const anchors = anchorsOf(layout, print, stories);
   const match = matchPages(anchors);
   const all = anchors.flatMap(({ page, at, isFlow }) => (at === null ? [] : [{ page, offset: at - page, isFlow }])).sort((a, b) => a.page - b.page || a.offset - b.offset);
   // Print may as well have ever fewer pages than the file.
   const fewer = (): Step[] => all.map((one) => ({ ...one, offset: -one.offset })).sort((a, b) => a.page - b.page || a.offset - b.offset);
   const isDrifting = isMany(match.cast - match.votes, match) && (isSteady(steady(all), all, match) || isSteady(steady(fewer()), fewer(), { ...match, offset: -match.offset }));
-  const versions = { gaps: [], added: new Set<number>(), isParted: isMany(match.against, match) || isDrifting, own: layout.pages.length };
+  const versions = { gaps: [], isParted: isMany(match.against, match) || isDrifting, own: layout.pages.length };
   const lacks = gapsIn(print, layout, anchors, all, match);
   if (!lacks.length) return { layout, match, versions };
   const fitted = withPages(layout, lacks);
   const shifted = (page: number): number => page + lacks.reduce((sum, one) => (one.page <= page ? sum + one.count : sum), 0);
-  return { layout: fitted.layout, match: matchPages(anchors.map((one) => ({ ...one, page: shifted(one.page) }))), versions: { ...versions, gaps: fitted.gaps, added: new Set(fitted.gaps.flatMap(({ before, count }) => Array.from({ length: count }, (_, i) => before - count + i))) } };
+  return { layout: fitted.layout, match: matchPages(anchors.map((one) => ({ ...one, page: shifted(one.page) }))), versions: { ...versions, gaps: fitted.gaps } };
 }
 
 /** The share of the paragraphs that print has once that it has in the order of the book, null when there are too few to tell. */
@@ -194,11 +238,11 @@ function orderIn(paragraphs: string[], print: PrintedPage[]): number | null {
 }
 
 /** Tells that the two files seem to be of two versions; `missing` pages of running text are not in the PDF, and `kept` are the names of all whose text is in the book though they are not. */
-export function versionItems({ gaps, isParted, own }: Versions, { missing, kept }: { missing: number; kept: string[] }, paragraphs: string[], print: PrintedPage[], numberOf: (page: number) => number | null): ReportItem[] {
+export function versionItems({ gaps, isParted, isShort, own }: Versions, { missing, kept }: { missing: number; kept: string[] }, paragraphs: string[], print: PrintedPage[], numberOf: (page: number) => number | null): ReportItem[] {
   const order = orderIn(paragraphs, print);
   const isOther = order !== null && order < SAME_ORDER;
   if (!gaps.length && !isParted && !missing && !isOther) return [];
-  const done = gaps.length ? "已按各章的文字重新對位" : "未能重新對位，圖片和獨立文字的位置可能不準";
+  const done = gaps.length && !isShort ? "已按各章的文字重新對位" : "未能重新對位，圖片和獨立文字的位置可能不準";
   return [{
     level: "yellow", code: "versions-differ",
     message: `INDD 有 ${own} 頁，PDF 有 ${print.at(-1)!.number} 頁，兩份檔案可能不是同一版。如果 INDD 是為電子書修改過的版本，可以照用，請核對以下位置；如果不是，請換上同一版的檔案。${done}；EPUB 的文字以 INDD 為準，圖片由 PDF 擷取`,
@@ -207,7 +251,7 @@ export function versionItems({ gaps, isParted, own }: Versions, { missing, kept 
       ...(missing ? [`INDD 有 ${missing} 頁正文在 PDF 沒有對應的頁，EPUB 已保留這些文字`] : []),
       ...(kept.length ? [`INDD 第 ${kept.join("、")} 頁在 PDF 沒有，EPUB 已保留這些頁的文字；如是書衣，請自行刪去`] : []),
       ...(isOther ? [`約 ${Math.max(1, Math.round((1 - order) * 100))}% 的段落在 PDF 的次序不同，EPUB 按 INDD 排列`] : []),
-      ...(!gaps.length && isParted ? ["各章在兩份檔案相差的頁數不一"] : []),
+      ...((!gaps.length && isParted) || isShort ? ["各章在兩份檔案相差的頁數不一"] : []),
     ].join("\n"),
     pages: pagesOf(gaps.flatMap(({ before }) => numberOf(before) ?? [])),
   }];
