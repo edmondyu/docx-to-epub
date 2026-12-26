@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DOMParser } from "@xmldom/xmldom";
+import { navXhtml } from "../../src/epub/nav.js";
 import { urnFor, writeEpub } from "../../src/epub/zip.js";
 import type { BookMeta } from "../../src/types.js";
 import { chapter, image, unzip } from "../helpers/book.js";
@@ -139,6 +140,10 @@ describe("pages", () => {
     expect(ncx).toContain('<meta name="dtb:depth" content="2"/>');
     expect(ncx.match(/<navPoint /g)).toHaveLength(3);
     expect(ncx).toContain('<content src="../Text/chapter_002.xhtml#nav1"/>');
+  });
+
+  it("may have a name with signs that markup has a use for", async () => {
+    expect(navXhtml([{ title: "一", href: "a.xhtml", depth: 1 }], "zh-HK", "目錄 & 索引")).toContain("<h1>目錄 &amp; 索引</h1>");
   });
 
   it("keeps siblings level when a heading level is skipped", async () => {

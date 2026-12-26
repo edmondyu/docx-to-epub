@@ -25,6 +25,12 @@ describe("U+2029 in the text of an IDML that InDesign exported", () => {
     expect(await read(para(content(`<?ACE 7?>${A}\u2029${B}`)))).toEqual([[A, 0], [B, 0], [C, 0]]);
   });
 
+  it("ends a paragraph in words that are kept from the parser", async () => {
+    expect(await read(para(content(`<![CDATA[${A}\u2029${B}]]>`)))).toEqual([[A, 0], [B, 0], [C, 0]]);
+    // There, what looks like the sign's number is words.
+    expect(await read(para(content("<![CDATA[甲&#x2029;乙]]>")))).toEqual([["甲&#x2029;乙", 0], [C, 0]]);
+  });
+
   it("is what <Br/> is", async () => {
     expect(await read(para(`${content(A)}<Br/><Br/>${content(B)}`))).toEqual([[A, 0], [B, 1], [C, 0]]);
   });

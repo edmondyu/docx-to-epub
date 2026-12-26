@@ -89,7 +89,7 @@ export function sortPictures({ layout, print, offset, stories, flow = [], isHidd
   const single: Graphic[] = [];
   const skipped: SkippedPicture[] = [];
   const pagesOf = new Map<string, Set<number>>();
-  for (const { file, page } of layout.graphics) if (file) pagesOf.set(file, (pagesOf.get(file) ?? new Set()).add(page));
+  for (const { source, page } of layout.graphics) if (source) pagesOf.set(source, (pagesOf.get(source) ?? new Set()).add(page));
 
   /** The pages of each story's frames. */
   const threads = new Map<string, number[]>();
@@ -125,7 +125,7 @@ export function sortPictures({ layout, print, offset, stories, flow = [], isHidd
   };
 
   for (const graphic of layout.graphics) {
-    const { page, pages, file } = graphic;
+    const { page, pages, file, source } = graphic;
     const { label, width, height } = layout.pages[page]!;
     const printed = print[page + offset];
     /** What shows of it on each of its pages, from the top left of that page. */
@@ -148,10 +148,10 @@ export function sortPictures({ layout, print, offset, stories, flow = [], isHidd
     const reason: Reason | null =
       !printed ? "not-in-pdf"
       : !areJoined(layout, parts.map(({ on }) => on)) || parts.some(({ on }) => !print[on + offset]) ? "spread"
-      : (pagesOf.get(file)?.size ?? 0) >= REPEATED && areaOf(visible) < SMALL * width * height ? "decoration"
+      : (pagesOf.get(source ?? "")?.size ?? 0) >= REPEATED && areaOf(visible) < SMALL * width * height ? "decoration"
       : visible.x1 - visible.x0 < TINY && visible.y1 - visible.y0 < TINY ? "tiny"
       // One over a whole spread with no words on it is there to be seen, but a page may have a ground alone, and so may a spread that shares it.
-      : areaOf(visible) >= FULL_PAGE * width * height && !(isSpread && (!file || pagesOf.get(file)!.size === 1)) ? "full-page"
+      : areaOf(visible) >= FULL_PAGE * width * height && !(isSpread && (!source || pagesOf.get(source)!.size === 1)) ? "full-page"
       : hasText ? "text-over"
       : isCrossed ? "composite"
       : null;

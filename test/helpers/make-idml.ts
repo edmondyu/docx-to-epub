@@ -10,6 +10,8 @@ export interface ItemSpec {
   box: [x0: number, y0: number, x1: number, y1: number];
   story?: string;
   file?: string;
+  /** As large as its link says that is. */
+  fileSize?: string;
   id?: string;
   next?: string;
   previous?: string;
@@ -60,11 +62,11 @@ export async function makeIdml({ pages, stories, items, masterStories = [], styl
       .map(({ box: [x0, y0, x1, y1], ...item }) => ({ ...item, box: [x0 + left(item.page), y0, x1 + left(item.page), y1] as ItemSpec["box"] }));
     const sheets = Array.from({ length: end - first }, (_, i) => `<Page Self="p${first + i}" Name="${first + i + 1}" GeometricBounds="0 0 ${PAGE.height} ${PAGE.width}" ItemTransform="1 0 0 1 ${left(first + i)} 0"/>`);
     return `<Spread Self="s${index}" ItemTransform="1 0 0 1 0 ${index * 1000}">${sheets.join("")}${own
-      .map(({ id, box, story, file, next = "n", previous = "n", layer = "l1", drawn, isLine }) =>
+      .map(({ id, box, story, file, fileSize, next = "n", previous = "n", layer = "l1", drawn, isLine }) =>
         story !== undefined
           ? `<TextFrame Self="${id}" ParentStory="${story}" NextTextFrame="${next}" PreviousTextFrame="${previous}" ItemLayer="${layer}" ${drawn ?? ""}>${path(box)}</TextFrame>`
           : drawn !== undefined ? `<${isLine ? "GraphicLine" : "Rectangle"} Self="${id}" ItemLayer="${layer}" ${drawn}>${path(box)}</${isLine ? "GraphicLine" : "Rectangle"}>`
-          : `<Rectangle Self="${id}" ItemLayer="${layer}">${path(box)}<Image><Link LinkResourceURI="file:/x/${file}"/></Image></Rectangle>`,
+          : `<Rectangle Self="${id}" ItemLayer="${layer}">${path(box)}<Image><Link LinkResourceURI="file:/x/${file}"${fileSize ? ` LinkResourceSize="${fileSize}"` : ""}/></Image></Rectangle>`,
       )
       .join("")}</Spread>`;
   };

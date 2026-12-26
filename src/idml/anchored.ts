@@ -81,8 +81,11 @@ export function anchoredPictures(paragraphs: Pick<BookPara, "inlines" | "page" |
     const pictures = found[number - 1];
     if (!pictures) return [];
     const page = at - match.offset;
+    // A spread has the pictures of two pages.
+    const { width } = layout.pages[page]!;
+    const isHere = ({ x0, x1 }: Box): boolean => !print.some((other, i) => i !== at && other.number === number) || ((x0 + x1) / 2 >= left && (x0 + x1) / 2 < left + width);
     const known = [...layout.graphics.flatMap((one) => (one.pages.includes(page) ? [shifted(boxOn(layout, one, page), left, top)] : [])), ...(taken.get(at) ?? [])];
-    return ofSize(pictures, view, size, (box) => !known.some((one) => areaOf(box) > 0 && overlap(one, box) > KNOWN * areaOf(box)));
+    return ofSize(pictures, view, size, (box) => isHere(box) && !known.some((one) => areaOf(box) > 0 && overlap(one, box) > KNOWN * areaOf(box)));
   };
   const alike: { size: Placed["placed"]; own: Wanted[] }[] = [];
   for (const one of wanted.values()) {
@@ -104,7 +107,7 @@ export function anchoredPictures(paragraphs: Pick<BookPara, "inlines" | "page" |
         append(taken, at, ...boxes);
         boxes.sort((a, b) => byReading(a, b, isVertical)).forEach((box, i) => {
           const { id, placed } = here[i]!.one;
-          out.push({ id, page, pages: [page], box: shifted(box, -x, -y), file: placed.file, isInText: true });
+          out.push({ id, page, pages: [page], box: shifted(box, -x, -y), file: placed.file, ...(placed.source && { source: placed.source }), isInText: true });
         });
         left = left.filter((one) => !here.includes(one));
         return true;

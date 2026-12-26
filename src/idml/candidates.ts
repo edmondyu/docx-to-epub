@@ -194,7 +194,7 @@ export async function pageCandidates(book: IdmlBook, source: PdfSource, number: 
   };
   const files = new Map<string, Set<number>>();
   // Those pasted in have no file, which makes them no more alike.
-  for (const { file, page } of layout.graphics) if (file) files.set(file, (files.get(file) ?? new Set()).add(page));
+  for (const { source, page } of layout.graphics) if (source) files.set(source, (files.get(source) ?? new Set()).add(page));
 
   // What InDesign says was placed goes first, as it is whole there.
   for (const graphic of layout.graphics) {
@@ -203,7 +203,7 @@ export async function pageCandidates(book: IdmlBook, source: PdfSource, number: 
     if (!half) continue;
     const { left, top } = half.page;
     const box = onPages(clipped(shifted(boxOn(layout, graphic, half.at - match.offset), left, top), trim));
-    if (areaOf(box) > 0) add({ kind: "picture", box, repeats: files.get(graphic.file)?.size ?? 0, isTaken: book.pictures.has(graphic.id), isCut: [half.at - match.offset, ...graphic.pages].some((page) => print[page + match.offset]?.number !== number), ...(graphic.file && { source: { file: graphic.file, crop: cropOf(box, shifted(boxOn(layout, { page: graphic.page, box: graphic.whole ?? graphic.box }, half.at - match.offset), left, top)) } }) });
+    if (areaOf(box) > 0) add({ kind: "picture", box, repeats: files.get(graphic.source ?? "")?.size ?? 0, isTaken: book.pictures.has(graphic.id), isCut: [half.at - match.offset, ...graphic.pages].some((page) => print[page + match.offset]?.number !== number), ...(graphic.source && { source: { file: graphic.source, crop: cropOf(box, shifted(boxOn(layout, { page: graphic.page, box: graphic.whole ?? graphic.box }, half.at - match.offset), left, top)) } }) });
   }
   for (const { box, images, rules: lines } of all.filter(isGround)) if (!lines || lines >= RULES) add({ kind: lines ? "table" : images ? "picture" : "drawing", box, repeats: 0, isTaken: false });
   for (const { box, images, drawings, rules } of joined(all.filter((one) => !isGround(one)))) {

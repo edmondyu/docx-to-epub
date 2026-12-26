@@ -90,6 +90,14 @@ describe("an InDesign file and a PDF of two versions", () => {
     expect(item("versions-differ")).toBeDefined();
   });
 
+  it("are read where only short texts tell how far they are apart, each another way", async () => {
+    const at = [0, 1, 2, 3];
+    const pages = 12;
+    const idml = await makeIdml({ pages, stories: Object.fromEntries(at.map((i) => [`s${i}`, para(words(i, 0))])), items: at.map((i) => ({ page: i, box: [40, 60, 360, 160], story: `s${i}` })) });
+    const pdf = fakePdf(Array.from({ length: pages }, (_, i): Page => (i % 2 || i > 6 ? [] : [[40, 80, words(i / 2, 0)]])));
+    expect((await readIdml({ idml, pdf })).paragraphs.map(textOf)).toEqual(at.map((i) => words(i, 0)));
+  });
+
   it("do not make pages of one short text that is printed elsewhere", async () => {
     const more = (page: number): Page => [[40, 80, words(page + 500, 0)]];
     const label = words(950, 0);

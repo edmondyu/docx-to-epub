@@ -60,7 +60,7 @@ export function navXhtml(entries: TocEntry[], lang: string, name = "目錄"): st
   if (depth) list += "</li>\n";
   closeTo(0);
 
-  const title = lang.toLowerCase().startsWith("zh") ? name : "Table of Contents";
+  const title = escapeHtml(lang.toLowerCase().startsWith("zh") ? name : "Table of Contents");
   return `${xhtmlOpening(lang)}
 <head>
 <meta charset="UTF-8"/>

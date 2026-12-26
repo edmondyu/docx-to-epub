@@ -54,6 +54,7 @@ interface Step {
 
 /** The longest run of stories, by their pages, each at least as far behind print as the one before. */
 function steady(all: Step[]): Step[] {
+  if (!all.length) return [];
   const best = all.map(() => ({ length: 1, from: -1 }));
   all.forEach(({ offset }, at) => {
     for (let i = 0; i < at; i += 1) {

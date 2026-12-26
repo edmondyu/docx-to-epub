@@ -72,6 +72,12 @@ const PLACED = new Set(["Image", "PDF", "EPS", "ImportedPage", "WMF", "PICT", "S
 
 export const isItem = (element: Element): boolean => FRAMES.has(element.localName!) || SHAPES.has(element.localName!) || element.localName === "Group";
 
+/** What tells the file a shape shows from others: two folders may each have one of the same name, which are as a rule not as large. */
+export function sourceOf(shape: Element): string {
+  const link = childElements(shape).filter(({ localName }) => PLACED.has(localName!)).map((placed) => child(placed, "Link"))[0];
+  return `${placedFile(shape) ?? ""}|${link?.getAttribute("LinkResourceSize") ?? ""}`;
+}
+
 /** The name of the file a shape shows, null when none was placed in it. */
 export function placedFile(shape: Element): string | null {
   const placed = childElements(shape).find(({ localName }) => PLACED.has(localName!));
@@ -263,7 +269,7 @@ function readSpread(spread: Element, layout: Layout, threads: Map<string, { fram
       const file = placedFile(item);
       if (file !== null) {
         const { left, top } = layout.pages[placed.page]!;
-        layout.graphics.push({ id, ...placed, file, ...(seen !== whole && { whole: shifted(whole!, -left, -top) }) });
+        layout.graphics.push({ id, ...placed, file, ...(file && { source: sourceOf(item) }), ...(seen !== whole && { whole: shifted(whole!, -left, -top) }) });
       }
       else draw(item, placed);
       // What is pasted into a shape is shown through it.

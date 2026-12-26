@@ -330,7 +330,10 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     };
     const tables = result.unsure.filter(({ reason }) => reason === "table").map(({ ids }) => ids.map((id) => byId.get(id)!.box).reduce(around));
     const doubted = new Set(result.unsure.flatMap(({ ids, reason }) => (reason === "unsure" ? ids : [])));
-    const left = candidates.filter(({ id, kind, isCut, isTaken }) => kind === "picture" && !isCut && !isTaken && (doubted.has(id) || result.decoration.includes(id)));
+    // Named together with one that the book has, a photograph is whole without it, which half a diagram is not.
+    const named = new Set(result.refused.flatMap(({ one, reason }) => (reason === "taken" ? one.parts : [])));
+    const rescued = new Set<string>();
+    const left = candidates.filter(({ id, kind, isCut, isTaken }) => kind === "picture" && !isCut && !isTaken && (doubted.has(id) || named.has(id) || result.decoration.includes(id)));
     for (const { id, box, share } of left.sort((a, b) => areaOf(b.box) - areaOf(a.box))) {
       if (isShown(id) || isDress(id) || tables.some((table) => isSame(table, box))) continue;
       // Of one the book has in part, the rest is wanted whatever it looks like.
@@ -342,12 +345,13 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       const reason = await make(one);
       result.decoration = result.decoration.filter((other) => other !== id);
       if (reason) {
-        if (!part && !doubted.has(id)) doubt(reason, [id]);
+        if (!part && !doubted.has(id) && !named.has(id)) doubt(reason, [id]);
         continue;
       }
       const next = result.judged.findIndex((other) => byReading(box, other.box, book.isVertical) < 0);
       result.judged.splice(next < 0 ? result.judged.length : next, 0, one);
-      if (part) continue;
+      rescued.add(id);
+      if (part || named.has(id)) continue;
       note(overruled, offered, [id], `約佔版面 ${Math.round(share * 100)}%`);
       if (group) keptAfterAll.add(group);
     }
@@ -355,6 +359,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     for (const { ids, reason } of result.unsure) if (reason !== "unsure" || !ids.every(isShown)) doubt(reason, ids);
     for (const { one, reason } of refused) {
       const parts = candidates.filter(({ id }) => partOf(one, id, candidates));
+      if (one.parts.some((id) => rescued.has(id)) && one.parts.every(isShown)) continue;
       if (reason !== "taken" || !parts.length || !parts.every(({ id }) => isShown(id))) doubt(reason, one.parts);
     }
     // They go in as the reply reads them, whichever was cut out first.

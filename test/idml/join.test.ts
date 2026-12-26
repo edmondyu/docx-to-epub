@@ -110,6 +110,13 @@ describe("an InDesign file and the PDF it is taken to be of", () => {
     expect((await own([[40, 80, "山谷來信".repeat(40)]])).likeness).toBe(0);
   });
 
+  it("are told by all their words, whatever the file writes them with", async () => {
+    const idml = await file(0, { body: para(`<Content><?ACE 7?>${text}</Content>`) + para(`<Content><![CDATA[${text}]]></Content>`) });
+    expect((await comparePair({ idml, pdf: fakePdf([[[40, 80, "山谷來信".repeat(40)]]]) })).likeness).toBe(0);
+    const signs = await file(0, { body: para(`<Content>${"R&amp;D".repeat(60)}</Content>`) });
+    expect((await comparePair({ idml: signs, pdf: fakePdf([[[40, 80, "R&D".repeat(60)]]]) })).likeness).toBe(1);
+  });
+
   it("tell nothing where the PDF has no text", async () => {
     expect((await own([])).likeness).toBeNull();
   });
