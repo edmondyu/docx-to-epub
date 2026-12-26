@@ -453,9 +453,10 @@ describe("the pictures a model chose", () => {
   it("have a photograph that the model names together with one that the book has", async () => {
     const [own, free] = [[60, 180, 180, 300], [220, 180, 340, 300]];
     const photo = (x: number, y: number): number[] => Array<number>(3).fill(128 + 60 * Math.sin(x / 9) + 60 * Math.cos(y / 7));
-    const both = (at: (x: number, y: number) => number[]) => make({
-      items: [{ page: 1, box: own as [number, number, number, number], file: "own.jpg" }], images: [own, free],
-      reply: ({ candidates }) => saying([{ parts: candidates.filter(({ kind }) => kind !== "text").map(({ id }) => id), kind: "photo" }]),
+    const both = (at: (x: number, y: number) => number[], kind = "photo") => make({
+      stories: { note: para("右圖　木橋") }, texts: [[230, 322, "右圖　木橋"]],
+      items: [{ page: 1, box: own as ItemSpec["box"], file: "own.jpg" }, { page: 1, box: [220, 310, 340, 330], story: "note" }], images: [own, free],
+      reply: (page) => saying([{ parts: page.candidates.filter((one) => one.kind !== "text").map(({ id }) => id), kind, caption: [idOf(page, "右圖")] }]),
       change: (pdf) => {
         // Its places are points, which the painting is not told of.
         pdf.render = (number, scale) => paintedRender((x, y) => (x / scale < 200 ? photo : at)(x, y))(number, scale);
@@ -466,10 +467,12 @@ describe("the pictures a model chose", () => {
     expect(kept.book.pictures.size).toBe(1);
     expect(kept.html.match(/<img /g)).toHaveLength(2);
     expect(find(kept.built, "pictures-unsure")).toBeUndefined();
-    // What is no photograph may be half of something.
-    const left = await both(() => [200, 210, 220]);
-    expect(left.html.match(/<img /g)).toHaveLength(1);
-    expect(find(left.built, "pictures-unsure")).toMatchObject({ pages: [2] });
+    expect(kept.html).toMatch(/image_002\.jpg"[^>]*>\s*<\/p>\s*<p class="caption">右圖/);
+    // What is no photograph, or is of a diagram, may be half of something.
+    for (const left of [await both(() => [200, 210, 220]), await both(photo, "diagram")]) {
+      expect(left.html.match(/<img /g)).toHaveLength(1);
+      expect(find(left.built, "pictures-unsure")).toMatchObject({ pages: [2] });
+    }
   });
 
   it("tell by page of what was left out", async () => {

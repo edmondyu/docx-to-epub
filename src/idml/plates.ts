@@ -4,7 +4,7 @@ import { agreed, isLabelled, likeJudged, type Shown } from "./alike.js";
 import { OFTEN, type PageCandidates } from "./candidates.js";
 import { pagesOf } from "./lists.js";
 import { cutter, isPhotograph, isPlainPaper, pictureFile, picturesOn, scaled, type Without } from "./capture.js";
-import { isSame, largerOf, partOf, settle, type Judged } from "./judge.js";
+import { isSame, captionsOf, largerOf, partOf, settle, type Judged } from "./judge.js";
 import { areaOf, around, clipped, overlap, shifted } from "./layout.js";
 import { imprintOf } from "./imprint.js";
 import { isLetteringAt } from "./lettering.js";
@@ -331,7 +331,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     const tables = result.unsure.filter(({ reason }) => reason === "table").map(({ ids }) => ids.map((id) => byId.get(id)!.box).reduce(around));
     const doubted = new Set(result.unsure.flatMap(({ ids, reason }) => (reason === "unsure" ? ids : [])));
     // Named together with one that the book has, a photograph is whole without it, which half a diagram is not.
-    const named = new Set(result.refused.flatMap(({ one, reason }) => (reason === "taken" ? one.parts : [])));
+    const named = new Map(result.refused.flatMap(({ one, reason }) => (reason === "taken" && !isLabelled(one.kind) ? one.parts.map((id): [string, Judged] => [id, one]) : [])));
     const rescued = new Set<string>();
     const left = candidates.filter(({ id, kind, isCut, isTaken }) => kind === "picture" && !isCut && !isTaken && (doubted.has(id) || named.has(id) || result.decoration.includes(id)));
     for (const { id, box, share } of left.sort((a, b) => areaOf(b.box) - areaOf(a.box))) {
@@ -341,7 +341,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       const group = groupOf(offered, id);
       // On several pages, each says the same but for its caption.
       if (!part && !(!group && hasCaption(box)) && !(await isPhoto(box))) continue;
-      const one: Judged = part ?? { kind: "photo", parts: [id], box, caption: [], words: [] };
+      const one: Judged = part ?? { kind: "photo", parts: [id], box, caption: captionsOf(box, candidates.filter(({ kind }) => kind === "picture"), named.get(id)?.caption ?? [], candidates), words: [] };
       const reason = await make(one);
       result.decoration = result.decoration.filter((other) => other !== id);
       if (reason) {
