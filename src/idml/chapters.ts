@@ -138,6 +138,7 @@ class Builder {
   /** Where in the current chapter the last printed page to open began. */
   private opened: { page: number; at: number; isPicture: boolean; isPlate: boolean; isAfterLast: boolean } | null = null;
   /** Lines of text with a small picture among them, which may stand for a letter. */
+  private readonly arrows: { page: number; text: string }[] = [];
   private readonly signs: { page: number; text: string; isTitle: boolean }[] = [];
   /** The pages that each plain shape drawn in the text is on. */
   private readonly looks: Map<string, Set<number>>;
@@ -335,6 +336,13 @@ class Builder {
         level: "yellow", code: "picture-in-text", message: `有 ${among.length} 處文字中間有小圖，可能代替一個字或符號，EPUB 沒有這些小圖，請核對`,
         detail: among.map(({ page, text, isTitle }) => `PDF 第 ${page} 頁${isTitle ? "標題" : ""}${text}`).join("\n"),
         pages: [...new Set(among.map(({ page }) => page))],
+      });
+    }
+    if (this.arrows.length) {
+      this.report.push({
+        level: "yellow", code: "drawn-arrows", message: `有 ${this.arrows.length} 處文字中間的箭咀在 INDD 是圖形，已寫成符號，請核對`,
+        detail: this.arrows.map(({ page, text }) => `PDF 第 ${page} 頁${text}`).join("\n"),
+        pages: [...new Set(this.arrows.map(({ page }) => page))],
       });
     }
     const unsure = this.unsureLines;
@@ -634,12 +642,17 @@ class Builder {
     // The shapes of one drawing follow each other.
     const missing = para.inlines.flatMap((one, i) => (isMissing(one) && !isMissing(para.inlines[i - 1]) ? [i] : []));
     if (missing.length && !text) this.signs.push({ page: this.printedPages([para])[0] ?? 0, text, isTitle });
-    else for (const i of missing) {
-      const [before, after] = [textOf({ inlines: para.inlines.slice(0, i) }), textOf({ inlines: para.inlines.slice(i + 1) })];
-      // Each is told of by the words on either side.
-      const [head, tail] = [before.replace(/\s+/g, " ").slice(-AROUND), after.replace(/\s+/g, " ").slice(0, AROUND)];
-      this.signs.push({ page: this.numberAt(para, lettersOf(before).length), text: `「${before.length > AROUND ? "⋯⋯" : ""}${head}〔圖〕${tail}${after.length > AROUND ? "⋯⋯" : ""}」`, isTitle });
-    }
+    else for (const i of missing) this.signs.push({ ...this.around(para, i, "〔圖〕"), isTitle });
+    para.inlines.forEach((one, i) => {
+      if (one.kind === "text" && one.isArrow) this.arrows.push(this.around(para, i, one.text));
+    });
+  }
+
+  /** Where something stands among the words of a paragraph, by those on either side. */
+  private around(para: BookPara, i: number, sign: string): { page: number; text: string } {
+    const [before, after] = [textOf({ inlines: para.inlines.slice(0, i) }), textOf({ inlines: para.inlines.slice(i + 1) })];
+    const [head, tail] = [before.replace(/\s+/g, " ").slice(-AROUND), after.replace(/\s+/g, " ").slice(0, AROUND)];
+    return { page: this.numberAt(para, lettersOf(before).length), text: `「${before.length > AROUND ? "⋯⋯" : ""}${head}${sign}${tail}${after.length > AROUND ? "⋯⋯" : ""}」` };
   }
 
   /** The short lines set apart by their size over smaller text, that no one made a title of: they are set bold, as their size is not kept. */

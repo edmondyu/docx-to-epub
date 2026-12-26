@@ -6,6 +6,7 @@ import { lookOf } from "./looks.js";
 import { Counter, runningLists, withMark, typed, unmarked } from "./marks.js";
 import { child, childrenOf, propertiesOf, runsDown, type IdmlPackage } from "./package.js";
 import { alignOf, isBold, isOddFont, marksOf, opensPage, paragraphStyle, sizeOf, wholeOf, type IdmlStyles } from "./styles.js";
+import { drawnArrow } from "./arrows.js";
 import { codeName, withSigns } from "./signs.js";
 import type { Inline, Marks, StoryPara } from "./types.js";
 import { UNSEEN } from "./unseen.js";
@@ -447,6 +448,11 @@ class StoryReader {
     }
     const id = node.getAttribute("Self") ?? "";
     const file = placedFile(node);
+    const arrow = file === null && !this.found.vertical.has(cursor.story) ? drawnArrow(node, sizeOf(draft.properties) ?? 10) : null;
+    if (arrow) {
+      draft.inlines.push({ kind: "text", text: arrow, marks: marksOf(draft.properties, NONE, NONE, null, (name) => this.styles.fontOf(name)).marks, isArrow: true });
+      return;
+    }
     if (file !== null || node.localName === "Polygon") {
       const { width, height, corners } = shapeOf(node);
       draft.inlines.push({ kind: "graphic", id, ornament: height <= ORNAMENT_HEIGHT ? [file, width, height, corners].join("|") : null });
@@ -483,7 +489,7 @@ export function joined(inlines: Inline[]): Inline[] {
   const out: Inline[] = [];
   for (const one of inlines) {
     const last = out.at(-1);
-    if (one.kind === "text" && last?.kind === "text" && one.marks.ruby === null && one.isLifted === last.isLifted && one.isAuto === last.isAuto && one.isBlank === last.isBlank && sameMarks(one.marks, last.marks)) out[out.length - 1] = { ...last, text: last.text + one.text };
+    if (one.kind === "text" && last?.kind === "text" && one.marks.ruby === null && one.isLifted === last.isLifted && one.isAuto === last.isAuto && one.isBlank === last.isBlank && one.isArrow === last.isArrow && sameMarks(one.marks, last.marks)) out[out.length - 1] = { ...last, text: last.text + one.text };
     else out.push(one);
   }
   return out;

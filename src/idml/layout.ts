@@ -33,6 +33,21 @@ function outline(shape: Element): [number, number][] {
   });
 }
 
+/** Each outline that an item and those within it are drawn with, as they stand in the item's own place. */
+export function outlinesOf(item: Element, outer: Matrix = [1, 0, 0, 1, 0, 0]): { item: Element; points: [number, number][] }[] {
+  const matrix = times(matrixOf(item), outer);
+  const geometry = child(item, "Properties") && child(child(item, "Properties")!, "PathGeometry");
+  const own = item.localName === "Group" ? [] : Array.from(geometry?.getElementsByTagName("GeometryPathType") ?? [], (path) => ({
+    item,
+    points: Array.from(path.getElementsByTagName("PathPointType"), (point): [number, number] => {
+      const [x = 0, y = 0] = (point.getAttribute("Anchor") ?? "").split(" ").map(Number);
+      const { x0, y0 } = boxAround([[x, y]], matrix);
+      return [x0, y0];
+    }),
+  }));
+  return [...own, ...childElements(item).filter(isItem).flatMap((inner) => outlinesOf(inner, matrix))];
+}
+
 /** What tells one drawn shape from another: its size and how many corners it has. */
 export function shapeOf(item: Element): { width: number; height: number; corners: number } {
   const points = outline(item);
