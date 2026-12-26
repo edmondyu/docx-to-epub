@@ -36,6 +36,8 @@ export type Inline =
   | { kind: "note"; id: string }
   /** A picture anchored in the text, by its `Graphic.id`; `ornament` is alike for the same small shape or file. */
   | { kind: "graphic"; id: string; ornament: string | null }
+  /** A plain line or shape anchored in the text, `look` being alike for the same one; the text is read as if it were not there, but it is told of. */
+  | { kind: "drawn"; look: string }
   /** The end of a table's cell, or with `isWithin` of a paragraph in one, which keeps its words apart from the next. */
   | { kind: "gap"; isWithin?: true };
 

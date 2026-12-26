@@ -458,8 +458,14 @@ function inOrder(flows: BookPara[][], placed: Map<number, Placed[]>, layout: Lay
     for (const para of flow) append(running, para.page, para);
   }
   const boxes = new Map<number, Box>();
+  /** How high the running text of a page begins, or how far to the right. */
+  const starts = new Map<number, number>();
   const flowStories = new Set(flows.map((flow) => flow[0]!.story));
-  for (const { story, page, box } of layout.frames) if (flowStories.has(story) && !boxes.has(page)) boxes.set(page, box);
+  for (const { story, page, box } of layout.frames) {
+    if (!flowStories.has(story)) continue;
+    if (!boxes.has(page)) boxes.set(page, box);
+    starts.set(page, Math.min(starts.get(page) ?? Infinity, isVertical ? layout.pages[page]!.width - box.x1 : box.y0));
+  }
 
   const out: BookPara[] = [];
   /** The pages on which columns may be read either way. */
@@ -488,7 +494,7 @@ function inOrder(flows: BookPara[][], placed: Map<number, Placed[]>, layout: Lay
       // A frame may begin well above its words, even above the title they follow; by the middle of a line, as others are told by its foot.
       const start = isVertical ? width - box.x1 : printedBox(one, print, 0.5).y0;
       // Nothing begins higher than its frame, be it a title that many chapters have, which is not found in print.
-      if (flow && (isVertical ? width - flow.x1 : flow.y0) > start) return 0;
+      if ((starts.get(page) ?? -Infinity) > start) return 0;
       const at = text.findIndex((para) => (startOf(para) ?? -Infinity) > start);
       return at < 0 ? text.length : at;
     };

@@ -276,6 +276,15 @@ describe("a title page", () => {
     expect(typed.html[0]).toContain("山谷來信</p>");
     const logo = await front([[60, 80, "山谷來信"], [60, 500, "林晚晴著"]], { title: para("山谷來信"), name: para(letter.replace("山谷來", "林晚晴著")) }, [drawing(100, 70, 104, 74)], meta);
     expect(logo.html[0]).toContain("山谷來信</p>");
+    // The page of the title alone has no subtitle to lack, whatever is drawn beside it.
+    const half = await front([[60, 80, "山谷來信"]], { title: para(letter.replace("山谷來", "山谷來信")) }, [drawing(100, 70, 104, 74)], { ...meta, title: "山谷來信：晨霧" });
+    expect(half.html[0]).toContain("山谷來信</p>");
+    expect(find(half.built, "title-page-lacks")).toBeUndefined();
+  });
+
+  it("is none for a word of its title among others", async () => {
+    const { html } = await front([[60, 500, "獻給山谷裡的牧人"]], { name: para("獻給山谷裡的牧人") }, [drawing(100, 100, 300, 400)], { ...meta, title: "山谷：晨霧之書" });
+    expect(html.join("")).toContain("獻給山谷裡的牧人</p>");
   });
 
   it("is text where it has nothing but that, and is told of where that lacks the title", async () => {

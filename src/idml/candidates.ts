@@ -3,7 +3,7 @@ import { picturesOn } from "./capture.js";
 import { areaOf, around, boxOn, clipped, fromPdf, joinedBy, likeness, overlap, shifted } from "./layout.js";
 import { SLIGHT, shownImages } from "./pictures.js";
 import { reachIn } from "./print.js";
-import type { IdmlBook } from "./read.js";
+import type { BookPara, IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
 import type { Box } from "./types.js";
 import { uprightPdf } from "./upright.js";
@@ -51,7 +51,8 @@ const STRIP = 16;
 const RULES = 5;
 const THIN = 2;
 const SAME = 0.6;
-const OFTEN = 3;
+/** What is on so many pages, or used so often, dresses them. */
+export const OFTEN = 3;
 
 interface Shape {
   box: Box;
@@ -62,6 +63,13 @@ interface Shape {
 
 const joined = (shapes: Shape[]): Shape[] =>
   joinedBy(shapes, (a, b) => ({ box: around(a.box, b.box), images: a.images + b.images, drawings: a.drawings + b.drawings, rules: a.rules + b.rules }));
+
+/** The pages that each plain shape drawn in the text is on. */
+export function lookPages(paragraphs: Pick<BookPara, "inlines" | "page">[]): Map<string, Set<number>> {
+  const out = new Map<string, Set<number>>();
+  for (const { inlines, page } of paragraphs) for (const one of inlines) if (one.kind === "drawn") out.set(one.look, (out.get(one.look) ?? new Set()).add(page));
+  return out;
+}
 
 /** The pages with a picture the build leaves out, which takes judgement, those with small ones alone last, as a caller may send only so many. Tables are left as they are, as lines of text. */
 export function pagesToJudge({ stray: all, layout, skipped, paragraphs, pictures, print, match }: Pick<IdmlBook, "stray" | "layout" | "skipped" | "paragraphs" | "pictures" | "print" | "match">): number[] {
@@ -78,8 +86,10 @@ export function pagesToJudge({ stray: all, layout, skipped, paragraphs, pictures
     const number = print[page + match.offset]?.number;
     if (number) pages.add(number);
   }
+  // A plain shape may be of a drawing, but seldom is.
+  const drawn = [...lookPages(paragraphs)].flatMap(([, own]) => (own.size < OFTEN ? [...own] : [])).flatMap((page) => print[page + match.offset]?.number || []);
   const inOrder = (own: number[]): number[] => own.sort((a, b) => a - b);
-  return [...inOrder([...pages]), ...inOrder(stray.flatMap(({ number }) => (pages.has(number) ? [] : [number])))];
+  return [...inOrder([...pages]), ...inOrder([...new Set([...stray.map(({ number }) => number), ...drawn])].filter((number) => !pages.has(number)))];
 }
 
 /** The left, top, right and bottom of what shows of a picture, in shares of all of it. */

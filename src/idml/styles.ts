@@ -81,7 +81,9 @@ const KAISEI = /^kaisei/i;
 const OTHERS: [RegExp, PrintFont][] = [[FANGSONG, "f"], [KAISEI, "m"], [/simsun|ryumin|sung/i, "m"], [/ping\s*fang|[蘋苹]方/i, "g"]];
 const knownFont = (name: string): PrintFont | null => OTHERS.find(([pattern]) => pattern.test(name))?.[1] ?? knownFamilyClass(name);
 /** Whether a font has a look of its own, which the book cannot show. */
-export const isOddFont = (name: string): boolean => !!name && !knownFont(name);
+export const isOddFont = (name: string): boolean => !!name && !WEIGHT.test(name) && !knownFont(name);
+/** All that some fonts put together by hand are called, which tells of no look. */
+const WEIGHT = /^(?:light|regular|medium|(?:semi|demi)?bold|heavy|black)$/i;
 /** The class of a font by its name, in Chinese or English. */
 export const printFont = (name: string): PrintFont => knownFont(name) ?? "m";
 

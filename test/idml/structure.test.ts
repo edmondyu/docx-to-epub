@@ -87,10 +87,63 @@ describe("a line drawn within the text", () => {
     expect(html).not.toContain("＿");
   });
 
+  it("is none at either end of a line, where it dresses the words, nor set apart from them", async () => {
+    const title = await make([{ story: para(`<Content>山谷</Content>${line(200)}`, { style: "title", size: 20 }) + para(LINES[0]), print: [[40, 80, "山谷"], plain(LINES[0])] }], { structure: [{ index: 0, role: "h1" }] });
+    expect(title.html).toContain(">山谷</h1>");
+    const apart = await written(line(40).replace("</GraphicLine>", '<AnchoredObjectSetting AnchoredPosition="Anchored"/></GraphicLine>'));
+    expect(apart.html).toContain("心中有。");
+  });
+
+  it("goes before a tab with the word it is after", async () => {
+    const row = `<Content>姓名</Content>${line(40)}<Content>\t電話</Content>`;
+    const { html } = await make([{ story: para(row) + para(LINES[0]), print: [plain("姓名電話"), plain(LINES[0], 1)] }]);
+    expect(html.replace(/<[^>]*>/g, "")).toMatch(/姓名＿＿＿＿\s*電話/);
+  });
+
   it("is told of where it is no blank", async () => {
     const { html, report } = await written(line(30, 30));
     expect(html).toContain("心中有。");
     expect(report.find(({ code }) => code === "picture-in-text")).toMatchObject({ detail: "PDF 第 1 頁「心中有〔圖〕。」" });
+  });
+});
+
+describe("a plain shape drawn in the text", () => {
+  const shape = (width: number, height: number): string => `<Rectangle Self="r" FillColor="Color/Black"><Properties><PathGeometry><GeometryPathType><PathPointArray><PathPointType Anchor="0 0"/><PathPointType Anchor="${width} ${height}"/></PathPointArray></GeometryPathType></PathGeometry></Properties></Rectangle>`;
+
+  it("leaves a running head what it is", async () => {
+    const pages = LINES.map((text) => ({ story: para(text), print: [[40, 20, "山谷來信"], plain(text)] as Print }));
+    const { html } = await make(pages, {
+      items: pages.map((_, page): ItemSpec => ({ page, box: [40, 10, 200, 26], story: `h${page}` })),
+      stories: Object.fromEntries(pages.map((_, page) => [`h${page}`, para(`<Content>山谷來信</Content>${shape(3, 10)}`, { size: 7 })])),
+    });
+    expect(html).not.toContain("山谷來信");
+  });
+
+  it("does not open the page in place of the number of a chapter after it", async () => {
+    const { html } = await make(["一", "二", "三"].map((name, i) => ({ story: para(shape(200, 6)) + chapter(name, LINES[i]!).story, print: chapter(name, LINES[i]!).print })));
+    expect(html.match(/<h1/g)).toHaveLength(3);
+  });
+
+  it("is told of where it is on a page or two, and not where it is on more", async () => {
+    const book = (count: number): ReturnType<typeof make> => make(LINES.slice(0, count).map((text) => ({ story: para(shape(3, 10)) + para(text), print: [plain(text)] })));
+    expect((await book(2)).report.find(({ code }) => code === "picture-in-text")).toMatchObject({ pages: [1, 2] });
+    expect((await book(4)).report.map(({ code }) => code)).not.toContain("picture-in-text");
+  });
+});
+
+describe("the names in the list of contents", () => {
+  const titlesOf = async (contents: string[], ...pages: string[][]): Promise<string[]> => {
+    const { html } = await make([{ story: ["目錄", ...contents].map((line) => para(line)).join(""), print: ["目錄", ...contents].map(plain) },
+      ...pages.map((names, i) => ({ story: names.map((name) => para(name, { style: "title", size: 20 })).join("") + para(LINES[i]!), print: [...names.map((name, n): [number, number, string] => [40, 60 + 24 * n, name]), plain(LINES[i]!, 1)] }))]);
+    return [...html.matchAll(/<h1[^>]*>(.*?)<\/h1>/g)].map(([, title]) => title!.replace(/<[^>]*>/g, ""));
+  };
+
+  it("may be Roman numerals alone", async () => {
+    expect(await titlesOf(["II 2", "III 3", "IV 4"], ["II"], ["III"], ["IV"])).toEqual(["II", "III", "IV"]);
+  });
+
+  it("keep what a preface is called apart from its name", async () => {
+    expect((await titlesOf(["推薦序山谷的聲音 2", "鐘聲 3", "細雨 4"], ["推薦序", "山谷的聲音"], ["鐘聲"], ["細雨"]))[0]).toBe("推薦序　山谷的聲音");
   });
 });
 

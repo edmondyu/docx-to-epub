@@ -340,8 +340,8 @@ function saidAt({ letters, x, y }: PrintedPage, spots: number[]): string {
 export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, titles: ReadonlySet<number>, meta: Pick<BookMeta, "title" | "author">, count: number): Promise<TitlePages> {
   const { print, match, paragraphs } = book;
   const [title, author] = [lettersOf(meta.title), lettersOf(meta.author)];
-  // A subtitle may stand apart from the title.
-  const names = [title, lettersOf(meta.title.split(/——|──|――|[：:｜|]/)[0]!)].filter((name) => name.length > 1 || name === title);
+  // A subtitle may stand apart from the title, or not at all.
+  const name = lettersOf(meta.title.split(/——|──|――|[：:｜|]/)[0]!);
   const out: TitlePages = { plates: [], alone: [], report: [] };
   if (!pdf.renderWithout || !title) return out;
   const isBookTitle = (index: number): boolean => title.startsWith(lettersOf(textOf(paragraphs[index]!)));
@@ -356,21 +356,23 @@ export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: I
     if (!printed || printed.letters.length > OTHER_LETTERS) continue;
     const { letters, number, left, top } = printed;
     // Two names or more are seldom in the order print has them.
-    const [hasTitle, hasAuthor] = [names.some((name) => letters.includes(name)), author.length > 1 && letters.includes(author)];
-    if (!hasTitle && !hasAuthor) continue;
     const all = paragraphs.flatMap((para, index) => (para.page === page && !para.isPicture && textOf(para).trim() ? [index] : []));
+    const isName = all.some((index) => lettersOf(textOf(paragraphs[index]!)) === name);
+    const [hasTitle, hasAuthor] = [isName || letters.includes(title), author.length > 1 && letters.includes(author)];
+    if (!hasTitle && !hasAuthor) continue;
     // Who wrote the book may stand by a picture as a caption does.
     const sparse = sparseOn(book, at, all, ownedOn, true);
     if (!sparse || all.some((index) => lettersOf(textOf(paragraphs[index]!)).length > sparse.spots.get(index)!.length)) continue;
     const { loose, heads } = sparse;
     // A letter of the title that no font has may be a picture in its line.
-    const isPartDrawn = [...title].some((letter) => !letters.includes(letter)) && all.some((index) => paragraphs[index]!.inlines.some(({ kind }) => kind === "graphic") && lettersOf(textOf(paragraphs[index]!)) && isBookTitlePart(index));
+    const lacking = Math.min(...[name, title].map((one) => [...one].filter((letter) => !letters.includes(letter)).length).filter(Boolean));
+    const isPartDrawn = all.some((index) => lettersOf(textOf(paragraphs[index]!)) && isBookTitlePart(index) && paragraphs[index]!.inlines.filter(({ kind }) => kind === "graphic").length >= lacking);
     const seen = await look(book, pdf, page, [...all.map((index) => saidBy(book, sparse, index)), { size: 10, isNumber: false, spots: loose }].filter((one) => one.spots.length), heads, isPartDrawn);
     const data = seen?.isDesign && seen.doubt !== "unfound" ? (await cut(number, seen.box, undefined, "page")).data : null;
     if (!seen || !data) {
       // What only the picture of a page says is lost with it.
       hasTextPage = true;
-      isTitleSaid ||= all.some((index) => lettersOf(textOf(paragraphs[index]!)).includes(title));
+      isTitleSaid ||= isName || all.some((index) => lettersOf(textOf(paragraphs[index]!)).includes(title));
       continue;
     }
     const isDrawn = !hasTitle || isPartDrawn;

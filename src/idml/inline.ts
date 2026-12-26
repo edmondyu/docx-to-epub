@@ -62,7 +62,7 @@ export function inlinesHtml(inlines: Inline[], ctx: InlineContext): string {
       if (one.kind === "break") html += "<br/>";
       else if (one.kind === "gap") html += "\u3000";
       else if (one.kind === "note") html += ctx.note(one.id);
-      if (one.kind !== "graphic") previous = "";
+      if (one.kind !== "graphic" && one.kind !== "drawn") previous = "";
       continue;
     }
     let text = one.text.replace(/ {2,}/g, " ");

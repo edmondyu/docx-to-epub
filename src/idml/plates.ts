@@ -207,12 +207,16 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
 
     const ready = new Map<Judged, (at: number) => Plate>();
     const make = async (one: Judged): Promise<Why | null> => {
+      // One the reply counts as its own may stand right outside what is drawn, but is left where the text comes between.
+      const isOwn = isLabelled(one.kind) && texts.some(({ id, box }) => one.words.includes(id) && overlap(box, one.box) <= 0.5 * areaOf(box) && overlap(box, grown(one.box, BESIDE)) > 0.5 * areaOf(box));
+      return isOwn && !(await cutOutOf(one, BESIDE)) ? null : cutOutOf(one, 0);
+    };
+    const cutOutOf = async (one: Judged, beside: number): Promise<Why | null> => {
       if (isSomeLettering(one)) return "lettering";
       const { box: drawn, kind, parts, caption, words: named } = one;
       if (!halves.some(({ printed: { left, top }, own }) => overlap(drawn, { x0: left, y0: top, x1: left + own.width, y1: top + own.height }) > 0)) return "no-page";
       const hasLabels = isLabelled(kind);
-      // One the reply counts as its own may stand right outside what is drawn.
-      const inside = texts.filter((one) => overlap(one.box, hasLabels && named.includes(one.id) ? grown(drawn, BESIDE) : drawn) > 0.5 * areaOf(one.box));
+      const inside = texts.filter((one) => overlap(one.box, hasLabels && named.includes(one.id) ? grown(drawn, beside) : drawn) > 0.5 * areaOf(one.box));
       // A label that sticks out is of the picture as a whole.
       const box = hasLabels ? clipped([drawn, ...inside.map((one) => one.box)].reduce(around), page.trim) : drawn;
       if (inside.some((one) => one.paragraphs.some((index) => paragraphs[index]!.table !== null))) return "table";

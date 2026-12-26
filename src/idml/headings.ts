@@ -278,7 +278,8 @@ function commonSize(sizes: number[]): number {
 
 /** Each entry by its letters, with its level by its number and its size beside the others'. */
 function entriesOf(lines: { text: string; size: number }[]): Map<string, Entry> {
-  const own = lines.map(({ text, size }) => ({ text: withoutFolio(text).trim(), size, isNumbered: hasFolio(text) })).filter(({ text }) => lettersOf(text).length > 1 && !ROMAN.test(lettersOf(text)));
+  const own = lines.map(({ text, size }) => ({ text: withoutFolio(text).trim(), size, isNumbered: hasFolio(text) }))
+    .filter(({ text, isNumbered }, _, all) => lettersOf(text).length > 1 && (isNumbered || !ROMAN.test(lettersOf(text)) || !all.some((one) => one.isNumbered)));
   // Where the others have numbers, one without is a part.
   const isPaged = own.filter(({ isNumbered }) => isNumbered).length * 2 >= own.length;
   const [ofParts, ofOthers] = [false, true].map((isNumbered) => commonSize(own.flatMap((one) => (one.isNumbered === isNumbered ? [one.size] : []))));
@@ -456,9 +457,9 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
       const name = withoutSigns(texts[own[i]!]!);
       // What stands after a number, or after what a preface is called, is the name.
       const signs = signsAfter(text, before.map((one) => lettersOf(texts[one]!)).join("").length);
-      if (isNumber(name)) return;
+      if (isNumber(name) || isMatter({ text: name })) return;
       if (!signs) gaps.set(at, "");
-      else if (BAR.test(signs) && name && !isMatter({ text: name })) gaps.set(at, DASH);
+      else if (BAR.test(signs) && name) gaps.set(at, DASH);
     });
   }
 

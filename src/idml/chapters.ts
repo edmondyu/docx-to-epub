@@ -29,6 +29,7 @@ import { lettersOf, pageAt } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { SPACE, settingsOf, usualCss, type Setting } from "./setting.js";
 import { excerpt, excerptOn, notesOf, replaced, runsOf, textOf, unbroken } from "./stories.js";
+import { OFTEN, lookPages } from "./candidates.js";
 import type { Inline, LeftOut, PrintFont, StoryPara } from "./types.js";
 
 export interface IdmlOptions {
@@ -137,6 +138,8 @@ class Builder {
   private opened: { page: number; at: number; isPicture: boolean; isPlate: boolean; isAfterLast: boolean } | null = null;
   /** Lines of text with a small picture among them, which may stand for a letter. */
   private readonly signs: { page: number; text: string; isTitle: boolean }[] = [];
+  /** The pages that each plain shape drawn in the text is on. */
+  private readonly looks: Map<string, Set<number>>;
 
   constructor(
     private readonly book: IdmlBook,
@@ -150,6 +153,7 @@ class Builder {
     this.levels = levelsOf(book, labels);
     this.designs = new Map((opts.designs ?? []).flatMap((one) => one.titles.map((index) => [book.paragraphs[index]!, one])));
     this.heads = this.largerLines();
+    this.looks = lookPages(book.paragraphs);
     const usual = usualFont(book.paragraphs);
     this.isFangsongUsual = usual === "f";
     this.dominantFont = usual === "f" ? "m" : usual;
@@ -621,7 +625,7 @@ class Builder {
 
   private noteSigns(para: BookPara, isTitle: boolean): void {
     const text = textOf(para).trim();
-    const isMissing = (one?: Inline): boolean => one?.kind === "graphic" && !this.images.has(one.id);
+    const isMissing = (one?: Inline): boolean => (one?.kind === "graphic" && !this.images.has(one.id)) || (one?.kind === "drawn" && this.looks.get(one.look)!.size < OFTEN);
     // The shapes of one drawing follow each other.
     const missing = para.inlines.flatMap((one, i) => (isMissing(one) && !isMissing(para.inlines[i - 1]) ? [i] : []));
     if (missing.length && !text) this.signs.push({ page: this.printedPages([para])[0] ?? 0, text, isTitle });
