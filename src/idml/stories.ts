@@ -178,7 +178,7 @@ class StoryReader {
     this.ranges(root, cursor);
     this.end(cursor);
     cursor.out.at(-1)?.inlines.push(...cursor.drawn);
-    return labelsApart(cursor.out);
+    return labelsApart(cursor.out.map((para, at) => underLine(para, cursor.out[at - 1])));
   }
 
   private cursor(story: string): Cursor {
@@ -471,6 +471,20 @@ const INDENT_HERE = "7";
 
 /** Frames whose tops are about this near, in points, stand side by side. */
 const ROW = 10;
+
+/** A line drawn alone, but for a sign at either end, and what is said under its two ends. */
+const LINE_ALONE = /^\s*(\S?＿+\S?)\s*$/;
+const ENDS = /^(\s*)(\S{1,3})\s+(\S{1,3})\s*$/;
+
+/** A paragraph under such a line with its two labels as far apart as the line is long, which a tab says no more. */
+function underLine(para: StoryPara, above: StoryPara | undefined): StoryPara {
+  const [, line] = LINE_ALONE.exec(above ? textOf(above) : "") ?? [];
+  const [, before, first, last] = ENDS.exec(textOf(para)) ?? [];
+  const [own, ...others] = para.inlines.filter(({ kind }) => kind !== "drawn");
+  if (!line || !first || own?.kind !== "text" || others.length) return para;
+  const { tab: _, columnsAt: __, ...rest } = para;
+  return { ...rest, inlines: [{ ...own, text: `${before}${first}${"\u3000".repeat(Math.max(1, line.length - first.length - last!.length))}${last}` }] };
+}
 
 /** Makes a line to write on of each drawn between words of one line, `blanks` telling its letters; one at either end of a line dresses the words. */
 function fillBlanks(para: StoryPara, blanks: ReadonlyMap<Inline, number>, marks: Marks): void {

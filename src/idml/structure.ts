@@ -12,6 +12,9 @@ const told = (code: string, message: string, own: { number: number | null; said:
   level: "yellow", code, message, detail: own.map(({ number, said }) => `PDF 第 ${number ?? "?"} 頁${said}`).join("\n"), pages: pagesOf(own.flatMap(({ number }) => number ?? [])),
 }] : []);
 
+/** An entry whose number says no more, as 14 山谷, called what it is. */
+const withUnit = (entry: string): string => entry.replace(/^\s*([\d〇零一二三四五六七八九十百]+)[\s、.．:：]+/, "第 $1 章　");
+
 /** The chapters that the printed list of contents numbers and no title of the book is, as print may set a name in a way that none was seen. `titles` are the paragraphs of each. */
 export function unmatchedItems(book: Book, titles: number[][]): ReportItem[] {
   const { infos, contents, gaps } = book;
@@ -32,7 +35,7 @@ export function unmatchedItems(book: Book, titles: number[][]): ReportItem[] {
     if (isFound) return [];
     // One of its number that shares most of its letters is the same, written another way.
     const other = others.find(({ name, number }) => number === entry.number && [...entry.name].filter((letter) => name.includes(letter)).length * 2 >= entry.name.length);
-    return [{ number: pageIn(book, index), said: excerpt(entry.text) + (other ? `，正文是${excerpt(other.text)}` : ""), isLost: !other }];
+    return [{ number: pageIn(book, index), said: other ? `${excerpt(entry.text)}，正文是${excerpt(other.text)}` : excerpt(withUnit(entry.text)), isLost: !other }];
   }));
   const [lost, differing] = [missed.filter(({ isLost }) => isLost), missed.filter(({ isLost }) => !isLost)];
   return [

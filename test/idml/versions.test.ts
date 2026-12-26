@@ -49,7 +49,7 @@ describe("an InDesign file and a PDF of two versions", () => {
     const { book, item, said } = await read([...all.slice(0, 8), 100, 101, ...all.slice(8, 16), 102, 103, ...all.slice(16)].map((page) => (page >= 100 ? more(page) : sheet(page))));
     expect(isWhole(said)).toBe(true);
     for (const one of book.paragraphs) expect(book.print[one.page + book.match.offset]!.letters).toContain(lettersOf(textOf(one)));
-    expect(item("versions-differ")).toMatchObject({ level: "yellow", pages: [11, 21], message: expect.stringContaining("INDD 有 24 頁，PDF 有 28 頁。已按各章的文字重新對位") });
+    expect(item("versions-differ")).toMatchObject({ level: "yellow", pages: [11, 21], message: expect.stringContaining("INDD 有 24 頁，PDF 有 28 頁，兩份檔案可能不是同一版。如果 INDD 是為電子書修改過的版本，可以照用") });
     expect(item("versions-differ")!.detail).toBe("PDF 第 11 頁之前：INDD 少 2 頁\nPDF 第 21 頁之前：INDD 少 2 頁");
     expect(compareWithPrint(book).map(({ code }) => code)).not.toContain("pages-unsure");
   });

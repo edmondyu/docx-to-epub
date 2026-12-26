@@ -47,7 +47,7 @@ describe("what the list of contents says", () => {
   it("is told of where no title is a chapter it numbers", async () => {
     const pages = [contents("1 山谷 2", "2 鐘聲 3", "3 細雨 4"), chapter("1 山谷", LINES[0]), { story: para(LINES[1]), print: [plain(LINES[1])] }, chapter("3 細雨", LINES[2])];
     const { report } = await make(pages);
-    expect(report.find(({ code }) => code === "contents-unmatched")).toMatchObject({ level: "yellow", detail: "PDF 第 1 頁「2 鐘聲」", pages: [1] });
+    expect(report[0]).toMatchObject({ level: "yellow", detail: "PDF 第 1 頁「第 2 章 鐘聲」", pages: [1] });
     expect(report.map(({ code }) => code)).not.toContain("contents-differs");
   });
 
@@ -85,6 +85,12 @@ describe("a line drawn within the text", () => {
   it("is no blank where it is all there is of its paragraph", async () => {
     const { html } = await make([{ story: para(LINES[0]) + para(line(40)) + para(LINES[1]), print: LINES.slice(0, 2).map(plain) }]);
     expect(html).not.toContain("＿");
+  });
+
+  it("has what is said under its two ends as far apart as it is long", async () => {
+    const { html } = await make([{ story: para(`<Content>*</Content>${line(60)}<Content>*</Content>`) + para("A\tB") + para(LINES[0]), print: [plain("**"), plain("AB", 1), plain(LINES[0], 2)] }]);
+    expect(html).toContain("*＿＿＿＿＿＿*");
+    expect(html).toContain(`A${"\u3000".repeat(6)}B`);
   });
 
   it("is none at either end of a line, where it dresses the words, nor set apart from them", async () => {
