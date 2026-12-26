@@ -367,6 +367,22 @@ describe("a book from InDesign", () => {
     expect(await of((xml) => xml.replace(/<Rectangle Self="p".*?<\/Rectangle>/s, ""))).toMatchObject({ stray: [{ number: 3 }] });
   });
 
+  it("takes small pictures of one size for ornaments only where they are drawn the same, turned over or not", async () => {
+    const box = [100, 200, 180, 280];
+    const of = async (shade: (number: number, x: number, y: number) => number, kind: "images" | "drawings" = "images") => {
+      const pdf = fakePdf(PRINT, kind === "images" ? { images: Object.fromEntries([1, 2, 3].map((number) => [number, [{ box, size: [160, 160] }]])) } : {});
+      const plain = pdf.pictures!;
+      if (kind === "drawings") pdf.pictures = async (number) => ({ ...(await plain(number)), drawings: [box] });
+      pdf.renderWithout = (number, scale) => paintedRender((x, y) => { const own = shade(number, x / scale, y / scale); return [own, own, own]; })(number, scale);
+      return (await readIdml({ idml: await makeIdml(book()), pdf })).stray.map(({ number }) => number);
+    };
+    for (const kind of ["images", "drawings"] as const) {
+      expect(await of((_, x) => (x < 130 ? 40 : 220), kind)).toEqual([]);
+      expect(await of((number, x) => ((number % 2 ? x < 130 : x >= 150) ? 40 : 220), kind)).toEqual([]);
+      expect(await of((number, x, y) => (number === 1 ? 40 : number === 2 ? (x < 140 ? 40 : 220) : y % 40 < 20 ? 40 : 220), kind)).toEqual([1, 2, 3]);
+    }
+  });
+
   it("halves the spreads of a PDF", async () => {
     const { read, codes } = await make(book({ pages: 4 }), fakePdf([[...PRINT[0]!, ...PRINT[1]!.map(([x, y, text]): [number, number, string] => [x + 400, y, text])], PRINT[2]!], { isSpread: true }));
     expect(read.print).toHaveLength(4);

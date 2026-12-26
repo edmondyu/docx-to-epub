@@ -52,9 +52,15 @@ export const sizeOf = (box: Box): string => `${Math.round(box.x1 - box.x0)}×${M
 const placeOf = (box: Box): string => `${sizeOf(box)}@${Math.round(box.x0)},${Math.round(box.y0)}`;
 const isThin = (box: Box): boolean => Math.min(box.x1 - box.x0, box.y1 - box.y0) <= BLEED;
 
-/** Tells what is alike on several pages from the rest. */
-export function sift<T extends { number: number }>(byLook: Map<string, T[]>, once: (one: T) => void, often: (one: T) => void): void {
-  for (const own of byLook.values()) own.forEach(new Set(own.map(({ number }) => number)).size >= REPEATED ? often : once);
+/** Sets apart those of one size that are not the same. */
+export type Split = (marks: Mark[]) => Promise<Mark[][]>;
+
+/** Tells what is alike on several pages from the rest; without `split` those that go by one name are alike. */
+export async function sift(byName: Map<string, Mark[]>, once: (one: Mark) => void, often: (one: Mark) => void, split?: Split): Promise<void> {
+  const isRepeated = (own: Mark[]): boolean => new Set(own.map(({ number }) => number)).size >= REPEATED;
+  for (const named of byName.values()) {
+    for (const own of split && isRepeated(named) ? await split(named) : [named]) own.forEach(isRepeated(own) ? often : once);
+  }
 }
 
 /**
@@ -93,7 +99,7 @@ const groupsOf = (boxes: Box[]): Group[] =>
   joinedBy(boxes.map((box) => ({ box, area: areaOf(box), count: 1 })), (a, b) => ({ box: around(a.box, b.box), area: a.area + b.area, count: a.count + b.count }));
 
 /** Sorts what is left on all pages into lettering, small pictures to be looked at, and what only dresses a page. */
-export function sortLeftovers(pages: Leftovers[]): { lettering: Mark[]; slight: Mark[]; ornaments: Mark[] } {
+export async function sortLeftovers(pages: Leftovers[], split?: Split): Promise<{ lettering: Mark[]; slight: Mark[]; ornaments: Mark[] }> {
   const [lettering, slight, ornaments]: [Mark[], Mark[], Mark[]] = [[], [], []];
   const lines = new Map<string, Mark[]>();
   const single = new Map<string, Mark[]>();
@@ -135,8 +141,8 @@ export function sortLeftovers(pages: Leftovers[]): { lettering: Mark[]; slight: 
     }
   }
   const dresses = (one: Mark): void => void ornaments.push(one);
-  sift(lines, (one) => void lettering.push(one), dresses);
-  sift(groups, (one) => void slight.push(one), dresses);
+  await sift(lines, (one) => void lettering.push(one), dresses);
+  await sift(groups, (one) => void slight.push(one), dresses, split);
   return { lettering: lettering.sort((a, b) => a.number - b.number), slight, ornaments };
 }
 

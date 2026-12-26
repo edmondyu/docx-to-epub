@@ -6,7 +6,7 @@ import { append, pagesOf } from "./lists.js";
 import { lettersOf, usualSize, type Place, type PrintedPage } from "./print.js";
 import { notesOf, textOf, type Stories } from "./stories.js";
 import type { Box, Graphic, StoryPara } from "./types.js";
-import { REPEATED, sift, sizeOf, sortLeftovers, unfoundPages, type Leftovers, type Mark } from "./untold.js";
+import { REPEATED, sift, sizeOf, sortLeftovers, unfoundPages, type Leftovers, type Mark, type Split } from "./untold.js";
 
 type Reason = "not-in-pdf" | "spread" | "full-page" | "text-over" | "composite" | "decoration" | "tiny";
 
@@ -188,14 +188,14 @@ export interface Stray {
 }
 
 /** Finds what only the PDF has, so that nothing it shows is left out untold. */
-export function strayPictures({ layout, print, offset, paragraphs, found }: { layout: Layout; print: PrintedPage[]; offset: number; found: PdfPictures[]; paragraphs: { page: number; story: string; place: unknown; inlines: StoryPara["inlines"] }[] }): Stray {
+export async function strayPictures({ layout, print, offset, paragraphs, found, split }: { split: Split; layout: Layout; print: PrintedPage[]; offset: number; found: PdfPictures[]; paragraphs: { page: number; story: string; place: unknown; inlines: StoryPara["inlines"] }[] }): Promise<Stray> {
   if (!found.length) return { stray: [], lettering: [], ornaments: [] };
   // Words turned into outlines are drawings too.
   const outlined = new Set(paragraphs.filter((para) => !para.place && lettersOf(textOf(para))).map(({ page }) => page + offset));
   const isUnfound = unfoundPages(paragraphs, layout.frames, (page) => print[page + offset]?.letters ?? "");
   const leftovers: Leftovers[] = [];
   const pages = new Map<number, string>();
-  /** Small pictures by their size: one on many pages decorates them. */
+  /** Small pictures by their size: the same one on many pages decorates them. */
   const small = new Map<string, Mark[]>();
   /** Likewise what is drawn in a path or a few. */
   const alone = new Map<string, Mark[]>();
@@ -243,13 +243,13 @@ export function strayPictures({ layout, print, offset, paragraphs, found }: { la
       });
     });
   }
-  const { lettering, slight, ornaments } = sortLeftovers(leftovers);
+  const { lettering, slight, ornaments } = await sortLeftovers(leftovers, split);
   const repeated = (one: Mark): void => void ornaments.push(one);
   const tellAs = (kind: string) => ({ number }: Mark): void => {
     if (!pages.has(number)) pages.set(number, kind);
   };
-  sift(small, ({ number }) => void pages.set(number, "圖片"), repeated);
-  sift(alone, tellAs("圖形或標誌"), repeated);
+  await sift(small, ({ number }) => void pages.set(number, "圖片"), repeated, split);
+  await sift(alone, tellAs("圖形或標誌"), repeated, split);
   slight.forEach(tellAs(SLIGHT));
   return {
     stray: [...pages].sort(([a], [b]) => a - b).map(([number, kind]) => ({ number, kind })),
