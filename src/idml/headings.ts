@@ -307,7 +307,9 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
   const signed = new Set(infos.flatMap(({ text }, at) => {
     const name = infos[at - 1];
     // A chapter may open with nothing but its title and the date.
-    if (!DATE.test(text) || !name || pages[at] !== pages[at - 1] || name.pageBreakBefore || isTitleStyle(name.styleName) || isNumberedTitle(name.text)) return [];
+    if (!DATE.test(text) || !name || pages[at] !== pages[at - 1] || name.pageBreakBefore || isNumberedTitle(name.text)) return [];
+    // In a style of titles, only one who is named on a line elsewhere too, as on the title page.
+    if (isTitleStyle(name.styleName) && !infos.some((one, i) => i !== at - 1 && one.text.trim() === name.text.trim())) return [];
     const next = infos.findIndex((one, after) => after > at && one.text);
     return next < 0 || pages[next] !== pages[at] ? [at - 1, at] : [];
   }).filter((at) => keyIn(entries, infos[at]!.text) === undefined));

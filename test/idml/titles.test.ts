@@ -195,6 +195,12 @@ describe("a name over a date", () => {
     expect(levelsOf([])).toEqual([2, 2, 2, 0]);
     expect(levelsOf([LINE])).toEqual([2, 2, 2, 2]);
   });
+  it("signs in a style of titles too, where the title page has the name", () => {
+    const lines = ["山谷的書", "作者甲", "序", LINE, "作者甲", "二〇二二年四月", "後記", LINE.repeat(9)];
+    const infos = lines.map((text, index) => ({ index, text, styleName: ["序", "後記"].includes(text) || index === 4 ? "Heading 1" : "body", headingLevel: 0, fontSizePt: 10, bold: false, centered: false, inTable: false, pageBreakBefore: [0, 2, 6].includes(index) }) as unknown as Parameters<typeof suggestTitles>[0][number]);
+    suggestTitles(infos, ["1", "1", "2", "2", "2", "2", "3", "3"]);
+    expect(infos.map(({ headingLevel }) => headingLevel)).toEqual([0, 0, 1, 0, 0, 0, 1, 0]);
+  });
   it("is a title still where it opens the page or its style says so", () => {
     const styles = (own: string, isOpening: boolean): number[] => {
       const lines = ["出發", "二〇二二年四月", "歸來", "二〇二二年五月", "重遊", "二〇二二年六月", LINE.repeat(9)];
