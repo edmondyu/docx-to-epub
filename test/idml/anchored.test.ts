@@ -42,6 +42,17 @@ describe("a picture that stands in the text", () => {
   });
 });
 
+describe("a paragraph that is a picture alone", () => {
+  it("has it from the next page, where print has it there", async () => {
+    const { html, report } = await make([
+      { story: para("山谷", { style: "title", size: 20 }) + para(LINES[1]) + para(placed("next", 90, 60)) + para(LINES[2]), print: [[40, 80, "山谷"], plain(LINES[1])] },
+      { story: "", print: [[40, 330, LINES[2]]] },
+    ], { images: { 2: [image(60, 180, 90, 60)] } });
+    expect(html.match(/<img /g)).toHaveLength(1);
+    expect(withoutPictures(report)).toEqual([]);
+  });
+});
+
 describe("a line too short to be looked for", () => {
   it("stands on the page where print has it, after the picture it is under", async () => {
     const { html } = await make([

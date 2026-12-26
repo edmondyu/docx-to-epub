@@ -7,7 +7,9 @@ const NAMES = [
   "showText", "setFillColorN", "setFillRGBColor", "setStrokeColorN", "shadingFill", "setTextRenderingMode", "beginText", "endText",
 ] as const;
 const OPS = Object.fromEntries(NAMES.map((name, i) => [name, i + 1]));
-const read = (...steps: [(typeof NAMES)[number], ...unknown[]][]) => pdfPictures({ fnArray: steps.map(([name]) => OPS[name]!), argsArray: steps.map(([, ...args]) => args) }, OPS);
+type Step = readonly [(typeof NAMES)[number], ...unknown[]];
+const listOf = (steps: Step[]) => ({ fnArray: steps.map(([name]) => OPS[name]!), argsArray: steps.map(([, ...args]) => args) });
+const read = (...steps: Step[]) => pdfPictures(listOf(steps), OPS);
 
 describe("pdfPictures", () => {
   it("places images by all the transforms around them", () => {
@@ -69,19 +71,18 @@ describe("pdfPictures", () => {
 
   it("takes what shows through letters alone for text", () => {
     const image = ["paintImageXObject", "a", 4, 6] as const;
-    const letters = [["beginText"], ["setTextRenderingMode", 7], ["showText"], ["endText"]] as const;
+    const letters: Step[] = [["beginText"], ["setTextRenderingMode", 7], ["showText"], ["endText"]];
     const path = ["constructPath", OPS.fill, [[0, 0, 0, 2, 1, 1, 2, 2, 3, 0, 4]], [0, 0, 3, 2]] as const;
-    const steps = [["save"], ...letters, [...image], [...path], ["restore"], [...image]] as [(typeof NAMES)[number], ...unknown[]][];
+    const steps: Step[] = [["save"], ...letters, image, path, ["restore"], image];
     expect(read(...steps)).toMatchObject({ images: [[0, 0, 1, 1]], drawings: [] });
     expect(read(...steps)).not.toHaveProperty("hasDrawnText");
-    const list = { fnArray: steps.map(([name]) => OPS[name]!), argsArray: steps.map(([, ...args]) => args) };
-    expect([...throughLetters(list, OPS)]).toEqual([5, 6]);
+    expect([...throughLetters(listOf(steps), OPS)]).toEqual([5, 6]);
     // A path that only clips is needed for what is drawn after it.
-    const clipping = [...letters, ["clip"], ["constructPath", OPS.endPath, [[0, 0, 0, 1, 9, 9]], [0, 0, 9, 9]], [...image]] as unknown as typeof steps;
-    expect([...throughLetters({ fnArray: clipping.map(([name]) => OPS[name]!), argsArray: clipping.map(([, ...args]) => args) }, OPS)]).toEqual([6]);
+    const clipping: Step[] = [...letters, ["clip"], ["constructPath", OPS.endPath, [[0, 0, 0, 1, 9, 9]], [0, 0, 9, 9]], image];
+    expect([...throughLetters(listOf(clipping), OPS)]).toEqual([6]);
     // Letters that are drawn clip nothing, nor do those of a group that has ended.
     expect(read(["beginText"], ["showText"], ["endText"], [...image]).images).toHaveLength(1);
-    expect(read(["beginGroup", {}], ...(letters as unknown as typeof steps), ["endGroup"], [...image]).images).toHaveLength(1);
+    expect(read(["beginGroup", {}], ...letters, ["endGroup"], [...image]).images).toHaveLength(1);
     expect(read(["setTextRenderingMode", 2], ["showText"])).not.toHaveProperty("hasDrawnMask");
   });
 

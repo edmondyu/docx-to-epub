@@ -75,8 +75,14 @@ export function originsOf({ paragraphs, notes, leftOut, layout, print, match }: 
   const mark = (from: number, length: number, origin: Origin): void => {
     for (let i = from; i < from + length; i += 1) out.set(i, origin);
   };
-  const spots = new Map<string, number[]>();
-  letters.split("").forEach((letter, i) => append(spots, letter, i));
+  let spots: Map<string, number[]> | undefined;
+  const spotsOf = (letter: string): number[] => {
+    if (!spots) {
+      spots = new Map();
+      for (let i = 0; i < letters.length; i += 1) append(spots, letters[i]!, i);
+    }
+    return spots.get(letter) ?? [];
+  };
   /** Whether a letter is known to be of the text. */
   const isKnown = (i: number): boolean => owned.has(i) || out.get(i) === "text";
   const isAllAtEdge = (start: number, length: number): boolean => Array.from({ length }, (_, i) => start + i).every(isAtEdge);
@@ -134,7 +140,7 @@ export function originsOf({ paragraphs, notes, leftOut, layout, print, match }: 
     if (hasText) for (const { from: start, text } of open(from, to, /\d+|\D+/g)) if (isSaid(text) || (/^\d+$/.test(text) && text.length <= NOTE_DIGITS)) mark(start, text.length, "text");
     for (const { from: start, text } of open(from, to)) {
       mark(start, text.length, "file");
-      for (let i = start; i < start + text.length; i += 1) if ((spots.get(letters[i]!) ?? []).some((j) => j !== i && isKnown(j) && Math.abs(x[j]! - x[i]!) <= SAME_SPOT && Math.abs(y[j]! - y[i]!) <= SAME_SPOT)) out.set(i, "again");
+      for (let i = start; i < start + text.length; i += 1) if (spotsOf(letters[i]!).some((j) => j !== i && Math.abs(x[j]! - x[i]!) <= SAME_SPOT && Math.abs(y[j]! - y[i]!) <= SAME_SPOT && isKnown(j))) out.set(i, "again");
     }
   }
   return out;

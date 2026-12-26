@@ -237,7 +237,7 @@ export async function readIdml({ idml, pdf: source, files = [], onPage }: ReadIn
     return own(i);
   };
   // They stand where their text does, and are of no frame.
-  const inText = anchoredPictures(said, stories.notes, { layout, print, match }, found);
+  const inText = anchoredPictures(said, stories.notes, { layout, print, match, isVertical }, found);
   const { single: sorted, skipped } = sortPictures({ layout, print, offset: match.offset, stories, flow: flows.flat(), isHidden, isInCaption: (page, i) => !!captions.get(page)?.has(i) && !foundOn(page)?.hasDrawnMask, isPhoto });
   // From here on their places are known like those of the others.
   layout.graphics.push(...inText);
@@ -419,13 +419,14 @@ function placeFlow(paragraphs: StoryPara[], frames: TextFrame[], print: PrintedP
     return withPlace(para, page - offset, place, false);
   });
   // A title not found goes with what follows it, as does a line printed there.
-  for (let i = out.length - 2; i >= 0; i -= 1) {
+  for (let i = out.length - 2; i > 0; i -= 1) {
     const [para, next] = [out[i]!, out[i + 1]!];
-    const isTitle = lettersOf(textOf(para)).length <= TITLE_LETTERS && (para.size ?? 0) >= (next.size ?? 0);
-    // One too short to be looked for is where print has it right before what follows.
+    if (para.place || next.page <= para.page) continue;
     const own = lettersOf(textOf(para));
+    const isTitle = own.length <= TITLE_LETTERS && (para.size ?? 0) >= (next.size ?? 0);
+    // One too short to be looked for is where print has it right before what follows.
     const isRightBefore = own !== "" && !!next.place && print[next.place.page]!.letters.slice(0, next.place.at).endsWith(own);
-    if (!para.place && (isTitle || isRightBefore) && next.page > para.page && i > 0) para.page = next.page;
+    if (isTitle || isRightBefore) para.page = next.page;
   }
   return out;
 }

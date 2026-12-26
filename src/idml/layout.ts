@@ -24,24 +24,26 @@ function boxAround(points: [number, number][], [a, b, c, d, e, f]: Matrix): Box 
   return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
 }
 
-/** The corners of a shape's own outline, not of what is inside it. */
-function outline(shape: Element): [number, number][] {
-  const geometry = child(shape, "Properties") && child(child(shape, "Properties")!, "PathGeometry");
-  return Array.from(geometry?.getElementsByTagName("PathPointType") ?? [], (point) => {
+const geometryOf = (item: Element): Element | undefined => {
+  const own = child(item, "Properties");
+  return (own && child(own, "PathGeometry")) ?? undefined;
+};
+const cornersIn = (path: Element | undefined): [number, number][] =>
+  Array.from(path?.getElementsByTagName("PathPointType") ?? [], (point) => {
     const [x = 0, y = 0] = (point.getAttribute("Anchor") ?? "").split(" ").map(Number);
     return [x, y];
   });
-}
+
+/** The corners of a shape's own outline, not of what is inside it. */
+const outline = (shape: Element): [number, number][] => cornersIn(geometryOf(shape));
 
 /** Each outline that an item and those within it are drawn with, as they stand in the item's own place. */
-export function outlinesOf(item: Element, outer: Matrix = [1, 0, 0, 1, 0, 0]): { item: Element; points: [number, number][] }[] {
+export function outlinesOf(item: Element, outer: Matrix = SAME): { item: Element; points: [number, number][] }[] {
   const matrix = times(matrixOf(item), outer);
-  const geometry = child(item, "Properties") && child(child(item, "Properties")!, "PathGeometry");
-  const own = item.localName === "Group" ? [] : Array.from(geometry?.getElementsByTagName("GeometryPathType") ?? [], (path) => ({
+  const own = item.localName === "Group" ? [] : Array.from(geometryOf(item)?.getElementsByTagName("GeometryPathType") ?? [], (path) => ({
     item,
-    points: Array.from(path.getElementsByTagName("PathPointType"), (point): [number, number] => {
-      const [x = 0, y = 0] = (point.getAttribute("Anchor") ?? "").split(" ").map(Number);
-      const { x0, y0 } = boxAround([[x, y]], matrix);
+    points: cornersIn(path).map((point): [number, number] => {
+      const { x0, y0 } = boxAround([point], matrix);
       return [x0, y0];
     }),
   }));
@@ -50,15 +52,15 @@ export function outlinesOf(item: Element, outer: Matrix = [1, 0, 0, 1, 0, 0]): {
 
 /** How wide and high an item is, in points. */
 export function sizeOfItem(item: Element): { width: number; height: number } {
-  const { x0, y0, x1, y1 } = boxAround(outline(item), matrixOf(item));
+  const points = outline(item);
+  const { x0, y0, x1, y1 } = boxAround(points.length ? points : [[0, 0]], matrixOf(item));
   return { width: x1 - x0, height: y1 - y0 };
 }
 
 /** What tells one drawn shape from another: its size and how many corners it has. */
 export function shapeOf(item: Element): { width: number; height: number; corners: number } {
-  const points = outline(item);
-  const { x0, y0, x1, y1 } = boxAround(points.length ? points : [[0, 0]], matrixOf(item));
-  return { width: Math.round(x1 - x0), height: Math.round(y1 - y0), corners: points.length };
+  const { width, height } = sizeOfItem(item);
+  return { width: Math.round(width), height: Math.round(height), corners: outline(item).length };
 }
 
 export const FRAMES: ReadonlySet<string> = new Set(["TextFrame", "EndnoteTextFrame"]);

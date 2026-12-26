@@ -92,6 +92,7 @@ const isFaint = ({ faint, isInFaint }: Look): boolean => isInFaint || faint.ca |
 
 const OPENS = new Set(["save", "beginGroup", "paintFormXObjectBegin"]);
 const CLOSES = new Set(["restore", "endGroup", "paintFormXObjectEnd"]);
+const namesOf = (OPS: Record<string, number>): Map<number, string> => new Map(Object.entries(OPS).map(([name, op]) => [op, name]));
 const PAINTS = /^(paintI|paintSolid|constructPath|shadingFill)/;
 
 /**
@@ -99,7 +100,7 @@ const PAINTS = /^(paintI|paintSolid|constructPath|shadingFill)/;
  * a picture that lets some show: what looks like the letter is an image. `PdfSource.renderWithout` is to leave them out with the text, by the steps it draws, which `getOperatorList` has in another count.
  */
 export function throughLetters({ fnArray, argsArray }: OperatorList, OPS: Record<string, number>): Set<number> {
-  const names = new Map(Object.entries(OPS).map(([name, op]) => [op, name]));
+  const names = namesOf(OPS);
   const out = new Set<number>();
   /** Whether letters are taken for a clip, whether any were since the text began, and whether what is drawn now shows through them. */
   let state = { clips: false, isThrough: false };
@@ -123,7 +124,7 @@ export function throughLetters({ fnArray, argsArray }: OperatorList, OPS: Record
 export function pdfPictures(list: OperatorList, OPS: Record<string, number>): PdfPictures {
   const { fnArray, argsArray } = list;
   const ofLetters = throughLetters(list, OPS);
-  const names = new Map(Object.entries(OPS).map(([name, op]) => [op, name]));
+  const names = namesOf(OPS);
   const images: number[][] = [];
   const wholes: number[][] = [];
   const hides: number[] = [];

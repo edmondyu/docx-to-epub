@@ -448,9 +448,10 @@ class StoryReader {
     }
     const id = node.getAttribute("Self") ?? "";
     const file = placedFile(node);
+    const marks = (): Marks => marksOf(draft.properties, NONE, NONE, null, (name) => this.styles.fontOf(name)).marks;
     const arrow = file === null && !this.found.vertical.has(cursor.story) ? drawnArrow(node, sizeOf(draft.properties) ?? 10) : null;
     if (arrow) {
-      draft.inlines.push({ kind: "text", text: arrow, marks: marksOf(draft.properties, NONE, NONE, null, (name) => this.styles.fontOf(name)).marks, isArrow: true });
+      draft.inlines.push({ kind: "text", text: arrow, marks: marks(), isArrow: true });
       return;
     }
     if (file !== null || node.localName === "Polygon") {
@@ -462,7 +463,7 @@ class StoryReader {
       const size = sizeOf(draft.properties) ?? 10;
       const place = childElements(node).find((one) => one.localName === "AnchoredObjectSetting")?.getAttribute("AnchoredPosition") ?? "InlinePosition";
       if (node.localName === "GraphicLine" && place === "InlinePosition" && !this.found.vertical.has(cursor.story) && height <= 1 && width >= size) {
-        const inline: TextInline = { kind: "text", text: "", marks: marksOf(draft.properties, NONE, NONE, null, (name) => this.styles.fontOf(name)).marks };
+        const inline: TextInline = { kind: "text", text: "", marks: marks() };
         draft.inlines.push(inline);
         draft.blankLines.set(inline, { letters: Math.min(BLANK_MAX, Math.max(2, Math.round(width / size))), look, columns: draft.columnsAt?.length ?? 0, isBeforeTab: draft.tab === undefined });
       } else (draft.drawn ??= []).push(look);

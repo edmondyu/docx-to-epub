@@ -15,7 +15,7 @@ import { finishPictures, pictureName, smallPictures, widthsCss } from "./figures
 import { findImprint, imprintTitle } from "./imprint.js";
 import { AUTO, inlinesHtml, UNDERLINE, type InlineContext } from "./inline.js";
 import { TYPED } from "./foot.js";
-import { append } from "./lists.js";
+import { append, pagesOf } from "./lists.js";
 import { tailItems, unmatchedItems } from "./structure.js";
 import { titleColour, unkeptItems } from "./unkept.js";
 import { groundItems } from "./grounds.js";
@@ -138,8 +138,9 @@ class Builder {
   /** Where in the current chapter the last printed page to open began. */
   private opened: { page: number; at: number; isPicture: boolean; isPlate: boolean; isAfterLast: boolean } | null = null;
   /** Lines of text with a small picture among them, which may stand for a letter. */
-  private readonly arrows: { page: number; text: string }[] = [];
   private readonly signs: { page: number; text: string; isTitle: boolean }[] = [];
+  /** Lines with an arrow that the file has as a drawing, which is written as a sign. */
+  private readonly arrows: { page: number; text: string }[] = [];
   /** The pages that each plain shape drawn in the text is on. */
   private readonly looks: Map<string, Set<number>>;
 
@@ -342,7 +343,7 @@ class Builder {
       this.report.push({
         level: "yellow", code: "drawn-arrows", message: `有 ${this.arrows.length} 處文字中間的箭咀在 INDD 是圖形，已寫成符號，請核對`,
         detail: this.arrows.map(({ page, text }) => `PDF 第 ${page} 頁${text}`).join("\n"),
-        pages: [...new Set(this.arrows.map(({ page }) => page))],
+        pages: pagesOf(this.arrows.map(({ page }) => page)),
       });
     }
     const unsure = this.unsureLines;
@@ -535,10 +536,10 @@ class Builder {
     // The number InDesign draws before a note is the note's, which the EPUB sets itself.
     const own = ({ inlines, look }: StoryPara, i: number): Inline[] => (!i && look.mark?.kind === "number" ? typed(inlines) : i || isBare ? inlines : this.withoutNumber(inlines));
     for (const para of paragraphs) this.noteUnderlines(para);
-    return paragraphs.flatMap((para, i) => {
-      const html = inlinesHtml(own(para, i), ctx).replaceAll("<br/>", " ");
-      return [...(html ? [html] : []), ...this.picturesIn(para).map((image) => `<img class="fit" src="../${image.href}" alt=""/>`)];
-    });
+    return paragraphs.flatMap((para, i) => [
+      inlinesHtml(own(para, i), ctx).replaceAll("<br/>", " "),
+      ...this.picturesIn(para).map((image) => `<img class="fit" src="../${image.href}" alt=""/>`),
+    ]).filter(Boolean);
   }
 
   private picturesIn({ inlines }: Pick<StoryPara, "inlines">): ImageRef[] {

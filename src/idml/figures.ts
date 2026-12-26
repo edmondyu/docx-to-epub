@@ -33,7 +33,7 @@ const FEW_WORDS = 12;
 const fewWords = (alt: string): boolean => (alt.match(/[\p{L}\p{N}]/gu)?.length ?? 0) <= FEW_WORDS;
 
 /** A code to scan is one by itself, whatever else its page has. */
-const CODE = /(?<![a-z])QR(?![a-z])|二維碼|二维码/i;
+const CODE = /QR[\s_-]?code|(?<![a-z])QR(?![a-z])|二維碼|二维码/i;
 
 /** The width most of the running text is set in, in points, and the frame of a page it is in. */
 function columnsOf({ layout, paragraphs }: IdmlBook): { usual: number; on: (page: number) => Box | null } {
@@ -69,7 +69,7 @@ export function smallPictures(book: IdmlBook, images: ReadonlyMap<string, ImageR
     out.set(href, { width: Math.max(1, Math.round((width / size) * 2) / 2), side: left <= NEAR && right >= FAR ? "left" : right <= NEAR && left >= FAR ? "right" : null });
   };
   const own = plates.filter(({ isTable }) => !isTable);
-  const pages = [...images.keys()].flatMap((id) => book.pictures.get(id)?.pages ?? []).concat(own.map(({ page }) => page));
+  const pages = [...images.keys()].flatMap((id) => { const one = book.pictures.get(id); return one && !one.isInText ? one.pages : []; }).concat(own.map(({ page }) => page));
   const counts = new Map<number, number>();
   for (const page of pages) counts.set(page, (counts.get(page) ?? 0) + 1);
   const isAlone = (page: number): boolean => counts.get(page) === 1;

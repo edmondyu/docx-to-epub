@@ -50,9 +50,11 @@ function lineArrow(item: Element, points: Point[]): Arrow | null {
 
 /** The sign for an arrow that is drawn among words of this size, or for two that point against each other, as of a reaction that goes both ways; null for any other drawing. */
 export function drawnArrow(item: Element, size: number): string | null {
+  // A drawing of many outlines is not read through.
+  if (item.getElementsByTagName("GeometryPathType").length > 2) return null;
   const drawn = outlinesOf(item);
   const all = drawn.flatMap(({ points }) => points);
-  if (!all.length || drawn.length > 2) return null;
+  if (!all.length) return null;
   const spanOf = (at: 0 | 1): number => Math.max(...all.map((one) => one[at])) - Math.min(...all.map((one) => one[at]));
   if (spanOf(0) > size * LETTERS || spanOf(1) > size * 1.5) return null;
   const arrows = drawn.map(({ item: own, points }) => (own.localName === "GraphicLine" ? lineArrow(own, points) : arrowOf(points)));
