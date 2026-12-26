@@ -91,7 +91,7 @@ describe("the titles of a style named for them", () => {
 describe("titleInfos", () => {
   it("shows a title without the marks around it, and other lines as they are", () => {
     const infos = [["\\一\\", 1], ["～鐘聲～", 0]].map(([text, headingLevel], index) => ({ index, text, headingLevel })) as unknown as Parameters<typeof titleInfos>[0]["infos"];
-    expect(titleInfos({ infos, contents: new Set(), joined: new Map(), subtitles: new Set() }).map(({ text }) => text)).toEqual(["一", "～鐘聲～"]);
+    expect(titleInfos({ infos, contents: new Set(), joined: new Map(), gaps: new Map() }).map(({ text }) => text)).toEqual(["一", "～鐘聲～"]);
   });
 });
 

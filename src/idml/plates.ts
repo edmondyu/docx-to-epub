@@ -64,6 +64,12 @@ const IMAGE = 0.5;
 const TOUCH = 0.1;
 /** Words of a picture longer than this together are text to read, and stay so. */
 const WORDS_MAX = 60;
+/** But a diagram may have more, in so many frames of its own, none of them longer than that. */
+const DIAGRAM_MAX = 600;
+const DIAGRAM_FRAMES = 6;
+/** How far from what is drawn a label of it may stand. */
+const BESIDE = 24;
+const grown = ({ x0, y0, x1, y1 }: Box, by: number): Box => ({ x0: x0 - by, y0: y0 - by, x1: x1 + by, y1: y1 + by });
 const CAPTION_MAX = 200;
 /** Pixels to the point are enough to tell plain paper from a picture. */
 const PAPER_SCALE = 0.5;
@@ -201,11 +207,16 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
 
     const ready = new Map<Judged, (at: number) => Plate>();
     const make = async (one: Judged): Promise<Why | null> => {
+      // One the reply counts as its own may stand right outside what is drawn, but is left where the text comes between.
+      const isOwn = isLabelled(one.kind) && texts.some(({ id, box }) => one.words.includes(id) && overlap(box, one.box) <= 0.5 * areaOf(box) && overlap(box, grown(one.box, BESIDE)) > 0.5 * areaOf(box));
+      return isOwn && !(await cutOutOf(one, BESIDE)) ? null : cutOutOf(one, 0);
+    };
+    const cutOutOf = async (one: Judged, beside: number): Promise<Why | null> => {
       if (isSomeLettering(one)) return "lettering";
       const { box: drawn, kind, parts, caption, words: named } = one;
       if (!halves.some(({ printed: { left, top }, own }) => overlap(drawn, { x0: left, y0: top, x1: left + own.width, y1: top + own.height }) > 0)) return "no-page";
-      const inside = texts.filter((one) => overlap(one.box, drawn) > 0.5 * areaOf(one.box));
       const hasLabels = isLabelled(kind);
+      const inside = texts.filter((one) => overlap(one.box, hasLabels && named.includes(one.id) ? grown(drawn, beside) : drawn) > 0.5 * areaOf(one.box));
       // A label that sticks out is of the picture as a whole.
       const box = hasLabels ? clipped([drawn, ...inside.map((one) => one.box)].reduce(around), page.trim) : drawn;
       if (inside.some((one) => one.paragraphs.some((index) => paragraphs[index]!.table !== null))) return "table";
@@ -239,7 +250,10 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
         // What the reply does not count as its own may be a text for itself.
         if (isTextPage || inside.some(({ id }) => !named.includes(id) && !caption.includes(id))) return "words";
         const said = words.map((index) => textOf(paragraphs[index]!).trim());
-        if (!words.every(isFree) || said.join("").length > WORDS_MAX || said.some((text) => SENTENCES.test(text))) return "words";
+        const frames = new Map<string, number>();
+        words.forEach((index, i) => frames.set(paragraphs[index]!.story, (frames.get(paragraphs[index]!.story) ?? 0) + said[i]!.length));
+        const isDiagram = kind === "diagram" && frames.size >= DIAGRAM_FRAMES && Math.max(...frames.values()) <= WORDS_MAX;
+        if (!words.every(isFree) || said.join("").length > (isDiagram ? DIAGRAM_MAX : WORDS_MAX) || said.some((text) => SENTENCES.test(text))) return "words";
         // The end of a line beside it is none of its words, and can go only where no word of its own would go too.
         const isAlone = !words.length && !printed.has("file") && !!pdf.renderWithout;
         if (!isAlone && [...printed].some((one) => one === "text" || (typeof one === "number" && !words.includes(one)))) return "words";

@@ -138,6 +138,8 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   const isAmongWords = ({ number, box }: Mark): boolean => amongWords.has(number) && Math.max(box.x1 - box.x0, box.y1 - box.y0) < LETTER_MAX;
   const told = new Set(chosen.report.flatMap(({ code, pages }) => (code === "small-decoration" ? (pages ?? []) : [])));
   const report = mergeReport(check.report, strayItems(book.stray.filter(isOpen)), book.report, tableItems(book, pictured), tabled.report, front.report, design.report, built.report, flawItems(pictures.flaws, shown.pictures), skippedItems(skipped), chosen.report, untoldItems(book.lettering.filter(isUntold), book.ornaments.filter((one) => isUntold(one) && !told.has(one.number) && !isAmongWords(one))), orderItems(shown, images), leftOutItems(built.leftOut, new Set(design.openers.flatMap(({ pages }) => pages.map((page) => book.layout.pages[page]!.name)))), finished);
+  // That a chapter may be missing comes before all else to look at.
+  report.sort((a, b) => Number(b.code === "contents-unmatched") - Number(a.code === "contents-unmatched"));
   return {
     epub, report, outline: outlineOf(built.chapters), contents: tocEntries(built.chapters).map(({ href, title, depth }) => ({ file: href, level: depth, title })), blankLines: built.blankLines, leftOut: built.leftOut,
     counts: { pictures: images.size + plates.length + design.openers.length, openers: design.openers.length, skipped: skipped.length + chosen.unsure + shown.pictures.size - images.size, notes: check.notes },

@@ -250,6 +250,7 @@ describe("a spread that opens a chapter", () => {
 });
 
 describe("a title page", () => {
+  const letter = '<Content>山谷來</Content><Polygon Self="letter"><Properties><PathGeometry><GeometryPathType><PathPointArray><PathPointType Anchor="0 0"/><PathPointType Anchor="20 20"/></PathPointArray></GeometryPathType></PathGeometry></Properties></Polygon>';
   const title = "第一章　山谷";
   const front = (lines: Line[], stories: Record<string, string>, images: Shape[], meta: { title: string; author: string }) => build({
     pages: 3, styles,
@@ -265,6 +266,34 @@ describe("a title page", () => {
     expect(built.contents.map((one) => one.title)).toEqual([title]);
     expect(find(built, "title-pages")).toMatchObject({ level: "yellow", pages: [1] });
     expect(find(built, "conservation-failed")).toBeUndefined();
+  });
+
+  it("goes in whole where a letter of its title is a picture, though little is drawn there", async () => {
+    const drawn = await front([[60, 80, "山谷來"], [60, 500, "林晚晴著"]], { title: para(letter), name: para("林晚晴著") }, [drawing(100, 70, 104, 74)], { ...meta, title: "山谷來信：晨霧" });
+    expect(drawn.html[0]).toMatch(/<p[^>]*><img[^>]*alt="山谷來信：晨霧｜林晚晴著"\/><\/p>/);
+    expect(drawn.html[0]).not.toContain("山谷來</p>");
+    const typed = await front([[60, 80, "山谷來信"], [60, 500, "林晚晴著"]], { title: para("山谷來信"), name: para("林晚晴著") }, [drawing(100, 70, 104, 74)], meta);
+    expect(typed.html[0]).toContain("山谷來信</p>");
+    const logo = await front([[60, 80, "山谷來信"], [60, 500, "林晚晴著"]], { title: para("山谷來信"), name: para(letter.replace("山谷來", "林晚晴著")) }, [drawing(100, 70, 104, 74)], meta);
+    expect(logo.html[0]).toContain("山谷來信</p>");
+    // The page of the title alone has no subtitle to lack, whatever is drawn beside it.
+    const half = await front([[60, 80, "山谷來信"]], { title: para(letter.replace("山谷來", "山谷來信")) }, [drawing(100, 70, 104, 74)], { ...meta, title: "山谷來信：晨霧" });
+    expect(half.html[0]).toContain("山谷來信</p>");
+    expect(find(half.built, "title-page-lacks")).toBeUndefined();
+    const near = await front([[60, 80, "山谷來信"]], { title: para(letter.replace("山谷來", "山谷來信")) }, [drawing(100, 70, 104, 74)], { ...meta, title: "山谷來信：山谷的信" });
+    expect(near.html[0]).toContain("山谷來信</p>");
+  });
+
+  it("is known by a title on two lines without its subtitle, and by one picture of two letters", async () => {
+    const parted = await front([[60, 80, "山谷"], [60, 120, "來信"]], { a: para("山谷"), b: para("來信") }, [drawing(100, 200, 300, 500)], { ...meta, title: "山谷來信：晨霧" });
+    expect(parted.html[0]).toContain('alt="山谷｜來信"');
+    const one = await front([[60, 80, "山谷"], [60, 500, "林晚晴著"]], { title: para(letter.replace("山谷來", "山谷")), name: para("林晚晴著") }, [drawing(100, 70, 104, 74)], meta);
+    expect(one.html[0]).toContain('alt="山谷來信｜林晚晴著"');
+  });
+
+  it("is none for a word of its title among others", async () => {
+    const { html } = await front([[60, 500, "獻給山谷裡的牧人"]], { name: para("獻給山谷裡的牧人") }, [drawing(100, 100, 300, 400)], { ...meta, title: "山谷：晨霧之書" });
+    expect(html.join("")).toContain("獻給山谷裡的牧人</p>");
   });
 
   it("is text where it has nothing but that, and is told of where that lacks the title", async () => {

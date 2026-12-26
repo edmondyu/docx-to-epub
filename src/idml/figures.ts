@@ -80,9 +80,9 @@ export function smallPictures(book: IdmlBook, images: ReadonlyMap<string, ImageR
 
 const className = (width: number): string => `wide-${lengthName(width)}`;
 
-/** The rules of the widths that small pictures have. */
-export const widthsCss = (small: Iterable<Shown>): string =>
-  [...new Set([...small].map(({ width }) => width))].sort((a, b) => a - b).map((width) => `img.fit.${className(width)} { width: ${width}em; height: auto; }\n`).join("");
+/** The rules of the widths that small pictures have in `html`, as one with a caption has none. */
+export const widthsCss = (small: Iterable<Shown>, html: string): string =>
+  [...new Set([...small].map(({ width }) => width))].filter((width) => html.includes(`${className(width)}"`)).sort((a, b) => a - b).map((width) => `img.fit.${className(width)} { width: ${width}em; height: auto; }\n`).join("");
 
 /** Gives the pictures of a page their size and side in print, and those that say nothing what their caption calls them. */
 export function finishPictures({ parts }: Page, small: ReadonlyMap<string, Shown>, unnamed: string): void {
@@ -91,13 +91,13 @@ export function finishPictures({ parts }: Page, small: ReadonlyMap<string, Shown
     const numbers = parts.slice(first, end).filter((part) => CAPTION.test(part.trim())).flatMap((part) => NUMBERED.exec(stripTags(part))?.[1] ?? []);
     let seen = 0;
     for (let at = first; at < end; at += 1) {
-      parts[at] = parts[at]!.replace(/<p class="align-center"><img class="([^"]*)" src="\.\.\/([^"]+)" alt="([^"]*)"\/><\/p>/g, (_, classes: string, href: string, alt: string) => {
+      parts[at] = parts[at]!.replace(/<p class="align-center( [^"]*)?"><img class="([^"]*)" src="\.\.\/([^"]+)" alt="([^"]*)"\/><\/p>/g, (_, others: string | undefined, classes: string, href: string, alt: string) => {
         // One with a caption is something to look at.
         const shown = isFigure ? undefined : small.get(href);
         const name = alt || escapeHtml(numbers[Math.min(seen, numbers.length - 1)] ?? unnamed);
         seen += 1;
         const align = shown?.side ? `align-${shown.side}` : "align-center";
-        return `<p class="${align}"><img class="${classes}${shown ? ` ${className(shown.width)}` : ""}" src="../${href}" alt="${name}"/></p>`;
+        return `<p class="${align}${others ?? ""}"><img class="${classes}${shown ? ` ${className(shown.width)}` : ""}" src="../${href}" alt="${name}"/></p>`;
       });
     }
   };

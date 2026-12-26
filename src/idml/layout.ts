@@ -71,6 +71,13 @@ export interface Layout {
   isRightToLeft: boolean;
 }
 
+/** What an item is set as, and the colour it draws of itself, as its ground or the line around it. */
+export function drawnAs(item: Element, styles: IdmlStyles): { set: ReturnType<typeof propertiesOf>; fill?: string; colour?: string } {
+  const set = new Map([...styles.of(item.getAttribute("AppliedObjectStyle") ?? ""), ...propertiesOf(item)]);
+  const fill = set.get("FillColor");
+  return { set, fill, colour: [fill, Number(set.get("StrokeWeight")) > 0 ? set.get("StrokeColor") : undefined].find((one) => one && one !== "Swatch/None" && one !== "Color/Paper") };
+}
+
 export const areaOf = ({ x0, y0, x1, y1 }: Box): number => Math.max(0, x1 - x0) * Math.max(0, y1 - y0);
 /** The same with across and down the other way round. */
 export const turned = ({ x0, y0, x1, y1 }: Box): Box => ({ x0: y0, y0: x0, x1: y1, y1: x1 });
@@ -180,9 +187,7 @@ function readSpread(spread: Element, layout: Layout, threads: Map<string, { fram
 
   /** Notes what an item draws of itself: its ground, or the line around it. */
   const draw = (item: Element, placed: { page: number; pages: number[]; box: Box }): void => {
-    const set = new Map([...styles.of(item.getAttribute("AppliedObjectStyle") ?? ""), ...propertiesOf(item)]);
-    const fill = set.get("FillColor");
-    const colour = [fill, Number(set.get("StrokeWeight")) > 0 ? set.get("StrokeColor") : undefined].find((one) => one && one !== "Swatch/None" && one !== "Color/Paper");
+    const { set, fill, colour } = drawnAs(item, styles);
     const { x0, y0, x1, y1 } = placed.box;
     const from = layout.pages[placed.page]!;
     // A tint under 0 is that of the colour itself.
