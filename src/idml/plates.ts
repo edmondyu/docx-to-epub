@@ -13,6 +13,7 @@ import { PROBE_MIN, hiddenIn, lettersOf, ownersOf } from "./print.js";
 import { byReading } from "./order.js";
 import { shownImages } from "./pictures.js";
 import type { BookPara, IdmlBook } from "./read.js";
+import { saidInPicture } from "./said.js";
 import { textOf } from "./stories.js";
 import type { Box } from "./types.js";
 
@@ -271,7 +272,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       const { half, share } = shares.filter((one) => one.share > 0.5 * Math.max(...shares.map((other) => other.share))).sort((a, b) => a.half.at - b.half.at)[0]!;
       const { left, top } = half.printed;
       ready.set(one, (at) => ({
-        image: pictureFile(at, data, words.map((index) => textOf(paragraphs[index]!).trim()).join("、")),
+        image: pictureFile(at, data, saidInPicture(book, words.map((index) => paragraphs[index]!))),
         page: half.at, box: shifted(box, -left, -top), isFull: share >= FULL, isImageOnly: without === "all-but-images", caption: under, words,
       }));
       return null;

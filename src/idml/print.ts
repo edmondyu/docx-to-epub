@@ -8,6 +8,10 @@ import { namedBy, UNNAMED } from "./unnamed.js";
 
 export { lettersOf };
 
+/** What a letter takes of its page, told of by where it stands. */
+export const letterBox = (x: number, y: number, em: number, isVertical: boolean): Box =>
+  isVertical ? { x0: x - 0.6 * em, y0: y - em, x1: x + 0.6 * em, y1: y + 1.1 * em } : { x0: x, y0: y - em, x1: x + em, y1: y + 0.3 * em };
+
 /** One page of the book as the PDF prints it, one half where the PDF has spreads. */
 export interface PrintedPage {
   /** The letters printed on it, in the order the PDF has them. */

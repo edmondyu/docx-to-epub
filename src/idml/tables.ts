@@ -8,10 +8,11 @@ import { append, pagesOf } from "./lists.js";
 import { byReading } from "./order.js";
 import { typed } from "./marks.js";
 import type { Plate } from "./plates.js";
-import { lettersOf, ownersOf, reachIn } from "./print.js";
+import { letterBox, lettersOf, ownersOf, reachIn } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
+import { BLANK, saidInRows } from "./said.js";
 import { SMALL } from "./setting.js";
-import { excerptOn, isRun, textOf, unbroken } from "./stories.js";
+import { excerptOn, isListItem, isRun, saidTogether, textOf } from "./stories.js";
 import { SURE_STYLES, noteMarks } from "../text/note-marks.js";
 import type { Box, Inline } from "./types.js";
 
@@ -70,27 +71,19 @@ function cellsOf({ inlines, columnsAt = [] }: Pick<BookPara, "inlines" | "column
 }
 
 /** The words of a row as they are said, cell by cell, those of one cell together whatever lines it has. */
-function saidIn({ inlines, columnsAt }: BookPara): string[] {
+function saidIn({ inlines, columnsAt, cellsAmong }: BookPara): string[] {
   const cells = partedAt(inlines, (one) => one.kind === "gap" && !one.isWithin);
   if (cells.length < 2 && columnsAt?.length) return cellsOf({ inlines, columnsAt });
-  return cells.flatMap((own) => {
+  const said = cells.map((own) => {
     const lines = partedAt(own, ({ kind }) => kind === "gap" || kind === "break");
-    // Those with a number or a sign of their own are a list.
-    const isItem = (line: Inline[]): boolean => line.some((one) => one.kind === "text" && one.isAuto);
-    const said = lines.reduce((all, line) => {
-      const text = cellsOf({ inlines: line }).join("");
-      return !text || !all ? all + text : `${all}${isItem(line) && !/[，、；：。,;:]$/.test(all) ? "、" : "\n"}${text}`;
-    }, "");
-    return unbroken(said) || [];
+    return saidTogether(lines.map((line) => ({ text: cellsOf({ inlines: line }).join(""), isItem: isListItem({ inlines: line }) })));
   });
+  if (cellsAmong?.filter(Boolean).length !== said.length) return said;
+  return cellsAmong.map((has) => (has && said.shift()) || BLANK);
 }
 
 /** Whether it has what a picture of the words would lose. */
 const hasMore = ({ inlines }: BookPara): boolean => inlines.some(({ kind }) => kind === "note" || kind === "graphic");
-
-/** What a letter takes of its page, told of by where it stands. */
-const letterBox = (x: number, y: number, em: number, isVertical: boolean): Box =>
-  isVertical ? { x0: x - 0.6 * em, y0: y - em, x1: x + 0.6 * em, y1: y + 1.1 * em } : { x0: x, y0: y - em, x1: x + em, y1: y + 0.3 * em };
 
 /** The lines and grounds drawn on a page. */
 async function shapesOn(book: IdmlBook, pdf: PdfSource, page: IdmlBook["print"][number]): Promise<Box[]> {
@@ -359,7 +352,7 @@ export async function cutTables(book: IdmlBook, pdf: PdfSource, processor: Image
     }
     if (images.length < parts.length) continue;
     parts.forEach((part, i) => {
-      const alt = `表格：${part.words.map((index) => saidIn(paragraphs[index]!).join("、")).join("；")}`;
+      const alt = `表格：${saidInRows(part.words.map((index) => saidIn(paragraphs[index]!)))}`;
       plates.push({ ...part, image: pictureFile(count + plates.length + 1, images[i]!, alt), isFull: false, isImageOnly: false, caption: [], isTable: true });
     });
     const { number } = print[rows[0]!.page + match.offset]!;

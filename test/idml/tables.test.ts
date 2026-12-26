@@ -71,6 +71,27 @@ describe("tables of an InDesign book", () => {
     expect(html).toContain('alt="表格：村口的，木橋、三座、木；');
   });
 
+  it("say which cells have nothing in them, but no row or column that has nothing at all", async () => {
+    const rows = [["", "用料", "", "份量"], ["湯底", "清水", "", ""], ["", "", "", ""], ["麵糰", "麵粉", "", "三杯"]];
+    const own = `<Table>${rows.flatMap((row, i) => row.map((text, j) => (text ? cell(`${j}:${i}`, text) : `<Cell Name="${j}:${i}"/>`))).join("")}</Table>`;
+    const { html, report } = await make({ body: para(LONG) + para(own) + para(LAST), rows, rules: [[30, 185, 390, 270]] });
+    expect(html).toContain('alt="表格：（空）、用料、份量；湯底、清水、（空）；麵糰、麵粉、三杯"');
+    expect(has(report, "conservation-failed")).toBe(false);
+  });
+
+  it("say cells joined into one once, and not as empty where they were", async () => {
+    // The file has no cell for those that were joined to another.
+    const own = `<Table>${cell("0:0", "一天的行程").replace("<Cell ", '<Cell ColumnSpan="3" ')}${ROWS.flatMap((row, i) => row.map((text, j) => cell(`${j}:${i + 1}`, text))).join("")}</Table>`;
+    const { html } = await make({ body: para(LONG) + para(own) + para(LAST), rows: [["一天的行程"], ...ROWS] });
+    expect(html).toContain(`alt="${ALT.replace("表格：", "表格：一天的行程；")}"`);
+  });
+
+  it("are parted by other signs where a cell has those", async () => {
+    const rows = [["村口的木橋。", "三座、新的", "木"], ...ROWS.slice(1)];
+    const { html } = await make({ body: para(LONG) + para(table(rows)) + para(LAST), rows });
+    expect(html).toContain('alt="表格：村口的木橋；三座、新的；木。黃昏的鐘聲；四次；銅。清晨的細雨；五場；水"');
+  });
+
   it("stay text where something else is printed among them, or a row is not found", async () => {
     const stories = { side: para("旁邊另有一句說話") };
     const items: ItemSpec[] = [{ page: 0, box: [100, 205, 200, 218], story: "side" }];

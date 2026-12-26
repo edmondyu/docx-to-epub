@@ -68,6 +68,8 @@ export interface StoryPara {
   blanks: number;
   /** The table it is a row of, counted from 1 in the book, null outside tables. */
   table: number | null;
+  /** Of such a row with cells that have nothing in them, whether each cell has. */
+  cellsAmong?: boolean[];
 }
 
 /** Text of the file that is not in the EPUB, and why. */

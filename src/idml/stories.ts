@@ -42,6 +42,15 @@ export const textOf = ({ inlines }: Pick<StoryPara, "inlines">): string =>
 /** Lines as one, where only Latin words are kept apart. */
 export const unbroken = (text: string): string => text.replace(/(?<=[\p{Script=Latin}\d,.:;!?)\]"'’%])\s*\n\s*(?=[\p{Script=Latin}\d(["'‘])/gu, " ").replace(/\s*\n\s*/g, "");
 
+/** Whether InDesign draws a number or a sign before it, as in a list. */
+export const isListItem = ({ inlines }: Pick<StoryPara, "inlines">): boolean => inlines.some((one) => one.kind === "text" && one.isAuto);
+
+/** What stands together in one cell or frame as one, but for the items of a list, which are told apart. */
+export const saidTogether = (lines: { text: string; isItem: boolean }[]): string => {
+  const said = lines.reduce((all, { text, isItem: isNext }) => (!text || !all ? all + text : `${all}${isNext && !/\p{P}$/u.test(all) ? "、" : "\n"}${text}`), "");
+  return unbroken(said);
+};
+
 /** How a paragraph is told of: its page of the PDF and its first words. */
 export const excerptOn = (number: number | null, para: Pick<StoryPara, "inlines">): string => `PDF 第 ${number ?? "?"} 頁：${textOf(para).trim().slice(0, 40)}`;
 
@@ -335,14 +344,20 @@ class StoryReader {
     if (cells.every(({ paragraphs }) => !paragraphs.length)) return;
     this.found.tables += 1;
     const table = this.found.tables;
-    const rows = new Map<number, StoryPara[][]>();
-    for (const { row, paragraphs } of cells.sort((a, b) => a.row - b.row || a.column - b.column)) if (paragraphs.length) append(rows, row, paragraphs);
+    const rows = new Map<number, typeof cells>();
+    // Of those joined into one, the file has only the first.
+    for (const one of cells.sort((a, b) => a.row - b.row || a.column - b.column)) append(rows, one.row, one);
+    const isSaid = ({ paragraphs }: (typeof cells)[number]): boolean => paragraphs.some((para) => textOf(para).trim() !== "");
+    const columns = new Set(cells.filter(isSaid).map(({ column }) => column));
     this.open(range, cursor).isRest = true;
     this.end(cursor);
     const out = this.outOf(cursor);
-    for (const own of rows.values()) {
+    for (const row of rows.values()) {
+      const own = row.flatMap(({ paragraphs }) => (paragraphs.length ? [paragraphs] : []));
+      if (!own.length) continue;
       const inlines = gapped(own.map((paragraphs) => ({ inlines: gapped(paragraphs, true) })));
-      out.push({ ...own[0]![0]!, inlines, table, blanks: 0, startsPage: false, align: null });
+      const among = row.filter((one) => one.paragraphs.length || columns.has(one.column)).map((one) => one.paragraphs.length > 0);
+      out.push({ ...own[0]![0]!, inlines, table, blanks: 0, startsPage: false, align: null, ...(among.includes(false) && { cellsAmong: among }) });
     }
     cursor.blanks = 0;
     this.open(range, cursor).isRest = true;
