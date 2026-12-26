@@ -26,7 +26,8 @@ import { notesOf, replaced, runsOf, textOf, unbroken } from "./stories.js";
 import type { Inline, LeftOut, StoryPara } from "./types.js";
 
 export interface IdmlOptions {
-  splitLevel?: 1 | 2;
+  /** The levels of the headings that start a page, 1 alone unless given; the table of contents has every heading, whichever these are. */
+  splitLevels?: Level[];
   /** The paragraphs, by `BlankLines.paragraph`, whose blank lines before them become a scene break. */
   sceneBreaks?: number[];
   pangu?: PanguOptions;
@@ -74,9 +75,6 @@ function keptBlankLines(all: BlankLines[], isKept: (one: BlankLines) => boolean)
 /** Whether a title is set on lines of its own, as what is joined to it then is too. */
 const wholeLines = (para: StoryPara): boolean => textOf(para).trim().includes("\n");
 
-/** The deepest titles that the table of contents lists. */
-const NAV_LEVEL = 2;
-
 /** A line so much larger than the running text heads what follows, title or not. */
 const HEAD_SIZE = 1.25;
 
@@ -100,7 +98,9 @@ class Builder {
   private readonly footnotes: Footnotes;
   private readonly dominantFont: FontClass;
   private readonly isBoldUsual: boolean;
-  private readonly splitLevel: 1 | 2;
+  private readonly splitLevels: ReadonlySet<Level>;
+  /** The first paragraph of each heading that starts a page. */
+  private openers = new Set<number>();
   private anchors = 0;
   private settings = new Map<BookPara, Setting>();
   /** The paragraphs of each list or box, by any of them. */
@@ -124,7 +124,7 @@ class Builder {
     private readonly images: Map<string, ImageRef>,
     private readonly opts: IdmlOptions,
   ) {
-    this.splitLevel = opts.splitLevel ?? 1;
+    this.splitLevels = new Set(opts.splitLevels ?? [1]);
     this.leftOut = [...book.leftOut];
     this.levels = book.infos.map(({ headingLevel }) => headingLevel);
     for (const { index, role } of labels) if (index in this.levels) this.levels[index] = role === "body" ? 0 : (Number(role[1]) as Level);
@@ -152,6 +152,7 @@ class Builder {
       this.report.push({ level: "green", code: "contents-dropped", message: `已刪去印刷目次${pictures ? `和當中 ${pictures} 張圖` : ""}，EPUB 有自己的目錄`, pages: this.printedPages([...contents].map((index) => paragraphs[index]!)) });
     }
 
+    this.openers = this.openersOf(order);
     const imprint = this.imprint();
     this.notesToEnd(order, imprint);
     let imprintFrom = this.imprintToEnd(order, imprint);
@@ -237,8 +238,8 @@ class Builder {
       if (para.opensPage && !this.isOpenFor(para)) this.closeOpen();
       if (para.opensPage) this.opened = { page: para.page, at: from ?? this.cur?.parts.length ?? 0, isPicture: para.isPicture, isPlate: from !== null, isAfterLast: from !== null && !para.startsPage };
       if (level && titleOf(para)) {
-        if (level <= this.splitLevel) isFront = false;
-        this.heading([para, ...joined.map((one) => paragraphs[one]!)], level);
+        if (this.openers.has(index!)) isFront = false;
+        this.heading([para, ...joined.map((one) => paragraphs[one]!)], level, this.openers.has(index!));
         before = null;
       } else {
         // Before the first chapter each printed page is one of its own, as a title page or a dedication.
@@ -362,7 +363,7 @@ class Builder {
     const isLoose = ([index]: number[]): boolean => !!paragraphs[index!]!.isLooseNote && !this.levels[index!];
     for (const own of order.filter(isLoose)) {
       const from = order.indexOf(own);
-      const next = order.findIndex(([index], at) => at > from && (imprint.has(index!) || (this.levels[index!]! > 0 && this.levels[index!]! <= this.splitLevel)));
+      const next = order.findIndex(([index], at) => at > from && (imprint.has(index!) || this.openers.has(index!)));
       // What stands above the title on the page it opens is of its chapter.
       const at = (one: number): BookPara => paragraphs[order[one]![0]!]!;
       let to = next;
@@ -392,6 +393,31 @@ class Builder {
         taken.add(next);
       }
       out.push(own);
+    });
+    return out;
+  }
+
+  /**
+   * The headings that start a page: those of a level chosen for it, and one over such a heading, which would end the page
+   * before otherwise. One with nothing between it and the one over it goes on with that: a subtitle printed on the page of
+   * its title, or the first of a part whose name starts no page by its own level.
+   */
+  private openersOf(order: number[][]): Set<number> {
+    const { paragraphs } = this.book;
+    const isHeading = ([index]: number[]): boolean => this.levels[index!]! > 0 && titleOf(paragraphs[index!]!) !== "";
+    const headings = order.flatMap((one, at) => (isHeading(one) ? [{ at, index: one[0]!, level: this.levels[one[0]!]! as Level }] : []));
+    const out = new Set<number>();
+    for (const [i, { index, level }] of [...headings.entries()].reverse()) {
+      const next = headings[i + 1];
+      if (this.splitLevels.has(level) || (next && next.level > level && out.has(next.index))) out.add(index);
+    }
+    /** A title page is of the whole book, not of what comes first in it. */
+    const isBookTitle = (i: number): boolean => i === 0 && (lettersOf(titleOf(paragraphs[headings[0]!.index]!)) === lettersOf(this.bookTitle) || headings.every(({ level }, at) => !at || level !== headings[0]!.level));
+    headings.forEach(({ at, index, level }, i) => {
+      const over = headings[i - 1];
+      if (!over || over.level >= level || order.slice(over.at + 1, at).some(([one]) => !paragraphs[one!]!.isPicture)) return;
+      const last = order[over.at]!.at(-1)!;
+      if (paragraphs[last]!.page === paragraphs[index]!.page || (!this.splitLevels.has(over.level) && !isBookTitle(i - 1))) out.delete(index);
     });
     return out;
   }
@@ -461,16 +487,16 @@ class Builder {
     return this.opts.pangu ? panguSpace(text, this.opts.pangu) : text;
   }
 
-  private heading(paragraphs: BookPara[], level: Level): void {
+  private heading(paragraphs: BookPara[], level: Level, isOpener: boolean): void {
     const title = this.spaced(joinedTitle(paragraphs.map(titleOf)));
     let id = "";
-    if (level <= this.splitLevel) {
+    if (isOpener) {
       this.closeBox();
       const eyebrow = this.eyebrow(paragraphs[0]!);
       this.endPage();
       this.cur = this.newPage(title, level, true);
       this.cur.parts.push(...eyebrow);
-    } else if (level <= NAV_LEVEL) {
+    } else {
       this.anchors += 1;
       id = ` id="nav${this.anchors}"`;
       this.page().subnav.push({ id: id.slice(5, -1), title, level });
@@ -644,9 +670,8 @@ class Builder {
     const inChapters: { title: BookPara | null; own: BookPara[] }[] = [{ title: null, own: [] }];
     for (const one of order) {
       const para = paragraphs[one[0]!]!;
-      const level = this.levels[one[0]!]!;
       if (imprint.has(one[0]!)) inChapters.push({ title: null, own: [] });
-      else if (level > 0 && level <= this.splitLevel) inChapters.push({ title: para, own: [] });
+      else if (this.openers.has(one[0]!)) inChapters.push({ title: para, own: [] });
       else if (!para.isPicture && !para.isCaption) inChapters.at(-1)!.own.push(para);
     }
     const titles = new Set(paragraphs.filter((_, index) => this.levels[index]! > 0));
