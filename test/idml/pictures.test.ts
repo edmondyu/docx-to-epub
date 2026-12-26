@@ -3,7 +3,7 @@ import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 import { buildIdmlWith, type IdmlBuildResult } from "../../src/idml/build.js";
 import { pageCandidates, pagesToJudge, type Candidate, type PageCandidates } from "../../src/idml/candidates.js";
-import { judgeItems, largerOf, settle } from "../../src/idml/judge.js";
+import { judgeItems, largerOf, partOf, settle } from "../../src/idml/judge.js";
 import { judgedScale, numberedPage } from "../../src/idml/numbered.js";
 import { cutPlates, placeOf, type JudgedPage, type Plates } from "../../src/idml/plates.js";
 import { originsOf, type Origin } from "../../src/idml/origins.js";
@@ -17,7 +17,7 @@ import { nodeImageProcessor } from "../../src/image/node.js";
 import { parsePictureResponse, pictureContents } from "../../src/rules/index.js";
 import type { Box } from "../../src/idml/types.js";
 import type { PdfSource } from "../../src/tables/pdf.js";
-import { fakePdf, makeIdml, para, type ItemSpec } from "../helpers/make-idml.js";
+import { fakePdf, makeIdml, paintedRender, para, type ItemSpec } from "../helpers/make-idml.js";
 
 type Item = { id: string; kind: "picture" | "drawing" | "table" | "text"; share?: number; repeats?: number; isTaken?: boolean; isCut?: boolean; box?: Box };
 const box = { x0: 0, y0: 0, x1: 100, y1: 100 };
@@ -83,7 +83,7 @@ describe("what a model says of a page", () => {
     ["an unknown kind", saying([{ parts: ["P1"], kind: "map" }], ["P2"])],
   ])("counts for nothing with %s", (_, reply) => {
     expect(parsePictureResponse(reply, items)).toBeNull();
-    expect(settle(pageOf(...items), reply)).toEqual({ judged: [], decoration: [], unsure: [{ ids: ["P1", "P2"], reason: "no-reply" }] });
+    expect(settle(pageOf(...items), reply)).toEqual({ judged: [], decoration: [], unsure: [{ ids: ["P1", "P2"], reason: "no-reply" }], refused: [] });
     const apart = pageOf({ id: "P1", kind: "picture" }, { id: "P2", kind: "drawing", box: { x0: 200, y0: 0, x1: 300, y1: 100 } }, { id: "T1", kind: "text" });
     expect(settle(apart, reply).unsure).toHaveLength(2);
   });
@@ -102,6 +102,22 @@ describe("what a model says of a page", () => {
     const got = settle(page, saying([{ parts: ["P1"], kind: "photo" }, { parts: ["P2"], kind: "photo" }, { parts: ["P3"], kind: "photo" }]));
     expect(got.judged.map((one) => largerOf(one, got.judged).map(({ parts }) => parts))).toEqual([[["P2"]], [], []]);
     expect(settle(page, saying([], [], ["P1", "P2", "P3"])).unsure).toEqual([{ ids: ["P2", "P1"], reason: "unsure" }, { ids: ["P3"], reason: "unsure" }]);
+  });
+
+  it("has those within a picture that cannot go in, as it shows one that the book has", () => {
+    // Three photographs that touch, offered as one too.
+    const page = pageOf(
+      { id: "P1", kind: "picture", box: { x0: 100, y0: 100, x1: 390, y1: 570 } },
+      { id: "P2", kind: "picture", box: { x0: 100, y0: 100, x1: 270, y1: 390 } },
+      { id: "P3", kind: "picture", box: { x0: 250, y0: 330, x1: 390, y1: 530 } },
+      { id: "P4", kind: "picture", isTaken: true, box: { x0: 100, y0: 395, x1: 230, y1: 570 } },
+      { id: "T1", kind: "text", box: { x0: 285, y0: 110, x1: 380, y1: 146 } },
+      { id: "T2", kind: "text", box: { x0: 235, y0: 560, x1: 360, y1: 572 } },
+    );
+    const got = settle(page, saying([{ parts: ["P1"], kind: "photo", caption: ["T1", "T2"] }], ["P2", "P3", "P4"]));
+    expect([got.judged, got.unsure, got.refused.map(({ reason }) => reason)]).toEqual([[], [], ["taken"]]);
+    const parts = ["P2", "P3", "P1", "T1"].map((id) => partOf(got.refused[0]!.one, id, page.candidates));
+    expect(parts.map((one) => one && [one.parts, one.caption])).toEqual([[["P2"], ["T1"]], [["P3"], []], null, null]);
   });
 
   it("is asked with numbers, places and the first words alone", () => {
@@ -371,11 +387,12 @@ describe("the pictures a model chose", () => {
 
   it("leave words drawn as shapes to be told of, unless they are seen in one", async () => {
     const words = [[100, 200, 128, 230], [134, 200, 163, 229], [170, 201, 200, 231], [206, 200, 230, 230]];
-    const drawn = (reply: (page: PageCandidates) => unknown) => make({ images: [[100, 250, 160, 300]], reply, change: (pdf) => {
+    const drawn = (reply: (page: PageCandidates) => unknown, isTint = false) => make({ images: [[100, 250, 160, 300]], reply, change: (pdf) => {
+      if (isTint) pdf.render = paintedRender(() => [200, 210, 220]);
       const pictures = pdf.pictures!.bind(pdf);
       pdf.pictures = async (number) => ({ ...(await pictures(number)), ...(number === 2 && { drawings: words }) });
     } });
-    const left = await drawn(({ candidates }) => saying([], candidates.filter(({ kind }) => kind !== "text").map(({ id }) => id)));
+    const left = await drawn(({ candidates }) => saying([], candidates.filter(({ kind }) => kind !== "text").map(({ id }) => id)), true);
     expect(find(left.built, "pdf-only-lettering")).toMatchObject({ pages: [2] });
     expect([find(left.built, "small-decoration"), find(left.built, "pictures-decoration")]).toEqual([expect.objectContaining({ message: "AI 認為有 1 個細小圖案是裝飾，沒有放入 EPUB" }), undefined]);
     const chosen = await drawn(({ candidates }) => saying([{ parts: candidates.filter(({ kind }) => kind !== "text").map(({ id }) => id), kind: "logo" }]));
@@ -385,6 +402,7 @@ describe("the pictures a model chose", () => {
 
     // An image with words drawn over it is told of for itself.
     const banner = await make({ images: [[95, 365, 235, 405]], reply: ({ candidates }) => saying([], candidates.filter(({ kind }) => kind !== "text").map(({ id }) => id)), change: (pdf) => {
+      pdf.render = paintedRender(() => [200, 210, 220]);
       const pictures = pdf.pictures!.bind(pdf);
       pdf.pictures = async (number) => ({ ...(await pictures(number)), ...(number === 2 && { drawings: words }) });
     } });
@@ -398,6 +416,38 @@ describe("the pictures a model chose", () => {
     } });
     expect(without.built.counts.pictures).toBe(1);
     expect(find(without.built, "pdf-only-lettering")).toMatchObject({ pages: [2] });
+  });
+
+  it("have a photograph that the model takes for decoration, but no pattern, tint or ground of the page", async () => {
+    const none = ({ candidates }: PageCandidates): object => saying([], candidates.filter(({ kind }) => kind !== "text").map(({ id }) => id));
+    const PLACE = [60, 180, 340, 460];
+    const seen = (at: (x: number, y: number) => number[], place = PLACE, change?: (pdf: PdfSource) => void) => make({ images: [place], reply: none, change: (pdf) => {
+      pdf.render = paintedRender(at);
+      pdf.renderWithout = paintedRender(at);
+      change?.(pdf);
+    } });
+    const photo = (x: number, y: number): number[] => Array<number>(3).fill(128 + 60 * Math.sin(x / 9) + 60 * Math.cos(y / 7));
+    const kept = await seen(photo);
+    expect(kept.built.counts.pictures).toBe(1);
+    expect(find(kept.built, "pictures-overruled")).toMatchObject({ level: "yellow", pages: [2], detail: "PDF 第 2 頁：約佔版面 33%" });
+    expect(find(kept.built, "pictures-decoration")).toBeUndefined();
+    // Nothing of it is drawn again for another choice of the user.
+    const drawn = [vi.spyOn(kept.pdf, "render"), vi.spyOn(kept.pdf, "renderWithout")];
+    await buildIdmlWith({ book: kept.book, pdf: kept.pdf, meta, judged: kept.judged, structure: [{ index: 0, role: "h1" }], options: { hasTextOpeners: true } }, await nodeImageProcessor());
+    for (const one of drawn) expect(one).not.toHaveBeenCalled();
+    // However small, but for one as small as a sign.
+    expect(find((await seen(photo, [60, 180, 120, 260])).built, "pictures-overruled")).toMatchObject({ pages: [2], detail: "PDF 第 2 頁：約佔版面 2%" });
+    expect((await seen(photo, [60, 180, 80, 200])).built.counts.pictures).toBe(0);
+    const left = [
+      await seen((x, y) => Array<number>(3).fill((x >> 3) % 2 === (y >> 3) % 2 ? 230 : 60)),
+      await seen(() => [200, 210, 220]),
+      await seen((x, y) => Array<number>(3).fill(250 - y / 3)),
+      await seen(photo, LARGE),
+    ];
+    for (const { built } of left) {
+      expect(built.counts.pictures).toBe(0);
+      expect(find(built, "pictures-decoration")).toMatchObject({ pages: [2] });
+    }
   });
 
   it("tell by page of what was left out", async () => {
@@ -470,6 +520,29 @@ describe("a chosen picture", () => {
     expect(plates[0]!.box.x1).toBeGreaterThan(300);
   });
 
+  it("gives way to those within it, where the book has one of them already", async () => {
+    const made = await make({ images: [LARGE], reply: () => null });
+    const [first] = made.judged[0]!.page.candidates;
+    const one = (id: string, [x0, y0, x1, y1]: number[], isTaken = false) => ({ ...first!, id, box: { x0: x0!, y0: y0!, x1: x1!, y1: y1! }, share: 0.1, text: "", isTaken });
+    made.judged[0]!.page.candidates = [one("P1", [60, 150, 350, 560]), one("P2", [60, 150, 230, 350]), one("P3", [240, 300, 350, 480]), one("P4", [60, 360, 230, 560], true)];
+    made.judged[0]!.reply = saying([{ parts: ["P1"], kind: "photo" }], ["P2", "P3", "P4"]);
+    const { plates, report } = await cut(made);
+    expect(plates.map(({ box: { x0, y0 } }) => [x0, y0])).toEqual([[60, 150], [240, 300]]);
+    expect(report.map(({ code }) => code)).toEqual(["pictures-judged"]);
+    // One of them that cannot go in is told of.
+    const lacks = { ...made, judged: structuredClone(made.judged) };
+    lacks.judged[0]!.page.candidates[2]!.isCut = true;
+    expect(why(await cut(lacks))).toBe("PDF 第 2 頁：和已放入的圖重疊");
+    // Those put back come in the order they are read, before or after what the reply chose.
+    const order = { ...made, judged: structuredClone(made.judged) };
+    order.judged[0]!.page.candidates = [one("P1", [60, 150, 230, 250]), one("P2", [60, 260, 230, 350]), one("P3", [60, 360, 230, 560])];
+    order.judged[0]!.reply = saying([{ parts: ["P2"], kind: "photo" }], ["P1"], ["P3"]);
+    order.pdf.render = paintedRender((x, y) => Array<number>(3).fill(128 + 60 * Math.sin(x / 9) + 60 * Math.cos(y / 27)));
+    const back = await cut({ ...order, book: { ...order.book } });
+    expect(back.plates.map(({ box: { y0 } }) => y0)).toEqual([150, 260, 360]);
+    expect(back.report.find(({ code }) => code === "pictures-overruled")).toMatchObject({ level: "yellow", pages: [2] });
+  });
+
   it("is told of where the file has no page for it", async () => {
     const made = await make({ images: [LARGE], reply: all("photo") });
     for (const one of made.judged[0]!.page.candidates) if (one.kind === "picture") one.box = { x0: 500, y0: 0, x1: 700, y1: 300 };
@@ -491,17 +564,17 @@ describe("a chosen picture", () => {
     const page = pageOf({ id: "P1", kind: "picture", isTaken: true }, { id: "P2", kind: "picture", box: { x0: 0, y0: 0, x1: 100, y1: 140 } }, { id: "P3", kind: "picture", box: right }, { id: "P4", kind: "picture", isCut: true, box: { x0: 0, y0: 300, x1: 100, y1: 400 } });
     const got = settle(page, saying([{ parts: ["P2"], kind: "photo" }, { parts: ["P3"], kind: "photo" }, { parts: ["P4"], kind: "photo" }], ["P1"]));
     expect(got.judged).toEqual([{ kind: "photo", parts: ["P3"], box: right, caption: [], words: [] }]);
-    expect(got.unsure).toEqual([{ ids: ["P2"], reason: "taken" }, { ids: ["P4"], reason: "cut" }]);
+    expect(got.refused.map(({ one, reason }) => [one.parts, reason])).toEqual([[["P2"], "taken"], [["P4"], "cut"]]);
   });
 
   it("is not told of as left out where the book has it already", () => {
     const page = pageOf({ id: "P1", kind: "picture", isTaken: true }, { id: "P2", kind: "picture", isTaken: true, box: { x0: 200, y0: 0, x1: 300, y1: 100 } });
-    expect(settle(page, { pictures: [], decoration: ["P1"], unsure: ["P2"] })).toEqual({ judged: [], decoration: [], unsure: [] });
+    expect(settle(page, { pictures: [], decoration: ["P1"], unsure: ["P2"] })).toEqual({ judged: [], decoration: [], unsure: [], refused: [] });
   });
 
   it("is not put in without the part the book has already", () => {
     const page = pageOf({ id: "P1", kind: "picture", isTaken: true }, { id: "P2", kind: "drawing", box: { x0: 200, y0: 0, x1: 300, y1: 100 } });
-    expect(settle(page, saying([{ parts: ["P1", "P2"], kind: "diagram" }]))).toMatchObject({ judged: [], unsure: [{ ids: ["P2"], reason: "taken" }] });
+    expect(settle(page, saying([{ parts: ["P1", "P2"], kind: "diagram" }]))).toMatchObject({ judged: [], refused: [{ one: { parts: ["P2"] }, reason: "taken" }] });
   });
 
   it.each([["the text that goes on from the page before", 'said'], ["a running head and folio", "head"], ["numbers of its own", "chart"]])("tells %s from what is printed in it", async (_, what) => {

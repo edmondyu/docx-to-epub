@@ -1,10 +1,10 @@
 import type { ImageProcessor, ImageRef, ReportItem } from "../types.js";
-import type { PdfSource } from "../tables/pdf.js";
+import type { PdfSource, Raster } from "../tables/pdf.js";
 import { agreed, isLabelled, likeJudged, type Shown } from "./alike.js";
-import type { PageCandidates } from "./candidates.js";
+import { OFTEN, type PageCandidates } from "./candidates.js";
 import { pagesOf } from "./lists.js";
-import { cutter, isPlainPaper, pictureFile, picturesOn, scaled, type Without } from "./capture.js";
-import { largerOf, settle, type Judged } from "./judge.js";
+import { cutter, isPhotograph, isPlainPaper, pictureFile, picturesOn, scaled, type Without } from "./capture.js";
+import { isSame, largerOf, partOf, settle, type Judged } from "./judge.js";
 import { areaOf, around, clipped, overlap, shifted } from "./layout.js";
 import { imprintOf } from "./imprint.js";
 import { isLetteringAt } from "./lettering.js";
@@ -76,6 +76,10 @@ const PAPER_SCALE = 0.5;
 const SENTENCES = /[。！？!?].*[。！？!?]/s;
 /** A page with a title and nothing else has no more letters than this. */
 const OPENER_LETTERS = 40;
+/** Pixels to the point are enough to tell a photograph from a pattern. */
+const PHOTO_SCALE = 1;
+/** A side shorter than this, in points, is that of a mark or a sign. */
+const MARK = 24;
 /** Of its page, what is taken for decoration must take this much to be told of page by page. */
 const NOTICED = 0.1;
 
@@ -107,6 +111,9 @@ const looked = new WeakMap<IdmlBook, Map<number, Promise<boolean>>>();
 const isPaper = (book: IdmlBook, pdf: PdfSource, number: number, trim: Box): Promise<boolean> =>
   remembered(looked, book, number, async () => isPlainPaper(await pdf.render(number, PAPER_SCALE), scaled(trim, PAPER_SCALE)));
 
+/** Which boxes of a page look like photographs. */
+const photographs = new WeakMap<IdmlBook, Map<string, Promise<boolean>>>();
+
 /** Cuts out the pictures a model chose, numbered on from `count`, beside the tables, the whole pages and the pictures that are in the book already; `titles` are the paragraphs that stay in the text whatever it says. */
 export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, judged: JudgedPage[], titles: Set<number>, count: number, known: { tables?: Plate[]; whole?: Mark[]; framed?: { page: number; box: Box }[] } = {}): Promise<Plates> {
   const { paragraphs, print, match, layout, contents } = book;
@@ -125,6 +132,8 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
   const low: Row[] = [];
   const unsure: Row[] = [];
   const wordy: Row[] = [];
+  const overruled: Row[] = [];
+  const keptAfterAll = new Set<Shown[]>();
   const decoration: { large: Row[]; openers: Row[]; small: number[] } = { large: [], openers: [], small: [] };
   const taken = new Set(known.tables?.flatMap(({ words }) => words));
   const flowing = new Set(paragraphs.filter((para) => !para.isPlaced && textOf(para).trim()).map(({ story }) => story));
@@ -193,7 +202,9 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       const all = candidates.filter(({ id, kind, box, isTaken }) => kind !== "text" && (chosen.has(id) || (!isTaken && areaOf(box) < FULL * pageArea)));
       if (all.length) result.judged = [{ ...result.judged[0]!, kind: "logo", parts: all.map(({ id }) => id), box: all.map(({ box }) => box).reduce(around), caption: [], words: [] }];
       result.decoration = result.decoration.filter((id) => !all.some((one) => one.id === id));
-      result.unsure = result.unsure.filter(({ ids }) => !ids.every((id) => all.some((one) => one.id === id)));
+      const isMerged = (ids: string[]): boolean => ids.every((id) => all.some((one) => one.id === id));
+      result.unsure = result.unsure.filter(({ ids }) => !isMerged(ids));
+      result.refused = result.refused.filter(({ one }) => !isMerged(one.parts));
     }
     const isBare = halves.every(({ printed }) => printed.letters.length <= OPENER_LETTERS);
     const isIn = (line: Box, { box }: Judged): boolean => overlap(box, line) > 0.5 * areaOf(line);
@@ -202,8 +213,6 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       if (!isBare || isBlankOutside || one.parts.some((id) => byId.get(id)!.kind === "picture") || !lines.some((line) => isIn(line, one))) return false;
       return areaOf(one.box) < lines.filter((line) => !result.judged.some((other) => isIn(line, other))).reduce((sum, line) => sum + areaOf(line), 0);
     };
-
-    for (const { reason, ids } of result.unsure) doubt(reason, ids);
 
     const ready = new Map<Judged, (at: number) => Plate>();
     const make = async (one: Judged): Promise<Why | null> => {
@@ -296,9 +305,57 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     };
     // What a larger one shows too waits for it, and is wanted only when that cannot be cut out.
     const larger = new Map(result.judged.map((one) => [one, largerOf(one, result.judged)]));
+    const refused: { one: Judged; reason: Why }[] = [...result.refused];
     for (const one of [...result.judged].sort((a, b) => larger.get(a)!.length - larger.get(b)!.length)) {
-      const why = larger.get(one)!.some((other) => ready.has(other)) ? "taken" : await make(one);
-      if (why) doubt(why, one.parts);
+      const reason = larger.get(one)!.some((other) => ready.has(other)) ? "taken" : await make(one);
+      if (reason) refused.push({ one, reason });
+    }
+    // What the reply leaves out may be there only within a picture that did not go in, and a photograph is not left out on the word of a model, which may say otherwise the next time.
+    let drawn: Raster | undefined;
+    const isPhoto = (box: Box): Promise<boolean> => remembered(photographs, book, [number, ...Object.values(box)].join(), async () => isPhotograph((drawn ??= await pdf.render(number, PHOTO_SCALE)), scaled(box, PHOTO_SCALE)));
+    const inBook = candidates.filter(({ isTaken }) => isTaken).map(({ box }) => box);
+    const shownBoxesOf = (): Box[] => [...inBook, ...[...ready.keys()].map(({ box }) => box)];
+    const isShown = (id: string): boolean => shownBoxesOf().some((box) => isSame(box, byId.get(id)!.box));
+    const isBeside = (text: Box, box: Box): boolean => overlap(text, grown(box, BESIDE)) > 0;
+    /** Whether it has a caption that is of no picture in the book. */
+    const hasCaption = (box: Box): boolean => texts.some((one) => one.paragraphs.some((index) => paragraphs[index]!.isCaption) && isBeside(one.box, box) && !shownBoxesOf().some((other) => isBeside(one.box, other)));
+    /** Whether the text of the page stands on it. */
+    const isGround = ({ share, text }: { share: number; text: string }): boolean => share * halves.length >= FULL && !!text;
+    /** Whether it dresses the page: its ground, or the half of that of a spread, a mark, or what is on page after page. */
+    const isDress = (id: string): boolean => {
+      const one = byId.get(id)!;
+      const { box, repeats } = one;
+      return isGround(one) || (halves.length > 1 && candidates.some((other) => other.kind !== "text" && isGround(other) && areaOf(other.box) > areaOf(box) && isSame(other.box, box)))
+        || Math.min(box.x1 - box.x0, box.y1 - box.y0) < MARK || Math.max(repeats, groupOf(offered, id)?.length ?? 0) >= OFTEN;
+    };
+    const tables = result.unsure.filter(({ reason }) => reason === "table").map(({ ids }) => ids.map((id) => byId.get(id)!.box).reduce(around));
+    const doubted = new Set(result.unsure.flatMap(({ ids, reason }) => (reason === "unsure" ? ids : [])));
+    const left = candidates.filter(({ id, kind, isCut, isTaken }) => kind === "picture" && !isCut && !isTaken && (doubted.has(id) || result.decoration.includes(id)));
+    for (const { id, box, share } of left.sort((a, b) => areaOf(b.box) - areaOf(a.box))) {
+      if (isShown(id) || isDress(id) || tables.some((table) => isSame(table, box))) continue;
+      // Of one the book has in part, the rest is wanted whatever it looks like.
+      const part = refused.flatMap(({ one, reason }) => (reason === "taken" ? (partOf(one, id, candidates) ?? []) : []))[0];
+      const group = groupOf(offered, id);
+      // On several pages, each says the same but for its caption.
+      if (!part && !(!group && hasCaption(box)) && !(await isPhoto(box))) continue;
+      const one: Judged = part ?? { kind: "photo", parts: [id], box, caption: [], words: [] };
+      const reason = await make(one);
+      result.decoration = result.decoration.filter((other) => other !== id);
+      if (reason) {
+        if (!part && !doubted.has(id)) doubt(reason, [id]);
+        continue;
+      }
+      const next = result.judged.findIndex((other) => byReading(box, other.box, book.isVertical) < 0);
+      result.judged.splice(next < 0 ? result.judged.length : next, 0, one);
+      if (part) continue;
+      note(overruled, offered, [id], `約佔版面 ${Math.round(share * 100)}%`);
+      if (group) keptAfterAll.add(group);
+    }
+    // What is there by its parts is not told of as left out.
+    for (const { ids, reason } of result.unsure) if (reason !== "unsure" || !ids.every(isShown)) doubt(reason, ids);
+    for (const { one, reason } of refused) {
+      const parts = candidates.filter(({ id }) => partOf(one, id, candidates));
+      if (reason !== "taken" || !parts.length || !parts.every(({ id }) => isShown(id))) doubt(reason, one.parts);
     }
     // They go in as the reply reads them, whichever was cut out first.
     for (const cutOut of result.judged.flatMap((one) => ready.get(one) ?? [])) {
@@ -334,14 +391,15 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
   };
   const counted = (list: number[]): Row[] => pagesOf(list).map((number) => ({ numbers: [number], text: `${list.filter((one) => one === number).length} 張` }));
   add("yellow", "pictures-judged", `有 ${kept.length} 張圖片由 AI 判斷後放入 EPUB，請核對圖片、圖說和位置`, counted(kept));
-  add("yellow", "pictures-alike", `有 ${differing.length} 幅圖在多頁重複出現，AI 在各頁的判斷不同，已統一處理，請核對`, differing.map(({ shown, isKept }) => ({ numbers: shown.map(({ page }) => page.number), text: isKept ? "全部當作圖片" : "全部當作裝飾" })));
+  add("yellow", "pictures-overruled", `有 ${overruled.length} 張圖片 AI 認為是裝飾或沒有把握，但看來是相片或有圖說，所以仍放入 EPUB，請核對；如不需要，請自行刪去`, overruled);
+  add("yellow", "pictures-alike", `有 ${differing.length} 幅圖在多頁重複出現，AI 在各頁的判斷不同，已統一處理，請核對`, differing.map(({ shown, isKept }) => ({ numbers: shown.map(({ page }) => page.number), text: isKept || keptAfterAll.has(shown) ? "全部當作圖片" : "全部當作裝飾" })));
   add("yellow", "pictures-outside", `有 ${papers.length} 頁在正文之前或版權頁之後，整頁幾乎是單一顏色而沒有文字，應是襯紙，沒有放入 EPUB；如需要，請自行補圖`, papers);
   add("yellow", "pictures-wordless", `書名頁等位置有 ${wordless.length} 張圖可能是字樣，未能認出圖中文字，圖片說明留空，請自行補上`, counted(wordless));
   add("yellow", "pictures-unsure", `有 ${unsure.length} 個圖片沒有放入 EPUB，請按頁碼核對；如需要，請自行補圖`, unsure);
   add("yellow", "pictures-decoration", `AI 認為有 ${decoration.large.length} 個較大的圖案是裝飾，沒有放入 EPUB，請按頁碼核對`, decoration.large);
   add("yellow", "decoration-words", `有 ${wordy.length} 頁的圖案被 AI 當作裝飾，沒有放入 EPUB，但圖中有字，請核對；如需要，請自行補上`, wordy);
   add("yellow", "opener-decoration", `有 ${decoration.openers.length} 頁章名頁的插圖沒有放入 EPUB（AI 認為是裝飾），請按頁碼核對`, decoration.openers);
-  if (decoration.small.length) report.push({ level: "green", code: "small-decoration", message: `AI 認為有 ${decoration.small.length} 個細小圖案是裝飾，沒有放入 EPUB`, pages: pagesOf(decoration.small) });
+  if (decoration.small.length) report.push({ level: "green", code: "small-decoration", message: `AI 認為有 ${decoration.small.length} 個細小圖案是裝飾，沒有放入 EPUB`, detail: linesOf(counted(decoration.small)), pages: pagesOf(decoration.small) });
   add("yellow", "judged-low-resolution", `由 AI 判斷放入的圖片有 ${low.length} 張解像度偏低，放大會不清晰；如有原圖，請更換`, low);
   return { plates, settled, unsure: unsure.length, report };
 }
