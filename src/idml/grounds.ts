@@ -110,7 +110,7 @@ export async function findGrounds(pdf: PdfSource, found: PdfPictures[], { layout
     });
   }
   for (const [number, own] of filled) {
-    const { images, sizes, hides } = found[number - 1]!;
+    const { images, wholes = images, sizes, hides } = found[number - 1]!;
     const likely = shownImages({ layout, print, offset }, number, images).flatMap((box, at) => {
       const under = isLarge(box) ? own.filter((one) => overlap(one.box, box) >= WITHIN * areaOf(box)) : [];
       return under.length ? [{ at, box, under }] : [];
@@ -133,15 +133,12 @@ export async function findGrounds(pdf: PdfSource, found: PdfPictures[], { layout
     if (!left.size) continue;
     const { view } = print.find((one) => one.number === number)!;
     const kept = images.flatMap((image, at) => {
-      if (!left.has(at)) return [{ at, image, share: [1, 1] }];
-      return left.get(at)!.map((part) => {
-        const shown = [view[0]! + part.x0, view[3]! - part.y1, view[0]! + part.x1, view[3]! - part.y0];
-        return { at, image: shown, share: [0, 1].map((i) => (shown[i + 2]! - shown[i]!) / (image[i + 2]! - image[i]!)) };
-      });
+      if (!left.has(at)) return [{ at, image }];
+      return left.get(at)!.map((part) => ({ at, image: [view[0]! + part.x0, view[3]! - part.y1, view[0]! + part.x1, view[3]! - part.y0] }));
     });
     cleared.set(number, {
-      ...found[number - 1]!, images: kept.map(({ image }) => image),
-      ...(sizes && { sizes: kept.map(({ at, share }) => sizes[at]?.map((size, i) => size * share[i]!) ?? null) }),
+      ...found[number - 1]!, images: kept.map(({ image }) => image), wholes: kept.map(({ at }) => wholes[at]!),
+      ...(sizes && { sizes: kept.map(({ at }) => sizes[at] ?? null) }),
       ...(hides && { hides: kept.map(({ at }) => hides[at]!) }),
     });
   }

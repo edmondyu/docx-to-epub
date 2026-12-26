@@ -438,7 +438,8 @@ function resolution(found: PdfPictures | undefined, view: number[], box: Box): {
     const size = found.sizes![i];
     const own = fromPdf(image, view);
     const share = overlap(own, box);
-    return size && share > 0 ? [{ share, scale: density(size, own.x1 - own.x0, own.y1 - own.y0) }] : [];
+    const whole = fromPdf(found.wholes?.[i] ?? image, view);
+    return size && share > 0 ? [{ share, scale: density(size, whole.x1 - whole.x0, whole.y1 - whole.y0) }] : [];
   }).sort((a, b) => b.share - a.share);
   if (!there.length) return null;
   const main = there[0]!.scale;
