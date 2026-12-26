@@ -9,6 +9,9 @@ export interface Box {
   y1: number;
 }
 
+/** The class of a font, 仿宋 ("f") being apart: a passage in it stands out from a text in 明體, though a book may be set in it throughout. */
+export type PrintFont = FontClass | "f";
+
 /** How a run of text is set, apart from its paragraph. */
 export interface Marks {
   bold: boolean;
@@ -17,7 +20,7 @@ export interface Marks {
   strike: boolean;
   dots: boolean;
   position: "super" | "sub" | null;
-  font: FontClass;
+  font: PrintFont;
   /** The reading set beside it. */
   ruby: string | null;
   /** The address it links to. */
