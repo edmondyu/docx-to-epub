@@ -30,8 +30,8 @@ function endOf(data: Uint8Array, from: number, dictionary: string): number | und
 /** Objects take no more than this, so a stream that unpacks to more is not read, as it could take all the memory there is. */
 const UNPACKED_MAX = 64 * 1024 * 1024;
 
-/** As much as can be unpacked, as what follows a stream may not be of it. */
-async function inflated(data: Uint8Array): Promise<Uint8Array> {
+/** What is unpacked, or nothing where it is damaged, locked or too much, as a part of it may say what is not so. */
+async function unpacked(data: Uint8Array): Promise<Uint8Array | null> {
   const reader = new Blob([data.slice()]).stream().pipeThrough(new DecompressionStream("deflate")).getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -45,7 +45,7 @@ async function inflated(data: Uint8Array): Promise<Uint8Array> {
       chunks.push(next.value);
     }
   } catch {
-    // Damaged or locked; its pages count as having no trim.
+    return null;
   }
   const out = new Uint8Array(size);
   let at = 0;
@@ -56,13 +56,49 @@ async function inflated(data: Uint8Array): Promise<Uint8Array> {
   return out;
 }
 
+/** What a stream holds; the end of a line may stand before the word that closes it, and is told from its last bytes only by trying. */
+async function inflated(data: Uint8Array): Promise<Uint8Array> {
+  const [last, before] = [data.at(-1), data.at(-2)];
+  const breaks = last === 10 && before === 13 ? [2, 1, 0] : last === 10 || last === 13 ? [1, 0] : [0];
+  for (const length of breaks) {
+    const out = await unpacked(data.subarray(0, data.length - length));
+    if (out) return out;
+  }
+  return new Uint8Array(0);
+}
+
 const NUMBER = "\\s*([-+]?[\\d.]+)";
-const TRIM = new RegExp(`^/TrimBox\\s*\\[${NUMBER}${NUMBER}${NUMBER}${NUMBER}\\s*\\]`);
-/** The dictionary of a page is no longer than this on either side of its trim box. */
+const TRIM = new RegExp(`/TrimBox\\s*\\[${NUMBER}${NUMBER}${NUMBER}${NUMBER}\\s*\\]`);
+/** The dictionary of a page is no longer than this on either side of the word that says it is one. */
 const REACH = 65536;
 
-/** What is written, with a space for each letter of its strings and comments, which may say anything; a string that is still open has all of the rest. */
-const withoutStrings = (text: string): string => text.replace(/%[^\r\n]*|\((?:\\[^]|[^\\()]|\((?:\\[^]|[^\\()])*\))*(?:\)|$)/g, (string) => " ".repeat(string.length));
+/**
+ * What a dictionary says itself, with a space for each letter of its strings and comments, which may say anything, and of
+ * the dictionaries within it, which speak of something else; a string that is still open has all of the rest.
+ */
+function ownWords(text: string): string {
+  let out = "";
+  let depth = 0;
+  for (let at = 0; at < text.length; ) {
+    let end = at + 1;
+    let isOwn = false;
+    if (text[at] === "%") while (end < text.length && !/[\r\n]/.test(text[end]!)) end += 1;
+    else if (text[at] === "(") {
+      for (let open = 1; open && end < text.length; end += 1) {
+        if (text[end] === "\\") end += 1;
+        else if (text[end] === "(") open += 1;
+        else if (text[end] === ")") open -= 1;
+      }
+    } else if (text.startsWith("<<", at) || text.startsWith(">>", at)) {
+      depth += text[at] === "<" ? 1 : -1;
+      end += 1;
+    } else isOwn = depth <= 1;
+    end = Math.min(end, text.length);
+    out += isOwn ? text[at]! : " ".repeat(end - at);
+    at = end;
+  }
+  return out;
+}
 
 /** The object that was opened last in what is written before some place: its number, and where its header ends. */
 function openedIn(before: string): { number: number; start: number } | null {
@@ -73,9 +109,9 @@ function openedIn(before: string): { number: number; start: number } | null {
   return null;
 }
 
-/** The trim box `text` opens with. */
-function trimIn(text: string): number[] | null {
-  const found = TRIM.exec(text)?.slice(1).map(Number);
+/** The trim box a dictionary gives in its own words. */
+function trimIn(own: string): number[] | null {
+  const found = TRIM.exec(own)?.slice(1).map(Number);
   if (!found?.every(Number.isFinite)) return null;
   const [a, b, c, d] = found as [number, number, number, number];
   return [Math.min(a, c), Math.min(b, d), Math.max(a, c), Math.max(b, d)];
@@ -104,26 +140,17 @@ export async function pdfTrims(data: Uint8Array): Promise<Map<number, number[]>>
     const held = Math.min(Number(count), Math.floor(index.length / 2));
     for (let i = 0; i < held; i += 1) {
       const written = text.slice(Number(first) + index[i * 2 + 1]!, i + 1 < held ? Number(first) + index[i * 2 + 3]! : undefined);
-      const object = written.includes("/TrimBox") ? withoutStrings(written) : "";
-      // The colours a page's boxes are shown in go by the same names.
-      const trim = [...object.matchAll(/\/TrimBox/g)].map((one) => trimIn(object.slice(one.index))).find(Boolean);
-      tell(index[i * 2]!, at, trim ?? null);
+      tell(index[i * 2]!, at, written.includes("/TrimBox") ? trimIn(ownWords(written)) : null);
     }
   }
-  for (const at of placesOf(data, "/TrimBox")) {
-    const before = latin1(data.subarray(Math.max(0, at - REACH), at));
-    const opened = openedIn(before);
-    const trim = trimIn(latin1(data.subarray(at, at + 200)));
-    if (opened && trim && withoutStrings(`${before.slice(opened.start)}/`).endsWith("/")) tell(opened.number, at, trim);
-  }
-  // A page that is written anew may no longer say, or only where else to look.
   for (const at of placesOf(data, "/Page")) {
     if (!/^\/Page(?![A-Za-z])/.test(latin1(data.subarray(at, at + 6)))) continue;
     const before = latin1(data.subarray(Math.max(0, at - REACH), at));
     const opened = openedIn(before);
     if (!opened) continue;
-    const own = withoutStrings(before.slice(opened.start) + latin1(data.subarray(at, at + REACH)).split("endobj")[0]!);
-    if (/\/Type\s*\/Page(?![A-Za-z])/.test(own) && !own.includes("endobj") && ![...own.matchAll(/\/TrimBox/g)].some((one) => trimIn(own.slice(one.index)))) tell(opened.number, at, null);
+    const own = ownWords(before.slice(opened.start) + latin1(data.subarray(at, at + REACH)).split("endobj")[0]!);
+    // A page that is written anew may no longer say, or only where else to look.
+    if (/\/Type\s*\/Page(?![A-Za-z])/.test(own) && !own.includes("endobj")) tell(opened.number, at, trimIn(own));
   }
   return new Map([...found].flatMap(([number, { trim }]) => (trim ? [[number, trim] as const] : [])));
 }
