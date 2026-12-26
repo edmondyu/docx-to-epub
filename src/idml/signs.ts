@@ -40,7 +40,7 @@ export const PRIVATE = /[\ue000-\uf8ff]/g;
 export const RARE = /[\u{1f650}-\u{1f67f}\u{1f780}-\u{1f8ff}\u2b4e-\u2bff]/gu;
 
 /** The names these fonts go by, as others that have such a word in theirs are of real letters. */
-const ALSO: Record<string, string> = { symbolmt: "symbol", symbolstd: "symbol", itczapfdingbats: "zapfdingbats", zapfdingbatsitc: "zapfdingbats", zapfdingbatsstd: "zapfdingbats" };
+const ALSO: Record<string, string> = { symbolmt: "symbol", symbolstd: "symbol" };
 
 /** The letters that Windows has where the others of a byte have none. */
 const WINDOWS = "€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ";
@@ -52,7 +52,8 @@ const TURNED = new Map([...TURNS.flatMap((ring) => [...ring].map((sign, i): [str
 /** The signs of the font a run is in, `null` where it is one of letters. */
 function signsOf(font: string | undefined): string[] | null {
   const name = (font ?? "").toLowerCase().replace(/[\s_-]+|regular$/g, "");
-  return SIGNS.get(ALSO[name] ?? name) ?? null;
+  // As ITC Zapf Dingbats Std and ZapfDingbats BT.
+  return SIGNS.get(name.includes("zapfdingbats") ? "zapfdingbats" : (ALSO[name] ?? name)) ?? null;
 }
 
 export const isSignFont = (font: string | undefined): boolean => signsOf(font) !== null;
@@ -72,6 +73,8 @@ export function signOf(letter: string, font: string | undefined): string {
   const code = codeOf(letter);
   // What has no code there is a sign already, or a letter that InDesign took from another font.
   if (!signs || code === null) return letter;
+  // Symbol has signs that a file may say by their own code, as × and ©.
+  if (signs === SIGNS.get("symbol") && letter > "~" && !letter.match(PRIVATE) && signs.includes(letter)) return letter;
   return (signs[code - FIRST] ?? " ").trim();
 }
 

@@ -5,7 +5,7 @@ import { append, mainOf } from "./lists.js";
 import { lookOf } from "./looks.js";
 import { Counter, runningLists, withMark, typed, unmarked } from "./marks.js";
 import { child, childrenOf, propertiesOf, runsDown, type IdmlPackage } from "./package.js";
-import { alignOf, isBold, marksOf, opensPage, paragraphStyle, sizeOf, type IdmlStyles } from "./styles.js";
+import { alignOf, isBold, marksOf, opensPage, paragraphStyle, sizeOf, wholeOf, type IdmlStyles } from "./styles.js";
 import { codeName, withSigns } from "./signs.js";
 import type { Inline, Marks, StoryPara } from "./types.js";
 import { UNSEEN } from "./unseen.js";
@@ -183,10 +183,15 @@ class StoryReader {
     this.found.outsideNotes.push(...cursor.out);
   }
 
+  /** What a paragraph's style and its own range set. */
+  private setOn(range: Element): Properties {
+    return new Map([...this.styles.of(paragraphStyle(range)), ...propertiesOf(range)]);
+  }
+
   private open(range: Element, cursor: Cursor): Draft {
     if (cursor.cur) return cursor.cur;
     const id = paragraphStyle(range);
-    const properties = new Map([...this.styles.of(id), ...propertiesOf(range)]);
+    const properties = this.setOn(range);
     cursor.cur = {
       story: cursor.story, inlines: [], styleName: this.styles.nameOf(id), size: null, bold: false, align: alignOf(properties), look: lookOf(properties),
       startsPage: cursor.startsPage || opensPage(properties.get("StartParagraph")), blanks: cursor.blanks, table: null,
@@ -246,7 +251,7 @@ class StoryReader {
       if (name === "CharacterStyleRange") {
         const own = propertiesOf(node);
         const isUnseen = (own.get("AppliedConditions") ?? "").split(" ").some((id) => this.hiddenConditions.has(id));
-        if (isUnseen) this.hide(node);
+        if (isUnseen) this.hide(node, range, own, cursor);
         else this.contents(node, range, own, link, cursor);
       } else if (name === "Content") this.text(node, range, run, link, cursor);
       else if (name === "Br") {
@@ -268,17 +273,27 @@ class StoryReader {
       } else if (name === "XMLElement") this.contents(node, range, run, link, cursor);
       else if (name === "Table") this.table(node, range, cursor);
       else if (isItem(node)) this.item(node, range, cursor);
-      else if (name === "HiddenText") this.hide(node);
+      else if (name === "HiddenText") this.hide(node, range, run, cursor);
       else if (!SILENT.has(name)) this.found.unread.add(name);
     }
   }
 
-  private hide(node: Element): void {
-    for (const one of Array.from(node.getElementsByTagName("*"))) {
-      if (one.localName !== "Content" && one.localName !== "TextVariableInstance") continue;
-      const text = cleaned((one.localName === "Content" ? one.textContent : one.getAttribute("ResultText")) ?? "").trim();
-      if (text) this.found.hidden.push(text);
+  /** Keeps the words of what is hidden, with its signs as they would read, by the ranges it is in and has itself. */
+  private hide(node: Element, range: Element, run: Properties, cursor: Cursor): void {
+    for (const one of childElements(node)) {
+      const name = one.localName;
+      if (name === "Content" || name === "TextVariableInstance") {
+        const text = cleaned((name === "Content" ? one.textContent : one.getAttribute("ResultText")) ?? "");
+        const own = this.signsIn(text, this.setOn(range), run, cursor).text.trim();
+        if (own) this.found.hidden.push(own);
+      } else if (name === "ParagraphStyleRange") this.hide(one, one, NONE, cursor);
+      else this.hide(one, range, name === "CharacterStyleRange" ? propertiesOf(one) : run, cursor);
     }
+  }
+
+  /** What letters read as in a run, whose font may have signs for them. */
+  private signsIn(text: string, paragraph: Properties, run: Properties, cursor: Cursor): ReturnType<typeof withSigns> {
+    return withSigns(text, wholeOf(paragraph, this.styles.of(run.get("AppliedCharacterStyle") ?? ""), run), this.found.vertical.has(cursor.story));
   }
 
   /** The body of an endnote, which may begin and end within a paragraph of its story. */
@@ -298,11 +313,12 @@ class StoryReader {
     for (const part of Array.from(node.childNodes)) {
       if (part.nodeType === 3 || part.nodeType === 4) text += part.nodeValue ?? "";
       else if (part.nodeType === 7 && part.nodeName === "ACE" && part.nodeValue?.trim() === RIGHT_TAB) {
-        noteColumns(this.open(range, cursor), text);
+        const para = this.open(range, cursor);
+        noteColumns(para, this.signsIn(text, para.properties, run, cursor).text);
         text += "\u3000";
       } else if (part.nodeType === 7 && part.nodeName === "ACE" && part.nodeValue?.trim() === INDENT_HERE) {
         const para = this.open(range, cursor);
-        para.setInHere ??= textOf(para) + text;
+        para.setInHere ??= textOf(para) + this.signsIn(text, para.properties, run, cursor).text;
       }
     }
     this.write(text, range, run, link, cursor);
@@ -314,8 +330,10 @@ class StoryReader {
     // Spaces as wide as a letter set in the line they begin, as those of a poem.
     const isLineStart = /(?:^|\n)$/.test(textOf(draft));
     const text = cleaned(raw.replace(/(^|[\u2028\n])(\u2003+)/g, (all, before: string, spaces: string) => (before || isLineStart ? before + "\u3000".repeat(spaces.length) : all)));
-    for (const { index } of raw.matchAll(/\t/g)) noteColumns(draft, raw.slice(0, index));
-    if (draft.tab === undefined && raw.includes("\t")) draft.tab = textOf(draft).length + cleaned(raw.slice(0, raw.indexOf("\t"))).length;
+    // A sign may take more letters than what stands for it, or none.
+    const before = (end: number): string => this.signsIn(raw.slice(0, end), draft.properties, run, cursor).text;
+    for (const { index } of raw.matchAll(/\t/g)) noteColumns(draft, before(index));
+    if (draft.tab === undefined && raw.includes("\t")) draft.tab = textOf(draft).length + cleaned(before(raw.indexOf("\t"))).length;
     const charStyle = run.get("AppliedCharacterStyle") ?? "";
     const { marks, whole } = marksOf(draft.properties, this.styles.of(charStyle), run, link);
     const signs = withSigns(text, whole, this.found.vertical.has(cursor.story));

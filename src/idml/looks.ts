@@ -1,4 +1,4 @@
-import { PRIVATE, signOf } from "./signs.js";
+import { PRIVATE, isSignFont, signOf } from "./signs.js";
 
 /** What print draws before a paragraph on its own, which the text of the file does not have. */
 export interface ListMark {
@@ -40,6 +40,8 @@ const lengthOf = (properties: Properties, name: string): number => {
 
 /** What stands for a bullet when its font has no such letter, or the file does not say. */
 const BULLET = "•";
+/** Fonts that have signs for letters, whichever those are. */
+const DINGBATS = /wingdings|webdings|dingbats|^symbol/i;
 
 function markOf(properties: Properties): ListMark | null {
   const type = properties.get("BulletsAndNumberingListType");
@@ -47,7 +49,9 @@ function markOf(properties: Properties): ListMark | null {
   const isBullet = type === "BulletList";
   const code = Number(properties.get("BulletCharacterValue"));
   const isLetter = (properties.get("BulletCharacterType") ?? "").startsWith("Unicode") && code > 32 && code <= 0x10ffff;
-  const sign = isLetter ? signOf(String.fromCodePoint(code), properties.get("BulletsFont")).replace(PRIVATE, "") : "";
+  const font = properties.get("BulletsFont") ?? "";
+  const isUnknown = code <= 0xff && DINGBATS.test(font) && !isSignFont(font);
+  const sign = isLetter && !isUnknown ? signOf(String.fromCodePoint(code), font).replace(PRIVATE, "") : "";
   return {
     kind: isBullet ? "bullet" : "number",
     text: isBullet ? sign || BULLET : (properties.get("NumberingExpression") ?? "^#.^t"),

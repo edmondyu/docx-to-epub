@@ -41,7 +41,7 @@ function cellsOf({ print, match, layout }: IdmlBook, words: BookPara[]): Cell[] 
     const page = print[place?.page ?? on + match.offset]!;
     const frames = layout.frames.filter((one) => one.story === story && one.page === (place ? place.page - match.offset : on)).map(({ box }) => box);
     const cellAt = (at: number): Cell => {
-      const key = `${story} ${at}`;
+      const key = `${story} ${page.number} ${at}`;
       const [own, { left, top }] = [frames[at], page];
       const cell = cells.get(key) ?? { lines: [], spots: [], down: 0, frame: own ? shifted(own, left, top) : null };
       cells.set(key, cell);

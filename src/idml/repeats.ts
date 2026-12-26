@@ -12,12 +12,15 @@ const COLOUR = 24;
 const SAME = 0.95;
 
 function isAlike(a: Float64Array, b: Float64Array, isTurned: boolean): boolean {
-  let same = 0;
+  let [same, seen] = [0, 0];
   for (let at = 0; at < SQUARES * SQUARES; at += 1) {
     const other = isTurned ? at - (at % SQUARES) + SQUARES - 1 - (at % SQUARES) : at;
+    // Where the place is smaller than so many squares, some have nothing of it.
+    if (Number.isNaN(a[at * 3]!) || Number.isNaN(b[other * 3]!)) continue;
+    seen += 1;
     if ([0, 1, 2].every((c) => Math.abs(a[at * 3 + c]! - b[other * 3 + c]!) <= COLOUR)) same += 1;
   }
-  return same >= SAME * SQUARES * SQUARES;
+  return same >= SAME * seen;
 }
 
 /** Sets apart places alike in size by what the PDF draws there; what dresses the outer edge of the pages is turned over on every other one. */

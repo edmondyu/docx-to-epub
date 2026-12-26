@@ -195,4 +195,14 @@ describe("a name over a date", () => {
     expect(levelsOf([])).toEqual([2, 2, 2, 0]);
     expect(levelsOf([LINE])).toEqual([2, 2, 2, 2]);
   });
+  it("is a title still where it opens the page or its style says so", () => {
+    const styles = (own: string, isOpening: boolean): number[] => {
+      const lines = ["出發", "二〇二二年四月", "歸來", "二〇二二年五月", "重遊", "二〇二二年六月", LINE.repeat(9)];
+      const infos = lines.map((text, index) => ({ index, text, styleName: index % 2 || index > 5 ? "body" : own, headingLevel: 0, fontSizePt: index % 2 || index > 5 ? 10 : 18, bold: false, centered: false, inTable: false, pageBreakBefore: isOpening && index % 2 === 0 }) as unknown as Parameters<typeof suggestTitles>[0][number]);
+      suggestTitles(infos, infos.map((_, index) => `${Math.floor(index / 2)}`));
+      return infos.map(({ headingLevel }) => headingLevel);
+    };
+    expect(styles("Heading 1", false)).toEqual([1, 0, 1, 0, 1, 0, 0]);
+    expect(styles("name", true)).toEqual([1, 0, 1, 0, 1, 0, 0]);
+  });
 });

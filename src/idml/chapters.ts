@@ -413,8 +413,8 @@ class Builder {
     const headings = order.flatMap((one, at) => (isHeading(one) ? [{ at, index: one[0]!, level: this.levels[one[0]!]! as Level }] : []));
     const out = new Set<number>();
     for (const [i, { index, level }] of [...headings.entries()].reverse()) {
-      const next = headings[i + 1];
-      if (this.splitLevels.has(level) || (next && next.level > level && out.has(next.index))) out.add(index);
+      const end = headings.findIndex((one, at) => at > i && one.level <= level);
+      if (this.splitLevels.has(level) || headings.slice(i + 1, end < 0 ? undefined : end).some((one) => out.has(one.index))) out.add(index);
     }
     /** A title page is of the whole book, not of what comes first in it. */
     const isBookTitle = (i: number): boolean => i === 0 && (lettersOf(titleOf(paragraphs[headings[0]!.index]!)) === lettersOf(this.bookTitle) || headings.every(({ level }, at) => !at || level !== headings[0]!.level));

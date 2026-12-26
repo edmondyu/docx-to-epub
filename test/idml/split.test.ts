@@ -81,6 +81,9 @@ describe("the pages of a book by the levels chosen", () => {
     expect(pages).toEqual(["1 春之部 | -", "2 木橋 | - | 3 橋上 | - | 3 橋下 | -", "2 燈塔 | -", "1 秋之部 | 2 渡口 | -"]);
     expect(toc).toEqual((await make(PARTS, [1, 2])).toc);
   });
+  it("take a part along with what stands under it before its first chapter", async () => {
+    expect((await make(["/## 木橋", LINE, "/# 第二部", "### 引言", LINE, "/## 渡口", LINE], [2])).pages).toEqual(["2 木橋 | -", "1 第二部 | 3 引言 | -", "2 渡口 | -"]);
+  });
   it("are of every level", async () => {
     expect((await make(PARTS, [1, 2, 3])).pages).toEqual(["1 春之部 | -", "2 木橋 | -", "3 橋上 | -", "3 橋下 | -", "2 燈塔 | -", "1 秋之部", "2 渡口 | -"]);
   });

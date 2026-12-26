@@ -70,8 +70,36 @@ function cellsOf({ inlines, columnsAt = [] }: Pick<BookPara, "inlines" | "column
   });
 }
 
+/** Cuts the words of a row where its tabs stand, which is told by how many letters of its own are before each. */
+function cutAt(inlines: Inline[], columnsAt: number[]): Inline[][] {
+  const words = textOf({ inlines: typed(inlines) });
+  const ends = columnsAt.map((at) => at + words.length - words.trimStart().length);
+  const out: Inline[][] = [[]];
+  let from = 0;
+  for (const one of inlines) {
+    if (!isRun(one)) {
+      out.at(-1)!.push(one);
+      from += textOf({ inlines: [one] }).length;
+      continue;
+    }
+    if (one.isAuto) {
+      out.at(-1)!.push(one);
+      continue;
+    }
+    const to = from + one.text.length;
+    const cuts = [from, ...ends.filter((at) => at > from && at <= to), to];
+    cuts.slice(1).forEach((end, i) => {
+      if (end > cuts[i]!) out.at(-1)!.push({ ...one, text: one.text.slice(cuts[i]! - from, end - from) });
+      if (i < cuts.length - 2) out.push([]);
+    });
+    from = to;
+  }
+  return out;
+}
+
 /** The words of a row as they are said, cell by cell, those of one cell together whatever lines it has. */
-function saidIn({ inlines: all, columnsAt, cellsAmong }: BookPara, notes: ReadonlySet<number>): string[] {
+export function saidIn({ inlines: all, columnsAt, cellsAmong }: BookPara, notes: ReadonlySet<number>): string[] {
+  if (notes.size && columnsAt?.length && !all.some((one) => one.kind === "gap" && !one.isWithin)) return cutAt(all, columnsAt).flatMap((own) => cellsOf({ inlines: withNotesNamed(own, notes) }));
   const gaps = all.filter(({ kind }) => kind === "gap");
   const inlines = notes.size ? cellsIn({ inlines: all }).flatMap((cell, i) => [...withNotesNamed(cell, notes), ...gaps.slice(i, i + 1)]) : all;
   const cells = partedAt(inlines, (one) => one.kind === "gap" && !one.isWithin);

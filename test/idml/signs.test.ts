@@ -2,6 +2,7 @@ import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import { buildIdmlWith } from "../../src/idml/build.js";
 import { readIdml } from "../../src/idml/read.js";
+import { textOf } from "../../src/idml/stories.js";
 import { signOf, withSigns, withoutSigns } from "../../src/idml/signs.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
 import { fakePdf, makeIdml, para, run } from "../helpers/make-idml.js";
@@ -12,8 +13,8 @@ const inFont = (font: string, text: string): string => `</CharacterStyleRange><C
 const words = (text: string): string => run(text);
 const VERTICAL = '<StoryPreference StoryOrientation="Vertical"/>';
 
-async function make(body: string, { styles = "", titles = [] as number[], printed = [LINE] } = {}) {
-  const idml = await makeIdml({ pages: 1, styles, stories: { body }, items: [{ page: 0, story: "body", box: [40, 60, 360, 540] }] });
+async function make(body: string, { styles = "", map = "", titles = [] as number[], printed = [LINE] } = {}) {
+  const idml = await makeIdml({ pages: 1, styles, map, stories: { body }, items: [{ page: 0, story: "body", box: [40, 60, 360, 540] }] });
   const pdf = fakePdf([printed.map((text, i): [number, number, string] => [40, 80 + i * 30, text])]);
   const built = await buildIdmlWith({ book: await readIdml({ idml, pdf }), pdf, meta, structure: titles.map((index) => ({ index, role: "h1" as const })) }, await nodeImageProcessor());
   const zip = await JSZip.loadAsync(built.epub);
@@ -25,7 +26,8 @@ async function make(body: string, { styles = "", titles = [] as number[], printe
 describe("a sign by its font and code", () => {
   it.each([
     ["²", "Wingdings 2", "◈"], ["\uf0b2", "Wingdings2", "◈"], ["n", "Wingdings", "■"], ["\uf07d", "Wingdings 3", "▶"], ["n", "ITC Zapf Dingbats", "■"], ["a", "Symbol", "α"], ["•", "Wingdings", "➓"],
-    ["❖", "Zapf Dingbats", "❖"],
+    ["❖", "Zapf Dingbats", "❖"], ["n", "ZapfDingbats BT", "■"], ["n", "ITC Zapf Dingbats Std", "■"],
+    ["×", "Symbol Std", "×"], ["÷", "Symbol", "÷"], ["©", "Symbol", "©"], ["•", "Symbol", "•"], ["\uf0b4", "Symbol", "×"], ["´", "Symbol", "×"],
   ])("%s of %s is %s", (letter, font, sign) => expect(signOf(letter, font)).toBe(sign));
   it.each([["²", "Noto Serif"], ["C", "Apple Symbols"], ["n", "Segoe UI Symbol"]])("%s of %s is a letter", (letter, font) => expect(signOf(letter, font)).toBe(letter));
   it("lies on its side in a line that runs down, unless it is set upright", () => {
@@ -64,6 +66,23 @@ describe("a book with signs", () => {
     const { html } = await make(["橋上的牧人", "橋下的流水", "橋邊的燈塔"].map((text) => para(text, { style: "item" })).join(""), { styles });
     expect(html).toContain("◈");
     expect(html).not.toContain("²");
+  });
+  it("has a dot for the bullets of fonts whose signs no one has listed", async () => {
+    const styles = `<ParagraphStyle Self="ParagraphStyle/item" Name="item" PointSize="10" LeftIndent="20" FirstLineIndent="-10" BulletsAndNumberingListType="BulletList"><Properties><BulletChar BulletCharacterType="UnicodeWithFont" BulletCharacterValue="110"/><BulletsFont type="string">Village Dingbats</BulletsFont></Properties></ParagraphStyle>`;
+    const { html } = await make(["橋上的牧人", "橋下的流水", "橋邊的燈塔"].map((text) => para(text, { style: "item" })).join(""), { styles });
+    expect(html).toContain("<li>橋上的牧人");
+    expect(html).not.toMatch(/n橋|>n/);
+  });
+  it("has them in what is hidden too, so that nothing seems lost", async () => {
+    const hidden = `</CharacterStyleRange><CharacterStyleRange AppliedConditions="off"><Properties><AppliedFont type="string">Wingdings 2</AppliedFont></Properties><Content>²</Content>`;
+    const { html, item } = await make(para(`${words(LINE)}${hidden}`), { map: `<Condition Self="off" Visible="false"/>` });
+    expect(html).not.toContain("◈");
+    expect(item("left-out-hidden")).toMatchObject({ detail: expect.stringContaining("◈") });
+  });
+  it("counts where a tab stands after them", async () => {
+    const lines = ["北岸燈塔街", "二二三四五", "村口木橋旁"].map((text) => `${inFont("Wingdings", "*\t")}${words(text)}`);
+    const read = await readIdml({ idml: await makeIdml({ pages: 1, stories: { body: lines.map((one) => para(one)).join("") }, items: [{ page: 0, story: "body", box: [40, 60, 360, 540] }] }), pdf: fakePdf([[[40, 80, "北岸燈塔街"]]]) });
+    expect(read.paragraphs.map(({ tab, inlines }) => [tab, textOf({ inlines }).slice(0, tab)])).toEqual(Array.from({ length: 3 }, () => ["🖂".length, "🖂"]));
   });
   it("leaves out one that no one knows, and tells its page and font", async () => {
     const { html, item } = await make(para(`${wing("ÿ")}${words(LINE)}`));

@@ -305,7 +305,9 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
   const isHead = ({ pageBreakBefore, text, styleName }: ParaInfo): boolean => pageBreakBefore && (keyIn(entries, text) !== undefined || NAMED.test(styleName));
   // Whoever signs a preface does so over its date, with no more of the text on the page.
   const signed = new Set(infos.flatMap(({ text }, at) => {
-    if (!DATE.test(text) || !at || pages[at] !== pages[at - 1]) return [];
+    const name = infos[at - 1];
+    // A chapter may open with nothing but its title and the date.
+    if (!DATE.test(text) || !name || pages[at] !== pages[at - 1] || name.pageBreakBefore || isTitleStyle(name.styleName) || isNumberedTitle(name.text)) return [];
     const next = infos.findIndex((one, after) => after > at && one.text);
     return next < 0 || pages[next] !== pages[at] ? [at - 1, at] : [];
   }).filter((at) => keyIn(entries, infos[at]!.text) === undefined));

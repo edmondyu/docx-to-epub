@@ -3,6 +3,7 @@ import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { buildIdmlWith } from "../../src/idml/build.js";
 import { readIdml } from "../../src/idml/read.js";
+import { saidIn } from "../../src/idml/tables.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
 import type { ReportItem } from "../../src/types.js";
 import { fakePdf, makeIdml, paintedRender, para, type ItemSpec } from "../helpers/make-idml.js";
@@ -33,6 +34,15 @@ const cell = (name: string, text: string): string => `<Cell Name="${name}"><Para
 const table = (rows: string[][]): string => `<Table>${rows.flatMap((row, i) => row.map((text, j) => cell(`${j}:${i}`, text))).join("")}</Table>`;
 const ALT = "表格：村口的木橋、三座、木；黃昏的鐘聲、四次、銅；清晨的細雨、五場、水";
 const has = (report: ReportItem[], code: string): boolean => report.some((one) => one.code === code);
+
+describe("the words of a row set with tabs", () => {
+  const run = (text: string, isRaised = false) => ({ kind: "text", text, marks: { position: isRaised ? "super" : null } });
+  it("are cut where its tabs stand, whatever is said of the numbers of notes in it", () => {
+    const row = { inlines: [run("村口的木橋"), run("12", true), run("\u3000三座\u3000木")], columnsAt: [7, 10] } as unknown as Parameters<typeof saidIn>[0];
+    expect(saidIn(row, new Set())).toEqual(["村口的木橋12", "三座", "木"]);
+    expect(saidIn(row, new Set([12]))).toEqual(["村口的木橋（註 12）", "三座", "木"]);
+  });
+});
 
 describe("tables of an InDesign book", () => {
   it("are cut out of the PDF where they stand, their words for the alternative text", async () => {
