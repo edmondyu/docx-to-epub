@@ -111,7 +111,7 @@ interface Group {
   area: number;
   count: number;
 }
-const groupsOf = (boxes: Box[]): Group[] =>
+export const groupsOf = (boxes: Box[]): Group[] =>
   joinedBy(boxes.map((box) => ({ box, area: areaOf(box), count: 1 })), (a, b) => ({ box: around(a.box, b.box), area: a.area + b.area, count: a.count + b.count }));
 
 /** Sorts what is left on all pages into lettering, small pictures to be looked at, and what only dresses a page, as some of `more` may do. */

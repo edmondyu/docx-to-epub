@@ -1,12 +1,16 @@
 import { shifted } from "./layout.js";
+import { append } from "./lists.js";
 import { EDGE, PROBE_MIN, lettersOf } from "./print.js";
 import { OUT } from "./pictures.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { notesOf, textOf } from "./stories.js";
 import { folioOf } from "./types.js";
 
-/** Of the book's text, though it began on another page; of a running head or folio; or of a placed file. */
-export type Origin = "text" | "head" | "file";
+/** Of the book's text, though it began on another page; of a running head or folio; of a placed file; or drawn again over itself. */
+export type Origin = "text" | "head" | "file" | "again";
+
+/** The same letter this near, in points, is the same one drawn twice, as print has those over a picture that lets some show. */
+const SAME_SPOT = 0.5;
 
 /** This many letters in a row, said in text that can reach the page, are of it. */
 const GRAM = 6;
@@ -71,6 +75,16 @@ export function originsOf({ paragraphs, notes, leftOut, layout, print, match }: 
   const mark = (from: number, length: number, origin: Origin): void => {
     for (let i = from; i < from + length; i += 1) out.set(i, origin);
   };
+  let spots: Map<string, number[]> | undefined;
+  const spotsOf = (letter: string): number[] => {
+    if (!spots) {
+      spots = new Map();
+      for (let i = 0; i < letters.length; i += 1) append(spots, letters[i]!, i);
+    }
+    return spots.get(letter) ?? [];
+  };
+  /** Whether a letter is known to be of the text. */
+  const isKnown = (i: number): boolean => owned.has(i) || out.get(i) === "text";
   const isAllAtEdge = (start: number, length: number): boolean => Array.from({ length }, (_, i) => start + i).every(isAtEdge);
   const stretches = (from: number, to: number, known: { has(i: number): boolean }): [number, number][] => {
     const found: [number, number][] = [];
@@ -125,6 +139,10 @@ export function originsOf({ paragraphs, notes, leftOut, layout, print, match }: 
     }
     if (hasText) for (const { from: start, text } of open(from, to, /\d+|\D+/g)) if (isSaid(text) || (/^\d+$/.test(text) && text.length <= NOTE_DIGITS)) mark(start, text.length, "text");
     for (const { from: start, text } of open(from, to)) mark(start, text.length, "file");
+  }
+  // Once all that is of the text is known.
+  for (const [i, origin] of out) {
+    if (origin === "file" && spotsOf(letters[i]!).some((j) => j !== i && Math.abs(x[j]! - x[i]!) <= SAME_SPOT && Math.abs(y[j]! - y[i]!) <= SAME_SPOT && isKnown(j))) out.set(i, "again");
   }
   return out;
 }

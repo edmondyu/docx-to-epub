@@ -30,12 +30,12 @@ export interface Marks {
 
 export type Inline =
   /** `isAuto` for a number or sign that InDesign draws, which its file does not have. */
-  | { kind: "text"; text: string; marks: Marks; isAuto?: true; /** For a line to write on, which the file has as a drawing. */ isBlank?: true; /** For a number set small and off its line, as that of a note is by hand. */ isLifted?: true }
+  | { kind: "text"; text: string; marks: Marks; isAuto?: true; /** For a line to write on, which the file has as a drawing. */ isBlank?: true; /** For an arrow, which the file has as a drawing, that an ornament may be. */ isArrow?: true; ornament?: string | null; /** For a number set small and off its line, as that of a note is by hand. */ isLifted?: true }
   | { kind: "break" }
   /** Where the text refers to a note, by the note's id. */
   | { kind: "note"; id: string }
   /** A picture anchored in the text, by its `Graphic.id`; `ornament` is alike for the same small shape or file. */
-  | { kind: "graphic"; id: string; ornament: string | null }
+  | { kind: "graphic"; id: string; ornament: string | null; /** The file it was placed from and how large it is, in points. */ placed?: { file: string; width: number; height: number } }
   /** The end of a table's cell, or with `isWithin` of a paragraph in one, which keeps its words apart from the next. */
   | { kind: "gap"; isWithin?: true };
 
@@ -137,6 +137,8 @@ export interface Graphic {
   whole?: Box;
   /** Whether its caption is printed over it, so that images alone are to be drawn. */
   isUnderCaption?: boolean;
+  /** Whether it stands in the text or a note, by which its place in the book is known. */
+  isInText?: boolean;
   /** The name of the file it was placed from. */
   file: string;
 }

@@ -15,7 +15,7 @@ import { finishPictures, pictureName, smallPictures, widthsCss } from "./figures
 import { findImprint, imprintTitle } from "./imprint.js";
 import { AUTO, inlinesHtml, UNDERLINE, type InlineContext } from "./inline.js";
 import { TYPED } from "./foot.js";
-import { append } from "./lists.js";
+import { append, pagesOf } from "./lists.js";
 import { tailItems, unmatchedItems } from "./structure.js";
 import { titleColour, unkeptItems } from "./unkept.js";
 import { groundItems } from "./grounds.js";
@@ -139,6 +139,8 @@ class Builder {
   private opened: { page: number; at: number; isPicture: boolean; isPlate: boolean; isAfterLast: boolean } | null = null;
   /** Lines of text with a small picture among them, which may stand for a letter. */
   private readonly signs: { page: number; text: string; isTitle: boolean }[] = [];
+  /** Lines with an arrow that the file has as a drawing, which is written as a sign. */
+  private readonly arrows: { page: number; text: string }[] = [];
   /** The pages that each plain shape drawn in the text is on. */
   private readonly looks: Map<string, Set<number>>;
 
@@ -337,6 +339,13 @@ class Builder {
         pages: [...new Set(among.map(({ page }) => page))],
       });
     }
+    if (this.arrows.length) {
+      this.report.push({
+        level: "yellow", code: "drawn-arrows", message: `有 ${this.arrows.length} 處文字中間的箭咀在 INDD 是圖形，已寫成符號，請核對`,
+        detail: this.arrows.map(({ page, text }) => `PDF 第 ${page} 頁${text}`).join("\n"),
+        pages: pagesOf(this.arrows.map(({ page }) => page)),
+      });
+    }
     const unsure = this.unsureLines;
     if (unsure.length) {
       this.report.push({
@@ -500,10 +509,10 @@ class Builder {
     const { paragraphs } = this.book;
     paragraphs.forEach((para, index) => {
       const { inlines } = para;
-      const shapes = inlines.flatMap((one) => (one.kind === "graphic" ? [one.ornament] : []));
+      const shapes = inlines.flatMap((one) => (one.kind === "graphic" ? [one.ornament] : one.kind === "text" && one.isArrow ? [one.ornament ?? null] : []));
       // In a frame of its own, only between paragraphs there.
       const isWithin = !para.isPlaced || [paragraphs[index - 1], paragraphs[index + 1]].every((one) => one?.story === para.story);
-      if (!isWithin || !shapes.length || shapes.includes(null) || textOf(para).trim() || inlines.some(({ kind }) => kind === "note")) return;
+      if (!isWithin || !shapes.length || shapes.includes(null) || textOf({ inlines: inlines.filter((one) => one.kind !== "text" || !one.isArrow) }).trim() || inlines.some(({ kind }) => kind === "note")) return;
       const key = shapes.join();
       append(alike, key, para);
     });
@@ -527,7 +536,14 @@ class Builder {
     // The number InDesign draws before a note is the note's, which the EPUB sets itself.
     const own = ({ inlines, look }: StoryPara, i: number): Inline[] => (!i && look.mark?.kind === "number" ? typed(inlines) : i || isBare ? inlines : this.withoutNumber(inlines));
     for (const para of paragraphs) this.noteUnderlines(para);
-    return paragraphs.map((para, i) => inlinesHtml(own(para, i), ctx).replaceAll("<br/>", " ")).filter(Boolean);
+    return paragraphs.flatMap((para, i) => [
+      inlinesHtml(own(para, i), ctx).replaceAll("<br/>", " "),
+      ...this.picturesIn(para).map((image) => `<img class="fit" src="../${image.href}" alt=""/>`),
+    ]).filter(Boolean);
+  }
+
+  private picturesIn({ inlines }: Pick<StoryPara, "inlines">): ImageRef[] {
+    return inlines.flatMap((one) => (one.kind === "graphic" ? (this.images.get(one.id) ?? []) : []));
   }
 
   private withoutNumber(inlines: Inline[]): Inline[] {
@@ -581,6 +597,8 @@ class Builder {
     }).reduce((title, part, i) => title + (gaps[i] ? `<span class="${AUTO}">${gaps[i]}</span>` : gaps[i] ?? (wholeLines(paragraphs[i - 1]!) ? "<br/>" : gapAfter(titleOf(paragraphs[i - 1]!), titleOf(paragraphs[i]!)))) + part);
     const classes = [align, isOne && colours[0], isSeen ? "displaynone" : this.titleSizes.classOf(at[0]!)].filter(Boolean).join(" ");
     this.push(`<h${level}${isSeen ? "" : id}${classes ? ` class="${classes}"` : ""}>${inner}</h${level}>`);
+    // One in the picture of its page is seen there.
+    if (!isSeen) for (const image of all.flatMap((para) => this.picturesIn(para))) this.push(imageHtml(image, [], ""));
     for (const design of designs) {
       this.placed.add(design);
       // What is not seen is nowhere to go to.
@@ -634,12 +652,17 @@ class Builder {
     // The shapes of one drawing follow each other.
     const missing = para.inlines.flatMap((one, i) => (isMissing(one) && !isMissing(para.inlines[i - 1]) ? [i] : []));
     if (missing.length && !text) this.signs.push({ page: this.printedPages([para])[0] ?? 0, text, isTitle });
-    else for (const i of missing) {
-      const [before, after] = [textOf({ inlines: para.inlines.slice(0, i) }), textOf({ inlines: para.inlines.slice(i + 1) })];
-      // Each is told of by the words on either side.
-      const [head, tail] = [before.replace(/\s+/g, " ").slice(-AROUND), after.replace(/\s+/g, " ").slice(0, AROUND)];
-      this.signs.push({ page: this.numberAt(para, lettersOf(before).length), text: `「${before.length > AROUND ? "⋯⋯" : ""}${head}〔圖〕${tail}${after.length > AROUND ? "⋯⋯" : ""}」`, isTitle });
-    }
+    else for (const i of missing) this.signs.push({ ...this.around(para, i, "〔圖〕"), isTitle });
+    para.inlines.forEach((one, i) => {
+      if (one.kind === "text" && one.isArrow) this.arrows.push(this.around(para, i, one.text));
+    });
+  }
+
+  /** Where something stands among the words of a paragraph, by those on either side. */
+  private around(para: BookPara, i: number, sign: string): { page: number; text: string } {
+    const [before, after] = [textOf({ inlines: para.inlines.slice(0, i) }), textOf({ inlines: para.inlines.slice(i + 1) })];
+    const [head, tail] = [before.replace(/\s+/g, " ").slice(-AROUND), after.replace(/\s+/g, " ").slice(0, AROUND)];
+    return { page: this.numberAt(para, lettersOf(before).length), text: `「${before.length > AROUND ? "⋯⋯" : ""}${head}${sign}${tail}${after.length > AROUND ? "⋯⋯" : ""}」` };
   }
 
   /** The short lines set apart by their size over smaller text, that no one made a title of: they are set bold, as their size is not kept. */
@@ -670,24 +693,26 @@ class Builder {
       this.push(ADDED_BREAK);
       return;
     }
-    const pictures = para.inlines.flatMap((one) => (one.kind === "graphic" ? (this.images.get(one.id) ?? []) : []));
-    for (const image of pictures) this.push(imageHtml(image, [], ""));
-    if (!text && !para.inlines.some(({ kind }) => kind === "note")) {
-      if (!pictures.length && !para.isPicture) this.noteSigns(para, false);
-      return;
-    }
-    if (!pictures.length) this.noteSigns(para, false);
+    const own = this.together.get(para);
+    const pictures = this.picturesIn(para).map((image) => imageHtml(image, [], ""));
+    const isEmpty = !text && !para.inlines.some(({ kind }) => kind === "note");
+    if (own && (!isEmpty || pictures.length) && !this.isOpenFor(para)) this.begin(own);
+    // In an item of a list they are under its words.
+    const inItem = own && this.open?.list && !isEmpty ? pictures.splice(0).join("") : "";
+    // They are within the box their paragraph is in.
+    if (own && this.isOpenFor(para) && !this.open?.list) this.page().parts.push(...pictures);
+    else for (const picture of pictures) this.push(picture);
+    if (!isEmpty || !para.isPicture) this.noteSigns(para, false);
+    if (isEmpty) return;
     if (partsScenes(para)) {
       this.push(`<p class="star">${isSceneBreak(text) && !para.inlines.some(({ kind }) => kind === "note") ? SCENE_BREAK : inlinesHtml(para.inlines, this.context())}</p>`);
       return;
     }
     const html = (inlines: Inline[]): string => inlinesHtml(withoutSpaces(withTab({ ...para, inlines }), this.settings.get(para)?.spaces ?? 0), { ...this.context(), isAllBold: this.heads.has(para) });
     const setting = this.settings.get(para);
-    const own = this.together.get(para);
-    if (own && !this.isOpenFor(para)) this.begin(own);
     if (own && this.open?.list) {
       const size = setting?.classes.find((name) => name.startsWith("font-"));
-      this.page().parts.push(this.open.list.push(para, (inlines): string => (size ? `<span class="${size}">${html(inlines)}</span>` : html(inlines))));
+      this.page().parts.push(this.open.list.push(para, (inlines): string => (size ? `<span class="${size}">${html(inlines)}</span>` : html(inlines)) + inItem));
       return;
     }
     const classes = para.isCaption ? ["caption"] : own ? inBox(setting!.classes, para === own[0], para === own.at(-1)) : (setting?.classes ?? (para.align ? [para.align] : []));
