@@ -30,6 +30,7 @@ import type { BookPara, IdmlBook } from "./read.js";
 import { SPACE, settingsOf, usualCss, type Setting } from "./setting.js";
 import { excerpt, excerptOn, notesOf, replaced, runsOf, textOf, unbroken } from "./stories.js";
 import { OFTEN, lookPages } from "./candidates.js";
+import { setTitlePages } from "./title-page.js";
 import type { Inline, LeftOut, PrintFont, StoryPara } from "./types.js";
 
 export interface IdmlOptions {
@@ -351,7 +352,7 @@ class Builder {
     for (const page of this.pages) finishPictures(page, small, pictureName(this.opts.language));
     // Those in the contents have the apostrophes of the text.
     const chapters = this.pages.map(({ untitled: _untitled, parts, title, subnav, ...page }) => ({ ...page, title: fixText(title).text, subnav: subnav.map((one) => ({ ...one, title: fixText(one.title).text })), html: parts.join("\n") }));
-    return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image), ...designs.map(({ image }) => image)], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, nav: this.navPlace(), css: usualCss(this.book.usual, this.settings.values(), [...this.boxed.keys()].flatMap((para) => this.settings.get(para) ?? [])) + (chapters.some(({ html }) => html.includes(`<u class="${UNDERLINE}"`)) ? UNDERLINE_CSS : "") + widthsCss(small.values()) + this.titleSizes.css + this.titleColours.map((colour, i) => `.title-colour-${i + 1} { color: ${colour}; }\n`).join(""), report: this.report };
+    return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image), ...designs.map(({ image }) => image)], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, nav: this.navPlace(), css: usualCss(this.book.usual, this.settings.values(), [...this.boxed.keys()].flatMap((para) => this.settings.get(para) ?? [])) + (chapters.some(({ html }) => html.includes(`<u class="${UNDERLINE}"`)) ? UNDERLINE_CSS : "") + widthsCss(small.values(), chapters.map(({ html }) => html).join("")) + this.titleSizes.css + this.titleColours.map((colour, i) => `.title-colour-${i + 1} { color: ${colour}; }\n`).join(""), report: this.report };
   }
 
   private begins(index: number): void {
@@ -752,6 +753,8 @@ class Builder {
       }
     }
     this.settings = settingsOf(runs, usual);
+    const first = order.findIndex(isTitle);
+    setTitlePages(this.book, order.slice(0, Math.max(0, first)).flatMap(([index]) => (imprint.has(index!) ? [] : [paragraphs[index!]!])), this.bookTitle, this.settings);
     // Titles within a chapter may be in a box, and pictures do not part one.
     const inChapters: { title: BookPara | null; own: BookPara[] }[] = [{ title: null, own: [] }];
     for (const one of order) {

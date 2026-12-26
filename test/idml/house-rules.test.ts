@@ -100,7 +100,10 @@ describe("a picture without words", () => {
   });
 
   it("is not made small with a caption, nor beside another", async () => {
-    expect((await pictured("圖 1 山谷的早晨", [170, 340, 230, 400])).html).not.toContain("wide-");
+    const captioned = await pictured("圖 1 山谷的早晨", [170, 340, 230, 400]);
+    expect(captioned.html).not.toContain("wide-");
+    // Nor has the sheet a rule for it.
+    expect(captioned.css).not.toContain("wide-");
   });
 });
 

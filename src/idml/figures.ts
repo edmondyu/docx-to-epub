@@ -80,9 +80,9 @@ export function smallPictures(book: IdmlBook, images: ReadonlyMap<string, ImageR
 
 const className = (width: number): string => `wide-${lengthName(width)}`;
 
-/** The rules of the widths that small pictures have. */
-export const widthsCss = (small: Iterable<Shown>): string =>
-  [...new Set([...small].map(({ width }) => width))].sort((a, b) => a - b).map((width) => `img.fit.${className(width)} { width: ${width}em; height: auto; }\n`).join("");
+/** The rules of the widths that small pictures have in `html`, as one with a caption has none. */
+export const widthsCss = (small: Iterable<Shown>, html: string): string =>
+  [...new Set([...small].map(({ width }) => width))].filter((width) => html.includes(`${className(width)}"`)).sort((a, b) => a - b).map((width) => `img.fit.${className(width)} { width: ${width}em; height: auto; }\n`).join("");
 
 /** Gives the pictures of a page their size and side in print, and those that say nothing what their caption calls them. */
 export function finishPictures({ parts }: Page, small: ReadonlyMap<string, Shown>, unnamed: string): void {

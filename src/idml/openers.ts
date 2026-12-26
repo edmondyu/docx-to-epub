@@ -10,6 +10,7 @@ import { letterBox, lettersOf, ownersOf, reachIn, type PrintedPage } from "./pri
 import type { IdmlBook } from "./read.js";
 import { remembered } from "./remember.js";
 import { notesOf, textOf } from "./stories.js";
+import { mainTitle } from "./title-page.js";
 import type { Box } from "./types.js";
 
 /** A page designed as a whole around its title, which goes into the book as a picture of it. */
@@ -341,7 +342,7 @@ export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: I
   const { print, match, paragraphs } = book;
   const [title, author] = [lettersOf(meta.title), lettersOf(meta.author)];
   // A subtitle may stand apart from the title, or not at all.
-  const name = lettersOf(meta.title.split(/——|──|――|[：:｜|]/)[0]!);
+  const name = lettersOf(mainTitle(meta.title));
   const out: TitlePages = { plates: [], alone: [], report: [] };
   if (!pdf.renderWithout || !title) return out;
   const isBookTitle = (index: number): boolean => title.startsWith(lettersOf(textOf(paragraphs[index]!)));
