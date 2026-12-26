@@ -2,6 +2,8 @@ import type { ImageBox, ImageProcessor } from "../types.js";
 
 /** The display box of an illustration: a portrait screen limits a landscape picture by its width. */
 export const IMAGE_BOX: ImageBox = { maxWidth: 1200, maxHeight: 1600 };
+/** What has words in it is given more, whichever way it lies, as they must stay legible. */
+export const WORDS_BOX: ImageBox = { maxWidth: 1600, maxHeight: 1600 };
 /** A cover is shown on store listings, so its long edge is capped whichever way it lies. */
 export const COVER_BOX: ImageBox = { maxWidth: 1600, maxHeight: 1600 };
 export const JPEG_QUALITY = 85;

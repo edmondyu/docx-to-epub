@@ -16,7 +16,8 @@ export type PrintFont = FontClass | "f";
 export interface Marks {
   bold: boolean;
   italic: boolean;
-  underline: boolean;
+  /** A thick line over the letters marks them as a highlighter does; "unsure" for one between that and a line under them. */
+  underline: "line" | "unsure" | "highlight" | null;
   strike: boolean;
   dots: boolean;
   position: "super" | "sub" | null;
@@ -63,6 +64,8 @@ export interface StoryPara {
   look: ParaLook;
   /** The colours its characters are set in. */
   colours?: string[];
+  /** The fonts of its Chinese text that are of no class the book can show, as handwriting is, by how many letters are in each. */
+  oddFonts?: Map<string, number>;
   /** The number InDesign draws before it, with the signs around it. */
   number?: string;
   /** The letters left out of it, as no one knows what signs they are in their font. */

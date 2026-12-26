@@ -1,4 +1,4 @@
-import { COVER_BOX, IMAGE_BOX, UnsupportedImageError } from "../image/processor.js";
+import { COVER_BOX, IMAGE_BOX, WORDS_BOX, UnsupportedImageError } from "../image/processor.js";
 import type { BuildInput, Chapter, CoverImage, ImageProcessor, ImageRef, ReportItem } from "../types.js";
 import { removeImage, renameImages } from "./images.js";
 
@@ -43,7 +43,7 @@ export async function processImages(
     }
     let fitted: { data: Uint8Array; mediaType: string };
     try {
-      fitted = await processor.fit(image.data, image.mediaType, IMAGE_BOX);
+      fitted = await processor.fit(image.data, image.mediaType, image.hasWords ? WORDS_BOX : IMAGE_BOX);
     } catch (error) {
       if (!isUnsupported(error)) throw error;
       report.push({

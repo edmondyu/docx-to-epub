@@ -1,0 +1,112 @@
+import { CAPTION, type Page } from "../build/pages.js";
+import { escapeHtml, stripTags } from "../text/html.js";
+import type { ImageRef } from "../types.js";
+import { bodyLook } from "./headings.js";
+import { mainOf } from "./lists.js";
+import type { Plate } from "./plates.js";
+import type { IdmlBook } from "./read.js";
+import { lengthName } from "./setting.js";
+import type { Box } from "./types.js";
+
+/** What a picture is called that nothing tells of. */
+export function pictureName(language = "zh"): string {
+  if (/^zh\b/i.test(language)) return /hans|cn|sg/i.test(language) ? "图片" : "圖片";
+  return /^ja\b/i.test(language) ? "画像" : "Picture";
+}
+
+/** 「圖 3」 or 「Figure 2.1」 at the head of a caption. */
+const NUMBERED = /^[\s〈《【〔（(▲△▼▽◀▶]*((?:(?:譯者|作者|編者)?附?圖表?|照片|圖片|相片|Fig(?:ure|\.)?|Plate|Photo)\s*(?:\d+(?:[.\-–—－‧・]\d+)*|[一二三四五六七八九十]+)[a-z]?)/iu;
+/** A picture narrower than this share of the text is shown as small as in print. */
+const SMALL = 0.5;
+/** Such a picture stands at a side when it is as near to it as this, and as far from the other, as shares of the text. */
+const NEAR = 0.1;
+const FAR = 0.3;
+
+export interface Shown {
+  /** In letters of the text. */
+  width: number;
+  side: "left" | "right" | null;
+}
+
+/** Words so few are those of a signature, a seal or a code, not of a diagram, which must stay legible. */
+const FEW_WORDS = 12;
+const fewWords = (alt: string): boolean => (alt.match(/[\p{L}\p{N}]/gu)?.length ?? 0) <= FEW_WORDS;
+
+/** The width most of the running text is set in, in points, and the frame of a page it is in. */
+function columnsOf({ layout, paragraphs }: IdmlBook): { usual: number; on: (page: number) => Box | null } {
+  const lengths = new Map<string, number>();
+  for (const { story, inlines } of paragraphs) lengths.set(story, (lengths.get(story) ?? 0) + inlines.reduce((sum, one) => sum + (one.kind === "text" ? one.text.length : 0), 0));
+  const widths = new Map<number, number>();
+  const widest = new Map<number, Box>();
+  for (const { story, page, box, columns = 1 } of layout.frames) {
+    const width = Math.round((box.x1 - box.x0) / columns);
+    widths.set(width, (widths.get(width) ?? 0) + (lengths.get(story) ?? 0));
+    const known = widest.get(page);
+    if (columns === 1 && (!known || box.x1 - box.x0 > known.x1 - known.x0)) widest.set(page, box);
+  }
+  return { usual: mainOf(widths) ?? 0, on: (page) => widest.get(page) ?? null };
+}
+
+/**
+ * How the small pictures are shown, by their files: signatures, seals and codes. What has many words in it is not made small,
+ * nor one that shares its page with another, which may be a group.
+ */
+export function smallPictures(book: IdmlBook, images: ReadonlyMap<string, ImageRef>, plates: Plate[]): Map<string, Shown> {
+  const { size } = bodyLook(book.infos);
+  const { usual, on } = columnsOf(book);
+  const out = new Map<string, Shown>();
+  // Down the page, the text of an upright book is as wide as its lines are long.
+  if (!size || !usual || book.isVertical) return out;
+  const look = (href: string, page: number, box: Box): void => {
+    const width = box.x1 - box.x0;
+    if (width >= usual * SMALL) return;
+    const column = on(page);
+    const isWide = column && column.x1 - column.x0 >= usual * 0.9;
+    const [left, right] = isWide ? [(box.x0 - column.x0) / usual, (column.x1 - box.x1) / usual] : [0, 0];
+    out.set(href, { width: Math.max(1, Math.round((width / size) * 2) / 2), side: left <= NEAR && right >= FAR ? "left" : right <= NEAR && left >= FAR ? "right" : null });
+  };
+  const own = plates.filter(({ isTable }) => !isTable);
+  const pages = [...images.keys()].flatMap((id) => book.pictures.get(id)?.pages ?? []).concat(own.map(({ page }) => page));
+  const counts = new Map<number, number>();
+  for (const page of pages) counts.set(page, (counts.get(page) ?? 0) + 1);
+  const isAlone = (page: number): boolean => counts.get(page) === 1;
+  for (const [id, { href, alt }] of images) {
+    const graphic = book.pictures.get(id);
+    if (graphic && fewWords(alt) && graphic.pages.length === 1 && isAlone(graphic.page)) look(href, graphic.page, graphic.box);
+  }
+  for (const { image, page, box, isFull } of own) if (!isFull && fewWords(image.alt) && isAlone(page)) look(image.href, page, box);
+  return out;
+}
+
+const className = (width: number): string => `wide-${lengthName(width)}`;
+
+/** The rules of the widths that small pictures have. */
+export const widthsCss = (small: Iterable<Shown>): string =>
+  [...new Set([...small].map(({ width }) => width))].sort((a, b) => a - b).map((width) => `img.fit.${className(width)} { width: ${width}em; height: auto; }\n`).join("");
+
+/** Gives the pictures of a page their size and side in print, and those that say nothing what their caption calls them. */
+export function finishPictures({ parts }: Page, small: ReadonlyMap<string, Shown>, unnamed: string): void {
+  let from = -1;
+  const finish = (first: number, end: number, isFigure: boolean): void => {
+    const numbers = parts.slice(first, end).filter((part) => CAPTION.test(part.trim())).flatMap((part) => NUMBERED.exec(stripTags(part))?.[1] ?? []);
+    let seen = 0;
+    for (let at = first; at < end; at += 1) {
+      parts[at] = parts[at]!.replace(/<p class="align-center"><img class="([^"]*)" src="\.\.\/([^"]+)" alt="([^"]*)"\/><\/p>/g, (_, classes: string, href: string, alt: string) => {
+        // One with a caption is something to look at.
+        const shown = isFigure ? undefined : small.get(href);
+        const name = alt || escapeHtml(numbers[Math.min(seen, numbers.length - 1)] ?? unnamed);
+        seen += 1;
+        const align = shown?.side ? `align-${shown.side}` : "align-center";
+        return `<p class="${align}"><img class="${classes}${shown ? ` ${className(shown.width)}` : ""}" src="../${href}" alt="${name}"/></p>`;
+      });
+    }
+  };
+  for (let at = 0; at < parts.length; at += 1) {
+    if (parts[at]!.startsWith("<div class=\"figure\"")) from = at;
+    else if (from < 0) finish(at, at + 1, false);
+    else if (parts[at] === "</div>") {
+      finish(from, at, true);
+      from = -1;
+    }
+  }
+}

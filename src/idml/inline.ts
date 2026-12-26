@@ -20,6 +20,9 @@ export interface InlineContext {
 /** The class of what InDesign draws and its file does not have, which the check leaves out. */
 export const AUTO = "auto-mark";
 
+/** An underline as print has it, where the sheet makes a highlighter of one. */
+export const UNDERLINE = "plain-underline";
+
 const span = (cls: string, html: string): string => `<span class="${cls}">${html}</span>`;
 export const isAddress = (link: string): boolean => /^(?:https?:\/\/|mailto:)\S+$/i.test(link);
 
@@ -33,7 +36,7 @@ function wrapped(html: string, marks: Marks, ctx: InlineContext): string {
   if (marks.position) out = marks.position === "super" ? `<sup>${out}</sup>` : `<sub>${out}</sub>`;
   if (marks.italic) out = span("italic", out);
   if ((ctx.isAllBold || (marks.bold && !ctx.isBoldUsual)) && !ctx.isHeading) out = span("bold", out);
-  if (marks.underline && !ctx.isHeading) out = `<u>${out}</u>`;
+  if (marks.underline && !ctx.isHeading) out = marks.underline === "highlight" ? `<u>${out}</u>` : `<u class="${UNDERLINE}">${out}</u>`;
   if (marks.strike) out = span("line-through", out);
   if (marks.dots) out = span("emphasis-dot", out);
   const font = shownFont(html, marks, ctx);
@@ -77,7 +80,12 @@ export function inlinesHtml(inlines: Inline[], ctx: InlineContext): string {
     html += text.trim() ? wrapped(ruby === null ? escapeHtml(text) : `<ruby>${escapeHtml(text)}<rt>${escapeHtml(ruby)}</rt></ruby>`, one.marks, ctx) : text;
   }
   linkTo(null);
-  return html.replaceAll("</u><u>", "");
+  // One line goes on under words set in two ways.
+  for (let last = ""; last !== html;) {
+    last = html;
+    html = html.replace(/(<u(?: [^>]*)?>)((?:(?!<\/?u[ >]).)*)<\/u>\1/gs, "$1$2");
+  }
+  return html;
 }
 
 /** Without the spaces, tabs and line breaks at either end. */

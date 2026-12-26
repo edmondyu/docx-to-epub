@@ -36,7 +36,7 @@ export function tocEntries(chapters: Chapter[]): TocEntry[] {
 }
 
 /** The nav document, which is also the visible 目錄 page. */
-export function navXhtml(entries: TocEntry[], lang: string): string {
+export function navXhtml(entries: TocEntry[], lang: string, name = "目錄"): string {
   let list = "";
   let depth = 0;
   const indent = (): string => "  ".repeat(depth);
@@ -60,7 +60,7 @@ export function navXhtml(entries: TocEntry[], lang: string): string {
   if (depth) list += "</li>\n";
   closeTo(0);
 
-  const title = lang.toLowerCase().startsWith("zh") ? "目錄" : "Table of Contents";
+  const title = lang.toLowerCase().startsWith("zh") ? name : "Table of Contents";
   return `${xhtmlOpening(lang)}
 <head>
 <meta charset="UTF-8"/>

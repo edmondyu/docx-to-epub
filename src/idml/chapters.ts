@@ -6,11 +6,14 @@ import { pageBreakAt, placePageBreaks } from "../build/page-breaks.js";
 import { classifyPages, type Page } from "../build/pages.js";
 import { chapterFile } from "../epub/chapter.js";
 import { panguSpace } from "../text/pangu.js";
+import { fixText } from "../text/typo.js";
 import { ADDED_BREAK, SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
-import type { BlankLines, Chapter, FontClass, ImageRef, PanguOptions, ReportItem, StructureLabel } from "../types.js";
+import type { BlankLines, Chapter, FontClass, ImageRef, NavPlace, PanguOptions, ReportItem, StructureLabel } from "../types.js";
+import { titleSizes, type TitleSizes } from "./sizes.js";
 import { DASH, NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, isNextTitle, isNumber, gapAfter, joinedTitle, levelsOf, titleWords } from "./headings.js";
+import { finishPictures, pictureName, smallPictures, widthsCss } from "./figures.js";
 import { findImprint, imprintTitle } from "./imprint.js";
-import { AUTO, inlinesHtml, type InlineContext } from "./inline.js";
+import { AUTO, inlinesHtml, UNDERLINE, type InlineContext } from "./inline.js";
 import { TYPED } from "./foot.js";
 import { append } from "./lists.js";
 import { titleColour, unkeptItems } from "./unkept.js";
@@ -24,7 +27,7 @@ import { byReading } from "./order.js";
 import { lettersOf, pageAt } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { SPACE, settingsOf, usualCss, type Setting } from "./setting.js";
-import { notesOf, replaced, runsOf, textOf, unbroken } from "./stories.js";
+import { excerptOn, notesOf, replaced, runsOf, textOf, unbroken } from "./stories.js";
 import type { Inline, LeftOut, PrintFont, StoryPara } from "./types.js";
 
 export interface IdmlOptions {
@@ -49,11 +52,16 @@ export interface IdmlChapters {
   leftOut: LeftOut[];
   blankLines: BlankLines[];
   dominantFont: FontClass;
+  nav: NavPlace;
   /** The CSS of how its text is set. */
   css: string;
   report: ReportItem[];
 }
 
+/** The sheet of the house has every underline as a highlighter. */
+const UNDERLINE_CSS = `u.${UNDERLINE} { text-decoration-color: currentColor; text-decoration-thickness: auto; text-underline-offset: auto; text-decoration-skip-ink: auto; }\n`;
+/** What some books call their list of contents, for the 目錄 of the rest. */
+const MUCI = "目次";
 const EXCERPT = 24;
 /** What a tab parts from the text after it is no longer than this. */
 const TAB_LABEL = 12;
@@ -98,6 +106,7 @@ class Builder {
   private readonly leftOut: LeftOut[];
   private readonly report: ReportItem[] = [];
   private readonly levels: (Level | 0)[];
+  private titleSizes: TitleSizes = { classOf: () => "", css: "" };
   /** The pages that go in as pictures, by the paragraphs of their titles. */
   private readonly designs: ReadonlyMap<BookPara, Opener>;
   /** Those that are in the book by now. */
@@ -111,6 +120,10 @@ class Builder {
   /** The first paragraph of each heading that starts a page. */
   private openers = new Set<number>();
   private anchors = 0;
+  /** The paragraphs with an underline that is no highlighter, and whether it could be taken for one. */
+  private readonly unsureLines: StoryPara[] = [];
+  /** The page of print that each page of the book begins on. */
+  private readonly starts: number[] = [];
   private settings = new Map<BookPara, Setting>();
   /** The paragraphs of each list or box, by any of them. */
   private readonly together = new Map<BookPara, BookPara[]>();
@@ -158,6 +171,7 @@ class Builder {
     // The first row of a table keeps its place until all else is where it goes.
     const tables = new Map(plates.flatMap((plate) => (plate.isTable ? [[plate.words[0]!, plate]] : [])));
     const order = this.joinNumbers(paragraphs.map((_, index) => [index]).filter(([index]) => !contents.has(index!) && (!moved.has(index!) || tables.has(index!))));
+    this.titleSizes = titleSizes(this.book, this.levels, order.filter(([index]) => this.levels[index!]! > 0));
     for (const index of contents) this.leave("contents", paragraphs[index]!);
     if (contents.size) {
       const pictures = [...contents].flatMap((index) => paragraphs[index]!.inlines).filter((one) => one.kind === "graphic" && this.book.pictures.has(one.id)).length;
@@ -230,7 +244,11 @@ class Builder {
           from = this.cur?.parts.length ?? 0;
         }
         this.push(isTable ? tableHtml(image, tableNumber += 1) : imageHtml(image, [], image.alt));
-        for (const index of caption) this.push(`<p class="caption">${inlinesHtml(paragraphs[index]!.inlines, this.context())}</p>`);
+        for (const index of caption) {
+          this.noteUnderlines(paragraphs[index]!);
+          this.push(`<p class="caption">${inlinesHtml(paragraphs[index]!.inlines, this.context())}</p>`);
+        }
+        this.begins(paragraphs.findIndex((one) => one.page >= page));
         lastPage = page;
         before = null;
       }
@@ -271,6 +289,7 @@ class Builder {
         this.paragraph(para, ornaments);
         before = para;
       }
+      this.begins(index!);
       lastPage = para.page;
     });
     this.closeBox();
@@ -310,12 +329,38 @@ class Builder {
         pages: [...new Set(among.map(({ page }) => page))],
       });
     }
+    const unsure = this.unsureLines;
+    if (unsure.length) {
+      this.report.push({
+        level: "yellow", code: "underline-unsure", message: `有 ${unsure.length} 段文字的底線較粗，已當作普通底線，不是螢光筆，請核對`,
+        detail: unsure.map((para) => excerptOn("page" in para ? (this.printedPages([para as BookPara])[0] ?? null) : null, para)).join("\n"), pages: this.printedPages(unsure.filter((para): para is BookPara => "page" in para)),
+      });
+    }
     // What follows a page that is a picture starts on the next.
     for (const page of this.pages) placePageBreaks(page, "keep", "");
     classifyPages(this.pages, this.bookTitle);
     groupFigures(this.pages);
-    const chapters = this.pages.map(({ untitled: _untitled, parts, ...page }) => ({ ...page, html: parts.join("\n") }));
-    return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image), ...designs.map(({ image }) => image)], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, css: usualCss(this.book.usual, this.settings.values(), [...this.boxed.keys()].flatMap((para) => this.settings.get(para) ?? [])) + this.titleColours.map((colour, i) => `.title-colour-${i + 1} { color: ${colour}; }\n`).join(""), report: this.report };
+    const small = smallPictures(this.book, this.images, plates);
+    for (const page of this.pages) finishPictures(page, small, pictureName(this.opts.language));
+    // Those in the contents have the apostrophes of the text.
+    const chapters = this.pages.map(({ untitled: _untitled, parts, title, subnav, ...page }) => ({ ...page, title: fixText(title).text, subnav: subnav.map((one) => ({ ...one, title: fixText(one.title).text })), html: parts.join("\n") }));
+    return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image), ...designs.map(({ image }) => image)], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, nav: this.navPlace(), css: usualCss(this.book.usual, this.settings.values(), [...this.boxed.keys()].flatMap((para) => this.settings.get(para) ?? [])) + (chapters.some(({ html }) => html.includes(`<u class="${UNDERLINE}"`)) ? UNDERLINE_CSS : "") + widthsCss(small.values()) + this.titleSizes.css + this.titleColours.map((colour, i) => `.title-colour-${i + 1} { color: ${colour}; }\n`).join(""), report: this.report };
+  }
+
+  private begins(index: number): void {
+    // What was left out began none.
+    if (this.cur) this.starts[this.pages.length] ??= index;
+  }
+
+  /** The list of contents goes where print has it, or else after the pages before the first chapter, that of the book's title among them. */
+  private navPlace(): NavPlace {
+    const { contents, paragraphs } = this.book;
+    const listed = [...contents].map((index) => paragraphs[index]!);
+    const isMuci = listed.some((para) => textOf(para).replace(/\s/g, "") === MUCI);
+    const from = Math.min(...contents);
+    const title = lettersOf(this.bookTitle);
+    const before = this.pages.findIndex((page, at) => (listed.length ? this.starts[at]! > from : page.nav && lettersOf(page.title) !== title));
+    return { ...(before >= 0 && { before }), ...(isMuci && { name: MUCI }) };
   }
 
   /** The paragraphs of the imprint, unless someone made a title of one of them. */
@@ -473,6 +518,7 @@ class Builder {
     const ctx: InlineContext = { ...this.context(), note: () => "" };
     // The number InDesign draws before a note is the note's, which the EPUB sets itself.
     const own = ({ inlines, look }: StoryPara, i: number): Inline[] => (!i && look.mark?.kind === "number" ? typed(inlines) : i || isBare ? inlines : this.withoutNumber(inlines));
+    for (const para of paragraphs) this.noteUnderlines(para);
     return paragraphs.map((para, i) => inlinesHtml(own(para, i), ctx).replaceAll("<br/>", " ")).filter(Boolean);
   }
 
@@ -524,7 +570,7 @@ class Builder {
       const html = inlinesHtml(para.inlines, this.context(true));
       return isOne || !colours[i] ? html : `<span class="${colours[i]}">${html}</span>`;
     }).reduce((title, part, i) => title + (isSubtitle(paragraphs[i]!) ? `<span class="${AUTO}">${DASH}</span>` : wholeLines(paragraphs[i - 1]!) ? "<br/>" : gapAfter(titleOf(paragraphs[i - 1]!), titleOf(paragraphs[i]!))) + part);
-    const classes = [align, isOne && colours[0], isSeen && "displaynone"].filter(Boolean).join(" ");
+    const classes = [align, isOne && colours[0], isSeen ? "displaynone" : this.titleSizes.classOf(this.book.paragraphs.indexOf(paragraphs[0]!))].filter(Boolean).join(" ");
     this.push(`<h${level}${isSeen ? "" : id}${classes ? ` class="${classes}"` : ""}>${inner}</h${level}>`);
     for (const design of designs) {
       this.placed.add(design);
@@ -599,8 +645,13 @@ class Builder {
     }));
   }
 
+  private noteUnderlines(para: StoryPara): void {
+    if (para.inlines.some((one) => one.kind === "text" && one.marks.underline === "unsure")) this.unsureLines.push(para);
+  }
+
   private paragraph(para: BookPara, ornaments: Set<BookPara>): void {
     this.enter(para);
+    this.noteUnderlines(para);
     const text = textOf(para).trim();
     if (ornaments.has(para)) {
       this.push(ADDED_BREAK);
