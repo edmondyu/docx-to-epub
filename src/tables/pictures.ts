@@ -95,6 +95,7 @@ const isFaint = ({ faint, isInFaint }: Look): boolean => isInFaint || faint.ca |
 export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<string, number>): PdfPictures {
   const names = new Map(Object.entries(OPS).map(([name, op]) => [op, name]));
   const images: number[][] = [];
+  const wholes: number[][] = [];
   const hides: number[] = [];
   let letters = 0;
   const drawings: number[][] = [];
@@ -105,10 +106,9 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
   /** What shows is within this box, which the next path makes smaller when `isClipping`. */
   let clip = [-Infinity, -Infinity, Infinity, Infinity];
   let isClipping = false;
-  const clipTo = ([x0, y0, x1, y1]: number[]): void => {
-    clip = [Math.max(clip[0]!, x0!), Math.max(clip[1]!, y0!), Math.min(clip[2]!, x1!), Math.min(clip[3]!, y1!)];
-  };
   const isSeen = ([x0, y0, x1, y1]: number[]): boolean => clip[2]! >= clip[0]! && clip[3]! >= clip[1]! && x1! >= clip[0]! && x0! <= clip[2]! && y1! >= clip[1]! && y0! <= clip[3]!;
+  /** What shows of a box. */
+  const shownOf = ([x0, y0, x1, y1]: number[]): number[] => [Math.max(clip[0]!, x0!), Math.max(clip[1]!, y0!), Math.min(clip[2]!, x1!), Math.min(clip[3]!, y1!)];
   /** Whether text is filled or outlined with a pattern, and whether what follows shows only through it. */
   let look: Look = { fill: false, stroke: false, mode: 0, clips: false, faint: PLAIN, isInFaint: false };
   const saved: { matrix: Matrix; clip: number[]; look: Look }[] = [];
@@ -123,7 +123,8 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
     const image = (own?: Matrix, size: number[] | null = null): void => {
       const box = boxOf(own ? times(matrix, own) : matrix, UNIT);
       if (!isSeen(box)) return;
-      images.push(box);
+      images.push(shownOf(box));
+      wholes.push(box);
       sizes.push(size);
       hides.push(isFaint(look) || !!names.get(op)?.startsWith("paintImageMask") ? 0 : letters);
     };
@@ -151,7 +152,7 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
       case "paintFormXObjectBegin":
         open();
         if (args[0]) matrix = times(matrix, Array.from(args[0] as ArrayLike<number>) as Matrix);
-        if (args[1]) clipTo(boxOf(matrix, Array.from(args[1] as ArrayLike<number>)));
+        if (args[1]) clip = shownOf(boxOf(matrix, Array.from(args[1] as ArrayLike<number>)));
         break;
       case "beginGroup": {
         open();
@@ -174,18 +175,18 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
         const path = data?.[0];
         if (names.get(painted) !== "endPath") hasDrawnMask ||= masks.includes(true);
         const box = bounds && boxOf(matrix, Array.from(bounds));
-        const isShown = !!box && isSeen(box);
-        if (isClipping && box) clipTo(box);
+        const shown = box && isSeen(box) ? shownOf(box) : null;
+        if (isClipping && box) clip = shownOf(box);
         isClipping = false;
         // A path that ends unpainted only clips.
-        if (names.get(painted) === "endPath" || !isShown || !path?.length) break;
+        if (names.get(painted) === "endPath" || !shown || !path?.length) break;
         if (isDrawing(path)) {
-          drawings.push(box);
+          drawings.push(shown);
           parts.push(partsOf(path));
-        } else rules.push(box);
+        } else rules.push(shown);
         break;
       }
     }
   });
-  return { images, sizes, hides, letters, drawings, parts, rules, ...(hasDrawnText && { hasDrawnText }), ...(hasDrawnMask && { hasDrawnMask }) };
+  return { images, wholes, sizes, hides, letters, drawings, parts, rules, ...(hasDrawnText && { hasDrawnText }), ...(hasDrawnMask && { hasDrawnMask }) };
 }

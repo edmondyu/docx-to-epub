@@ -3,6 +3,7 @@ import { familyClass } from "../build/runs.js";
 import { parseXml } from "../docx/xml.js";
 import type { Marks } from "./types.js";
 import { propertiesOf } from "./package.js";
+import { isSignFont } from "./signs.js";
 
 type Properties = Map<string, string>;
 
@@ -50,14 +51,6 @@ const ITALIC = /italic|oblique/i;
 /** Some families have a font of its own for bold. */
 const BOLD_FAMILY = /bold|heavy|black/i;
 
-/** The signs of fonts that have pictures for letters, by the code each has there. Only those seen in print, as the others would be guesses. */
-const SIGNS: Record<string, Record<string, string>> = { "Wingdings 3": { "\uf07d": "\u25bc" } };
-/** A letter that means something in its own font only. */
-export const PRIVATE = /[\ue000-\uf8ff]/g;
-export const withSigns = (text: string, properties: Properties): string => {
-  const signs = SIGNS[properties.get("AppliedFont") ?? ""];
-  return signs ? text.replace(PRIVATE, (one) => signs[one] ?? one) : text;
-};
 
 export const isBold = (properties: Properties): boolean => BOLD.test(properties.get("FontStyle") ?? "") || BOLD_FAMILY.test(properties.get("AppliedFont") ?? "");
 const isItalic = (properties: Properties): boolean => ITALIC.test(properties.get("FontStyle") ?? "") || Number(properties.get("Skew") ?? 0) !== 0;
@@ -66,9 +59,13 @@ export const sizeOf = (properties: Properties): number | null => Number(properti
 
 const EMPTY: Properties = new Map();
 
+/** What holds for a run, by its paragraph, its own style unless that is none, and itself. */
+export const wholeOf = (paragraph: Properties, run: Properties, own: Properties): Properties => new Map([...paragraph, ...(run.get("Name")?.startsWith("$ID/") ? EMPTY : run), ...own]);
+
 /** How a run is set, by its paragraph's style, its own style and itself. */
 export function marksOf(paragraph: Properties, run: Properties, own: Properties, link: string | null): { marks: Marks; whole: Properties } {
-  const whole = new Map([...paragraph, ...(run.get("Name")?.startsWith("$ID/") ? EMPTY : run), ...own]);
+  const whole = wholeOf(paragraph, run, own);
+  const font = whole.get("AppliedFont") ?? "";
   const position = whole.get("Position") ?? "";
   const kenten = whole.get("KentenKind") ?? "None";
   return {
@@ -80,7 +77,8 @@ export function marksOf(paragraph: Properties, run: Properties, own: Properties,
       strike: whole.get("StrikeThru") === "true",
       dots: kenten !== "None",
       position: /Superscript/.test(position) ? "super" : /Subscript/.test(position) ? "sub" : null,
-      font: familyClass(whole.get("AppliedFont") ?? ""),
+      // A sign is set like the words it stands with.
+      font: familyClass(isSignFont(font) ? (paragraph.get("AppliedFont") ?? "") : font),
       ruby: whole.get("RubyFlag") === "true" ? whole.get("RubyString") || null : null,
       link,
     },

@@ -158,14 +158,14 @@ export async function captureTables(docx: Uint8Array | ArrayBuffer, source: PdfS
   };
   const picturesOn = async (page: number): Promise<PagePictures> => {
     if (!source.pictures) return null;
-    const { images, drawings } = await source.pictures(page);
+    const { images, wholes = images, drawings } = await source.pictures(page);
     const { place } = pdf.pages[page - 1]!;
     const boxesOf = (boxes: number[][]): Box[] =>
       boxes.map(([x0, y0, x1, y1]) => {
         const [p, q] = [place([x0!, y0!]), place([x1!, y1!])];
         return [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])];
       });
-    return { images: boxesOf(images), drawings: boxesOf(drawings) };
+    return { images: boxesOf(wholes), drawings: boxesOf(drawings) };
   };
   const tables: CapturedTable[] = [];
   for (const location of locateTables(pdf, word)) {

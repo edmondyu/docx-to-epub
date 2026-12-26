@@ -66,24 +66,24 @@ describe("the paper around a drawing", () => {
 
 describe("what is left of the pages", () => {
   const pageWith = (number: number, own: Partial<Leftovers>): Leftovers => ({ number, left: 10, top: 20, area: 240000, bare: [], lettered: [], images: [], plain: [], said: [], isStray: () => true, hasLetters: () => false, ...own });
-  const pagesOf = (own: Partial<Leftovers>[]) => {
-    const { lettering, slight, ornaments } = sortLeftovers(own.map((one, i) => pageWith(i + 1, one)));
+  const pagesOf = async (own: Partial<Leftovers>[]) => {
+    const { lettering, slight, ornaments } = await sortLeftovers(own.map((one, i) => pageWith(i + 1, one)));
     return [lettering, slight, ornaments].map((marks) => [...new Set(marks.map(({ number }) => number))].sort());
   };
   const [first, last] = [at(100, 100, 30, 31), at(180, 100, 29, 31)];
-  it("tells titles that differ in one letter alone from a running head", () => {
-    expect(pagesOf([12, 20, 26].map((height) => ({ bare: [first, at(140, 100, 31, height), last] })))).toEqual([[1, 2, 3], [], []]);
-    expect(pagesOf([12, 12, 12].map((height) => ({ bare: [first, at(140, 100, 31, height), last] })))).toEqual([[], [], [1, 2, 3]]);
+  it("tells titles that differ in one letter alone from a running head", async () => {
+    expect(await pagesOf([12, 20, 26].map((height) => ({ bare: [first, at(140, 100, 31, height), last] })))).toEqual([[1, 2, 3], [], []]);
+    expect(await pagesOf([12, 12, 12].map((height) => ({ bare: [first, at(140, 100, 31, height), last] })))).toEqual([[], [], [1, 2, 3]]);
   });
-  it("knows an ornament of every page by its place, whatever is drawn beside it", () => {
-    expect(pagesOf([4, 6, 11].map((width) => ({ bare: [at(200, 500, 30, 30), at(235, 510, width, 9)] })))).toEqual([[], [], [1, 2, 3]]);
+  it("knows an ornament of every page by its place, whatever is drawn beside it", async () => {
+    expect(await pagesOf([4, 6, 11].map((width) => ({ bare: [at(200, 500, 30, 30), at(235, 510, width, 9)] })))).toEqual([[], [], [1, 2, 3]]);
   });
-  it("tells at the least of a shape among words the book has", () => {
+  it("tells at the least of a shape among words the book has", async () => {
     const said = [{ x0: 0, y0: 0, x1: 400, y1: 600 }];
-    expect(pagesOf([{ said, bare: [at(100, 100, 40, 41)] }])).toEqual([[], [], [1]]);
-    expect(pagesOf([{ said, bare: [first, at(140, 100, 31, 26), last] }])).toEqual([[], [], []]);
+    expect(await pagesOf([{ said, bare: [at(100, 100, 40, 41)] }])).toEqual([[], [], [1]]);
+    expect(await pagesOf([{ said, bare: [first, at(140, 100, 31, 26), last] }])).toEqual([[], [], []]);
   });
-  it("is told by where it is on the page of the PDF", () => {
-    expect(sortLeftovers([pageWith(1, { bare: [at(100, 100, 40, 40)] })]).slight).toEqual([{ number: 1, box: { x0: 110, y0: 120, x1: 150, y1: 160 } }]);
+  it("is told by where it is on the page of the PDF", async () => {
+    expect((await sortLeftovers([pageWith(1, { bare: [at(100, 100, 40, 40)] })])).slight).toEqual([{ number: 1, box: { x0: 110, y0: 120, x1: 150, y1: 160 } }]);
   });
 });

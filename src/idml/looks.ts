@@ -1,3 +1,5 @@
+import { PRIVATE, isSignFont, signOf } from "./signs.js";
+
 /** What print draws before a paragraph on its own, which the text of the file does not have. */
 export interface ListMark {
   kind: "bullet" | "number";
@@ -38,19 +40,21 @@ const lengthOf = (properties: Properties, name: string): number => {
 
 /** What stands for a bullet when its font has no such letter, or the file does not say. */
 const BULLET = "•";
-const SIGN_FONT = /wingdings|webdings|dingbats|^symbol/i;
+/** Fonts that have signs for letters, whichever those are. */
+const DINGBATS = /wingdings|webdings|dingbats|^symbol/i;
 
 function markOf(properties: Properties): ListMark | null {
   const type = properties.get("BulletsAndNumberingListType");
   if (type !== "BulletList" && type !== "NumberedList") return null;
   const isBullet = type === "BulletList";
   const code = Number(properties.get("BulletCharacterValue"));
-  // In a font of signs, a letter stands for another sign, as private ones do in any.
-  const isOfSigns = (code >= 0xe000 && code <= 0xf8ff) || SIGN_FONT.test(properties.get("BulletsFont") ?? "");
-  const isLetter = !isOfSigns && (properties.get("BulletCharacterType") ?? "").startsWith("Unicode") && code > 32 && code <= 0x10ffff;
+  const isLetter = (properties.get("BulletCharacterType") ?? "").startsWith("Unicode") && code > 32 && code <= 0x10ffff;
+  const font = properties.get("BulletsFont") ?? "";
+  const isUnknown = code <= 0xff && DINGBATS.test(font) && !isSignFont(font);
+  const sign = isLetter && !isUnknown ? signOf(String.fromCodePoint(code), font).replace(PRIVATE, "") : "";
   return {
     kind: isBullet ? "bullet" : "number",
-    text: isBullet ? (isLetter ? String.fromCodePoint(code) : BULLET) : (properties.get("NumberingExpression") ?? "^#.^t"),
+    text: isBullet ? sign || BULLET : (properties.get("NumberingExpression") ?? "^#.^t"),
     format: properties.get("NumberingFormat") ?? "1, 2, 3, 4...",
     level: Math.max(1, lengthOf(properties, "NumberingLevel")),
     startAt: properties.has("NumberingStartAt") ? lengthOf(properties, "NumberingStartAt") : 1,

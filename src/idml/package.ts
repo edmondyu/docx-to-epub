@@ -16,6 +16,9 @@ export interface IdmlPackage {
   stories: Map<string, string>;
 }
 
+/** Whether the lines of a story, by its XML, run down. */
+export const runsDown = (story: string): boolean => /StoryOrientation="Vertical"/.test(story);
+
 /** Thrown for a file that is no IDML or lacks what it must have. */
 export class IdmlError extends Error {
   constructor(message: string, cause?: unknown) {

@@ -81,10 +81,10 @@ export async function makeIdml({ pages, stories, items, masterStories = [], styl
 }
 
 /** Draws a page in the colours that `at` gives from its left to its right. */
-export const paintedRender = (at: (x: number) => number[]): PdfSource["render"] => (_, scale) => {
+export const paintedRender = (at: (x: number, y: number) => number[]): PdfSource["render"] => (_, scale) => {
   const [width, height] = [Math.ceil(PAGE.width * scale), Math.ceil(PAGE.height * scale)];
   const data = new Uint8ClampedArray(width * height * 4);
-  for (let i = 0; i < width * height; i += 1) data.set([...at(i % width), 255], i * 4);
+  for (let i = 0; i < width * height; i += 1) data.set([...at(i % width, Math.floor(i / width)), 255], i * 4);
   return Promise.resolve({ width, height, data });
 };
 

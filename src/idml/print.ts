@@ -1,16 +1,24 @@
 import type { PdfPictures, PdfSource, PdfText } from "../tables/pdf.js";
 import { lettersOf } from "../text/letters.js";
 import type { ReportItem } from "../types.js";
+import { imprintOf } from "./imprint.js";
 import type { IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
 import type { Box, LayoutPage, StoryPara, TextFrame } from "./types.js";
+import { namedBy, UNNAMED } from "./unnamed.js";
 
 export { lettersOf };
+
+/** What a letter takes of its page, told of by where it stands. */
+export const letterBox = (x: number, y: number, em: number, isVertical: boolean): Box =>
+  isVertical ? { x0: x - 0.6 * em, y0: y - em, x1: x + 0.6 * em, y1: y + 1.1 * em } : { x0: x, y0: y - em, x1: x + em, y1: y + 0.3 * em };
 
 /** One page of the book as the PDF prints it, one half where the PDF has spreads. */
 export interface PrintedPage {
   /** The letters printed on it, in the order the PDF has them. */
   letters: string;
+  /** The same with `UNNAMED` for each letter that it does not name, where there is any. */
+  marked?: string;
   /** For each unit of `letters`, where it stands from the top left of the trimmed page, its run shared out evenly. */
   x: number[];
   y: number[];
@@ -107,9 +115,10 @@ export async function readPrint(source: PdfSource, size: { width: number; height
     let drawn = 0;
     for (const item of items) {
       const { transform } = item;
-      const letters = lettersOf(item.str);
+      const marked = item.str.split(UNNAMED).map(lettersOf).join(UNNAMED);
+      const letters = marked.replaceAll(UNNAMED, "");
       const dashes = dashesOf(item);
-      if (!letters && !dashes.length) continue;
+      if (!marked && !dashes.length) continue;
       const first = drawn;
       drawn += letters.length;
       const [across, down] = lengthOf(item);
@@ -118,14 +127,17 @@ export async function readPrint(source: PdfSource, size: { width: number; height
       const at = halves.findIndex((half) => x >= half - MARGIN && x <= half + size.width + MARGIN);
       if (at < 0 || y < -MARGIN || y > size.height + MARGIN) continue;
       pages[at]!.dashes!.push(...dashes.map((one) => ({ ...one, at: pages[at]!.x.length + one.at })));
-      texts[at]!.push(letters);
+      texts[at]!.push(marked);
       for (let i = 0; i < letters.length; i += 1) {
         pages[at]!.x.push(x - halves[at]! + (across * i) / letters.length);
         pages[at]!.y.push(y + (down * i) / letters.length);
         pages[at]!.before!.push(first + i);
       }
     }
-    pages.forEach((page, i) => Object.assign(page, { letters: texts[i]!.join(""), drawn, dashes: page.dashes!.map((one) => byLetters(page, one)) }));
+    pages.forEach((page, i) => {
+      const marked = texts[i]!.join("");
+      Object.assign(page, { letters: marked.replaceAll(UNNAMED, ""), ...(marked.includes(UNNAMED) && { marked }), drawn, dashes: page.dashes!.map((one) => byLetters(page, one)) });
+    });
     printed.push(...pages);
     onPage?.(number);
   }
@@ -314,19 +326,25 @@ export function uncovered(letters: string, grams: { has: (gram: string) => boole
 }
 
 const listed = (lines: string[]): string => [...lines.slice(0, LISTED), ...(lines.length > LISTED ? [`⋯⋯另有 ${lines.length - LISTED} 處`] : [])].join("\n");
-const excerpt = (text: string): string => `「${text.slice(0, EXCERPT)}${text.length > EXCERPT ? "⋯⋯" : ""}」`;
+const excerpt = (text: string): string => `「${text.slice(0, EXCERPT).replaceAll(UNNAMED, "□")}${text.length > EXCERPT ? "⋯⋯" : ""}」`;
 
 /** What the two files disagree on, which only a person can settle: the text is always taken from InDesign. */
 export function compareWithPrint({ paragraphs, notes, leftOut, layout, print, match }: Pick<IdmlBook, "paragraphs" | "notes" | "leftOut" | "layout" | "print" | "match">): ReportItem[] {
   const items: ReportItem[] = [];
   const printedOf = (page: number): number => print[page + match.offset]?.number ?? 0;
   const pageOf = (page: number): string => (printedOf(page) ? `PDF 第 ${printedOf(page)} 頁` : `INDD 第 ${layout.pages[page]?.name ?? "?"} 頁`);
-  // Text may run on over a page, with a folio in between.
-  const all = gramsOf(print.map(({ letters }) => letters).join(""));
   // What is kept apart in one paragraph is printed apart.
   const own = paragraphs.flatMap((para) => (para.cells ?? [para]).map((one) => ({ para, letters: lettersOf(textOf(one)) })));
   const bodies = [...notes.values()].flat().map((para) => lettersOf(textOf(para)));
+  const texts = [...own.map(({ letters }) => letters), ...bodies, ...leftOut.map(({ text }) => lettersOf(text))];
+  const words = texts.join("");
+  const printed = namedBy(print.map(({ letters, marked }) => marked ?? letters), words);
+  // Text may run on over a page, with a folio in between.
+  const all = gramsOf(printed.join(""));
 
+  // An imprint is often changed in one file and not in the other, and there it matters which.
+  const imprint = new Set([...imprintOf({ paragraphs })].map((index) => printedOf(paragraphs[index]!.page)).filter(Boolean));
+  const imprintOnlyHere: string[] = [];
   const unproved: string[] = [];
   const unprovedPages = new Set<number>();
   let missing = 0;
@@ -334,10 +352,15 @@ export function compareWithPrint({ paragraphs, notes, leftOut, layout, print, ma
   for (const { para, letters } of own) {
     total += letters.length;
     const isShort = letters.length < GRAM + 4;
-    const near = [para.page - 1, para.page, para.page + 1].map((page) => print[page + match.offset]?.letters ?? "").join("");
-    const gaps = isShort ? (near.includes(letters) ? [] : [letters]) : uncovered(letters, all);
+    const near = [para.page - 1, para.page, para.page + 1].map((page) => printed[page + match.offset] ?? "").join("");
+    // So short a line may have no more around it to tell what is not named.
+    const gaps = isShort ? ([near, near.replaceAll(UNNAMED, "")].some((one) => one.includes(letters)) ? [] : [letters]) : uncovered(letters, all);
     for (const gap of gaps.filter(Boolean)) {
       missing += gap.length;
+      if (imprint.has(printedOf(para.page))) {
+        imprintOnlyHere.push(gap);
+        continue;
+      }
       unprovedPages.add(printedOf(para.page));
       unproved.push(`${pageOf(para.page)}${excerpt(gap)}`);
     }
@@ -355,8 +378,6 @@ export function compareWithPrint({ paragraphs, notes, leftOut, layout, print, ma
     });
   }
 
-  const texts = [...own.map(({ letters }) => letters), ...bodies, ...leftOut.map(({ text }) => lettersOf(text))];
-  const words = texts.join("");
   const written = gramsOf(words);
   const short = [...new Set(texts)].filter(({ length }) => length > 1 && length < 60).sort((a, b) => b.length - a.length);
   // Short lines follow each other in another order in print, with the numbers of notes and pages between.
@@ -365,18 +386,41 @@ export function compareWithPrint({ paragraphs, notes, leftOut, layout, print, ma
     for (const text of short) rest = rest.replaceAll(text, "\n");
     return rest.split(/[\p{N}\n]+/u).every((piece) => words.includes(piece));
   };
-  const extra = print.flatMap(({ letters, number }) => uncovered(letters, written).filter((gap) => !isWritten(gap)).map((gap) => ({ gap, number })));
-  const repeats = new Map<string, number>();
+  const extra = print.flatMap(({ number }, at) => uncovered(printed[at]!, written).filter((gap) => !isWritten(gap)).map((gap) => ({ gap, key: gap.replace(/\p{N}/gu, ""), number })));
   // Numbers aside, running heads are alike on every page.
-  const keyOf = (gap: string): string => gap.replace(/\p{N}/gu, "");
-  for (const { gap } of extra) repeats.set(keyOf(gap), (repeats.get(keyOf(gap)) ?? 0) + 1);
-  const only = extra.filter(({ gap }) => repeats.get(keyOf(gap))! < 3 && keyOf(gap));
+  const repeats = new Map<string, number>();
+  for (const { key } of extra) repeats.set(key, (repeats.get(key) ?? 0) + 1);
+  // Rows of letters that are all not named may be the dots that lead to a page number, so they are told of as one.
+  const isNamed = (key: string): boolean => key.replaceAll(UNNAMED, "") !== "";
+  const differing = extra.filter(({ key }) => isNamed(key) && repeats.get(key)! < 3);
+  const only = differing.filter(({ number }) => !imprint.has(number));
+  const imprintOnlyThere = differing.filter(({ number }) => imprint.has(number)).map(({ gap }) => gap);
+  if (imprintOnlyHere.length + imprintOnlyThere.length) {
+    items.push({
+      level: "yellow", code: "imprint-differs",
+      message: "版權頁的文字在 INDD 和 PDF 不同，EPUB 已按 INDD 輸出，請決定用哪一個",
+      detail: listed([...imprintOnlyHere.map((gap) => `只在 INDD${excerpt(gap)}`), ...imprintOnlyThere.map((gap) => `只在 PDF${excerpt(gap)}`)]),
+      pages: [...imprint].sort((a, b) => a - b),
+    });
+  }
   if (only.length) {
     items.push({
       level: "yellow", code: "pdf-only-text",
       message: `PDF 有 ${only.length} 處文字在 INDD 找不到，EPUB 沒有這些字，請核對`,
       detail: listed(only.map(({ gap, number }) => `PDF 第 ${number} 頁${excerpt(gap)}`)),
       pages: [...new Set(only.map(({ number }) => number))],
+    });
+  }
+
+  const count = (pages: string[]): number => pages.join("").split(UNNAMED).length - 1;
+  const unnamed = count(print.map(({ marked }) => marked ?? ""));
+  if (unnamed) {
+    const left = count(printed);
+    const pages = [...new Set(extra.flatMap(({ key, number }) => (key && !isNamed(key) ? [number] : [])))];
+    items.push({
+      level: pages.length ? "yellow" : "green", code: "pdf-unnamed",
+      message: `PDF 有 ${unnamed} 個字或符號只有字形、沒有註明是甚麼；${left ? `其中 ${unnamed - left} 個` : ""}已按前後文字和 INDD 對上，EPUB 用 INDD 的字${pages.length ? `。有 ${pages.length} 頁連續多個未能對上，請核對` : ""}`,
+      ...(pages.length && { pages }),
     });
   }
 

@@ -10,3 +10,6 @@ export const pagesOf = (numbers: number[]): number[] => [...new Set(numbers)].so
 
 /** The value in the middle, the larger of two. */
 export const middleOf = (values: number[]): number => [...values].sort((a, b) => a - b)[values.length >> 1] ?? 0;
+
+/** What was counted most often, the first of two. */
+export const mainOf = <K>(counts: Map<K, number>): K | undefined => [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];

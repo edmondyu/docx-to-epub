@@ -55,7 +55,7 @@ const REASONS: Record<Exclude<LeftOut["reason"], "overset">, string> = {
   "note-number": "手打的註釋號碼",
   "note-title": "手打註釋的標題，註釋已轉成註腳",
   "in-picture": "圖內文字，已寫入圖片說明",
-  "title-ornament": "章名兩旁的裝飾符號",
+  "title-ornament": "標題各部份之間的裝飾符號",
 };
 /** Those someone may want in the book after all. */
 const ASKED = new Set<LeftOut["reason"]>(["hidden", "pasteboard", "no-frame", "not-in-pdf", "endnote-story"]);

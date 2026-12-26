@@ -37,6 +37,16 @@ describe("pdfPictures", () => {
     expect(read(["paintFormXObjectBegin", null, [0, 0, 9, 9]], drawn(20), ["paintFormXObjectEnd"], drawn(20)).drawings).toEqual([[20, 0, 23, 2]]);
   });
 
+  it("tells of as much as shows of what a shape cuts, and where all of an image would be", () => {
+    const line = (box: number[], path: number[]) => ["constructPath", OPS.fill, [path], box] as [(typeof NAMES)[number], ...unknown[]];
+    const cut = read(
+      ["paintFormXObjectBegin", null, [0, 0, 9, 9]],
+      line([5, 5, 25, 25], [0, 5, 5, 1, 25, 25]), line([5, 5, 25, 5], [0, 5, 5, 1, 25, 5]),
+      ["transform", 100, 0, 0, 50, 0, 0], ["paintImageXObject", "a", 400, 200], ["paintFormXObjectEnd"],
+    );
+    expect(cut).toMatchObject({ drawings: [[5, 5, 9, 9]], rules: [[5, 5, 9, 5]], images: [[0, 0, 9, 9]], wholes: [[0, 0, 100, 50]], sizes: [[400, 200]] });
+  });
+
   it("leaves out an image that is wholly cut away", () => {
     const image = (x: number) => [["save"], ["transform", 3, 0, 0, 2, x, 0], ["paintImageXObject", "a", 4, 6], ["restore"]] as [(typeof NAMES)[number], ...unknown[]][];
     const found = read(["paintFormXObjectBegin", null, [0, 0, 9, 9]], ...image(20), ...image(2), ["paintFormXObjectEnd"]);

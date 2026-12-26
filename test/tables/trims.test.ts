@@ -76,4 +76,23 @@ describe("where a PDF is to be cut", () => {
     const damaged = bytes("3 0 obj\n<</Filter/FlateDecode", head, "not packed at all", "\r\nendstream");
     expect(await pdfTrims(damaged)).toEqual(new Map());
   });
+
+  it("is that of the page itself, not one in its strings, however deep, or in what is within it", async () => {
+    const own = "/TrimBox[10 20 110 220]";
+    for (const other of ["/Note(/TrimBox[1 2 3 4])", "/Note(a (b (c (d)) /TrimBox [1 2 3 4]) \\) e)", "/PieceInfo<</Own<</X 1>>/TrimBox[1 2 3 4]>>", "/Note<</TrimBox[1 2 3 4]>>"]) {
+      for (const [page, trims] of [[`${other}${own}`, [[20, [10, 20, 110, 220]]]], [`${own}${other}`, [[20, [10, 20, 110, 220]]]], [other, []]] as [string, [number, number[]][]][]) {
+        const packed = deflateSync(Buffer.from(`20 0 <</Type/Page${page}>>`));
+        expect(await pdfTrims(bytes(`20 0 obj\n<</Type/Page${page}>>\nendobj\n`))).toEqual(new Map(trims));
+        expect(await pdfTrims(bytes(`3 0 obj\n<</Type/ObjStm/Filter/FlateDecode/N 1/First 5/Length ${packed.length}>>stream\n`, packed, "\nendstream\nendobj\n"))).toEqual(new Map(trims));
+      }
+    }
+  });
+
+  it("is not read from what a damaged stream gives before it breaks, while the end of a line after a stream is no damage", async () => {
+    const text = `20 0 <</Type/Page/TrimBox[5 6 105 206]>>${Array.from({ length: 40000 }, (_, i) => (i * 7919) % 1000).join(" ")}`;
+    const packed = deflateSync(Buffer.from(text));
+    const stream = (own: Uint8Array, end: string) => bytes("3 0 obj\n<</Type/ObjStm/Filter/FlateDecode/N 1/First 5/Length 9 0 R>>stream\n", own, `${end}endstream\nendobj\n`);
+    for (const end of ["", "\n", "\r", "\r\n"]) expect((await pdfTrims(stream(packed, end))).get(20)).toEqual([5, 6, 105, 206]);
+    for (const broken of [packed.subarray(0, packed.length - 2000), Buffer.concat([packed.subarray(0, packed.length - 4), Buffer.from([1, 2, 3, 4])])]) expect((await pdfTrims(stream(broken, "\n"))).size).toBe(0);
+  });
 });

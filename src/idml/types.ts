@@ -62,12 +62,16 @@ export interface StoryPara {
   colours?: string[];
   /** The number InDesign draws before it, with the signs around it. */
   number?: string;
+  /** The letters left out of it, as no one knows what signs they are in their font. */
+  unknownSigns?: string[];
   /** Whether InDesign starts a new page or frame at it. */
   startsPage: boolean;
   /** The empty paragraphs right before it. */
   blanks: number;
   /** The table it is a row of, counted from 1 in the book, null outside tables. */
   table: number | null;
+  /** Of such a row with cells that have nothing in them, whether each cell has. */
+  cellsAmong?: boolean[];
 }
 
 /** Text of the file that is not in the EPUB, and why. */

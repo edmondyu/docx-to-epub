@@ -3,6 +3,7 @@ import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { buildIdmlWith } from "../../src/idml/build.js";
 import { readIdml } from "../../src/idml/read.js";
+import { saidIn } from "../../src/idml/tables.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
 import type { ReportItem } from "../../src/types.js";
 import { fakePdf, makeIdml, paintedRender, para, type ItemSpec } from "../helpers/make-idml.js";
@@ -33,6 +34,15 @@ const cell = (name: string, text: string): string => `<Cell Name="${name}"><Para
 const table = (rows: string[][]): string => `<Table>${rows.flatMap((row, i) => row.map((text, j) => cell(`${j}:${i}`, text))).join("")}</Table>`;
 const ALT = "表格：村口的木橋、三座、木；黃昏的鐘聲、四次、銅；清晨的細雨、五場、水";
 const has = (report: ReportItem[], code: string): boolean => report.some((one) => one.code === code);
+
+describe("the words of a row set with tabs", () => {
+  const run = (text: string, isRaised = false) => ({ kind: "text", text, marks: { position: isRaised ? "super" : null } });
+  it("are cut where its tabs stand, whatever is said of the numbers of notes in it", () => {
+    const row = { inlines: [run("村口的木橋"), run("12", true), run("\u3000三座\u3000木")], columnsAt: [7, 10] } as unknown as Parameters<typeof saidIn>[0];
+    expect(saidIn(row, new Set())).toEqual(["村口的木橋12", "三座", "木"]);
+    expect(saidIn(row, new Set([12]))).toEqual(["村口的木橋（註 12）", "三座", "木"]);
+  });
+});
 
 describe("tables of an InDesign book", () => {
   it("are cut out of the PDF where they stand, their words for the alternative text", async () => {
@@ -69,6 +79,27 @@ describe("tables of an InDesign book", () => {
     const lines = `<Table>${ROWS.flatMap((row, i) => row.map((text, j) => (i || j ? cell(`${j}:${i}`, text) : cell("0:0", "村口的，").replace("</Cell>", `${/<ParagraphStyleRange.*<\/ParagraphStyleRange>/.exec(cell("0:0", "木橋"))![0]}</Cell>`).replace("</Content></CharacterStyleRange></ParagraphStyleRange><ParagraphStyleRange", "</Content><Br/></CharacterStyleRange></ParagraphStyleRange><ParagraphStyleRange")))).join("")}</Table>`;
     const { html } = await make({ body: para(LONG) + para(lines) + para(LAST), rows: [["村口的，木橋", "三座", "木"], ...ROWS.slice(1)] });
     expect(html).toContain('alt="表格：村口的，木橋、三座、木；');
+  });
+
+  it("say which cells have nothing in them, but no row or column that has nothing at all", async () => {
+    const rows = [["", "用料", "", "份量"], ["湯底", "清水", "", ""], ["", "", "", ""], ["麵糰", "麵粉", "", "三杯"]];
+    const own = `<Table>${rows.flatMap((row, i) => row.map((text, j) => (text ? cell(`${j}:${i}`, text) : `<Cell Name="${j}:${i}"/>`))).join("")}</Table>`;
+    const { html, report } = await make({ body: para(LONG) + para(own) + para(LAST), rows, rules: [[30, 185, 390, 270]] });
+    expect(html).toContain('alt="表格：（空）、用料、份量；湯底、清水、（空）；麵糰、麵粉、三杯"');
+    expect(has(report, "conservation-failed")).toBe(false);
+  });
+
+  it("say cells joined into one once, and not as empty where they were", async () => {
+    // The file has no cell for those that were joined to another.
+    const own = `<Table>${cell("0:0", "一天的行程").replace("<Cell ", '<Cell ColumnSpan="3" ')}${ROWS.flatMap((row, i) => row.map((text, j) => cell(`${j}:${i + 1}`, text))).join("")}</Table>`;
+    const { html } = await make({ body: para(LONG) + para(own) + para(LAST), rows: [["一天的行程"], ...ROWS] });
+    expect(html).toContain(`alt="${ALT.replace("表格：", "表格：一天的行程；")}"`);
+  });
+
+  it("are parted by other signs where a cell has those", async () => {
+    const rows = [["村口的木橋。", "三座、新的", "木"], ...ROWS.slice(1)];
+    const { html } = await make({ body: para(LONG) + para(table(rows)) + para(LAST), rows });
+    expect(html).toContain('alt="表格：村口的木橋；三座、新的；木。黃昏的鐘聲；四次；銅。清晨的細雨；五場；水"');
   });
 
   it("stay text where something else is printed among them, or a row is not found", async () => {
@@ -129,6 +160,8 @@ describe("tables of an InDesign book", () => {
       });
       expect(html).toMatch(new RegExp(`<img[^>]*data-table="1"[^>]*/?></p><p[^>]*>12｜ 山谷裏最舊的一座。</p>.*${LAST}.*13｜`));
       expect(report.find(({ code }) => code === "table-notes")).toMatchObject({ level: "yellow", pages: [1] });
+      expect(html).toMatch(/<img[^>]*alt="表格：[^"]*三座（註 12）[^"]*"/);
+      expect(html).not.toContain("（註 13）");
     });
 
     it("leave what opens with an amount of theirs where it is", async () => {

@@ -29,8 +29,11 @@ export interface PdfPage {
 
 /** Where a page's pictures stand, each as [left, bottom, right, top] in the coordinates of its text. */
 export interface PdfPictures {
+  /** As much of each as shows. */
   images: number[][];
-  /** The width and height of each of `images` in pixels, null where not known. */
+  /** Where all of each of `images` would stand, had nothing cut it; the same as `images` unless given. */
+  wholes?: number[][];
+  /** The width and height of all of each of `images` in pixels, null where not known. */
   sizes?: (number[] | null)[];
   /** How many letters are drawn before each of `images`, which hides those under it; 0 when it lets them show. */
   hides?: number[];

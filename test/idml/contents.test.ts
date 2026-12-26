@@ -208,6 +208,13 @@ describe("notes typed at the foot of the pages", () => {
     return { read, built, html: html.join("\n"), codes: built.report.map(({ code }) => code) };
   };
 
+  it.each([["that count on past one left out", [7, 9], ["7", "9"]], ["that start over", [1, 1], ["1", "2"]]] as const)("are shown by their own numbers, %s", async (_, [first, second], shown) => {
+    const { html, codes } = await chapters([[["木橋", 40, 40, 14], [line(0, first), 40, 80], [`${first}　橋在村口。`, 40, 500, 7]], [[line(1, second), 40, 80], [`${second}　鐘在塔上。`, 40, 500, 7]]]);
+    expect([...html.matchAll(/epub:type="noteref"[^>]*href="#note_(\d)"[^>]*title="(\d+)">(\d+)</g)].map(([, ...own]) => own)).toEqual([["1", shown[0], shown[0]], ["2", shown[1], shown[1]]]);
+    expect(html).toMatch(new RegExp(`id="note_2">.*title="返回">${shown[1]}</a> 鐘在塔上。`));
+    expect(codes).not.toContain("note-mismatch");
+  });
+
   it("are notes of the book where each has its own mark", async () => {
     const { html, built, codes } = await chapters([[["木橋", 40, 40, 14], [line(0, 1), 40, 80], [line(1, 2), 40, 120], ["1　橋在村口。|2　鐘在塔上。", 40, 500, 7]], [[LINES[2]!, 40, 80], [LINES[3]!, 40, 120]]]);
     expect(html.match(/epub:type="noteref"/g)).toHaveLength(2);

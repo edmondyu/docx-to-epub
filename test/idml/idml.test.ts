@@ -252,7 +252,7 @@ describe("a book from InDesign", () => {
   it("writes the triangle that a font of signs has for a letter, and tells of the letters it does not know", async () => {
     const own = (font: string): string => para(`<Properties><AppliedFont type="string">${font}</AppliedFont></Properties><Content>\uf07d${LINES[0]}</Content>`);
     const known = await make(book({ stories: { body: own("Wingdings 3") } }), fakePdf(PRINT));
-    expect(known.html.join("")).toContain(`\u25bc${LINES[0]}`);
+    expect(known.html.join("")).toContain(`\u25b6${LINES[0]}`);
     expect(known.codes).not.toContain("private-signs");
     const other = await make(book({ stories: { body: own("Other Signs") } }), fakePdf(PRINT));
     expect(item(other, "private-signs")).toMatchObject({ level: "yellow", message: expect.stringContaining("U+F07D") });
@@ -365,6 +365,22 @@ describe("a book from InDesign", () => {
     const shown = (await pageCandidates(await of((xml) => xml.replace(/<Rectangle Self="p".*?<\/Rectangle>/s, (one) => `${frame}${one}</Rectangle>`)), pdf, 3)).candidates.filter(({ kind }) => kind !== "text");
     expect(shown.map(({ box }) => [box.x1 - box.x0, box.y1 - box.y0].map(Math.round))).toEqual([[100, 100]]);
     expect(await of((xml) => xml.replace(/<Rectangle Self="p".*?<\/Rectangle>/s, ""))).toMatchObject({ stray: [{ number: 3 }] });
+  });
+
+  it("takes small pictures of one size for ornaments only where they are drawn the same, turned over or not", async () => {
+    const box = [100, 200, 180, 280];
+    const of = async (shade: (number: number, x: number, y: number) => number, kind: "images" | "drawings" = "images") => {
+      const pdf = fakePdf(PRINT, kind === "images" ? { images: Object.fromEntries([1, 2, 3].map((number) => [number, [{ box, size: [160, 160] }]])) } : {});
+      const plain = pdf.pictures!;
+      if (kind === "drawings") pdf.pictures = async (number) => ({ ...(await plain(number)), drawings: [box] });
+      pdf.renderWithout = (number, scale) => paintedRender((x, y) => { const own = shade(number, x / scale, y / scale); return [own, own, own]; })(number, scale);
+      return (await readIdml({ idml: await makeIdml(book()), pdf })).stray.map(({ number }) => number);
+    };
+    for (const kind of ["images", "drawings"] as const) {
+      expect(await of((_, x) => (x < 130 ? 40 : 220), kind)).toEqual([]);
+      expect(await of((number, x) => ((number % 2 ? x < 130 : x >= 150) ? 40 : 220), kind)).toEqual([]);
+      expect(await of((number, x, y) => (number === 1 ? 40 : number === 2 ? (x < 140 ? 40 : 220) : y % 40 < 20 ? 40 : 220), kind)).toEqual([1, 2, 3]);
+    }
   });
 
   it("halves the spreads of a PDF", async () => {
@@ -613,6 +629,25 @@ describe("a book from InDesign", () => {
       expect(made.html.at(-2)).not.toContain("ISBN");
       expect(item(made, "imprint-chapter")).toMatchObject({ level: "green", pages: [4] });
       expect(made.codes).not.toContain("conservation-failed");
+    });
+
+    it("knows its number in wide letters set apart", async () => {
+      const { spec, pdf } = at(3, IMPRINT.map((line) => line.replace("國際書號　ISBN", "I Ｓ Ｂ Ｎ ——")));
+      expect((await make(spec, pdf)).built.outline.at(-1)!.title).toBe("版權頁");
+    });
+
+    it("tells what the two files have differently in it, and takes the words of the INDD file", async () => {
+      const { spec } = at(3, [...IMPRINT, "通訊地址　北岸燈塔街四號二樓"]);
+      const { pdf } = at(3, [...IMPRINT, "發行　鐘聲文化服務有限公司"]);
+      const made = await make(spec, pdf);
+      const told = item(made, "imprint-differs");
+      expect(told).toMatchObject({ level: "yellow", pages: [4] });
+      expect(told!.detail).toMatch(/只在 INDD「.*燈塔街四號二樓.*\n只在 PDF「.*鐘聲文化服務/s);
+      expect(made.html.at(-1)).toContain("燈塔街四號二樓");
+      expect(made.html.at(-1)).not.toContain("鐘聲文化");
+      expect(made.codes.filter((code) => ["pdf-unproved", "pdf-only-text"].includes(code))).toEqual([]);
+      const same = at(3, IMPRINT);
+      expect((await make(same.spec, same.pdf)).codes).not.toContain("imprint-differs");
     });
 
     it("leaves a page that only says some of it where it is, and names the page", async () => {

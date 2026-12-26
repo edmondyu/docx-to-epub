@@ -1,11 +1,12 @@
 import type { Element } from "@xmldom/xmldom";
 import { childElements, parseXml } from "../docx/xml.js";
 import { FRAMES, isHidden, isItem, placedFile, shapeOf, type Layout } from "./layout.js";
-import { append } from "./lists.js";
+import { append, mainOf } from "./lists.js";
 import { lookOf } from "./looks.js";
 import { Counter, runningLists, withMark, typed, unmarked } from "./marks.js";
-import { child, childrenOf, propertiesOf, type IdmlPackage } from "./package.js";
-import { alignOf, isBold, marksOf, opensPage, paragraphStyle, sizeOf, withSigns, type IdmlStyles } from "./styles.js";
+import { child, childrenOf, propertiesOf, runsDown, type IdmlPackage } from "./package.js";
+import { alignOf, isBold, marksOf, opensPage, paragraphStyle, sizeOf, wholeOf, type IdmlStyles } from "./styles.js";
+import { codeName, withSigns } from "./signs.js";
 import type { Inline, Marks, StoryPara } from "./types.js";
 import { UNSEEN } from "./unseen.js";
 
@@ -23,6 +24,10 @@ export interface Stories {
   hidden: string[];
   /** Kinds of elements in the text that are not known, and so not read. */
   unread: Set<string>;
+  /** The letters in fonts of signs that no one knows the sign of, each by its font and code. */
+  unknownSigns: string[];
+  /** Those set in columns, from the right. */
+  vertical: ReadonlySet<string>;
 }
 
 type Properties = Map<string, string>;
@@ -41,6 +46,15 @@ export const textOf = ({ inlines }: Pick<StoryPara, "inlines">): string =>
 
 /** Lines as one, where only Latin words are kept apart. */
 export const unbroken = (text: string): string => text.replace(/(?<=[\p{Script=Latin}\d,.:;!?)\]"'’%])\s*\n\s*(?=[\p{Script=Latin}\d(["'‘])/gu, " ").replace(/\s*\n\s*/g, "");
+
+/** Whether InDesign draws a number or a sign before it, as in a list. */
+export const isListItem = ({ inlines }: Pick<StoryPara, "inlines">): boolean => inlines.some((one) => one.kind === "text" && one.isAuto);
+
+/** What stands together in one cell or frame as one, but for the items of a list, which are told apart. */
+export const saidTogether = (lines: { text: string; isItem: boolean }[]): string => {
+  const said = lines.reduce((all, { text, isItem: isNext }) => (!text || !all ? all + text : `${all}${isNext && !/\p{P}$/u.test(all) ? "、" : "\n"}${text}`), "");
+  return unbroken(said);
+};
 
 /** How a paragraph is told of: its page of the PDF and its first words. */
 export const excerptOn = (number: number | null, para: Pick<StoryPara, "inlines">): string => `PDF 第 ${number ?? "?"} 頁：${textOf(para).trim().slice(0, 40)}`;
@@ -88,7 +102,7 @@ class StoryReader {
   private readonly links: Map<string, string>;
   private readonly hiddenConditions: Set<string>;
   private readonly found: Stories = {
-    paragraphs: new Map(), notes: new Map(), outsideNotes: [], anchored: new Set(), tables: 0, hidden: [], unread: new Set(),
+    paragraphs: new Map(), notes: new Map(), outsideNotes: [], anchored: new Set(), tables: 0, hidden: [], unread: new Set(), unknownSigns: [], vertical: new Set(),
   };
   private readonly roots = new Map<string, Element>();
   private readonly counter: Counter;
@@ -113,6 +127,7 @@ class StoryReader {
     const running = runningLists(childrenOf(map, "NumberingList"));
     this.isRunning = running.size > 0;
     this.counter = new Counter(running);
+    this.found.vertical = new Set([...pkg.stories].flatMap(([id, xml]) => (runsDown(xml) ? [id] : [])));
     for (const [id, xml] of pkg.stories) {
       const root = child(parseXml(xml).documentElement!, "Story");
       if (root) this.roots.set(id, root);
@@ -168,10 +183,15 @@ class StoryReader {
     this.found.outsideNotes.push(...cursor.out);
   }
 
+  /** What a paragraph's style and its own range set. */
+  private setOn(range: Element): Properties {
+    return new Map([...this.styles.of(paragraphStyle(range)), ...propertiesOf(range)]);
+  }
+
   private open(range: Element, cursor: Cursor): Draft {
     if (cursor.cur) return cursor.cur;
     const id = paragraphStyle(range);
-    const properties = new Map([...this.styles.of(id), ...propertiesOf(range)]);
+    const properties = this.setOn(range);
     cursor.cur = {
       story: cursor.story, inlines: [], styleName: this.styles.nameOf(id), size: null, bold: false, align: alignOf(properties), look: lookOf(properties),
       startsPage: cursor.startsPage || opensPage(properties.get("StartParagraph")), blanks: cursor.blanks, table: null,
@@ -231,7 +251,7 @@ class StoryReader {
       if (name === "CharacterStyleRange") {
         const own = propertiesOf(node);
         const isUnseen = (own.get("AppliedConditions") ?? "").split(" ").some((id) => this.hiddenConditions.has(id));
-        if (isUnseen) this.hide(node);
+        if (isUnseen) this.hide(node, range, own, cursor);
         else this.contents(node, range, own, link, cursor);
       } else if (name === "Content") this.text(node, range, run, link, cursor);
       else if (name === "Br") {
@@ -253,17 +273,27 @@ class StoryReader {
       } else if (name === "XMLElement") this.contents(node, range, run, link, cursor);
       else if (name === "Table") this.table(node, range, cursor);
       else if (isItem(node)) this.item(node, range, cursor);
-      else if (name === "HiddenText") this.hide(node);
+      else if (name === "HiddenText") this.hide(node, range, run, cursor);
       else if (!SILENT.has(name)) this.found.unread.add(name);
     }
   }
 
-  private hide(node: Element): void {
-    for (const one of Array.from(node.getElementsByTagName("*"))) {
-      if (one.localName !== "Content" && one.localName !== "TextVariableInstance") continue;
-      const text = cleaned((one.localName === "Content" ? one.textContent : one.getAttribute("ResultText")) ?? "").trim();
-      if (text) this.found.hidden.push(text);
+  /** Keeps the words of what is hidden, with its signs as they would read, by the ranges it is in and has itself. */
+  private hide(node: Element, range: Element, run: Properties, cursor: Cursor): void {
+    for (const one of childElements(node)) {
+      const name = one.localName;
+      if (name === "Content" || name === "TextVariableInstance") {
+        const text = cleaned((name === "Content" ? one.textContent : one.getAttribute("ResultText")) ?? "");
+        const own = this.signsIn(text, this.setOn(range), run, cursor).text.trim();
+        if (own) this.found.hidden.push(own);
+      } else if (name === "ParagraphStyleRange") this.hide(one, one, NONE, cursor);
+      else this.hide(one, range, name === "CharacterStyleRange" ? propertiesOf(one) : run, cursor);
     }
+  }
+
+  /** What letters read as in a run, whose font may have signs for them. */
+  private signsIn(text: string, paragraph: Properties, run: Properties, cursor: Cursor): ReturnType<typeof withSigns> {
+    return withSigns(text, wholeOf(paragraph, this.styles.of(run.get("AppliedCharacterStyle") ?? ""), run), this.found.vertical.has(cursor.story));
   }
 
   /** The body of an endnote, which may begin and end within a paragraph of its story. */
@@ -283,11 +313,12 @@ class StoryReader {
     for (const part of Array.from(node.childNodes)) {
       if (part.nodeType === 3 || part.nodeType === 4) text += part.nodeValue ?? "";
       else if (part.nodeType === 7 && part.nodeName === "ACE" && part.nodeValue?.trim() === RIGHT_TAB) {
-        noteColumns(this.open(range, cursor), text);
+        const para = this.open(range, cursor);
+        noteColumns(para, this.signsIn(text, para.properties, run, cursor).text);
         text += "\u3000";
       } else if (part.nodeType === 7 && part.nodeName === "ACE" && part.nodeValue?.trim() === INDENT_HERE) {
         const para = this.open(range, cursor);
-        para.setInHere ??= textOf(para) + text;
+        para.setInHere ??= textOf(para) + this.signsIn(text, para.properties, run, cursor).text;
       }
     }
     this.write(text, range, run, link, cursor);
@@ -299,11 +330,19 @@ class StoryReader {
     // Spaces as wide as a letter set in the line they begin, as those of a poem.
     const isLineStart = /(?:^|\n)$/.test(textOf(draft));
     const text = cleaned(raw.replace(/(^|[\u2028\n])(\u2003+)/g, (all, before: string, spaces: string) => (before || isLineStart ? before + "\u3000".repeat(spaces.length) : all)));
-    for (const { index } of raw.matchAll(/\t/g)) noteColumns(draft, raw.slice(0, index));
-    if (draft.tab === undefined && raw.includes("\t")) draft.tab = textOf(draft).length + cleaned(raw.slice(0, raw.indexOf("\t"))).length;
+    // A sign may take more letters than what stands for it, or none.
+    const before = (end: number): string => this.signsIn(raw.slice(0, end), draft.properties, run, cursor).text;
+    for (const { index } of raw.matchAll(/\t/g)) noteColumns(draft, before(index));
+    if (draft.tab === undefined && raw.includes("\t")) draft.tab = textOf(draft).length + cleaned(before(raw.indexOf("\t"))).length;
     const charStyle = run.get("AppliedCharacterStyle") ?? "";
     const { marks, whole } = marksOf(draft.properties, this.styles.of(charStyle), run, link);
-    withSigns(text, whole).split(/[\u2028\n]/).forEach((line, i) => {
+    const signs = withSigns(text, whole, this.found.vertical.has(cursor.story));
+    if (signs.unknown.length) {
+      const unknown = signs.unknown.map((letter) => `${whole.get("AppliedFont")} ${codeName(letter)}`);
+      this.found.unknownSigns.push(...unknown);
+      (draft.unknownSigns ??= []).push(...unknown);
+    }
+    signs.text.split(/[\u2028\n]/).forEach((line, i) => {
       if (i) {
         draft.inlines.push({ kind: "break" });
         draft.lines.push(new Map());
@@ -335,14 +374,20 @@ class StoryReader {
     if (cells.every(({ paragraphs }) => !paragraphs.length)) return;
     this.found.tables += 1;
     const table = this.found.tables;
-    const rows = new Map<number, StoryPara[][]>();
-    for (const { row, paragraphs } of cells.sort((a, b) => a.row - b.row || a.column - b.column)) if (paragraphs.length) append(rows, row, paragraphs);
+    const rows = new Map<number, typeof cells>();
+    // Of those joined into one, the file has only the first.
+    for (const one of cells.sort((a, b) => a.row - b.row || a.column - b.column)) append(rows, one.row, one);
+    const isSaid = ({ paragraphs }: (typeof cells)[number]): boolean => paragraphs.some((para) => textOf(para).trim() !== "");
+    const columns = new Set(cells.filter(isSaid).map(({ column }) => column));
     this.open(range, cursor).isRest = true;
     this.end(cursor);
     const out = this.outOf(cursor);
-    for (const own of rows.values()) {
+    for (const row of rows.values()) {
+      const own = row.flatMap(({ paragraphs }) => (paragraphs.length ? [paragraphs] : []));
+      if (!own.length) continue;
       const inlines = gapped(own.map((paragraphs) => ({ inlines: gapped(paragraphs, true) })));
-      out.push({ ...own[0]![0]!, inlines, table, blanks: 0, startsPage: false, align: null });
+      const among = row.filter((one) => one.paragraphs.length || columns.has(one.column)).map((one) => one.paragraphs.length > 0);
+      out.push({ ...own[0]![0]!, inlines, table, blanks: 0, startsPage: false, align: null, ...(among.includes(false) && { cellsAmong: among }) });
     }
     cursor.blanks = 0;
     this.open(range, cursor).isRest = true;
@@ -375,7 +420,6 @@ class StoryReader {
 const SILENT = new Set(["Properties", "HyperlinkTextDestination", "Note", "ParagraphDestination", "GridDataInformation", "IndexMarker", "PageReference"]);
 
 /** The size of most letters. */
-const mainOf = (sizes: Map<number, number>): number | undefined => [...sizes].sort((a, b) => b[1] - a[1])[0]?.[0];
 
 /** The number of a note is no larger than this beside the text. */
 const LIFTED = 0.7;

@@ -18,7 +18,7 @@ describe("the marks around a title", () => {
     expect(titleOrnament(text)).toBeNull();
   });
 
-  it.each([["one run", "\\\\一\\\\"], ["marks alike to a scene break", "～～～一～～～"], ["several", `<Content>\\</Content>${run("\\一", 'FontStyle="Bold"')}${run("\\", "")}${run("\\", 'FontStyle="Bold"')}`]])("go from the title and the contents, and are told of, set in %s", async (_, title) => {
+  it.each([["one run", "\\\\一\\\\"], ["marks alike to a scene break", "～～～一～～～"], ["several", `<Content>\\</Content>${run("\\一", 'FontStyle="Bold"')}${run("\\", "")}${run("\\", 'FontStyle="Bold"')}`]])("stay with the title, and go from the contents, set in %s", async (_, title) => {
     const idml = await makeIdml({
       pages: 1, styles: `<ParagraphStyle Self="ParagraphStyle/title" Name="title" PointSize="20"/>`,
       stories: { body: para(title, { style: "title", size: 20 }) + para(LINE) }, items: [{ page: 0, story: "body", box: [40, 60, 360, 540] }],
@@ -26,9 +26,8 @@ describe("the marks around a title", () => {
     const pdf = fakePdf([[[40, 80, title.startsWith("～") ? title : "\\\\一\\\\"], [40, 110, LINE]]]);
     const built = await buildIdmlWith({ book: await readIdml({ idml, pdf }), pdf, meta, structure: [{ index: 0, role: "h1" }] }, await nodeImageProcessor());
     expect(built.outline.map(({ title }) => title)).toEqual(["一"]);
-    expect(find(built, "left-out-title-ornament")).toMatchObject({ level: "green" });
     const zip = await JSZip.loadAsync(built.epub);
-    for (const path of Object.keys(zip.files).filter((one) => /chapter_\d+\.xhtml$/.test(one))) expect(await zip.file(path)!.async("string")).not.toContain("\\");
+    for (const path of Object.keys(zip.files).filter((one) => /chapter_\d+\.xhtml$/.test(one))) expect((await zip.file(path)!.async("string")).replace(/<[^>]*>/g, "")).toContain(title.startsWith("～") ? title : "\\\\一\\\\");
     expect(find(built, "conservation-failed")).toBeUndefined();
   });
 });
@@ -92,7 +91,7 @@ describe("the titles of a style named for them", () => {
 describe("titleInfos", () => {
   it("shows a title without the marks around it, and other lines as they are", () => {
     const infos = [["\\一\\", 1], ["～鐘聲～", 0]].map(([text, headingLevel], index) => ({ index, text, headingLevel })) as unknown as Parameters<typeof titleInfos>[0]["infos"];
-    expect(titleInfos({ infos, contents: new Set(), joined: new Map() }).map(({ text }) => text)).toEqual(["一", "～鐘聲～"]);
+    expect(titleInfos({ infos, contents: new Set(), joined: new Map(), subtitles: new Set() }).map(({ text }) => text)).toEqual(["一", "～鐘聲～"]);
   });
 });
 
@@ -148,5 +147,68 @@ describe("a title known by the character style of its words", () => {
 
   it("is none where the text is in that style too", () => {
     expect(levelsOf(["村口有一座木橋。", "孩子坐在樹下。"])).toEqual([2, 2, 2, 2, 0, 0, 0, 0]);
+  });
+});
+
+describe("a title in several pieces", () => {
+  const PRINTED = ["目錄", "序◈木橋的來歷……1", "壹◈春之部︱谷中往事", "木橋︱一個牧人的故事……3", "燈塔︱一個水手的故事……4"];
+  const build = async (contents: string[], opening: string[]) => {
+    const pages = [["谷中小書", "作者甲"], contents, ["序", "木橋的來歷", LINE], opening, ["木橋", "一個牧人的故事", LINE], ["燈塔", "一個水手的故事", LINE]];
+    const sizes = (page: number, i: number): number => (!page ? 24 - i * 10 : page > 1 ? (pages[page]![i] === LINE ? 10 : page < 4 ? 18 : 16) : contents[i]!.includes("部") ? 12 : 11);
+    const idml = await makeIdml({
+      pages: pages.length, stories: Object.fromEntries(pages.map((own, page) => [`s${page}`, own.map((text, i) => para(text, { size: sizes(page, i) })).join("")])),
+      items: pages.map((_, page) => ({ page, story: `s${page}`, box: [40, 60, 360, 540] as [number, number, number, number] })),
+    });
+    const pdf = fakePdf(pages.map((own) => own.map((text, i): [number, number, string] => [40, 80 + i * 30, text])));
+    const book = await readIdml({ idml, pdf });
+    const built = await buildIdmlWith({ book, pdf, meta, options: { splitLevels: [1, 2] } }, await nodeImageProcessor());
+    const zip = await JSZip.loadAsync(built.epub);
+    const html = (await Promise.all(Object.keys(zip.files).filter((one) => /chapter_\d+\.xhtml$/.test(one)).sort().map((one) => zip.file(one)!.async("string")))).join("");
+    expect(find(built, "conservation-failed")).toBeUndefined();
+    return { listed: titleInfos(book).filter(({ headingLevel }) => headingLevel).map(({ headingLevel, text }) => `${headingLevel} ${text}`), titles: [...html.matchAll(/<h(\d)[^>]*>(.*?)<\/h\d>/g)].map(([, level, text]) => `${level} ${text!.replace(/<[^>]*>/g, "")}`), outline: built.outline.map(({ title }) => title) };
+  };
+
+  it("is one where the printed contents has it as one, its subtitle after a dash", async () => {
+    const { listed, titles, outline } = await build(PRINTED, ["壹", "◈", "春之部", "谷中往事"]);
+    expect(titles).toEqual(["1 序\u3000木橋的來歷", "1 壹\u3000春之部——谷中往事", "2 木橋——一個牧人的故事", "2 燈塔——一個水手的故事"]);
+    expect(listed).toEqual(titles);
+    expect(outline).toEqual(titles.map((one) => one.slice(2)));
+  });
+  it("is parted by a space where the contents has no line in it", async () => {
+    const { titles } = await build(PRINTED.map((one) => one.replace("︱", "\u3000")), ["壹", "◈", "春之部", "谷中往事"]);
+    expect(titles).toContain("2 木橋\u3000一個牧人的故事");
+    expect(titles).toContain("1 壹\u3000春之部\u3000谷中往事");
+  });
+});
+
+describe("a name over a date", () => {
+  const BOLD = ["木橋", "鐘聲", "細雨", "作者甲"];
+  const levelsOf = (after: string[]): number[] => {
+    const lines = ["目錄", "山谷……1", "燈塔……3", "山谷", ...BOLD.slice(0, 3).flatMap((one) => [one, LINE]), "作者甲", "二〇二二年四月二十七日", ...after, "燈塔", LINE.repeat(9)];
+    const pages = lines.map((one, at) => (at < 3 ? "1" : at < lines.length - 2 ? "2" : "3"));
+    const infos = lines.map((text, index) => ({ index, text, styleName: "", headingLevel: 0, fontSizePt: ["山谷", "燈塔"].includes(text) ? 18 : 10, bold: BOLD.includes(text), centered: false, inTable: false, pageBreakBefore: index > 0 && pages[index] !== pages[index - 1] }) as unknown as Parameters<typeof suggestTitles>[0][number]);
+    suggestTitles(infos, pages);
+    return infos.filter(({ text }) => BOLD.includes(text)).map(({ headingLevel }) => headingLevel);
+  };
+
+  it("signs what ends there, and is a title where text follows", () => {
+    expect(levelsOf([])).toEqual([2, 2, 2, 0]);
+    expect(levelsOf([LINE])).toEqual([2, 2, 2, 2]);
+  });
+  it("signs in a style of titles too, where the title page has the name", () => {
+    const lines = ["山谷的書", "作者甲", "序", LINE, "作者甲", "二〇二二年四月", "後記", LINE.repeat(9)];
+    const infos = lines.map((text, index) => ({ index, text, styleName: ["序", "後記"].includes(text) || index === 4 ? "Heading 1" : "body", headingLevel: 0, fontSizePt: 10, bold: false, centered: false, inTable: false, pageBreakBefore: [0, 2, 6].includes(index) }) as unknown as Parameters<typeof suggestTitles>[0][number]);
+    suggestTitles(infos, ["1", "1", "2", "2", "2", "2", "3", "3"]);
+    expect(infos.map(({ headingLevel }) => headingLevel)).toEqual([0, 0, 1, 0, 0, 0, 1, 0]);
+  });
+  it("is a title still where it opens the page or its style says so", () => {
+    const styles = (own: string, isOpening: boolean): number[] => {
+      const lines = ["出發", "二〇二二年四月", "歸來", "二〇二二年五月", "重遊", "二〇二二年六月", LINE.repeat(9)];
+      const infos = lines.map((text, index) => ({ index, text, styleName: index % 2 || index > 5 ? "body" : own, headingLevel: 0, fontSizePt: index % 2 || index > 5 ? 10 : 18, bold: false, centered: false, inTable: false, pageBreakBefore: isOpening && index % 2 === 0 }) as unknown as Parameters<typeof suggestTitles>[0][number]);
+      suggestTitles(infos, infos.map((_, index) => `${Math.floor(index / 2)}`));
+      return infos.map(({ headingLevel }) => headingLevel);
+    };
+    expect(styles("Heading 1", false)).toEqual([1, 0, 1, 0, 1, 0, 0]);
+    expect(styles("name", true)).toEqual([1, 0, 1, 0, 1, 0, 0]);
   });
 });

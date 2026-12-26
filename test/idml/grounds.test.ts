@@ -20,7 +20,7 @@ interface Tile {
 }
 
 /** A book whose letter, from the middle of page 2 to that of page 4, print has on a grey ground made of images. */
-async function make({ after = TOLD[3]!, noteSize = 7, items: more = [], drawn = GREY, tiles = {}, grounds = { 1: [30, 300, 370, 480], 2: [30, 50, 370, 480], 3: [30, 50, 370, 200] } }: { after?: string; noteSize?: number; items?: ItemSpec[]; drawn?: string | null; tiles?: Record<number, Tile[]>; grounds?: Record<number, ItemSpec["box"]> } = {}) {
+async function make({ after = TOLD[3]!, noteSize = 7, items: more = [], drawn = GREY, tiles = {}, isMasked = false, grounds = { 1: [30, 300, 370, 480], 2: [30, 50, 370, 480], 3: [30, 50, 370, 200] } }: { isMasked?: boolean; after?: string; noteSize?: number; items?: ItemSpec[]; drawn?: string | null; tiles?: Record<number, Tile[]>; grounds?: Record<number, ItemSpec["box"]> } = {}) {
   const lines: [number, number, string][][] = [
     [[40, 80, TOLD[0]!], [40, 120, TOLD[1]!]],
     [[40, 80, TOLD[2]!], [40, 320, "友人："], [40, 360, LETTER[0]!]],
@@ -31,6 +31,8 @@ async function make({ after = TOLD[3]!, noteSize = 7, items: more = [], drawn = 
   ];
   const own = Object.fromEntries(lines.map((_, page) => [page, [...(grounds[page] ? [{ box: grounds[page] }] : []), ...(tiles[page] ?? [])]])) as Record<number, Tile[]>;
   const pdf = fakePdf(lines, { images: Object.fromEntries(Object.entries(own).map(([page, all]) => [Number(page) + 1, all.map(({ box }) => ({ box, size: [500, 500] }))])) });
+  const pictures = pdf.pictures!.bind(pdf);
+  if (isMasked) pdf.pictures = async (number) => ({ ...(await pictures(number))!, hasDrawnMask: true });
   const plain = pdf.render;
   pdf.render = async (number, scale) => {
     const raster = await plain(number, scale);
@@ -63,6 +65,11 @@ describe("a ground that the PDF has as images", () => {
     expect(boxes).toEqual([["友人：", ...LETTER, "父"].join("")]);
     expect(report.find(({ code }) => code === "grounds-boxed")).toMatchObject({ level: "green", message: "有 1 段有底色的文字已放入淺底框", detail: "起始頁：PDF 第 2 頁", pages: [2] });
     expect(report.map(({ code }) => code)).not.toContain("pdf-only-picture");
+  });
+
+  it("is not looked for on a page with a drawn mask, which would lose what the mask shows", async () => {
+    const { report } = await make({ isMasked: true });
+    expect(report.map(({ code }) => code)).not.toContain("grounds-boxed");
   });
 
   it("has the notes printed under it after it", async () => {
