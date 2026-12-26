@@ -441,6 +441,7 @@ describe("the pictures a model chose", () => {
     const left = [
       await seen((x, y) => Array<number>(3).fill((x >> 3) % 2 === (y >> 3) % 2 ? 230 : 60)),
       await seen(() => [200, 210, 220]),
+      await seen((x, y) => Array<number>(3).fill(250 - y / 3)),
       await seen(photo, LARGE),
     ];
     for (const { built } of left) {
@@ -528,6 +529,18 @@ describe("a chosen picture", () => {
     const { plates, report } = await cut(made);
     expect(plates.map(({ box: { x0, y0 } }) => [x0, y0])).toEqual([[60, 150], [240, 300]]);
     expect(report.map(({ code }) => code)).toEqual(["pictures-judged"]);
+    // One of them that cannot go in is told of.
+    const lacks = { ...made, judged: structuredClone(made.judged) };
+    lacks.judged[0]!.page.candidates[2]!.isCut = true;
+    expect(why(await cut(lacks))).toBe("PDF 第 2 頁：和已放入的圖重疊");
+    // Those put back come in the order they are read, before or after what the reply chose.
+    const order = { ...made, judged: structuredClone(made.judged) };
+    order.judged[0]!.page.candidates = [one("P1", [60, 150, 230, 250]), one("P2", [60, 260, 230, 350]), one("P3", [60, 360, 230, 560])];
+    order.judged[0]!.reply = saying([{ parts: ["P2"], kind: "photo" }], ["P1"], ["P3"]);
+    order.pdf.render = paintedRender((x, y) => Array<number>(3).fill(128 + 60 * Math.sin(x / 9) + 60 * Math.cos(y / 27)));
+    const back = await cut({ ...order, book: { ...order.book } });
+    expect(back.plates.map(({ box: { y0 } }) => y0)).toEqual([150, 260, 360]);
+    expect(back.report.find(({ code }) => code === "pictures-overruled")).toMatchObject({ level: "yellow", pages: [2] });
   });
 
   it("is told of where the file has no page for it", async () => {
