@@ -290,6 +290,18 @@ describe("the pictures a model chose", () => {
     expect(html).toMatch(new RegExp(`alt="[^"]*${words[0]}[^"]*${words[7]}`));
   });
 
+  it("are cut out with the whole of a label at their edge, a column of which a PDF has by the middle of its letters", async () => {
+    const column = [..."山谷來信"];
+    const { judged } = await make({
+      stories: { side: para(column.join("")), foot: para("終點") }, items: [{ page: 1, box: [84, 240, 96, 290], story: "side" }, { page: 1, box: [270, 388, 310, 402], story: "foot" }],
+      texts: [...column.map((one, i): [number, number, string] => [90, 240 + 10 * i, one]), [290, 398, "終點"]], images: [[100, 200, 300, 400]], reply: labelled("diagram", "山谷來信", "終點"),
+    });
+    const [side, foot] = ["山谷來信", "終點"].map((text) => judged[0]!.page.candidates.find((one) => one.text === text)!.whole!);
+    expect(side!.x0).toBeLessThanOrEqual(85);
+    expect(side!.y1).toBeGreaterThanOrEqual(280);
+    expect(foot!.x1).toBeGreaterThanOrEqual(310);
+  });
+
   it("are left out and told of where running text would be drawn with them", async () => {
     const paragraph = "這一整段文字很長，讀者要讀的是文字本身。它不是圖內的標籤，不可變成圖。";
     const inDiagram = await make({

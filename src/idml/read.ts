@@ -811,7 +811,7 @@ function missedItems(missed: PagedContents["missed"], numberOf: (page: number) =
   return [{ level: "yellow", code: "contents-missed", message: `印刷目次有 ${missed.length} 項，在所列頁碼找不到相同的標題，請核對章節標題`, detail: missed.map(({ page, text }) => `PDF 第 ${numberOf(page) ?? "?"} 頁的目次：${text}`).join("\n"), pages }];
 }
 
-function sideItems(pages: number[], numberOf: (page: number) => number | null): ReportItem[] {
+export function sideItems(pages: number[], numberOf: (page: number) => number | null): ReportItem[] {
   const own = pages.flatMap((page) => numberOf(page) ?? []);
   if (!own.length) return [];
   return [{ level: "yellow", code: "columns-unsure", message: `有 ${own.length} 頁的文字並排，未能確定是逐欄還是逐行讀，EPUB 逐欄排列，請核對`, detail: own.map((number) => `PDF 第 ${number} 頁`).join("\n"), pages: own }];

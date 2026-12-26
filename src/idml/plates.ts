@@ -218,7 +218,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       const hasLabels = isLabelled(kind);
       const inside = texts.filter((one) => overlap(one.box, hasLabels && named.includes(one.id) ? grown(drawn, beside) : drawn) > 0.5 * areaOf(one.box));
       // A label that sticks out is of the picture as a whole.
-      const box = hasLabels ? clipped([drawn, ...inside.map((one) => one.box)].reduce(around), page.trim) : drawn;
+      const box = hasLabels ? clipped([drawn, ...inside.map((one) => one.whole ?? one.box)].reduce(around), page.trim) : drawn;
       if (inside.some((one) => one.paragraphs.some((index) => paragraphs[index]!.table !== null))) return "table";
       // Where text runs through the picture and the PDF has no letters, it is printed as outlines, as shapes.
       const isTextPage = halves.some(({ printed: { left, top, letters }, at }) => (letters.length < FEW_LETTERS || outlined.has(at)) && layout.frames.some(({ story, page: on, box: frame }) => {
