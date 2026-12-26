@@ -1,6 +1,6 @@
 import { opensPart } from "../rules/unnumbered-headings.js";
 import { chapterNumber, isNumberedTitle, parseChineseNumber, type ChapterNumber } from "../rules/chapter-numbers.js";
-import type { ParaInfo } from "../types.js";
+import type { ParaInfo, StructureLabel } from "../types.js";
 import { append, mainOf } from "./lists.js";
 import { lettersOf } from "./print.js";
 import { withoutSigns } from "./signs.js";
@@ -15,6 +15,14 @@ export interface Titles {
   joined: Map<number, number>;
   /** Those of the second paragraphs that the printed contents sets apart by a line, as a subtitle. */
   subtitles: Set<number>;
+}
+
+/** The levels of the paragraphs of a book, 0 for text, as whoever settles the titles has them; one set in two is one to them. */
+export function levelsOf({ infos, joined }: { infos: ParaInfo[]; joined: ReadonlyMap<number, number> }, labels: StructureLabel[]): (Level | 0)[] {
+  const levels = infos.map(({ headingLevel }) => headingLevel);
+  for (const { index, role } of labels) if (index in levels) levels[index] = role === "body" ? 0 : (Number(role[1]) as Level);
+  for (const [first, second] of joined) levels[second] = levels[first]!;
+  return levels;
 }
 
 /** A line this long is no title. */

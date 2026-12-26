@@ -2,11 +2,12 @@ import type { PdfSource, Raster } from "../tables/pdf.js";
 import type { BookMeta, ImageProcessor, ImageRef, ReportItem } from "../types.js";
 import { cropped, cutter, inkOf, pictureFile, picturesOn, scaled, withoutText } from "./capture.js";
 import { around, overlap, shifted } from "./layout.js";
-import { append, pagesOf } from "./lists.js";
-import { originsOf } from "./origins.js";
+import { append, middleOf, pagesOf } from "./lists.js";
+import { originsOf, type Origin } from "./origins.js";
 import type { Plate } from "./plates.js";
 import { letterBox, lettersOf, ownersOf, reachIn, type PrintedPage } from "./print.js";
 import type { IdmlBook } from "./read.js";
+import { remembered } from "./remember.js";
 import { notesOf, textOf } from "./stories.js";
 import type { Box } from "./types.js";
 
@@ -50,6 +51,8 @@ const LEGIBLE = 10;
 const MARGIN = 6;
 /** What comes this near to every edge takes the whole page, in points. */
 const BLEEDS = 4;
+/** Such a page is cut this much within its trim, where a crop mark or the end of its ground may show. */
+const CUT = 1.5;
 /** So far within the edge of a page, in pixels, its ground is told, which is of one colour when nearly all of it differs no more than this. */
 const EDGE = 4;
 const ALIKE = 12;
@@ -68,13 +71,21 @@ const DOUBT: Record<Doubt, string> = {
   text: "未能分開頁上的文字和圖",
 };
 
+/** Where the letters of a page are that has a few words and no more. */
+interface Sparse {
+  /** Those of each paragraph, none for one not found there. */
+  spots: Map<number, number[]>;
+  /** Those of the folio and the running head. */
+  heads: number[];
+  /** Those of the files placed on it. */
+  loose: number[];
+}
+
 /** A page with a title and next to nothing else. */
-interface Bare {
+interface Bare extends Sparse {
   page: number;
   titles: number[];
   words: number[];
-  /** Where on the page the letters of each paragraph are, none for one not found there. */
-  spots: Map<number, number[]>;
 }
 
 /** What such a page looks like in print. */
@@ -104,28 +115,45 @@ function pageOfTitle({ paragraphs, print, match }: IdmlBook, index: number): num
 }
 
 /** The pages that have a title and at most a line or two with it, none of which goes on over the page. */
-function barePages(book: IdmlBook, levelOf: (index: number) => number, isBookTitle: (text: string) => boolean): Bare[] {
-  const { paragraphs, contents, print, match } = book;
+function barePages(book: IdmlBook, levels: number[], bookTitle: string): Bare[] {
+  const { paragraphs, print, match } = book;
+  const title = lettersOf(bookTitle);
+  const ownedOn = ownedIn(book);
   const on = new Map<number, number[]>();
   paragraphs.forEach((para, index) => {
-    if (!para.isPicture && textOf(para).trim()) append(on, levelOf(index) > 0 ? pageOfTitle(book, index) : para.page, index);
+    if (!para.isPicture && textOf(para).trim()) append(on, levels[index]! > 0 ? pageOfTitle(book, index) : para.page, index);
   });
-  let owners: ReturnType<typeof ownersOf> | undefined;
   return [...on].flatMap(([page, all]): Bare[] => {
-    const titles = all.filter((index) => levelOf(index) > 0);
-    const words = all.filter((index) => levelOf(index) === 0);
+    const titles = all.filter((index) => levels[index]! > 0);
+    const words = all.filter((index) => levels[index] === 0);
     const at = page + match.offset;
-    if (!titles.length || !print[at] || isBookTitle(titles.map((index) => textOf(paragraphs[index]!)).join(""))) return [];
-    if (all.some((index) => contents.has(index) || paragraphs[index]!.table !== null || paragraphs[index]!.isCaption || notesOf(paragraphs[index]!).length)) return [];
+    if (!titles.length || !print[at] || lettersOf(titles.map((index) => textOf(paragraphs[index]!)).join("")) === title) return [];
     const other = words.map((index) => textOf(paragraphs[index]!)).join("\n");
     if (lettersOf(other).length > OTHER_LETTERS || (other.match(/[。！？!?]+/g)?.length ?? 0) > OTHER_SENTENCES) return [];
-    owners ??= ownersOf(paragraphs, print);
-    const spots = spotsOn(book, at, all, owners.get(at));
-    const known = new Set([...spots.values()].flat());
-    // Text that began on an earlier page may end on this one, and one of its own may go on over it.
-    if ([...originsOf(book, at, owners.get(at))].some(([i, origin]) => origin === "text" && !known.has(i))) return [];
-    return all.every((index) => !paragraphs[index]!.place || spots.get(index)!.length === lettersOf(textOf(paragraphs[index]!)).length) ? [{ page, titles, words, spots }] : [];
+    const sparse = sparseOn(book, at, all, ownedOn);
+    return sparse ? [{ page, titles, words, ...sparse }] : [];
   });
+}
+
+/** Which letters of a page are of which paragraphs, looked for through the book once and only when asked. */
+function ownedIn({ paragraphs, print }: IdmlBook): (at: number) => ReadonlyMap<number, number> | undefined {
+  let owners: ReturnType<typeof ownersOf> | undefined;
+  return (at) => (owners ??= ownersOf(paragraphs, print)).get(at);
+}
+
+/** Where the letters of a page are if it has no running text beside its paragraphs, and none of these is to stay text or goes on over the page. */
+function sparseOn(book: IdmlBook, at: number, all: number[], ownedOn: ReturnType<typeof ownedIn>): Sparse | null {
+  const { paragraphs, contents } = book;
+  if (all.some((index) => contents.has(index) || paragraphs[index]!.table !== null || paragraphs[index]!.isCaption || notesOf(paragraphs[index]!).length)) return null;
+  const owned = ownedOn(at);
+  const spots = spotsOn(book, at, all, owned);
+  if (all.some((index) => paragraphs[index]!.place && spots.get(index)!.length !== lettersOf(textOf(paragraphs[index]!)).length)) return null;
+  const known = new Set([...spots.values()].flat());
+  const rest = [...originsOf(book, at, owned)].filter(([i]) => !known.has(i));
+  // Text that began on an earlier page may end on this one.
+  if (rest.some(([, origin]) => origin === "text")) return null;
+  const of = (origin: Origin): number[] => rest.flatMap(([i, own]) => (own === origin ? [i] : [])).sort((a, b) => a - b);
+  return { spots, heads: of("head"), loose: of("file") };
 }
 
 /** Where the letters of paragraphs are on a page. One too short to be looked for through the book is found among the letters no other has, where they say it in one place, which print may do twice over. */
@@ -162,21 +190,23 @@ interface Said {
   size: number;
   spots: number[];
 }
+const saidBy = ({ paragraphs }: IdmlBook, { spots }: Sparse, index: number): Said => ({ size: paragraphs[index]!.size ?? 10, spots: spots.get(index)! });
 
-/** Looks at a page in print, with its text and without. */
-async function lookAt(book: IdmlBook, pdf: PdfSource, page: number, said: Said[]): Promise<Look | null> {
-  const { print, match, layout, paragraphs } = book;
+/** Looks at a page in print, without its text and, where that is a design, with it. */
+async function lookAt(book: IdmlBook, pdf: PdfSource, page: number, said: Said[], heads: number[]): Promise<Look | null> {
+  const { print, match, layout } = book;
   const printed = print[page + match.offset]!;
   const { number, left, top } = printed;
   const { width, height } = layout.pages[page]!;
   const trim = shifted({ x0: 0, y0: 0, x1: width, y1: height }, left, top);
-  // Paper with nothing on it but text and lines is no design, and drawing it takes time.
+  // Paper with nothing on it but text and lines is no design, and drawing it takes time. A plain ground is told of as a line is.
   const found = await picturesOn(book, pdf, number);
-  if (found && !found.images.length && !found.drawings.length && !book.cleared.has(number)) return null;
+  const isLine = ([x0, y0, x1, y1]: number[]): boolean => Math.min(Math.abs(x1! - x0!), Math.abs(y1! - y0!)) < SQUARE;
+  if (found && !found.images.length && !found.drawings.length && (found.rules ?? []).every(isLine) && !book.cleared.has(number)) return null;
   const own = said.map(({ size, spots }) => ({ size, letters: boxesAt(printed, spots, size, book.isVertical).map((box) => shifted(box, left, top)) }));
-  const [drawn, all] = [await withoutText(pdf, number, SCALE), await pdf.render(number, SCALE)];
-  const [bare, whole] = [drawn, all].map((one) => cropped(one, scaled(trim, SCALE))) as [Raster, Raster];
-  if (!bare.data.length || bare.data.length !== whole.data.length) return null;
+  const drawn = await withoutText(pdf, number, SCALE);
+  const bare = cropped(drawn, scaled(trim, SCALE));
+  if (!bare.data.length) return null;
   const inPage = (box: Box): Box => shifted(box, -trim.x0, -trim.y0);
 
   /** The share of a letter's box that passes a test, by pixels. */
@@ -197,11 +227,13 @@ async function lookAt(book: IdmlBook, pdf: PdfSource, page: number, said: Said[]
   const [across, down] = [Math.ceil(bare.width / SQUARE), Math.ceil(bare.height / SQUARE)];
   const squares = new Set<number>();
   for (let y = 0; y < bare.height; y += 1) for (let x = 0; x < bare.width; x += 1) if (isDark(bare, (y * bare.width + x) * 4)) squares.add(Math.floor(y / SQUARE) * across + Math.floor(x / SQUARE));
-  const isDesign = isOnGround || squares.size >= DRAWN * across * down;
+  if (!isOnGround && squares.size < DRAWN * across * down) return { isDesign: false, box: trim, pages: [page], isAlone: false, doubt: null };
 
+  const all = await pdf.render(number, SCALE);
+  const whole = cropped(all, scaled(trim, SCALE));
+  if (bare.data.length !== whole.data.length) return null;
   // The folio and the running head are of the book, not of the page.
-  const origins = originsOf(book, page + match.offset, ownersOf(paragraphs, print).get(page + match.offset));
-  const marks = [...origins].flatMap(([i, origin]) => (origin === "head" ? [scaled(letterBox(printed.x[i]!, printed.y[i]!, 12, book.isVertical), SCALE)] : []));
+  const marks = heads.map((i) => scaled(letterBox(printed.x[i]!, printed.y[i]!, 12, book.isVertical), SCALE));
   const ink = inkOf(whole, { x0: 0, y0: 0, x1: whole.width, y1: whole.height }, undefined, marks);
   if (!ink) return null;
   const seen = scaled(ink, 1 / SCALE);
@@ -218,36 +250,29 @@ async function lookAt(book: IdmlBook, pdf: PdfSource, page: number, said: Said[]
     return [{ page: at - match.offset, half, isBare: !other.data.some((value, i) => Math.abs(value - said.data[i]!) > SEEN), isBlank: !inkOf(other, { x0: 0, y0: 0, x1: other.width, y1: other.height }) }];
   });
   const joined = isFull ? others.filter(({ half, isBare }) => isBare && isOneGround(drawn, scaled(trim, SCALE), scaled(half, SCALE))) : [];
-  const box = [shown, ...joined.map(({ half }) => half)].reduce(around);
+  const { x0, y0, x1, y1 } = [shown, ...joined.map(({ half }) => half)].reduce(around);
+  const box = isFull ? { x0: x0 + CUT, y0: y0 + CUT, x1: x1 - CUT, y1: y1 - CUT } : { x0, y0, x1, y1 };
   const isLegible = Math.max(...own.map(({ size }) => size)) * PHONE >= LEGIBLE * (box.x1 - box.x0);
   const isAlone = others.every((one) => joined.includes(one) || (one.isBare && one.isBlank));
-  return { isDesign, box, pages: [page, ...joined.map((one) => one.page)], isAlone, doubt: !isSeen ? "unfound" : !isLegible ? "small" : null };
+  return { isDesign: true, box, pages: [page, ...joined.map((one) => one.page)], isAlone, doubt: !isSeen ? "unfound" : !isLegible ? "small" : null };
 }
 
 /** What pages were found to look like, as drawing one takes long and no choice changes it but what is its title. */
 const looks = new WeakMap<IdmlBook, Map<string, Promise<Look | null>>>();
-function look(book: IdmlBook, pdf: PdfSource, page: number, said: Said[]): Promise<Look | null> {
-  const known = looks.get(book) ?? new Map<string, Promise<Look | null>>();
-  looks.set(book, known);
-  const key = JSON.stringify([page, said]);
-  const own = known.get(key) ?? lookAt(book, pdf, page, said);
-  known.set(key, own);
-  own.catch(() => known.delete(key));
-  return own;
-}
+const look = (book: IdmlBook, pdf: PdfSource, page: number, said: Said[], heads: number[]): Promise<Look | null> => remembered(looks, book, JSON.stringify([page, said]), () => lookAt(book, pdf, page, said, heads));
 
 /** Cuts out the pages that are designed as a whole around their titles, numbered on from `count`. */
-export async function cutOpeners(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, levelOf: (index: number) => number, bookTitle: string, count: number): Promise<Openers> {
+export async function cutOpeners(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, levels: number[], bookTitle: string, count: number): Promise<Openers> {
   if (!pdf.renderWithout) return { openers: [], report: [] };
   const { print, match, paragraphs } = book;
   // A sign alone has no letters.
   const hasLetters = (index: number): boolean => lettersOf(textOf(paragraphs[index]!)) !== "";
   const found: { bare: Bare; level: number; look: Look }[] = [];
-  for (const bare of barePages(book, levelOf, (text) => lettersOf(text) === lettersOf(bookTitle))) {
-    const own = await look(book, pdf, bare.page, bare.titles.filter(hasLetters).map((index) => ({ size: paragraphs[index]!.size ?? 10, spots: bare.spots.get(index)! })));
+  for (const bare of barePages(book, levels, bookTitle)) {
+    const own = await look(book, pdf, bare.page, bare.titles.filter(hasLetters).map((index) => saidBy(book, bare, index)), bare.heads);
     if (!own) continue;
     const isLost = bare.words.some((index) => hasLetters(index) && !bare.spots.get(index)!.length);
-    found.push({ bare, level: Math.min(...bare.titles.map(levelOf)), look: isLost ? { ...own, doubt: "unfound" } : own });
+    found.push({ bare, level: Math.min(...bare.titles.map((index) => levels[index]!)), look: isLost ? { ...own, doubt: "unfound" } : own });
   }
   const doubts: { number: number; why: Doubt }[] = [];
   const openers: Opener[] = [];
@@ -257,7 +282,7 @@ export async function cutOpeners(book: IdmlBook, pdf: PdfSource, processor: Imag
     const { number } = print[bare.page + match.offset]!;
     const same = found.filter((one) => one.level === level);
     const isOdd = same.filter((one) => one.look.isDesign).length * 2 < same.length;
-    const why = doubt ?? (new Set(bare.titles.map(levelOf)).size > 1 ? "levels" : isOdd ? "odd" : null);
+    const why = doubt ?? (new Set(bare.titles.map((index) => levels[index])).size > 1 ? "levels" : isOdd ? "odd" : null);
     const data = why ? null : (await cut(number, box, undefined, "page")).data;
     if (!data) {
       doubts.push({ number, why: why ?? "text" });
@@ -294,7 +319,7 @@ const APART = 1.6;
 function saidAt({ letters, x, y }: PrintedPage, spots: number[]): string {
   const step = (i: number): number => Math.hypot(x[spots[i]!]! - x[spots[i - 1]!]!, y[spots[i]!]! - y[spots[i - 1]!]!);
   const steps = spots.map((_, i) => (i ? step(i) : 0));
-  const usual = steps.slice(1).sort((a, b) => a - b)[Math.floor((steps.length - 1) / 2)] ?? 0;
+  const usual = middleOf(steps.slice(1));
   return spots.map((at, i) => (i && steps[i]! > APART * usual ? " " : "") + letters[at]!).join("");
 }
 
@@ -303,16 +328,15 @@ function saidAt({ letters, x, y }: PrintedPage, spots: number[]): string {
  * numbered on from `count`, and tells of words such a page should have and has not.
  */
 export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, titles: ReadonlySet<number>, meta: Pick<BookMeta, "title" | "author">, count: number): Promise<TitlePages> {
-  const { print, match, paragraphs, contents } = book;
+  const { print, match, paragraphs } = book;
   const [title, author] = [lettersOf(meta.title), lettersOf(meta.author)];
   const out: TitlePages = { plates: [], alone: [], report: [] };
   if (!pdf.renderWithout || !title) return out;
   const isBookTitle = (index: number): boolean => title.startsWith(lettersOf(textOf(paragraphs[index]!)));
   const first = paragraphs.find((_, index) => titles.has(index) && !isBookTitle(index))?.page ?? -1;
-  const owners = ownersOf(paragraphs, print);
+  const ownedOn = ownedIn(book);
   const cut = cutter(book, pdf, processor);
-  const isSaid: boolean[] = [];
-  const drawn: number[] = [];
+  let [isTitleDrawn, hasTextPage, isTitleSaid] = [false, false, false];
   for (let page = 0; page < first; page += 1) {
     const at = page + match.offset;
     const printed = print[at];
@@ -322,21 +346,18 @@ export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: I
     const [hasTitle, hasAuthor] = [letters.includes(title), author.length > 1 && letters.includes(author)];
     if (!hasTitle && !hasAuthor) continue;
     const all = paragraphs.flatMap((para, index) => (para.page === page && !para.isPicture && textOf(para).trim() ? [index] : []));
-    if (all.some((index) => contents.has(index) || paragraphs[index]!.table !== null || paragraphs[index]!.isCaption || notesOf(paragraphs[index]!).length)) continue;
-    const spots = spotsOn(book, at, all, owners.get(at));
-    if (all.some((index) => lettersOf(textOf(paragraphs[index]!)).length > spots.get(index)!.length)) continue;
-    const known = new Set([...spots.values()].flat());
-    const rest = [...originsOf(book, at, owners.get(at))].filter(([i]) => !known.has(i));
-    if (rest.some(([, origin]) => origin === "text")) continue;
-    const loose = rest.flatMap(([i, origin]) => (origin === "file" ? [i] : [])).sort((a, b) => a - b);
-    const seen = await look(book, pdf, page, [...all.map((index) => ({ size: paragraphs[index]!.size ?? 10, spots: spots.get(index)! })), { size: 10, spots: loose }].filter((one) => one.spots.length));
+    const sparse = sparseOn(book, at, all, ownedOn);
+    if (!sparse || all.some((index) => lettersOf(textOf(paragraphs[index]!)).length > sparse.spots.get(index)!.length)) continue;
+    const { loose, heads } = sparse;
+    const seen = await look(book, pdf, page, [...all.map((index) => saidBy(book, sparse, index)), { size: 10, spots: loose }].filter((one) => one.spots.length), heads);
     const data = seen?.isDesign && seen.doubt !== "unfound" ? (await cut(number, seen.box, undefined, "page")).data : null;
     if (!seen || !data) {
       // What only the picture of a page says is lost with it.
-      isSaid.push(all.some((index) => lettersOf(textOf(paragraphs[index]!)).includes(title)));
+      hasTextPage = true;
+      isTitleSaid ||= all.some((index) => lettersOf(textOf(paragraphs[index]!)).includes(title));
       continue;
     }
-    if (!hasTitle) drawn.push(number);
+    if (!hasTitle) isTitleDrawn = true;
     const said = [...(hasTitle ? [] : [meta.title]), ...all.map((index) => textOf(paragraphs[index]!).replace(/\s+/g, " ").trim()), saidAt(printed, loose)].filter(Boolean);
     out.plates.push({ image: pictureFile(count + out.plates.length + 1, data, said.join("｜")), page, box: shifted(seen.box, -left, -top), isFull: true, isImageOnly: false, caption: [], words: all });
     if (seen.isAlone) out.alone.push(number);
@@ -344,10 +365,10 @@ export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: I
   const pages = out.plates.map(({ page }) => print[page + match.offset]!.number);
   if (pages.length) {
     out.report.push({
-      level: drawn.length ? "yellow" : "green", code: "title-pages", pages,
-      message: `書名頁（PDF 第 ${pages.join("、")} 頁）的書名和圖是一個整體，已保留整頁設計${drawn.length ? "。書名是圖形，圖片說明用了你輸入的書名，請核對" : ""}`,
+      level: isTitleDrawn ? "yellow" : "green", code: "title-pages", pages,
+      message: `書名頁（PDF 第 ${pages.join("、")} 頁）的書名和圖是一個整體，已保留整頁設計${isTitleDrawn ? "。書名是圖形，圖片說明用了你輸入的書名，請核對" : ""}`,
     });
-  } else if (isSaid.length && !isSaid.includes(true)) {
+  } else if (hasTextPage && !isTitleSaid) {
     out.report.push({ level: "yellow", code: "title-page-lacks", message: `書名頁的文字沒有書名「${meta.title}」，可能是圖形，請自行補上` });
   }
   return out;

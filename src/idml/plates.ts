@@ -13,8 +13,10 @@ import { PROBE_MIN, hiddenIn, lettersOf, ownersOf } from "./print.js";
 import { byReading } from "./order.js";
 import { shownImages } from "./pictures.js";
 import type { BookPara, IdmlBook } from "./read.js";
+import { remembered } from "./remember.js";
 import { saidInPicture } from "./said.js";
 import { textOf } from "./stories.js";
+import { isWithin, printedAt, type Mark } from "./untold.js";
 import type { Box } from "./types.js";
 
 /** A page shown to a model, with its reply as it came, null when none did. */
@@ -96,17 +98,11 @@ const linesOf = (rows: Row[]): string => [...new Set(rows.map(({ numbers, text }
 
 /** What pages were found to be, as drawing one takes long and no choice changes it. */
 const looked = new WeakMap<IdmlBook, Map<number, Promise<boolean>>>();
-function isPaper(book: IdmlBook, pdf: PdfSource, number: number, trim: Box): Promise<boolean> {
-  const known = looked.get(book) ?? new Map<number, Promise<boolean>>();
-  looked.set(book, known);
-  const own = known.get(number) ?? pdf.render(number, PAPER_SCALE).then((page) => isPlainPaper(page, scaled(trim, PAPER_SCALE)));
-  known.set(number, own);
-  own.catch(() => known.delete(number));
-  return own;
-}
+const isPaper = (book: IdmlBook, pdf: PdfSource, number: number, trim: Box): Promise<boolean> =>
+  remembered(looked, book, number, async () => isPlainPaper(await pdf.render(number, PAPER_SCALE), scaled(trim, PAPER_SCALE)));
 
-/** Cuts out the pictures a model chose, numbered on from `count`, beside the tables and the pictures that are in the book already; `titles` are the paragraphs that stay in the text whatever it says. */
-export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, judged: JudgedPage[], titles: Set<number>, count: number, known: { tables?: Plate[]; framed?: { page: number; box: Box }[] } = {}): Promise<Plates> {
+/** Cuts out the pictures a model chose, numbered on from `count`, beside the tables, the whole pages and the pictures that are in the book already; `titles` are the paragraphs that stay in the text whatever it says. */
+export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, judged: JudgedPage[], titles: Set<number>, count: number, known: { tables?: Plate[]; whole?: Mark[]; framed?: { page: number; box: Box }[] } = {}): Promise<Plates> {
   const { paragraphs, print, match, layout, contents } = book;
   const cut = cutter(book, pdf, processor);
   const plates: Plate[] = [];
@@ -160,11 +156,8 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
 
   for (const { page: offered, reply } of same) {
     const { number } = offered;
-    const tables = (known.tables ?? []).flatMap(({ page: on, box }) => {
-      const printed = print[on + match.offset]!;
-      return printed.number === number ? [shifted(box, printed.left, printed.top)] : [];
-    });
-    const candidates = offered.candidates.map((one) => (tables.some((box) => overlap(box, one.box) > 0.5 * areaOf(one.box)) ? { ...one, isTaken: true } : one));
+    const shown = [...(known.tables ?? []).map((one) => printedAt(book, one)), ...(known.whole ?? [])].filter((one) => one.number === number);
+    const candidates = offered.candidates.map((one) => (isWithin({ number, box: one.box }, shown) ? { ...one, isTaken: true } : one));
     const page = { ...offered, candidates };
     const [told, small] = [plates.length + noted, decoration.small.length];
     const result = settle(page, reply);
@@ -293,8 +286,8 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     }
     // Words of a file are in no paragraph, so those of what is taken for decoration are nowhere else.
     const lost = halves.map(({ printed: { letters, x, y, left, top }, at }) => letters.split("").filter((_, i) => {
-      const isWithin = ({ x0, y0, x1, y1 }: Box): boolean => x[i]! + left > x0 && x[i]! + left < x1 && y[i]! + top > y0 && y[i]! + top < y1;
-      return result.decoration.some((id) => isWithin(byId.get(id)!.box)) && ![...ready.keys()].some(({ box }) => isWithin(box)) && owners.get(at + match.offset)?.get(i) === undefined && originOf(at + match.offset, i) === "file";
+      const isIn = ({ x0, y0, x1, y1 }: Box): boolean => x[i]! + left > x0 && x[i]! + left < x1 && y[i]! + top > y0 && y[i]! + top < y1;
+      return result.decoration.some((id) => isIn(byId.get(id)!.box)) && ![...ready.keys()].some(({ box }) => isIn(box)) && owners.get(at + match.offset)?.get(i) === undefined && originOf(at + match.offset, i) === "file";
     }).join("")).join("");
     if (lost) wordy.push({ numbers: [number], text: `「${lost.length > WORDS_MAX ? `${lost.slice(0, WORDS_MAX)}⋯⋯` : lost}」` });
     for (const id of result.decoration) {

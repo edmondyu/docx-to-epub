@@ -7,6 +7,7 @@ import type { JudgedPage } from "./plates.js";
 import { SMALL } from "./judge.js";
 import { areaOf, likeness, overlap, shifted } from "./layout.js";
 import type { IdmlBook } from "./read.js";
+import { remembered } from "./remember.js";
 import type { Box } from "./types.js";
 
 /** One picture where it is offered on a page. */
@@ -45,16 +46,6 @@ interface Like {
 const offered = new WeakMap<IdmlBook, Map<number, Promise<PageCandidates>>>();
 const likes = new WeakMap<IdmlBook, Map<number, Promise<Like | null>>>();
 const drawn = new WeakMap<PageCandidates, Map<number, Promise<Map<string, Float64Array | null>>>>();
-
-/** What was made before for one of `owner`, or what is made of it now. */
-function remembered<O extends object, K, V>(cache: WeakMap<O, Map<K, Promise<V>>>, owner: O, key: K, make: () => Promise<V>): Promise<V> {
-  const known = cache.get(owner) ?? new Map<K, Promise<V>>();
-  cache.set(owner, known);
-  const own = known.get(key) ?? make();
-  known.set(key, own);
-  own.catch(() => known.delete(key));
-  return own;
-}
 
 /** The candidates of a page, which are asked for again to find those alike. */
 export const candidatesOn = (book: IdmlBook, pdf: PdfSource, number: number): Promise<PageCandidates> => remembered(offered, book, number, () => pageCandidates(book, pdf, number));

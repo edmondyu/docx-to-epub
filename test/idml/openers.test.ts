@@ -33,7 +33,7 @@ function printed(pages: Line[][], images: Record<number, Shape[]>, { isSpread = 
 }
 
 /** Builds a book with one title made a chapter. */
-async function build(spec: BookSpec, pdf: PdfSource, title: string, { options, meta = {} }: { options?: IdmlBuildInput["options"]; meta?: { title?: string; author?: string } } = {}): Promise<{ built: IdmlBuildResult; html: string[]; sizeOf: (name: string) => Promise<{ width?: number; height?: number }> }> {
+async function build(spec: BookSpec, pdf: PdfSource, title: string, { options, meta = {} }: { options?: IdmlBuildInput["options"]; meta?: { title?: string; author?: string } } = {}): Promise<{ built: IdmlBuildResult; html: string[]; sizeOf: (name: string) => Promise<{ width?: number; height?: number }>; edgeOf: (name: string) => Promise<number> }> {
   const book = await readIdml({ idml: await makeIdml(spec), pdf });
   const structure = book.infos.flatMap(({ index, text }) => (text === title.trim() ? [{ index, role: "h1" as const }] : []));
   const built = await buildIdmlWith({ book, pdf, meta: { title: "測試書", author: "某某人", ...meta }, structure, options }, await nodeImageProcessor());
@@ -42,21 +42,28 @@ async function build(spec: BookSpec, pdf: PdfSource, title: string, { options, m
   return {
     built, html: await Promise.all(files.map((path) => zip.file(path)!.async("string"))),
     sizeOf: async (name) => sharp(await zip.file(`OEBPS/Images/${name}`)!.async("uint8array")).metadata(),
+    /** The red of the pixel halfway down its left edge. */
+    edgeOf: async (name) => {
+      const { data, info } = await sharp(await zip.file(`OEBPS/Images/${name}`)!.async("uint8array")).raw().toBuffer({ resolveWithObject: true });
+      return data[Math.floor(info.height / 2) * info.width * info.channels]!;
+    },
   };
 }
 
 const styles = `<ParagraphStyle Self="ParagraphStyle/title" Name="title" PointSize="20"/>`;
 
 /** A book whose first chapter opens on a page of its own, on which `lines` are printed, and goes on over the next. */
-async function make({ title = "第一章　山谷", lines = [[150, 100, "第一章　山谷"]], images = {}, others = [], items = [], stories = {}, options, meta = {}, ...print }: {
-  title?: string; lines?: Line[]; images?: Record<number, Shape[]>; others?: string[]; items?: ItemSpec[]; stories?: Record<string, string>; options?: IdmlBuildInput["options"]; meta?: { title?: string; author?: string }; outlined?: number[];
+async function make({ title = "第一章　山谷", lines = [[150, 100, "第一章　山谷"]], images = {}, others = [], items = [], stories = {}, options, meta = {}, change, ...print }: {
+  title?: string; lines?: Line[]; images?: Record<number, Shape[]>; others?: string[]; items?: ItemSpec[]; stories?: Record<string, string>; options?: IdmlBuildInput["options"]; meta?: { title?: string; author?: string }; outlined?: number[]; change?: (pdf: PdfSource) => void;
 }): ReturnType<typeof build> {
   const frame = (page: number, id: string, previous: string, next: string): ItemSpec => ({ page, id, previous, next, story: "body", box: [40, 60, 360, 540] });
+  const pdf = printed([lines, [[40, 80, BODY]], [[40, 80, "第二章　鐘聲"], [40, 110, NEXT]], []], images, print);
+  change?.(pdf);
   return build({
     pages: 4, styles,
     stories: { body: [para(title, { style: "title", size: 20 }), ...others.map((text) => para(text)), para(BODY), para("第二章　鐘聲", { style: "title", size: 20 }), para(NEXT)].join(""), ...stories },
     items: [frame(0, "f1", "n", "f2"), frame(1, "f2", "f1", "f3"), frame(2, "f3", "f2", "f4"), frame(3, "f4", "f3", "n"), ...items],
-  }, printed([lines, [[40, 80, BODY]], [[40, 80, "第二章　鐘聲"], [40, 110, NEXT]], []], images, print), title, { options, meta });
+  }, pdf, title, { options, meta });
 }
 const find = ({ report }: IdmlBuildResult, code: string) => report.find((one) => one.code === code);
 const BELOW = { 1: [drawing(100, 200, 300, 400)] };
@@ -89,6 +96,30 @@ describe("a page that opens a chapter", () => {
     expect(html[0]).toContain("displaynone");
     const { width, height } = await sizeOf(/Images\/([^"]+)"/.exec(html[0]!)![1]!);
     expect(width! / height!).toBeCloseTo(PAGE.width / PAGE.height, 2);
+  });
+
+  it("cuts such a page within its trim, where a crop mark may show", async () => {
+    const { html, edgeOf } = await make({ images: { 1: [{ ...drawing(0, 0, PAGE.width, PAGE.height), isPlain: true }] }, change: (pdf) => {
+      const render = pdf.render.bind(pdf);
+      pdf.render = async (number, scale) => {
+        const raster = await render(number, scale);
+        for (let y = 0; y < raster.height; y += 1) for (let x = 0; x < scale; x += 1) raster.data.set([0, 0, 0, 255], (y * raster.width + x) * 4);
+        return raster;
+      };
+    } });
+    // The ground, not the black line a point wide.
+    expect(await edgeOf(/Images\/([^"]+)"/.exec(html[0]!)![1]!)).toBeGreaterThan(150);
+  });
+
+  it("knows a ground that the PDF tells of as a plain box", async () => {
+    const { html } = await make({ images: { 1: [{ ...drawing(0, 0, PAGE.width, PAGE.height), isPlain: true }] }, change: (pdf) => {
+      const pictures = pdf.pictures!.bind(pdf);
+      pdf.pictures = async (number) => {
+        const found = await pictures(number);
+        return { ...found, images: [], sizes: [], rules: found.images };
+      };
+    } });
+    expect(html[0]).toContain("displaynone");
   });
 
   it("finds a title of one letter, printed twice in one place", async () => {
