@@ -3,6 +3,7 @@ import { EDGE, PROBE_MIN, lettersOf } from "./print.js";
 import { OUT } from "./pictures.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { notesOf, textOf } from "./stories.js";
+import { folioOf } from "./types.js";
 
 /** Of the book's text, though it began on another page; of a running head or folio; or of a placed file. */
 export type Origin = "text" | "head" | "file";
@@ -29,7 +30,7 @@ export function originsOf({ paragraphs, notes, leftOut, layout, print, match }: 
   const said = leftOut.filter(({ reason }) => reason === "running-head" || reason === "master").map(({ text }) => lettersOf(text));
   const heads = [...new Set(said.flatMap((text) => (/\D/.test(text) ? [text, text.replace(/\d/g, "")] : [])))].filter((head) => letters.includes(head)).sort((a, b) => b.length - a.length);
   // Print may set the folios of both pages of a spread one after the other.
-  const [before, own, after] = [on - 1, on, on + 1].map((one) => lettersOf(layout.pages[one]?.name ?? ""));
+  const [before, own, after] = [on - 1, on, on + 1].map((one) => (layout.pages[one] ? lettersOf(folioOf(layout.pages[one])) : ""));
   const bare = (number: string): string => number.replace(/^0+(?=\d)/, "");
   const isBoth = (text: string, first: string, second: string): boolean => !!first && !!second && [...text].some((_, i) => i > 0 && bare(text.slice(0, i)) === bare(first) && bare(text.slice(i)) === bare(second));
   const isFolio = (text: string): boolean => !!own && (bare(text) === bare(own) || isBoth(text, before!, own) || isBoth(text, own, after!));

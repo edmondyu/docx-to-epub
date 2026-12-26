@@ -4,7 +4,7 @@ import type { ReportItem } from "../types.js";
 import { imprintOf } from "./imprint.js";
 import type { IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
-import type { Box, LayoutPage, StoryPara, TextFrame } from "./types.js";
+import type { Box, LayoutPage, StoryPara } from "./types.js";
 import { namedBy, UNNAMED } from "./unnamed.js";
 
 export { lettersOf };
@@ -277,19 +277,23 @@ export interface PageMatch {
   against: number;
 }
 
-const VOTE_CHARS = 16;
+export const VOTE_CHARS = 16;
+
+/** The page that alone has the first words of a story, null when none or several do. */
+export function printedOnce(print: PrintedPage[], text: string): number | null {
+  const probe = lettersOf(text).slice(0, VOTE_CHARS);
+  if (probe.length < SURE) return null;
+  const hits = print.flatMap(({ letters }, page) => (letters.includes(probe) ? [page] : []));
+  return hits.length === 1 ? hits[0]! : null;
+}
 
 /** How many pages the two files are apart, by the stories whose first words are printed only once. */
-export function matchPages(print: PrintedPage[], stories: { text: string; frame: TextFrame }[]): PageMatch {
+export function matchPages(stories: { page: number; at: number | null }[]): PageMatch {
   const votes = new Map<number, number>();
   let cast = 0;
-  for (const { text, frame } of stories) {
-    const probe = lettersOf(text).slice(0, VOTE_CHARS);
-    if (probe.length < SURE) continue;
-    const hits = print.flatMap(({ letters }, page) => (letters.includes(probe) ? [page] : []));
-    if (hits.length !== 1) continue;
-    const offset = hits[0]! - frame.page;
-    votes.set(offset, (votes.get(offset) ?? 0) + 1);
+  for (const { page, at } of stories) {
+    if (at === null) continue;
+    votes.set(at - page, (votes.get(at - page) ?? 0) + 1);
     cast += 1;
   }
   const [first, second] = [...votes].sort((a, b) => b[1] - a[1] || Math.abs(a[0]) - Math.abs(b[0]));

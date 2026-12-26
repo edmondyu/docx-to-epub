@@ -136,9 +136,14 @@ export interface Graphic {
 
 export interface LayoutPage {
   name: string;
+  /** The number print has on it, where that is another. */
+  printedName?: string;
   /** Where its top left stands in the file, by which the pages of a spread are laid out. */
   left: number;
   top: number;
   width: number;
   height: number;
 }
+
+/** The number a page has in print. */
+export const folioOf = ({ name, printedName = name }: LayoutPage): string => printedName;
