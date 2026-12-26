@@ -19,7 +19,9 @@ export interface PageJudgement {
   judged: Judged[];
   decoration: string[];
   /** Left out for someone to look at, with the reason. */
-  unsure: { ids: string[]; reason: "unsure" | "no-reply" | "table" | "taken" | "cut" }[];
+  unsure: { ids: string[]; reason: "unsure" | "no-reply" | "table" }[];
+  /** Chosen, but cannot go in whole: the book has some of it, or it goes on over the page. */
+  refused: { one: Judged; reason: "taken" | "cut" }[];
 }
 
 /** A picture under this share of the page may be an ornament; one large painting may well serve several pages. */
@@ -57,7 +59,7 @@ export function settle({ candidates }: PageCandidates, reply: unknown): PageJudg
   const found = parsePictureResponse(reply, candidates);
   if (!found) {
     const all = candidates.filter(({ kind, isTaken }) => kind !== "text" && !isTaken);
-    return { judged: [], decoration: [], unsure: apart(all).map((ids) => ({ ids, reason: "no-reply" })) };
+    return { judged: [], decoration: [], unsure: apart(all).map((ids) => ({ ids, reason: "no-reply" })), refused: [] };
   }
   const byId = new Map(candidates.map((one) => [one.id, one]));
   const judged: Judged[] = [];
@@ -65,6 +67,7 @@ export function settle({ candidates }: PageCandidates, reply: unknown): PageJudg
   const isLeft = (id: string): boolean => !byId.get(id)!.isTaken;
   const decoration = found.decoration.filter(isLeft);
   const unsure: PageJudgement["unsure"] = apart(found.unsure.filter(isLeft).map((id) => byId.get(id)!)).map((ids) => ({ ids, reason: "unsure" }));
+  const refused: PageJudgement["refused"] = [];
   const taken = candidates.filter(({ isTaken }) => isTaken);
   for (const { parts: named, kind, caption = [], words = [] } of found.pictures) {
     const own = named.map((id) => byId.get(id)!).filter(({ isTaken }) => !isTaken);
@@ -72,34 +75,31 @@ export function settle({ candidates }: PageCandidates, reply: unknown): PageJudg
     if (!own.length) continue;
     const parts = own.map(({ id }) => id);
     const box = own.map((one) => one.box).reduce(around);
+    const one = { kind, parts, box, caption, words };
     if (own.every(({ share, repeats }) => share < SMALL && repeats >= ORNAMENT_PAGES)) decoration.push(...parts);
     else if (kind === "table") unsure.push({ ids: parts, reason: "table" });
-    else if (own.some(({ isCut }) => isCut)) unsure.push({ ids: parts, reason: "cut" });
+    else if (own.some(({ isCut }) => isCut)) refused.push({ one, reason: "cut" });
     // Of a picture the book has in part, the rest would stand apart from it.
-    else if (own.length < named.length || taken.some((one) => overlap(one.box, box) > SAME * Math.min(areaOf(one.box), areaOf(box)))) {
-      const inside = insteadOf({ kind, parts, box, caption, words }, candidates, decoration);
-      if (inside.length) judged.push(...inside);
-      else unsure.push({ ids: parts, reason: "taken" });
-    }
-    else judged.push({ kind, parts, box, caption, words });
+    else if (own.length < named.length || taken.some((other) => isSame(other.box, box))) refused.push({ one, reason: "taken" });
+    else judged.push(one);
   }
-  const isIn = new Set(judged.flatMap(({ parts }) => parts));
-  return { judged, decoration: decoration.filter((id) => !isIn.has(id)), unsure };
+  return { judged, decoration, unsure, refused };
 }
+
+/** Whether two boxes share so much that they show the same. */
+export const isSame = (a: Box, b: Box): boolean => overlap(a, b) > SAME * Math.min(areaOf(a), areaOf(b));
 
 /** So much of a box is within another that shows it too. */
 const WITHIN = 0.8;
 
-/** The pictures within one that cannot go in, which the reply left out only as that one shows them; each has the words nearest to it for its caption. */
-export function insteadOf({ box, parts, caption }: Judged, candidates: PageCandidates["candidates"], decoration: string[]): Judged[] {
+/** One of the candidates within a picture that cannot go in, with those of its captions that stand nearest to it. */
+export function partOf({ box, parts, caption }: Judged, id: string, candidates: PageCandidates["candidates"]): Judged | null {
   const inside = candidates.filter((one) => one.kind !== "text" && !parts.includes(one.id) && overlap(one.box, box) >= WITHIN * areaOf(one.box));
-  const own = inside.filter(({ id, kind, isTaken, isCut }) => decoration.includes(id) && kind === "picture" && !isTaken && !isCut);
+  const own = inside.find((one) => one.id === id);
+  if (!own) return null;
   const gap = (a: Box, b: Box): number => Math.hypot(Math.max(0, a.x0 - b.x1, b.x0 - a.x1), Math.max(0, a.y0 - b.y1, b.y0 - a.y1));
-  const nearest = new Map(caption.map((id) => {
-    const text = candidates.find((one) => one.id === id)!;
-    return [id, [...inside].sort((a, b) => gap(a.box, text.box) - gap(b.box, text.box))[0]?.id];
-  }));
-  return own.map((one) => ({ kind: "photo", parts: [one.id], box: one.box, caption: caption.filter((id) => nearest.get(id) === one.id), words: [] }));
+  const isNearest = (text: Box): boolean => inside.every((one) => gap(own.box, text) <= gap(one.box, text));
+  return { kind: "photo", parts: [id], box: own.box, caption: caption.filter((one) => isNearest(candidates.find((text) => text.id === one)!.box)), words: [] };
 }
 
 /** The larger pictures among `judged` that show one of them too, as a spread is offered whole and by its pages, and a reply may choose both. */
