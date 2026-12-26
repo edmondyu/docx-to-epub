@@ -180,3 +180,19 @@ describe("a title in several pieces", () => {
     expect(titles).toContain("1 壹\u3000春之部\u3000谷中往事");
   });
 });
+
+describe("a name over a date", () => {
+  const BOLD = ["木橋", "鐘聲", "細雨", "作者甲"];
+  const levelsOf = (after: string[]): number[] => {
+    const lines = ["目錄", "山谷……1", "燈塔……3", "山谷", ...BOLD.slice(0, 3).flatMap((one) => [one, LINE]), "作者甲", "二〇二二年四月二十七日", ...after, "燈塔", LINE.repeat(9)];
+    const pages = lines.map((one, at) => (at < 3 ? "1" : at < lines.length - 2 ? "2" : "3"));
+    const infos = lines.map((text, index) => ({ index, text, styleName: "", headingLevel: 0, fontSizePt: ["山谷", "燈塔"].includes(text) ? 18 : 10, bold: BOLD.includes(text), centered: false, inTable: false, pageBreakBefore: index > 0 && pages[index] !== pages[index - 1] }) as unknown as Parameters<typeof suggestTitles>[0][number]);
+    suggestTitles(infos, pages);
+    return infos.filter(({ text }) => BOLD.includes(text)).map(({ headingLevel }) => headingLevel);
+  };
+
+  it("signs what ends there, and is a title where text follows", () => {
+    expect(levelsOf([])).toEqual([2, 2, 2, 0]);
+    expect(levelsOf([LINE])).toEqual([2, 2, 2, 2]);
+  });
+});

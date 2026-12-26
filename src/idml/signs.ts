@@ -97,5 +97,8 @@ const ENDS = new RegExp(String.raw`^(?:[${SHAPES}]+|[○●]+(?=\s))\s*|\s*[${SH
 /** A sign between two parts of a title. */
 const BETWEEN = /\s*[◆◇◈❖■□※]+\s*/gu;
 
+/** A title between two dots, which in other places part the names of one person. */
+const DOTTED = /^[・·‧•]\s*(.+?)\s*[・·‧•]$/u;
+
 /** A title as the table of contents has it, without the signs around its words and between its parts. */
-export const withoutSigns = (title: string): string => title.trim().replace(ENDS, "").replace(BETWEEN, " ").trim();
+export const withoutSigns = (title: string): string => title.trim().replace(DOTTED, "$1").replace(ENDS, "").replace(BETWEEN, " ").trim();

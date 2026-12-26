@@ -47,6 +47,8 @@ const SECTION = /^\s*\d{1,3}\s*[.．]\s*\d{1,3}(\s*[.．]\s*\d{1,3})?(?!\d)/;
 export const NUMBER_REACH = 4;
 /** The name of a part is in at most this many paragraphs, with the signs between them. */
 const PIECES = 6;
+/** A line that is a date alone, as 二〇二二年四月 or 27.4.2022. */
+const DATE = /^\s*(?:[\d〇零○一二三四五六七八九十]{2,4}\s*年(?:\s*[\d〇零一二三四五六七八九十]{1,3}\s*月(?:\s*[\d〇零一二三四五六七八九十]{1,3}\s*[日號])?)?|\d{1,4}\s*[./-]\s*\d{1,2}\s*[./-]\s*\d{1,4})\s*$/;
 /** Lines that look alike must be this many to be taken for titles by their looks. */
 const ALIKE = 3;
 const BRACKETS = /^[\s〈《【「『（(\\/|｜]+|[\s〉》】」』）)\\/|｜]+$/g;
@@ -302,7 +304,13 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
   const { size: body, bold: bodyBold } = bodyLook(infos);
   // On a page that may be a list of contents, only what opens it and is a title by other proof.
   const isHead = ({ pageBreakBefore, text, styleName }: ParaInfo): boolean => pageBreakBefore && (keyIn(entries, text) !== undefined || NAMED.test(styleName));
-  const isOpen = (at: number): boolean => !contents.has(at) && !bylines.has(at) && !(paged?.unsure.has(at) && !isHead(infos[at]!)) && !infos[at]!.inTable && infos[at]!.text !== "";
+  // Whoever signs a preface does so over its date, with no more of the text on the page.
+  const signed = new Set(infos.flatMap(({ text }, at) => {
+    if (!DATE.test(text) || !at || pages[at] !== pages[at - 1]) return [];
+    const next = infos.findIndex((one, after) => after > at && one.text);
+    return next < 0 || pages[next] !== pages[at] ? [at - 1, at] : [];
+  }).filter((at) => keyIn(entries, infos[at]!.text) === undefined));
+  const isOpen = (at: number): boolean => !contents.has(at) && !bylines.has(at) && !signed.has(at) && !(paged?.unsure.has(at) && !isHead(infos[at]!)) && !infos[at]!.inTable && infos[at]!.text !== "";
   const sizeAt = (at: number): number => infos[at]!.fontSizePt ?? 0;
 
   // What the contents lists, once each, where it is set largest.

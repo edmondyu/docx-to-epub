@@ -37,7 +37,7 @@ describe("a sign by its font and code", () => {
 });
 
 describe("a title in the table of contents", () => {
-  it.each([["◆山谷", "山谷"], ["◈ 山谷 ◈", "山谷"], ["壹 ◈ 山谷", "壹 山谷"], ["○ 山谷", "山谷"], ["○○事件", "○○事件"], ["①山谷", "①山谷"], ["❶ 山谷", "❶ 山谷"], ["我♥山谷", "我♥山谷"], ["《山谷》", "《山谷》"], ["◆", ""]])("of %s is %s", (title, own) => expect(withoutSigns(title)).toBe(own));
+  it.each([["◆山谷", "山谷"], ["◈ 山谷 ◈", "山谷"], ["壹 ◈ 山谷", "壹 山谷"], ["○ 山谷", "山谷"], ["○○事件", "○○事件"], ["①山谷", "①山谷"], ["❶ 山谷", "❶ 山谷"], ["我♥山谷", "我♥山谷"], ["《山谷》", "《山谷》"], ["◆", ""], ["・山谷・", "山谷"], ["・山谷", "・山谷"], ["阿爾・山谷", "阿爾・山谷"]])("of %s is %s", (title, own) => expect(withoutSigns(title)).toBe(own));
 });
 
 describe("a book with signs", () => {

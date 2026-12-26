@@ -1,6 +1,7 @@
 import type { PdfPictures, PdfSource, PdfText } from "../tables/pdf.js";
 import { lettersOf } from "../text/letters.js";
 import type { ReportItem } from "../types.js";
+import { imprintOf } from "./imprint.js";
 import type { IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
 import type { Box, LayoutPage, StoryPara, TextFrame } from "./types.js";
@@ -341,6 +342,9 @@ export function compareWithPrint({ paragraphs, notes, leftOut, layout, print, ma
   // Text may run on over a page, with a folio in between.
   const all = gramsOf(printed.join(""));
 
+  // An imprint is often changed in one file and not in the other, and there it matters which.
+  const imprint = new Set([...imprintOf({ paragraphs })].map((index) => printedOf(paragraphs[index]!.page)).filter(Boolean));
+  const imprintOnlyHere: string[] = [];
   const unproved: string[] = [];
   const unprovedPages = new Set<number>();
   let missing = 0;
@@ -353,6 +357,10 @@ export function compareWithPrint({ paragraphs, notes, leftOut, layout, print, ma
     const gaps = isShort ? ([near, near.replaceAll(UNNAMED, "")].some((one) => one.includes(letters)) ? [] : [letters]) : uncovered(letters, all);
     for (const gap of gaps.filter(Boolean)) {
       missing += gap.length;
+      if (imprint.has(printedOf(para.page))) {
+        imprintOnlyHere.push(gap);
+        continue;
+      }
       unprovedPages.add(printedOf(para.page));
       unproved.push(`${pageOf(para.page)}${excerpt(gap)}`);
     }
@@ -384,7 +392,17 @@ export function compareWithPrint({ paragraphs, notes, leftOut, layout, print, ma
   for (const { key } of extra) repeats.set(key, (repeats.get(key) ?? 0) + 1);
   // Rows of letters that are all not named may be the dots that lead to a page number, so they are told of as one.
   const isNamed = (key: string): boolean => key.replaceAll(UNNAMED, "") !== "";
-  const only = extra.filter(({ key }) => isNamed(key) && repeats.get(key)! < 3);
+  const differing = extra.filter(({ key }) => isNamed(key) && repeats.get(key)! < 3);
+  const only = differing.filter(({ number }) => !imprint.has(number));
+  const imprintOnlyThere = differing.filter(({ number }) => imprint.has(number)).map(({ gap }) => gap);
+  if (imprintOnlyHere.length + imprintOnlyThere.length) {
+    items.push({
+      level: "yellow", code: "imprint-differs",
+      message: "版權頁的文字在 INDD 和 PDF 不同，EPUB 已按 INDD 輸出，請決定用哪一個",
+      detail: listed([...imprintOnlyHere.map((gap) => `只在 INDD${excerpt(gap)}`), ...imprintOnlyThere.map((gap) => `只在 PDF${excerpt(gap)}`)]),
+      pages: [...imprint].sort((a, b) => a - b),
+    });
+  }
   if (only.length) {
     items.push({
       level: "yellow", code: "pdf-only-text",

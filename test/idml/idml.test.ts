@@ -631,6 +631,25 @@ describe("a book from InDesign", () => {
       expect(made.codes).not.toContain("conservation-failed");
     });
 
+    it("knows its number in wide letters set apart", async () => {
+      const { spec, pdf } = at(3, IMPRINT.map((line) => line.replace("國際書號　ISBN", "I Ｓ Ｂ Ｎ ——")));
+      expect((await make(spec, pdf)).built.outline.at(-1)!.title).toBe("版權頁");
+    });
+
+    it("tells what the two files have differently in it, and takes the words of the INDD file", async () => {
+      const { spec } = at(3, [...IMPRINT, "通訊地址　北岸燈塔街四號二樓"]);
+      const { pdf } = at(3, [...IMPRINT, "發行　鐘聲文化服務有限公司"]);
+      const made = await make(spec, pdf);
+      const told = item(made, "imprint-differs");
+      expect(told).toMatchObject({ level: "yellow", pages: [4] });
+      expect(told!.detail).toMatch(/只在 INDD「.*燈塔街四號二樓.*\n只在 PDF「.*鐘聲文化服務/s);
+      expect(made.html.at(-1)).toContain("燈塔街四號二樓");
+      expect(made.html.at(-1)).not.toContain("鐘聲文化");
+      expect(made.codes.filter((code) => ["pdf-unproved", "pdf-only-text"].includes(code))).toEqual([]);
+      const same = at(3, IMPRINT);
+      expect((await make(same.spec, same.pdf)).codes).not.toContain("imprint-differs");
+    });
+
     it("leaves a page that only says some of it where it is, and names the page", async () => {
       const { spec, pdf } = at(3, ["其他好書", "出　版　某某出版社", "國際書號　ISBN 978-0-00-000000-0", "版權所有　翻印必究"]);
       const made = await make(spec, pdf);

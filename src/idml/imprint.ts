@@ -4,6 +4,8 @@ import { textOf } from "./stories.js";
 
 /** What only a book's imprint says together; one of them alone may be in an advertisement or a list of sources. */
 const NUMBER = /ISBN|國際書號|国际书号/i;
+/** A line in plain letters with none set apart, as I Ｓ Ｂ Ｎ is ISBN. */
+const plain = (line: string): string => line.normalize("NFKC").replace(/\s/g, "");
 const SIGNS = [
   /版權所有|版权所有|著作權所有|翻印必究|all rights reserved|©|copyright\s*\(c\)/i,
   /^(?:出版日期|出版及印刷日期|初版|再版|版次|[一二三四五六七八九十\d]+版)|(?:first|second|third) (?:edition|published|printing)|published in/i,
@@ -29,8 +31,8 @@ export function findImprint(paragraphs: BookPara[]): Imprint {
   const unsure: number[] = [];
   for (const [page, own] of pages) {
     const lines = own.flatMap((index) => textOf(paragraphs[index]!).split("\n")).map((line) => line.trim()).filter(Boolean);
-    if (!lines.some((line) => NUMBER.test(line))) continue;
-    const signs = SIGNS.filter((sign) => lines.some((line) => sign.test(line) || sign.test(line.replace(/\s/g, "")))).length;
+    if (!lines.some((line) => NUMBER.test(plain(line)))) continue;
+    const signs = SIGNS.filter((sign) => lines.some((line) => sign.test(line) || sign.test(plain(line)))).length;
     const isApart = paragraphs[own[0]!]!.opensPage && own.at(-1)! - own[0]! === own.length - 1;
     const isShort = lines.join("").length <= CHARS;
     if (signs >= SURE && isApart && isShort) sure.push(page);
