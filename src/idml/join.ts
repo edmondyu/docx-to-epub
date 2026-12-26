@@ -5,8 +5,8 @@ import { openIdml, type IdmlPackage } from "./package.js";
 const SHARED = /^(?:Swatch\/None|Color\/(?:Black|Paper|Registration|Cyan|Magenta|Yellow))$/;
 
 const SELF = /\bSelf="([^"]*)"/g;
-/** The value of an attribute, or what an element other than one of the text holds. */
-const VALUES = /(=")([^"]*)(?=")|(<(?!Content\b)[\w:]+(?:\s[^<>]*)?>)([^<>]+)(?=<\/)/g;
+/** The value of an attribute, or what an element other than one of the text holds; what a variable says is of the text. */
+const VALUES = /((?<!\bResultText)=")([^"]*)(?=")|(<(?!Content\b)[\w:]+(?:\s[^<>]*)?>)([^<>]+)(?=<\/)/g;
 const FONT = /<CompositeFont\b[^>]*\bName="([^"]*)"[^]*?<\/CompositeFont>/g;
 
 const partsOf = ({ designmap, styles, preferences, graphic, fonts, spreads, masters, stories }: IdmlPackage): string[] => [designmap, styles, preferences, graphic ?? "", fonts ?? "", ...spreads, ...masters, ...stories.values()];

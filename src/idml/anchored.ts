@@ -75,15 +75,17 @@ export function anchoredPictures(paragraphs: Pick<BookPara, "inlines" | "page" |
   }
 
   const out: Graphic[] = [];
+  // A spread has the pictures of two pages.
+  const sides = new Map<number, number>();
+  for (const { number } of print) sides.set(number, (sides.get(number) ?? 0) + 1);
   const taken = new Map<number, Box[]>();
   const boxesOn = (at: number, size: Placed["placed"]): Box[] => {
     const { number, view, left, top } = print[at]!;
     const pictures = found[number - 1];
     if (!pictures) return [];
     const page = at - match.offset;
-    // A spread has the pictures of two pages.
     const { width } = layout.pages[page]!;
-    const isHere = ({ x0, x1 }: Box): boolean => !print.some((other, i) => i !== at && other.number === number) || ((x0 + x1) / 2 >= left && (x0 + x1) / 2 < left + width);
+    const isHere = ({ x0, x1 }: Box): boolean => sides.get(number) === 1 || ((x0 + x1) / 2 >= left && (x0 + x1) / 2 < left + width);
     const known = [...layout.graphics.flatMap((one) => (one.pages.includes(page) ? [shifted(boxOn(layout, one, page), left, top)] : [])), ...(taken.get(at) ?? [])];
     return ofSize(pictures, view, size, (box) => isHere(box) && !known.some((one) => areaOf(box) > 0 && overlap(one, box) > KNOWN * areaOf(box)));
   };
@@ -96,15 +98,23 @@ export function anchoredPictures(paragraphs: Pick<BookPara, "inlines" | "page" |
   }
   for (const { size, own } of alike) {
     let left = own;
+    // Looked for once on each page, until some are taken there.
+    const seen = new Map<number, Box[]>();
+    const boxesAt = (at: number): Box[] => {
+      const boxes = seen.get(at) ?? boxesOn(at, size);
+      seen.set(at, boxes);
+      return boxes;
+    };
     // Those that can be on one page alone are settled first, which leaves fewer for the others, and then those on the likeliest.
     const settle = (isOn: (pages: number[], at: number) => boolean): boolean => {
       for (const at of new Set(left.flatMap(({ pages }) => pages))) {
         const here = left.filter(({ pages }) => isOn(pages, at));
-        const boxes = here.length ? boxesOn(at, size) : [];
+        const boxes = here.length ? [...boxesAt(at)] : [];
         if (!here.length || boxes.length !== here.length) continue;
         const { left: x, top: y } = print[at]!;
         const page = at - match.offset;
         append(taken, at, ...boxes);
+        seen.delete(at);
         boxes.sort((a, b) => byReading(a, b, isVertical)).forEach((box, i) => {
           const { id, placed } = here[i]!.one;
           out.push({ id, page, pages: [page], box: shifted(box, -x, -y), file: placed.file, ...(placed.source && { source: placed.source }), isInText: true });
@@ -115,7 +125,7 @@ export function anchoredPictures(paragraphs: Pick<BookPara, "inlines" | "page" |
       return false;
     };
     for (let isMore = true; isMore && left.length; ) {
-      left = left.map(({ one, pages }) => ({ one, pages: pages.filter((at) => boxesOn(at, size).length) }));
+      left = left.map(({ one, pages }) => ({ one, pages: pages.filter((at) => boxesAt(at).length) }));
       isMore = settle((pages, at) => pages.length === 1 && pages[0] === at) || settle((pages, at) => pages[0] === at);
     }
   }

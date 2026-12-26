@@ -475,6 +475,27 @@ describe("the pictures a model chose", () => {
     }
   });
 
+  it("have a photograph on the ground of a spread that the model takes for decoration", async () => {
+    const idml = await makeIdml({ pages: 4, isFacing: true, stories: Object.fromEntries([0, 1, 2].map((i) => [`s${i}`, para(LINES[i]!)])), items: [0, 1, 2].map((i): ItemSpec => ({ page: i, box: [40, 60, 360, 160], story: `s${i}` })) });
+    const pdf = fakePdf([[[40, 110, LINES[0]!], [440, 110, LINES[1]!]], [[40, 110, LINES[2]!]]], { isSpread: true, images: { 1: [[0, 0, 800, 600], [80, 250, 320, 450]].map((box) => ({ box, size: [1600, 2400] })) } });
+    pdf.render = (_, scale) => {
+      const [width, height] = [800 * scale, 600 * scale];
+      const data = new Uint8ClampedArray(width * height * 4);
+      for (let i = 0; i < width * height; i += 1) {
+        const [x, y] = [(i % width) / scale, Math.floor(i / width) / scale];
+        const isIn = x >= 80 && x < 320 && y >= 250 && y < 450;
+        data.set([...Array<number>(3).fill(isIn ? 128 + 60 * Math.sin(x / 9) + 60 * Math.cos(y / 7) : 220), 255], i * 4);
+      }
+      return Promise.resolve({ width, height, data });
+    };
+    pdf.renderWithout = pdf.render;
+    const book = await readIdml({ idml, pdf });
+    const page = await pageCandidates(book, pdf, 1);
+    const reply = saying([], page.candidates.filter(({ kind }) => kind !== "text").map(({ id }) => id));
+    const { plates } = await cutPlates(book, pdf, await nodeImageProcessor(), [{ page, reply }], new Set(), 0);
+    expect(plates.map(({ page: at, box: { x0, y0, x1, y1 } }) => [at, x0, y0, x1, y1].map(Math.round))).toEqual([[0, 80, 250, 320, 450]]);
+  });
+
   it("tell by page of what was left out", async () => {
     const none = await make({ images: [LARGE], reply: () => null });
     expect(find(none.built, "pictures-unsure")).toMatchObject({ level: "yellow", pages: [2], detail: "PDF 第 2 頁：AI 沒有回覆或回覆無法使用" });

@@ -51,6 +51,12 @@ describe("several InDesign files as one", () => {
     expect(codes).not.toContain("conservation-failed");
   });
 
+  it("keep what a variable says, though it is the name of a part", async () => {
+    const body = para(`<TextVariableInstance Self="v" ResultText="f"/><Content>${LINES[1]}</Content>`);
+    const book = await readIdml({ idml: await joinIdml([await file(0), await file(1, { body })]), pdf: fakePdf([page(0), [[40, 80, NAMES[1]!], [40, 110, `f${LINES[1]}`]]]) });
+    expect(book.paragraphs.map(textOf).at(-1)).toBe(`f${LINES[1]}`);
+  });
+
   it("keep fonts apart that were made of others by one name", async () => {
     const fonts = (name: string): string => `<Fonts><CompositeFont Self="CompositeFont/own" Name="own"><CompositeFontEntry><Properties><AppliedFont type="string">${name}</AppliedFont></Properties></CompositeFontEntry></CompositeFont></Fonts>`;
     const styles = TITLE + `<ParagraphStyle Self="ParagraphStyle/said" Name="said" PointSize="10"><Properties><AppliedFont type="string">own</AppliedFont></Properties></ParagraphStyle>`;

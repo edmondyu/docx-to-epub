@@ -324,8 +324,8 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     /** Whether it dresses the page: its ground, or the half of that of a spread, a mark, or what is on page after page. */
     const isDress = (id: string): boolean => {
       const one = byId.get(id)!;
-      const { box, repeats } = one;
-      return isGround(one) || (halves.length > 1 && candidates.some((other) => other.kind !== "text" && isGround(other) && areaOf(other.box) > areaOf(box) && isSame(other.box, box)))
+      const { box, repeats, share } = one;
+      return isGround(one) || (halves.length > 1 && share * halves.length >= FULL && candidates.some((other) => other.kind !== "text" && isGround(other) && areaOf(other.box) > areaOf(box) && isSame(other.box, box)))
         || Math.min(box.x1 - box.x0, box.y1 - box.y0) < MARK || Math.max(repeats, groupOf(offered, id)?.length ?? 0) >= OFTEN;
     };
     const tables = result.unsure.filter(({ reason }) => reason === "table").map(({ ids }) => ids.map((id) => byId.get(id)!.box).reduce(around));

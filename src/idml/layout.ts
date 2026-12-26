@@ -75,7 +75,7 @@ export const isItem = (element: Element): boolean => FRAMES.has(element.localNam
 /** What tells the file a shape shows from others: two folders may each have one of the same name, which are as a rule not as large. */
 export function sourceOf(shape: Element): string {
   const link = childElements(shape).filter(({ localName }) => PLACED.has(localName!)).map((placed) => child(placed, "Link"))[0];
-  return `${placedFile(shape) ?? ""}|${link?.getAttribute("LinkResourceSize") ?? ""}`;
+  return `${placedFile(shape) ?? ""}|${link?.getAttribute("LinkResourceSize") || (link?.getAttribute("LinkResourceURI") ?? "")}`;
 }
 
 /** The name of the file a shape shows, null when none was placed in it. */
