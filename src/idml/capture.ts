@@ -225,6 +225,35 @@ export function isPlainPaper(page: Raster, box: Box): boolean {
   });
 }
 
+/** A photograph has at least so many tones besides that of its ground, each in so much of the rest, and most of the rest passes from one into the next. */
+const TONES = 8;
+const TONE_SHARE = 0.015;
+const SOFT = 0.4;
+/** What is not ground must be this much of it. */
+const SHOWN = 0.05;
+/** How many levels of light make one tone, and how many two points beside each other may differ by in what is no edge. */
+const LEVELS = 8;
+const STEP = 16;
+
+/** Whether what a box shows has the many soft tones of a photograph, in colour or grey, which a pattern, a tint or a drawing in lines has not. */
+export function isPhotograph(page: Raster, box: Box): boolean {
+  const { data, width, height } = cropped(page, box);
+  const light = Array.from({ length: width * height }, (_, i) => 0.3 * data[i * 4]! + 0.59 * data[i * 4 + 1]! + 0.11 * data[i * 4 + 2]!);
+  const toneOf = (value: number): number => Math.floor(value / LEVELS);
+  const tones = new Array<number>(256 / LEVELS).fill(0);
+  for (const value of light) tones[toneOf(value)]! += 1;
+  const ground = tones.indexOf(tones.reduce((most, count) => Math.max(most, count), 0));
+  const rest = light.length - tones[ground]!;
+  if (rest < SHOWN * light.length || !rest) return false;
+  let soft = 0;
+  light.forEach((value, i) => {
+    if (toneOf(value) === ground || (i + 1) % width === 0 || i + width >= light.length) return;
+    const step = Math.max(Math.abs(value - light[i + 1]!), Math.abs(value - light[i + width]!));
+    if (step >= 1 && step <= STEP) soft += 1;
+  });
+  return soft >= SOFT * rest && tones.filter((count, tone) => tone !== ground && count > TONE_SHARE * rest).length >= TONES;
+}
+
 /** Draws a page once for all that is cut out of it at one scale, and keeps one at a time, as each takes much memory. */
 function drawer(pdf: PdfSource): (number: number, scale: number, without?: Without) => Promise<Raster> {
   let last: { key: string; raster?: Raster } = { key: "" };

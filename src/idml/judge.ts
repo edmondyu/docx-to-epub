@@ -76,10 +76,30 @@ export function settle({ candidates }: PageCandidates, reply: unknown): PageJudg
     else if (kind === "table") unsure.push({ ids: parts, reason: "table" });
     else if (own.some(({ isCut }) => isCut)) unsure.push({ ids: parts, reason: "cut" });
     // Of a picture the book has in part, the rest would stand apart from it.
-    else if (own.length < named.length || taken.some((one) => overlap(one.box, box) > SAME * Math.min(areaOf(one.box), areaOf(box)))) unsure.push({ ids: parts, reason: "taken" });
+    else if (own.length < named.length || taken.some((one) => overlap(one.box, box) > SAME * Math.min(areaOf(one.box), areaOf(box)))) {
+      const inside = insteadOf({ kind, parts, box, caption, words }, candidates, decoration);
+      if (inside.length) judged.push(...inside);
+      else unsure.push({ ids: parts, reason: "taken" });
+    }
     else judged.push({ kind, parts, box, caption, words });
   }
-  return { judged, decoration, unsure };
+  const isIn = new Set(judged.flatMap(({ parts }) => parts));
+  return { judged, decoration: decoration.filter((id) => !isIn.has(id)), unsure };
+}
+
+/** So much of a box is within another that shows it too. */
+const WITHIN = 0.8;
+
+/** The pictures within one that cannot go in, which the reply left out only as that one shows them; each has the words nearest to it for its caption. */
+export function insteadOf({ box, parts, caption }: Judged, candidates: PageCandidates["candidates"], decoration: string[]): Judged[] {
+  const inside = candidates.filter((one) => one.kind !== "text" && !parts.includes(one.id) && overlap(one.box, box) >= WITHIN * areaOf(one.box));
+  const own = inside.filter(({ id, kind, isTaken, isCut }) => decoration.includes(id) && kind === "picture" && !isTaken && !isCut);
+  const gap = (a: Box, b: Box): number => Math.hypot(Math.max(0, a.x0 - b.x1, b.x0 - a.x1), Math.max(0, a.y0 - b.y1, b.y0 - a.y1));
+  const nearest = new Map(caption.map((id) => {
+    const text = candidates.find((one) => one.id === id)!;
+    return [id, [...inside].sort((a, b) => gap(a.box, text.box) - gap(b.box, text.box))[0]?.id];
+  }));
+  return own.map((one) => ({ kind: "photo", parts: [one.id], box: one.box, caption: caption.filter((id) => nearest.get(id) === one.id), words: [] }));
 }
 
 /** The larger pictures among `judged` that show one of them too, as a spread is offered whole and by its pages, and a reply may choose both. */

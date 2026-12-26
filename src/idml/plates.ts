@@ -1,10 +1,10 @@
 import type { ImageProcessor, ImageRef, ReportItem } from "../types.js";
-import type { PdfSource } from "../tables/pdf.js";
+import type { PdfSource, Raster } from "../tables/pdf.js";
 import { agreed, isLabelled, likeJudged, type Shown } from "./alike.js";
 import type { PageCandidates } from "./candidates.js";
 import { pagesOf } from "./lists.js";
-import { cutter, isPlainPaper, pictureFile, picturesOn, scaled, type Without } from "./capture.js";
-import { largerOf, settle, type Judged } from "./judge.js";
+import { cutter, isPhotograph, isPlainPaper, pictureFile, picturesOn, scaled, type Without } from "./capture.js";
+import { SMALL, insteadOf, largerOf, settle, type Judged } from "./judge.js";
 import { areaOf, around, clipped, overlap, shifted } from "./layout.js";
 import { imprintOf } from "./imprint.js";
 import { isLetteringAt } from "./lettering.js";
@@ -76,6 +76,10 @@ const PAPER_SCALE = 0.5;
 const SENTENCES = /[。！？!?].*[。！？!?]/s;
 /** A page with a title and nothing else has no more letters than this. */
 const OPENER_LETTERS = 40;
+/** Pixels to the point are enough to tell a photograph from a pattern. */
+const PHOTO_SCALE = 1;
+/** One on more pages than this dresses them. */
+const PAGES_MAX = 2;
 /** Of its page, what is taken for decoration must take this much to be told of page by page. */
 const NOTICED = 0.1;
 
@@ -125,6 +129,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
   const low: Row[] = [];
   const unsure: Row[] = [];
   const wordy: Row[] = [];
+  const overruled: Row[] = [];
   const decoration: { large: Row[]; openers: Row[]; small: number[] } = { large: [], openers: [], small: [] };
   const taken = new Set(known.tables?.flatMap(({ words }) => words));
   const flowing = new Set(paragraphs.filter((para) => !para.isPlaced && textOf(para).trim()).map(({ story }) => story));
@@ -202,6 +207,23 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       if (!isBare || isBlankOutside || one.parts.some((id) => byId.get(id)!.kind === "picture") || !lines.some((line) => isIn(line, one))) return false;
       return areaOf(one.box) < lines.filter((line) => !result.judged.some((other) => isIn(line, other))).reduce((sum, line) => sum + areaOf(line), 0);
     };
+
+    // What looks like a photograph, or has a caption beside it, is not left out on the word of a model, which may say otherwise the next time.
+    const hasCaption = (box: Box): boolean => texts.some((one) => one.paragraphs.some((index) => paragraphs[index]!.isCaption) && overlap(one.box, grown(box, BESIDE)) > 0);
+    let drawn: Raster | undefined;
+    for (const id of result.decoration) {
+      const { kind, box, share, repeats, text } = byId.get(id)!;
+      if (kind !== "picture" || share < SMALL || Math.max(repeats, groupOf(offered, id)?.length ?? 0) > PAGES_MAX) continue;
+      // It shows one that is in the book already, or is the ground that the text of the page stands on.
+      const others = [...result.judged.map((one) => one.box), ...candidates.filter(({ isTaken }) => isTaken).map((one) => one.box)];
+      if (others.some((other) => overlap(other, box) > 0.5 * Math.min(areaOf(other), areaOf(box)))) continue;
+      if (share * halves.length >= FULL && text) continue;
+      if (!hasCaption(box) && !isPhotograph((drawn ??= await pdf.render(number, PHOTO_SCALE)), scaled(box, PHOTO_SCALE))) continue;
+      result.judged.push({ kind: "photo", parts: [id], box, caption: [], words: [] });
+      overruled.push({ numbers: [number], text: `約佔版面 ${Math.round(share * 100)}%` });
+    }
+    const inBook = new Set(result.judged.flatMap(({ parts }) => parts));
+    result.decoration = result.decoration.filter((id) => !inBook.has(id));
 
     for (const { reason, ids } of result.unsure) doubt(reason, ids);
 
@@ -298,7 +320,15 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     const larger = new Map(result.judged.map((one) => [one, largerOf(one, result.judged)]));
     for (const one of [...result.judged].sort((a, b) => larger.get(a)!.length - larger.get(b)!.length)) {
       const why = larger.get(one)!.some((other) => ready.has(other)) ? "taken" : await make(one);
-      if (why) doubt(why, one.parts);
+      if (!why) continue;
+      doubt(why, one.parts);
+      if (why === "taken") continue;
+      // Those within it may still be cut out one by one.
+      for (const inside of insteadOf(one, candidates, result.decoration)) {
+        if (await make(inside)) continue;
+        result.judged.push(inside);
+        result.decoration = result.decoration.filter((id) => !inside.parts.includes(id));
+      }
     }
     // They go in as the reply reads them, whichever was cut out first.
     for (const cutOut of result.judged.flatMap((one) => ready.get(one) ?? [])) {
@@ -334,6 +364,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
   };
   const counted = (list: number[]): Row[] => pagesOf(list).map((number) => ({ numbers: [number], text: `${list.filter((one) => one === number).length} 張` }));
   add("yellow", "pictures-judged", `有 ${kept.length} 張圖片由 AI 判斷後放入 EPUB，請核對圖片、圖說和位置`, counted(kept));
+  add("yellow", "pictures-overruled", `AI 認為有 ${overruled.length} 張圖片是裝飾，但看來是相片或有圖說，所以仍放入 EPUB，請核對；如不需要，請自行刪去`, overruled);
   add("yellow", "pictures-alike", `有 ${differing.length} 幅圖在多頁重複出現，AI 在各頁的判斷不同，已統一處理，請核對`, differing.map(({ shown, isKept }) => ({ numbers: shown.map(({ page }) => page.number), text: isKept ? "全部當作圖片" : "全部當作裝飾" })));
   add("yellow", "pictures-outside", `有 ${papers.length} 頁在正文之前或版權頁之後，整頁幾乎是單一顏色而沒有文字，應是襯紙，沒有放入 EPUB；如需要，請自行補圖`, papers);
   add("yellow", "pictures-wordless", `書名頁等位置有 ${wordless.length} 張圖可能是字樣，未能認出圖中文字，圖片說明留空，請自行補上`, counted(wordless));
@@ -341,7 +372,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
   add("yellow", "pictures-decoration", `AI 認為有 ${decoration.large.length} 個較大的圖案是裝飾，沒有放入 EPUB，請按頁碼核對`, decoration.large);
   add("yellow", "decoration-words", `有 ${wordy.length} 頁的圖案被 AI 當作裝飾，沒有放入 EPUB，但圖中有字，請核對；如需要，請自行補上`, wordy);
   add("yellow", "opener-decoration", `有 ${decoration.openers.length} 頁章名頁的插圖沒有放入 EPUB（AI 認為是裝飾），請按頁碼核對`, decoration.openers);
-  if (decoration.small.length) report.push({ level: "green", code: "small-decoration", message: `AI 認為有 ${decoration.small.length} 個細小圖案是裝飾，沒有放入 EPUB`, pages: pagesOf(decoration.small) });
+  if (decoration.small.length) report.push({ level: "green", code: "small-decoration", message: `AI 認為有 ${decoration.small.length} 個細小圖案是裝飾，沒有放入 EPUB`, detail: linesOf(counted(decoration.small)), pages: pagesOf(decoration.small) });
   add("yellow", "judged-low-resolution", `由 AI 判斷放入的圖片有 ${low.length} 張解像度偏低，放大會不清晰；如有原圖，請更換`, low);
   return { plates, settled, unsure: unsure.length, report };
 }
