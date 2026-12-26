@@ -57,6 +57,8 @@ export interface StoryPara {
   charStyle?: string;
   /** The size and weight most of its characters are set in, null when it has none. */
   size: number | null;
+  /** The size of its largest letters, where they are not all of one. */
+  largest?: number;
   /** The size of each of its lines, where breaks within it part them. */
   lineSizes?: (number | undefined)[];
   bold: boolean;
