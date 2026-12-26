@@ -45,9 +45,9 @@ export interface StoryPara {
   /** What stands before the letter of the first line that its other lines are set in to, by the sign for it. */
   setInHere?: string;
   /** What was among its words that print does not show, as it is drawn in no colour. */
-  unpainted?: { text: string; whole: string };
-  /** How many signs © it has that the file has no code for. */
-  restored?: number;
+  unpainted?: { text: string; whole: string; kept: string }[];
+  /** For one with a sign © that the file has no code for. */
+  isRestored?: true;
   /** After how many letters of it a tab parts its words, as in a row of a table. */
   columnsAt?: number[];
   /** Whether it may begin with such a label, but too few lines around it do to tell. */
@@ -90,7 +90,7 @@ export interface StoryPara {
 
 /** Text of the file that is not in the EPUB, and why. */
 export interface LeftOut {
-  reason: "master" | "hidden" | "pasteboard" | "no-frame" | "not-in-pdf" | "running-head" | "endnote-story" | "contents" | "note-number" | "note-title" | "in-picture" | "title-ornament" | "overset";
+  reason: "master" | "hidden" | "pasteboard" | "no-frame" | "not-in-pdf" | "running-head" | "endnote-story" | "contents" | "note-number" | "note-title" | "in-picture" | "title-ornament" | "unpainted" | "overset";
   /** One paragraph. */
   text: string;
   /** The page it is on as InDesign names it, null when on none. */

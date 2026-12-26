@@ -695,6 +695,27 @@ describe("a book from InDesign", () => {
       expect([item(seen, "unpainted-letters"), item(seen, "unpainted-unsure")]).toMatchObject([undefined, { level: "yellow", pages: [4] }]);
     });
 
+    it("leaves such letters out of notes and cells too, and they tell nothing of the rest", async () => {
+      const unseen = `${NOT_SEEN.replace("FillColor", 'PointSize="30" FontStyle="Bold" FillColor')}<Content>一二三四五</Content></CharacterStyleRange>`;
+      const cell = (name: string, text: string): string => `<Cell Name="${name}">${para(text)}</Cell>`;
+      const note = `<Footnote>${para(`<Content>橋在</Content>${unseen}<Content>北岸</Content>`)}</Footnote>`;
+      const { spec, pdf } = at(3, IMPRINT);
+      spec.stories.body += `${para(`${unseen}<Content>鐘在塔上</Content>${note}`)}${para(`<Table>${cell("0:0", "甲格")}${cell("1:0", `<Content>乙</Content>${unseen}<Content>格</Content>`)}</Table>`)}`;
+      const made = await make(spec, pdf);
+      expect(made.html.join("")).not.toContain("一二三四五");
+      expect(made.codes).not.toContain("conservation-failed");
+      expect(item(made, "unpainted-unsure")!.detail!.split("\n")).toHaveLength(3);
+      expect(item(made, "unpainted-unsure")!.detail).toContain("註釋：橋在北岸（沒有放入「一二三四五」）");
+      expect(made.read.paragraphs.find((one) => one.inlines.some((own) => own.kind === "text" && own.text === "鐘在塔上"))).toMatchObject({ size: 10, bold: false });
+    });
+
+    it("says so where print has no letters to compare it with", async () => {
+      const { spec } = at(3, IMPRINT);
+      const made = await make(spec, at(3, []).pdf);
+      expect(item(made, "imprint-unread")).toMatchObject({ level: "yellow", pages: [4] });
+      expect(made.codes).not.toContain("imprint-differs");
+    });
+
     it("tells of another letter without a code, and keeps a line that is all in no colour", async () => {
       const { spec, pdf } = at(3, IMPRINT);
       spec.stories.imprint += para("<Content>山谷<?ACE 1a?>鐘聲</Content>") + para(`${NOT_SEEN}<Content>整行沒有填色</Content></CharacterStyleRange>`);

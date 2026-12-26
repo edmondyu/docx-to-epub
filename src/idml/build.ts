@@ -52,7 +52,7 @@ export interface IdmlBuildResult {
 }
 
 /** But for text past its frame, which is told of story by story when the book is read. */
-const REASONS: Record<Exclude<LeftOut["reason"], "overset">, string> = {
+const REASONS: Record<Exclude<LeftOut["reason"], "unpainted" | "overset">, string> = {
   master: "主版頁（書眉、頁碼）",
   hidden: "隱藏或不列印",
   pasteboard: "版面以外",

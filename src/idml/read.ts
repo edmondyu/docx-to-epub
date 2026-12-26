@@ -4,6 +4,7 @@ import { runningLines } from "./capture.js";
 import { byLook } from "./repeats.js";
 import { CAPTION_GAP, byCaption, captionOf, isShort, wayOf, shownImages, sortPictures, strayPictures, type SkippedPicture, type Stray } from "./pictures.js";
 import { linkTypedNotes } from "./foot.js";
+import { imprintOf } from "./imprint.js";
 import { LARGER, PROSE, TITLE_CHARS, authorAt, bodyLook, isEntry, isNumber, isTitleStyle, printedContents, suggestTitles, type Entry, type Titles } from "./headings.js";
 import { pagedContents, type PagedContents } from "./toc.js";
 import { breakAtTabs, joinFullLines, widenDashes } from "./typeset.js";
@@ -21,7 +22,7 @@ import { findGrounds, type Grounds } from "./grounds.js";
 import { fileEndItems, filePairItems, type BookFile } from "./files.js";
 import { openIdml } from "./package.js";
 import { FLOW_FRAMES, matchVersions, versionItems } from "./align.js";
-import { EDGE, GRAM, compareWithPrint, findPlace, gramsOf, nearestPage, hiddenIn, PROBE_MIN, lettersOf, ownersOf, pageAt, readPrint, uncovered, usualSize, type PageMatch, type Place, type PrintedPage } from "./print.js";
+import { EDGE, GRAM, compareWithPrint, findPlace, gramsOf, nearestPage, hiddenIn, PROBE_MIN, lettersOf, ownersOf, pageAt, printedLines, readPrint, uncovered, usualSize, type PageMatch, type Place, type PrintedPage } from "./print.js";
 import { excerptOn, isRun, readStories, notesOf, textOf } from "./stories.js";
 import { uprightPdf } from "./upright.js";
 import { SMALL, usualOf, type Usual } from "./setting.js";
@@ -139,7 +140,7 @@ export async function readIdml({ idml, pdf: source, files = [], onPage }: ReadIn
       }
     }
   };
-  for (const text of stories.hidden) leftOut.push({ reason: "hidden", text, page: null });
+  for (const reason of ["hidden", "unpainted"] as const) for (const text of stories[reason]) leftOut.push({ reason, text, page: null });
   leave("endnote-story", stories.outsideNotes, null);
 
   const printed: { id: string; paragraphs: StoryPara[]; own: TextFrame[] }[] = [];
@@ -279,8 +280,10 @@ export async function readIdml({ idml, pdf: source, files = [], onPage }: ReadIn
   const matched = new Set(paged.titles.flatMap(({ own }) => own));
   // A title may stand on the page that faces the one named, if it is not of another entry.
   const isTitled = (page: number): boolean => infos.some(({ headingLevel }, at) => headingLevel > 0 && (paragraphs[at]!.page === page || (Math.abs(paragraphs[at]!.page - page) === 1 && !matched.has(at))));
+  const imprintPages = [...new Set([...imprintOf(book)].map((at) => paragraphs[at]!.page + match.offset))].flatMap((at) => print[at] ?? []);
+  const imprintLines = (await Promise.all(imprintPages.map((page) => printedLines(pdf, page, usualSize(own.pages))))).flat();
   const differ = versionItems(versions, { missing, kept: [...unprinted].sort((a, b) => a - b).map((page) => layout.pages[page]!.label) }, paragraphs.map(textOf), print, numberOf);
-  const report = [...filePairItems(files), ...differ, ...fileEndItems(paragraphs, infos.map(({ headingLevel }) => headingLevel), files, numberOf), ...oversetItems(overset, numberOf), ...typed.report, ...numbered, ...adornItems(adorning.map((at) => paragraphs[at]!), numberOf), ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...privateItems(paragraphs.filter((_, index) => !contents.has(index)), [...stories.notes.values()].flat(), stories.unknownSigns, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...marginItems(book, contents, numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...unpaintedItems(paragraphs, (page) => print[page + match.offset]), ...compareWithPrint(book).filter(({ code }) => !differ.length || code !== "pages-unsure")];
+  const report = [...filePairItems(files), ...differ, ...fileEndItems(paragraphs, infos.map(({ headingLevel }) => headingLevel), files, numberOf), ...oversetItems(overset, numberOf), ...typed.report, ...numbered, ...adornItems(adorning.map((at) => paragraphs[at]!), numberOf), ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...privateItems(paragraphs.filter((_, index) => !contents.has(index)), [...stories.notes.values()].flat(), stories.unknownSigns, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...marginItems(book, contents, numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...unseenItems(paragraphs, [...stories.notes.values()].flat(), print, match.offset, numberOf), ...compareWithPrint(book, imprintLines).filter(({ code }) => !differ.length || code !== "pages-unsure")];
   return { data: idml, files, ...book, typedNotes: typed.typedNotes, typedNumbers: typed.numbers, infos, contents, joined, gaps, pictures, skipped, ...only, report };
 }
 
@@ -780,16 +783,12 @@ function privateItems(paragraphs: BookPara[], notes: StoryPara[], unknown: strin
     const [own, inNotes] = [paragraphs, notes].map((all) => all.filter((para) => signsIn(para).length)) as [BookPara[], StoryPara[]];
     const signs = [...new Set([...least, ...[...own, ...inNotes].flatMap(signsIn)])];
     if (!signs.length) return [];
-    return [{
-      level: "yellow", code, message: message(own.length + inNotes.length, signs),
-      detail: [...own.map((para) => excerptOn(numberOf(para.page), para)), ...inNotes.map((para) => `註釋：${textOf(para).trim().slice(0, 40)}`)].join("\n"),
-      pages: pagesOf(own.flatMap(({ page }) => numberOf(page) ?? [])),
-    }];
+    // One that stood alone on its line has no paragraph left to tell the page by.
+    return own.length + inNotes.length ? paraItem(own, inNotes, numberOf, { level: "yellow", code, message: message(own.length + inNotes.length, signs) }) : [{ level: "yellow", code, message: message(0, signs), detail: "", pages: [] }];
   };
   return [
     ...told("private-signs", (para) => textOf(para).match(PRIVATE) ?? [], (count, signs) => `有 ${count} 段含特殊字型的符號（${signs.map(codeName).join("、")}），EPUB 不能顯示，請對照 PDF 改為一般符號`),
     ...told("rare-signs", (para) => textOf(para).match(RARE) ?? [], (count, signs) => `有 ${count} 段含少見的符號（${signs.join("、")}），部份閱讀器可能不能顯示，請核對`),
-    // One that stood alone on its line has no paragraph left to tell the page by.
     ...told("unknown-signs", (para) => para.unknownSigns ?? [], (_, signs) => `有 ${unknown.length} 個符號字型的符號認不出是甚麼，沒有放入 EPUB（${signs.join("、")}），請對照 PDF 補回`, unknown),
   ];
 }
@@ -883,11 +882,7 @@ function marginItems({ paragraphs, layout, usual, isVertical }: Pick<IdmlBook, "
       return flowing.has(one.story) && both.x1 <= both.x0 && both.y1 > both.y0;
     });
   });
-  if (!own.length) return [];
-  return [{
-    level: "yellow", code: "margin-notes", message: `頁邊有 ${own.length} 段沒有註號的文字，已放在同頁的段落之後，請核對位置`,
-    detail: own.map((para) => excerptOn(numberOf(para.page), para)).join("\n"), pages: pagesOf(own.flatMap(({ page }) => numberOf(page) ?? [])),
-  }];
+  return paraItem(own, [], numberOf, { level: "yellow", code: "margin-notes", message: `頁邊有 ${own.length} 段沒有註號的文字，已放在同頁的段落之後，請核對位置` });
 }
 
 /** Words that are an address themselves. */
@@ -924,22 +919,30 @@ function linkItems(paragraphs: BookPara[], notes: Map<string, StoryPara[]>, cont
   return [{ level: "yellow", code: "links-on-words", message: `有 ${rows.length} 處文字帶有連結，印刷上看不到網址，EPUB 保留連結，請核對是否需要`, detail: rows.map(({ page, text }) => `PDF 第 ${page ?? "?"} 頁：${text}`).join("\n"), pages: pagesOf(rows.flatMap(({ page }) => page ?? [])) }];
 }
 
-/** Tells of letters in no colour, which are left out. Print must have the text without them for that to be sure. */
-function unpaintedItems(paragraphs: BookPara[], printedOn: (page: number) => PrintedPage | undefined): ReportItem[] {
-  const isUnseen = ({ page, unpainted, ...para }: BookPara): boolean => {
-    const letters = printedOn(page)?.letters ?? "";
-    return letters.includes(lettersOf(textOf(para))) && !letters.includes(lettersOf(unpainted!.whole));
-  };
-  const all = paragraphs.filter(({ unpainted }) => unpainted);
-  const unseen = all.filter(isUnseen);
-  const item = (own: BookPara[], level: ReportItem["level"], code: string, message: string): ReportItem[] => (own.length ? [{
-    level, code, message,
-    detail: own.map((para) => `${excerptOn(printedOn(para.page)?.number ?? null, para)}（沒有放入「${para.unpainted!.text}」）`).join("\n"),
-    pages: pagesOf(own.flatMap(({ page }) => printedOn(page)?.number ?? [])),
-  }] : []);
+/** One row of the report on some paragraphs and notes, none where there are none; `more` is what each says after its words. */
+function paraItem(own: BookPara[], inNotes: StoryPara[], numberOf: (page: number) => number | null, item: Pick<ReportItem, "level" | "code" | "message">, more: (para: StoryPara) => string = () => ""): ReportItem[] {
+  if (!own.length && !inNotes.length) return [];
+  return [{
+    ...item,
+    detail: [...own.map((para) => `${excerptOn(numberOf(para.page), para)}${more(para)}`), ...inNotes.map((para) => `註釋：${textOf(para).trim().slice(0, 40)}${more(para)}`)].join("\n"),
+    pages: pagesOf(own.flatMap(({ page }) => numberOf(page) ?? [])),
+  }];
+}
+
+/** Tells of the letters in no colour, which are left out, and of the signs © put in. Print must have the text without the former for them to be surely unseen. */
+function unseenItems(paragraphs: BookPara[], notes: StoryPara[], print: PrintedPage[], offset: number, numberOf: (page: number) => number | null): ReportItem[] {
+  const isIn = (pages: PrintedPage[], text: string): boolean => pages.some(({ letters }) => letters.includes(lettersOf(text)));
+  const isUnseen = (para: StoryPara, pages: PrintedPage[]): boolean => para.unpainted!.every(({ whole, kept }) => isIn(pages, kept) && !isIn(pages, whole));
+  const pageOf = ({ page }: BookPara): PrintedPage[] => print.slice(page + offset, page + offset + 1);
+  const [own, inNotes] = [paragraphs.filter(({ unpainted }) => unpainted), notes.filter(({ unpainted }) => unpainted)];
+  const [sure, sureNotes] = [own.filter((para) => isUnseen(para, pageOf(para))), inNotes.filter((para) => isUnseen(para, print))];
+  const [open, openNotes] = [own.filter((para) => !sure.includes(para)), inNotes.filter((para) => !sureNotes.includes(para))];
+  const said = ({ unpainted }: StoryPara): string => `（沒有放入「${unpainted!.map(({ text }) => text).join("")}」）`;
+  const [restored, restoredNotes] = [paragraphs.filter(({ isRestored }) => isRestored), notes.filter(({ isRestored }) => isRestored)];
   return [
-    ...item(unseen, "green", "unpainted-letters", `有 ${unseen.length} 段內有沒有填色的字，印刷時看不見，沒有放入 EPUB`),
-    ...item(all.filter((para) => !unseen.includes(para)), "yellow", "unpainted-unsure", `有 ${all.length - unseen.length} 段內有沒有填色的字，沒有放入 EPUB，但未能在 PDF 確認印刷時看不見，請核對`),
+    ...paraItem(sure, sureNotes, numberOf, { level: "green", code: "unpainted-letters", message: `有 ${sure.length + sureNotes.length} 段內有沒有填色的字，印刷時看不見，沒有放入 EPUB` }, said),
+    ...paraItem(open, openNotes, numberOf, { level: "yellow", code: "unpainted-unsure", message: `有 ${open.length + openNotes.length} 段內有沒有填色的字，沒有放入 EPUB，但未能在 PDF 確認印刷時看不見，請核對` }, said),
+    ...paraItem(restored, restoredNotes, numberOf, { level: "green", code: "copyright-restored", message: `有 ${restored.length + restoredNotes.length} 段的 © 在 INDD 沒有字碼，已按前後文字補上` }),
   ];
 }
 
@@ -948,23 +951,9 @@ function readItems(unread: Set<string>, paragraphs: BookPara[], notes: Map<strin
   if (unread.size) {
     items.push({ level: "yellow", code: "idml-unread", message: "INDD 內有未支援的內容，沒有輸出，請核對", detail: [...unread].join(", ") });
   }
-  const restored = paragraphs.filter((para) => para.restored);
-  if (restored.length) {
-    items.push({
-      level: "green", code: "copyright-restored", message: `有 ${restored.length} 段的 © 在 INDD 沒有字碼，已按前後文字補上`,
-      detail: restored.map((para) => excerptOn(numberOf(para.page), para)).join("\n"),
-      pages: pagesOf(restored.flatMap(({ page }) => numberOf(page) ?? [])),
-    });
-  }
   const missing = paragraphs.flatMap(({ inlines }) => inlines.flatMap((one) => (one.kind === "note" && !notes.get(one.id)?.length ? [one.id] : [])));
   const labels = paragraphs.filter(({ isLabelUnsure }, index) => isLabelUnsure && !contents.has(index));
-  if (labels.length) {
-    items.push({
-      level: "yellow", code: "label-with-text", message: `有 ${labels.length} 段用定位點把標籤和內文分開，EPUB 沒有分段，請核對`,
-      detail: labels.map((para) => excerptOn(numberOf(para.page), para)).join("\n"),
-      pages: pagesOf(labels.flatMap(({ page }) => numberOf(page) ?? [])),
-    });
-  }
+  items.push(...paraItem(labels, [], numberOf, { level: "yellow", code: "label-with-text", message: `有 ${labels.length} 段用定位點把標籤和內文分開，EPUB 沒有分段，請核對` }));
   if (missing.length) items.push({ level: "red", code: "note-without-text", message: `有 ${missing.length} 個註號找不到註釋內容` });
   const used = new Set([...paragraphs, ...[...notes.values()].flat()].flatMap(notesOf));
   const loose = [...notes].filter(([id, body]) => !used.has(id) && body.length);

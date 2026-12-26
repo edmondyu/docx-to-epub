@@ -1,7 +1,8 @@
+import { HAS_LETTERS, lettersOf } from "../text/letters.js";
 import { append } from "./lists.js";
 import type { BookPara } from "./read.js";
 import { textOf } from "./stories.js";
-import { UNNAMED } from "./unnamed.js";
+import { lettersAndUnnamed, UNNAMED } from "./unnamed.js";
 
 /** What only a book's imprint says together; one of them alone may be in an advertisement or a list of sources. */
 const NUMBER = /ISBN|國際書號|国际书号/i;
@@ -52,15 +53,14 @@ export function imprintTitle(language = "zh"): string {
   return /^ja\b/i.test(language) ? "奥付" : "Copyright";
 }
 
-const lettersIn = (line: string): string => (line.normalize("NFKC").match(/[\p{L}\p{N}]/gu) ?? []).join("");
 /** What a line says it is about, as 編輯 before a colon. */
-const labelOf = (line: string): string => lettersIn(/^([^：:]{1,20})[：:]/.exec(line)?.[1] ?? "");
+const labelOf = (line: string): string => lettersOf(/^([^：:]{1,20})[：:]/.exec(line)?.[1] ?? "");
 /** Two lines that begin with this many letters alike, and at least half of the shorter, say the same thing in two ways. */
 const ALIKE = 4;
 
 function isOfOne(a: string, b: string): boolean {
   if (labelOf(a) && labelOf(a) === labelOf(b)) return true;
-  const [one, other] = [lettersIn(a), lettersIn(b)];
+  const [one, other] = [lettersOf(a), lettersOf(b)];
   let same = 0;
   while (same < Math.min(one.length, other.length) && one[same] === other[same]) same += 1;
   return same >= ALIKE && same * 2 >= Math.min(one.length, other.length);
@@ -68,14 +68,13 @@ function isOfOne(a: string, b: string): boolean {
 
 /** What finds a piece of text, a letter the PDF does not name being any. */
 const finder = (piece: string): RegExp => new RegExp([...piece].map((letter) => (letter === UNNAMED ? "." : `[${letter}${UNNAMED}]`)).join(""), "gu");
-const lettersAndUnnamed = (line: string): string => line.split(UNNAMED).map(lettersIn).join(UNNAMED);
 /** Whether enough of its letters are named to tell anything by. */
-const isTold = (line: string): boolean => lettersIn(line).length * 2 > lettersAndUnnamed(line).length;
+const isTold = (line: string): boolean => lettersOf(line).length * 2 > lettersAndUnnamed(line).length;
 
 /** What stands apart in a line, where each is long enough to be a text of its own and no label with its name. */
 function columnsOf(line: string): string[] {
   const parts = line.split("\t");
-  return parts.length > 1 && parts.every((part) => lettersIn(part).length >= ALIKE && !/[：:]$/.test(part.trim())) ? parts : [];
+  return parts.length > 1 && parts.every((part) => lettersOf(part).length >= ALIKE && !/[：:]$/.test(part.trim())) ? parts : [];
 }
 
 /** The lines that the other side has not, whichever order it has its own in and wherever it breaks them. */
@@ -95,11 +94,11 @@ function missingIn(lines: string[], others: string[]): string[] {
 }
 
 /** What the imprint says differently in the two files, line by line. */
-export function imprintDiffers(here: string[], there: string[]): { both: [string, string][]; onlyHere: string[]; onlyThere: string[] } {
+function imprintDiffers(here: string[], there: string[]): { both: [string, string][]; onlyHere: string[]; onlyThere: string[] } {
   const [onlyHere, onlyThere] = [missingIn(here, there), missingIn(there, here)];
   const both: [string, string][] = [];
   for (const line of [...onlyHere]) {
-    const other = onlyThere.find((one) => isOfOne(line, one)) ?? there.find((one) => isOfOne(line, one) && !here.some((own) => lettersIn(own) === lettersIn(one)));
+    const other = onlyThere.find((one) => isOfOne(line, one)) ?? there.find((one) => isOfOne(line, one) && !here.some((own) => lettersOf(own) === lettersOf(one)));
     if (other === undefined) continue;
     both.push([line, other]);
     onlyHere.splice(onlyHere.indexOf(line), 1);
@@ -111,16 +110,20 @@ export function imprintDiffers(here: string[], there: string[]): { both: [string
 /** What a store or a library knows the book by: its numbers first, then its dates and editions. */
 const WEIGHTY = [/ISBN|國際書號|国际书号|書號|书号|編號|编号|\bCat(?:alogue)?\b|\bNo\./i, /日期|版次|[初再]版|第.{1,3}版|(?:19|20)\d\d|\bedition\b/i];
 
-/** The differences as the report has them, the weightiest first. */
-export function imprintRows({ both, onlyHere, onlyThere }: ReturnType<typeof imprintDiffers>): string[] {
+/** What differs between the lines of the two files as the report has it, the weightiest first, null where print has none to read. `isAside` tells what of print is no part of it. */
+export function imprintRows(here: string[], there: string[], isAside: (line: string) => boolean): string[] | null {
+  const written = (lines: string[]): string[] => lines.map((line) => line.replace(/[^\S\t]+/g, " ").trim()).filter((line) => HAS_LETTERS.test(line));
+  const printed = written(there);
+  if (printed.every(isAside)) return null;
+  const { both, onlyHere, onlyThere } = imprintDiffers(written(here), printed);
   const said = (line: string): string => line.replaceAll("\t", " ");
   const weight = (row: string): number => {
     const at = WEIGHTY.findIndex((sign) => sign.test(row));
     return at < 0 ? WEIGHTY.length : at;
   };
   return [
-    ...both.map(([here, there]) => `兩邊不同：INDD「${said(here)}」，PDF「${said(there)}」`),
+    ...both.map(([own, other]) => `兩邊不同：INDD「${said(own)}」，PDF「${said(other)}」`),
     ...onlyHere.map((line) => `只在 INDD，已保留：「${said(line)}」`),
-    ...onlyThere.map((line) => `只在 PDF，沒有放入：「${said(line)}」`),
+    ...onlyThere.filter((line) => !isAside(line)).map((line) => `只在 PDF，沒有放入：「${said(line)}」`),
   ].sort((a, b) => weight(a) - weight(b));
 }

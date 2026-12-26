@@ -93,8 +93,6 @@ export const wholeOf = (paragraph: Properties, run: Properties, own: Properties)
 /** Whether letters are drawn with neither a fill nor a line, as those that only hold others in their place are. */
 export const isUnpainted = (whole: Properties): boolean => whole.get("FillColor") === NO_COLOUR && (whole.get("StrokeColor") ?? NO_COLOUR) === NO_COLOUR;
 const NO_COLOUR = "Swatch/None";
-/** What has a letter to it, and is not only spaces and signs. */
-export const HAS_LETTERS = /[\p{L}\p{N}]/u;
 
 /** The size of text that nothing gives one. */
 const SIZE = 12;

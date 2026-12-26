@@ -5,9 +5,10 @@ import { append, mainOf } from "./lists.js";
 import { lookOf } from "./looks.js";
 import { Counter, runningLists, withMark, typed, unmarked } from "./marks.js";
 import { child, childrenOf, propertiesOf, runsDown, type IdmlPackage } from "./package.js";
-import { HAS_LETTERS, alignOf, isBold, isOddFont, isUnpainted, marksOf, opensPage, paragraphStyle, sizeOf, wholeOf, type IdmlStyles } from "./styles.js";
+import { alignOf, isBold, isOddFont, isUnpainted, marksOf, opensPage, paragraphStyle, sizeOf, wholeOf, type IdmlStyles } from "./styles.js";
 import { drawnArrow } from "./arrows.js";
-import { codeName, withSigns } from "./signs.js";
+import { HAS_LETTERS } from "../text/letters.js";
+import { codeName, GLYPH, signWithoutCode, UNCODED, withSigns } from "./signs.js";
 import type { Inline, Marks, StoryPara } from "./types.js";
 import { UNSEEN } from "./unseen.js";
 
@@ -23,6 +24,8 @@ export interface Stories {
   tables: number;
   /** Text under a condition that is hidden, or in anchored frames that are. */
   hidden: string[];
+  /** Text in no colour among other words, each run of it. */
+  unpainted: string[];
   /** Kinds of elements in the text that are not known, and so not read. */
   unread: Set<string>;
   /** The letters in fonts of signs that no one knows the sign of, each by its font and code. */
@@ -35,11 +38,6 @@ type Properties = Map<string, string>;
 /** No drawing that parts scenes is higher than this, in points. */
 const ORNAMENT_HEIGHT = 40;
 const NONE: Properties = new Map();
-
-/** Stands for a letter that the file has by its place in the font alone; no XML has this one of its own. */
-const UNCODED = "\u001a";
-/** What the letter without a code between these is. */
-const COPYRIGHT = { before: /(?:版權所有|版权所有|著作權所有|copyright)\s*$/i, after: /^\s*(?:19|20)\d\d/ };
 
 const cleaned = (text: string): string =>
   text.replace(UNSEEN, (one) => (one === UNCODED ? one : "")).replace(/[\t\u00a0\u2000-\u200a\u202f\u205f]/g, " ");
@@ -128,7 +126,7 @@ class StoryReader {
   private readonly links: Map<string, string>;
   private readonly hiddenConditions: Set<string>;
   private readonly found: Stories = {
-    paragraphs: new Map(), notes: new Map(), outsideNotes: [], anchored: new Set(), tables: 0, hidden: [], unread: new Set(), unknownSigns: [], vertical: new Set(),
+    paragraphs: new Map(), notes: new Map(), outsideNotes: [], anchored: new Set(), tables: 0, hidden: [], unpainted: [], unread: new Set(), unknownSigns: [], vertical: new Set(),
   };
   private readonly roots = new Map<string, Element>();
   private readonly counter: Counter;
@@ -247,7 +245,7 @@ class StoryReader {
     for (const { inline, size } of lifted) if (para.size !== null && size <= LIFTED * para.size) inline.isLifted = true;
     const drawn = [...cursor.drawn, ...(para.drawn ?? []), ...fillBlanks(para, blankLines)];
     cursor.drawn = [];
-    dropUnpainted(para);
+    this.found.unpainted.push(...dropUnpainted(para));
     this.nameUncoded(para);
     para.inlines = joined(para.inlines);
     para.colours = [...fills];
@@ -278,25 +276,22 @@ class StoryReader {
   private nameUncoded(para: StoryPara): void {
     const text = textOf(para);
     if (!text.includes(UNCODED)) return;
-    let at = 0;
+    let from = 0;
     para.inlines = para.inlines.map((one) => {
-      if (one.kind !== "text") {
-        at += textOf({ inlines: [one] }).length;
-        return one;
-      }
-      const own = [...one.text.matchAll(/[^]/g)].map(([letter]) => {
-        at += 1;
-        if (letter !== UNCODED) return letter;
-        const [before, after] = [text.slice(0, at - 1), text.slice(at)];
-        if (COPYRIGHT.before.test(before) && COPYRIGHT.after.test(after)) {
-          para.restored = (para.restored ?? 0) + 1;
-          return `${/\s$/.test(before) ? "" : " "}©${/^\s/.test(after) ? "" : " "}`;
+      const start = from;
+      from += textOf({ inlines: [one] }).length;
+      if (one.kind !== "text") return one;
+      return { ...one, text: one.text.replaceAll(UNCODED, (_, at: number) => {
+        const [before, after] = [text.slice(0, start + at), text.slice(start + at + 1)];
+        const sign = signWithoutCode(before, after);
+        if (sign) {
+          para.isRestored = true;
+          return `${/\s$/.test(before) ? "" : " "}${sign}${/^\s/.test(after) ? "" : " "}`;
         }
         this.found.unknownSigns.push(NO_CODE);
         (para.unknownSigns ??= []).push(NO_CODE);
         return "";
-      });
-      return { ...one, text: own.join("") };
+      }) };
     });
   }
 
@@ -377,13 +372,14 @@ class StoryReader {
     // The instructions within stand for a page or note number, which are not text of the book.
     let text = "";
     for (const part of Array.from(node.childNodes)) {
+      const code = part.nodeType === 7 && part.nodeName === "ACE" ? part.nodeValue?.trim().toLowerCase() : undefined;
       if (part.nodeType === 3 || part.nodeType === 4) text += part.nodeValue ?? "";
-      else if (part.nodeType === 7 && part.nodeName === "ACE" && part.nodeValue?.trim() === RIGHT_TAB) {
+      else if (code === RIGHT_TAB) {
         const para = this.open(range, cursor);
         noteColumns(para, this.signsIn(text, para.properties, run, cursor).text);
         text += "\u3000";
-      } else if (part.nodeType === 7 && part.nodeName === "ACE" && part.nodeValue?.trim().toLowerCase() === GLYPH) text += UNCODED;
-      else if (part.nodeType === 7 && part.nodeName === "ACE" && part.nodeValue?.trim() === INDENT_HERE) {
+      } else if (code === GLYPH) text += UNCODED;
+      else if (code === INDENT_HERE) {
         const para = this.open(range, cursor);
         para.setInHere ??= textOf(para) + this.signsIn(text, para.properties, run, cursor).text;
       }
@@ -419,6 +415,8 @@ class StoryReader {
       if (!line) return;
       const inline: Inline & { kind: "text" } = { kind: "text", text: line, marks, ...(isUnpainted(whole) && { isUnpainted: true }) };
       draft.inlines.push(inline);
+      // How it is set tells nothing of the rest.
+      if (inline.isUnpainted) return;
       // The dots that lead to a page number are often of a size of their own.
       const chars = line.replace(/[\s.．·…⋯]/g, "").length;
       const size = sizeOf(whole);
@@ -460,8 +458,10 @@ class StoryReader {
       const own = row.flatMap(({ paragraphs }) => (paragraphs.length ? [paragraphs] : []));
       if (!own.length) continue;
       const inlines = gapped(own.map((paragraphs) => ({ inlines: gapped(paragraphs, true) })));
+      const all = own.flat();
+      const unpainted = all.flatMap((para) => para.unpainted ?? []);
       const among = row.filter((one) => one.paragraphs.length || columns.has(one.column)).map((one) => one.paragraphs.length > 0);
-      out.push({ ...own[0]![0]!, drawn: undefined, inlines, table, blanks: 0, startsPage: false, align: null, ...(among.includes(false) && { cellsAmong: among }) });
+      out.push({ ...own[0]![0]!, drawn: undefined, ...(unpainted.length && { unpainted }), ...(all.some(({ isRestored }) => isRestored) && { isRestored: true }), inlines, table, blanks: 0, startsPage: false, align: null, ...(among.includes(false) && { cellsAmong: among }) });
     }
     cursor.blanks = 0;
     this.open(range, cursor).isRest = true;
@@ -527,11 +527,11 @@ const LIFTED = 0.7;
 
 const NO_CODE = "沒有字碼的字";
 
-/** Leaves out what print does not show among the words of a paragraph. One with nothing else may be there for what is drawn in its place. */
-function dropUnpainted(para: StoryPara): void {
+/** Leaves out what print does not show among the words of a paragraph, and gives each run of it. One with nothing else may be there for what is drawn in its place. */
+function dropUnpainted(para: StoryPara): string[] {
   const isGone = (one: Inline): boolean => one.kind === "text" && !!one.isUnpainted;
   const kept = para.inlines.filter((one) => !isGone(one));
-  if (kept.length === para.inlines.length || !HAS_LETTERS.test(textOf({ inlines: kept }))) return;
+  if (kept.length === para.inlines.length || !HAS_LETTERS.test(textOf({ inlines: kept }))) return [];
   /** Where a place in the text is without them. */
   const moved = (to: number): number => {
     let at = 0;
@@ -547,9 +547,10 @@ function dropUnpainted(para: StoryPara): void {
   if (para.tab !== undefined) para.tab = moved(para.tab);
   if (para.columnsAt) para.columnsAt = para.columnsAt.map(moved);
   if (words !== undefined) para.setInHere = textOf({ inlines: kept }).slice(0, moved(words.length));
-  const said = textOf({ inlines: para.inlines.filter(isGone) }).trim();
-  if (said) para.unpainted = { text: said, whole: textOf(para) };
+  const runs = para.inlines.flatMap((one) => (one.kind === "text" && isGone(one) ? [one.text.replaceAll(UNCODED, "").trim()] : [])).filter(Boolean);
+  if (runs.length) para.unpainted = [{ text: runs.join(""), whole: textOf(para), kept: textOf({ inlines: kept }) }];
   para.inlines = kept;
+  return runs;
 }
 
 const sameMarks = (a: Marks, b: Marks): boolean => (Object.keys(a) as (keyof Marks)[]).every((key) => a[key] === b[key]);
@@ -559,7 +560,7 @@ export function joined(inlines: Inline[]): Inline[] {
   const out: Inline[] = [];
   for (const one of inlines) {
     const last = out.at(-1);
-    if (one.kind === "text" && last?.kind === "text" && one.marks.ruby === null && one.isLifted === last.isLifted && one.isAuto === last.isAuto && one.isBlank === last.isBlank && one.isUnpainted === last.isUnpainted && !one.isArrow && !last.isArrow && sameMarks(one.marks, last.marks)) out[out.length - 1] = { ...last, text: last.text + one.text };
+    if (one.kind === "text" && last?.kind === "text" && one.marks.ruby === null && one.isLifted === last.isLifted && one.isAuto === last.isAuto && one.isBlank === last.isBlank && !one.isArrow && !last.isArrow && sameMarks(one.marks, last.marks)) out[out.length - 1] = { ...last, text: last.text + one.text };
     else out.push(one);
   }
   return out;
@@ -567,8 +568,6 @@ export function joined(inlines: Inline[]): Inline[] {
 
 /** The special character that sets what follows it at the right edge. */
 const RIGHT_TAB = "8";
-/** The one that stands for a letter without a code. */
-const GLYPH = "1a";
 /** What sets the lines after it in to where it stands. */
 const INDENT_HERE = "7";
 

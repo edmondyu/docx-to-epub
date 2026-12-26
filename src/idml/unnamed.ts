@@ -1,7 +1,10 @@
+import { lettersOf } from "../text/letters.js";
 import { append } from "./lists.js";
 
 /** What a PDF gives for a letter it draws but does not name, as when a font has no table for it. */
 export const UNNAMED = "\ufffd";
+/** The letters of a text with those that are not named in their places. */
+export const lettersAndUnnamed = (text: string): string => text.split(UNNAMED).map(lettersOf).join(UNNAMED);
 
 /** So many letters right beside one tell where in the text it may be. */
 const KEY = 4;
