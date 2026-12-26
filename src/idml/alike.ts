@@ -1,7 +1,7 @@
 import type { PdfSource } from "../tables/pdf.js";
 import { parsePictureResponse, type PictureJudgement, type PictureKind } from "../rules/pictures.js";
 import { pageCandidates, pagesToJudge, type Candidate, type PageCandidates } from "./candidates.js";
-import { cropped, scaled, squaresOf } from "./capture.js";
+import { cropped, scaled, squaresOf, withoutText } from "./capture.js";
 import { append } from "./lists.js";
 import type { JudgedPage } from "./plates.js";
 import { SMALL } from "./judge.js";
@@ -61,7 +61,7 @@ export const candidatesOn = (book: IdmlBook, pdf: PdfSource, number: number): Pr
 
 /** The colours of the pictures of a page by squares, those with text printed over them told by NaN, as titles differ where the picture does not. */
 async function looksOn(pdf: PdfSource, { number, candidates }: PageCandidates): Promise<Map<string, Float64Array | null>> {
-  const raster = await (pdf.renderWithout ? pdf.renderWithout(number, SCALE, "text") : pdf.render(number, SCALE));
+  const raster = await withoutText(pdf, number, SCALE);
   return new Map(candidates.filter(isPicture).map(({ id, box }) => {
     const shown = cropped(raster, scaled(box, SCALE));
     const least = Math.min(shown.width, shown.height);

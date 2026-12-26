@@ -372,6 +372,9 @@ export function pictureFile(at: number, data: Uint8Array, alt = ""): ImageRef {
   return { id, href: `Images/${id}.jpg`, data, mediaType: "image/jpeg", alt };
 }
 
+/** A page without its text, where the PDF can be drawn so. */
+export const withoutText = (pdf: PdfSource, number: number, scale: number): Promise<Raster> => (pdf.renderWithout ? pdf.renderWithout(number, scale, "text") : pdf.render(number, scale));
+
 /**
  * Cuts the pictures out of the PDF as it draws them, never the files inside it,
  * which may be cropped, masked, sliced or in the colours of print.
@@ -390,7 +393,8 @@ export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor:
       if (!printed) continue;
       const { number, view, left, top } = printed;
       const found = await picturesOn(book, pdf, number);
-      if (!found) return false;
+      // A mask that is drawn would be left out too, and what it shows with it.
+      if (!found || found.hasDrawnMask) return false;
       const own = shifted(on(page), left, top);
       if ([...found.drawings, ...(found.rules ?? [])].map((one) => fromPdf(one, view)).some((one) => holds(own, one.x0, one.y0, OUT) && holds(own, one.x1, one.y1, OUT))) return false;
     }

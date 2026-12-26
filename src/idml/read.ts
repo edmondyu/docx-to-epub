@@ -17,12 +17,12 @@ import { oversetFrom } from "./overset.js";
 import { markCells, typed as typedRuns, unmarked, writeNumbers } from "./marks.js";
 import { readColours } from "./colours.js";
 import { findGrounds, type Grounds } from "./grounds.js";
-import { openIdml, runsDown } from "./package.js";
+import { openIdml } from "./package.js";
 import { EDGE, GRAM, compareWithPrint, findPlace, gramsOf, nearestPage, hiddenIn, lettersOf, matchPages, ownersOf, pageAt, readPrint, uncovered, usualSize, type PageMatch, type Place, type PrintedPage } from "./print.js";
 import { excerptOn, isRun, readStories, notesOf, textOf } from "./stories.js";
 import { uprightPdf } from "./upright.js";
 import { SMALL, usualOf, type Usual } from "./setting.js";
-import { PRIVATE, RARE } from "./signs.js";
+import { PRIVATE, RARE, codeName } from "./signs.js";
 import { IdmlStyles } from "./styles.js";
 import type { Box, Graphic, Inline, LeftOut, StoryPara, TextFrame, TypedNote } from "./types.js";
 
@@ -116,8 +116,7 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
 
   const frames = new Map<string, TextFrame[]>();
   for (const frame of layout.frames) append(frames, frame.story, frame);
-  const upright = new Set([...pkg.stories].filter(([, xml]) => runsDown(xml)).map(([id]) => id));
-  const verticalFrames = layout.frames.filter(({ story }) => upright.has(story)).length;
+  const verticalFrames = layout.frames.filter(({ story }) => stories.vertical.has(story)).length;
   const isVertical = verticalFrames * 2 > layout.frames.length;
 
   const leftOut: LeftOut[] = [];
@@ -162,7 +161,7 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
     }
     const isFlow = own.length >= FLOW_FRAMES;
     const all = isFlow ? placeFlow(paragraphs, own, print, match.offset) : placeApart(paragraphs, own, print, match.offset);
-    const end = oversetFrom(all, own, print, match.offset, upright.has(id)) ?? all.length;
+    const end = oversetFrom(all, own, print, match.offset, stories.vertical.has(id)) ?? all.length;
     const [shown, rest] = [all.slice(0, end), all.slice(end).filter((para) => textOf(para).trim())];
     if (rest.length) {
       const { page } = own.at(-1)!;
@@ -228,8 +227,8 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
   const numberOf = (page: number): number | null => print[page + match.offset]?.number ?? null;
   const typed = linkTypedNotes(paragraphs, stories.notes, { body: bodyLook(infosOf(paragraphs)).size, pageOf: (para, letter) => (pageAt(print, para, letter) ?? para.page + match.offset) - match.offset, nameOf: (page) => layout.pages[page]!.name, numberOf });
   leftOut.push(...typed.leftOut);
-  breakAtTabs(paragraphs, { print, layout, match, upright });
-  const lines = joinFullLines(paragraphs, typed.bodies, { print, layout, match, upright, body: bodyLook(infosOf(paragraphs)).size }, numberOf);
+  breakAtTabs(paragraphs, { print, layout, match, upright: stories.vertical });
+  const lines = joinFullLines(paragraphs, typed.bodies, { print, layout, match, upright: stories.vertical, body: bodyLook(infosOf(paragraphs)).size }, numberOf);
   widenDashes(paragraphs, stories.notes, { print, match });
   const namesOf = (): string[] => paragraphs.map(({ page }) => layout.pages[page]!.name);
   splitTitles(paragraphs, namesOf());
@@ -703,7 +702,6 @@ function sayerOf(said: BookPara[]): (letters: string) => { at: number; fresh: st
 
 /** Tells of letters that only their own font shows, which a reader has not, of signs few readers have, and of those left out as no one knows what they are: `unknown` has all of these. */
 function privateItems(paragraphs: BookPara[], notes: StoryPara[], unknown: string[], numberOf: (page: number) => number | null): ReportItem[] {
-  const codeOf = (sign: string): string => `U+${sign.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}`;
   const told = (code: string, signsIn: (para: StoryPara) => string[], message: (count: number, signs: string[]) => string, least: string[] = []): ReportItem[] => {
     const [own, inNotes] = [paragraphs, notes].map((all) => all.filter((para) => signsIn(para).length)) as [BookPara[], StoryPara[]];
     const signs = [...new Set([...least, ...[...own, ...inNotes].flatMap(signsIn)])];
@@ -715,7 +713,7 @@ function privateItems(paragraphs: BookPara[], notes: StoryPara[], unknown: strin
     }];
   };
   return [
-    ...told("private-signs", (para) => textOf(para).match(PRIVATE) ?? [], (count, signs) => `有 ${count} 段含特殊字型的符號（${signs.map(codeOf).join("、")}），EPUB 不能顯示，請對照 PDF 改為一般符號`),
+    ...told("private-signs", (para) => textOf(para).match(PRIVATE) ?? [], (count, signs) => `有 ${count} 段含特殊字型的符號（${signs.map(codeName).join("、")}），EPUB 不能顯示，請對照 PDF 改為一般符號`),
     ...told("rare-signs", (para) => textOf(para).match(RARE) ?? [], (count, signs) => `有 ${count} 段含少見的符號（${signs.join("、")}），部份閱讀器可能不能顯示，請核對`),
     // One that stood alone on its line has no paragraph left to tell the page by.
     ...told("unknown-signs", (para) => para.unknownSigns ?? [], (_, signs) => `有 ${unknown.length} 個符號字型的符號認不出是甚麼，沒有放入 EPUB（${signs.join("、")}），請對照 PDF 補回`, unknown),

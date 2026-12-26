@@ -6,7 +6,7 @@ import { append, pagesOf } from "./lists.js";
 import { lettersOf, usualSize, type Place, type PrintedPage } from "./print.js";
 import { notesOf, textOf, type Stories } from "./stories.js";
 import type { Box, Graphic, StoryPara } from "./types.js";
-import { REPEATED, sift, sizeOf, sortLeftovers, unfoundPages, type Leftovers, type Mark, type Split } from "./untold.js";
+import { REPEATED, sizeOf, sortLeftovers, unfoundPages, type Leftovers, type Mark, type Split } from "./untold.js";
 
 type Reason = "not-in-pdf" | "spread" | "full-page" | "text-over" | "composite" | "decoration" | "tiny";
 
@@ -243,13 +243,13 @@ export async function strayPictures({ layout, print, offset, paragraphs, found, 
       });
     });
   }
-  const { lettering, slight, ornaments } = await sortLeftovers(leftovers, split);
-  const repeated = (one: Mark): void => void ornaments.push(one);
   const tellAs = (kind: string) => ({ number }: Mark): void => {
     if (!pages.has(number)) pages.set(number, kind);
   };
-  await sift(small, ({ number }) => void pages.set(number, "圖片"), repeated, split);
-  await sift(alone, tellAs("圖形或標誌"), repeated, split);
+  const { lettering, slight, ornaments } = await sortLeftovers(leftovers, split, [
+    { byName: small, once: ({ number }): void => void pages.set(number, "圖片") },
+    { byName: alone, once: tellAs("圖形或標誌") },
+  ]);
   slight.forEach(tellAs(SLIGHT));
   return {
     stray: [...pages].sort(([a], [b]) => a - b).map(([number, kind]) => ({ number, kind })),

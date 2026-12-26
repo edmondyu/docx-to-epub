@@ -72,7 +72,8 @@ function cellsOf({ inlines, columnsAt = [] }: Pick<BookPara, "inlines" | "column
 
 /** The words of a row as they are said, cell by cell, those of one cell together whatever lines it has. */
 function saidIn({ inlines: all, columnsAt, cellsAmong }: BookPara, notes: ReadonlySet<number>): string[] {
-  const inlines = notes.size ? partedAt(all, ({ kind }) => kind === "gap").flatMap((cell, i, { length }) => [...withNotesNamed(cell, notes), ...(i < length - 1 ? [all.filter(({ kind }) => kind === "gap")[i]!] : [])]) : all;
+  const gaps = all.filter(({ kind }) => kind === "gap");
+  const inlines = notes.size ? cellsIn({ inlines: all }).flatMap((cell, i) => [...withNotesNamed(cell, notes), ...gaps.slice(i, i + 1)]) : all;
   const cells = partedAt(inlines, (one) => one.kind === "gap" && !one.isWithin);
   if (cells.length < 2 && columnsAt?.length) return cellsOf({ inlines, columnsAt });
   const said = cells.map((own) => {
@@ -341,7 +342,7 @@ export async function cutTables(book: IdmlBook, pdf: PdfSource, processor: Image
   const imprint = imprintOf(book);
   const indexOf = new Map(paragraphs.map((para, index) => [para, index]));
   const isText = (para: BookPara, index: number): boolean => !contents.has(index) && !imprint.has(index) && !para.isPicture && textOf(para).trim() !== "";
-  const notesOn = (page: number): Set<number> => new Set(paragraphs.flatMap((para) => (para.page === page && isNoteIn(book, para) ? [startOf(para)?.n ?? []].flat() : [])));
+  const notesOn = (page: number): Set<number> => new Set(paragraphs.flatMap((para) => (para.page === page && isNoteIn(book, para) ? (startOf(para)?.n ?? []) : [])));
   // A row may have a picture and no word.
   const mixed = new Set(paragraphs.filter(hasMore).map(({ table }) => table));
   const tables = tablesOf(paragraphs.filter(isText)).filter((rows) =>
@@ -372,7 +373,8 @@ export async function cutTables(book: IdmlBook, pdf: PdfSource, processor: Image
     }
     if (images.length < parts.length) continue;
     parts.forEach((part, i) => {
-      const alt = `表格：${saidInRows(part.words.map((index) => saidIn(paragraphs[index]!, notesOn(part.page))))}`;
+      const notes = notesOn(part.page);
+      const alt = `表格：${saidInRows(part.words.map((index) => saidIn(paragraphs[index]!, notes)))}`;
       plates.push({ ...part, image: pictureFile(count + plates.length + 1, images[i]!, alt), isFull: false, isImageOnly: false, caption: [], isTable: true });
     });
     const { number } = print[rows[0]!.page + match.offset]!;

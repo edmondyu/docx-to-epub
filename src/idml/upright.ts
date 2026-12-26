@@ -54,7 +54,7 @@ export function uprightPdf(source: PdfSource): PdfSource {
         known.set(number, turn);
         if (!turn.isTurned) return found;
         const placed = (box: number[]): number[] => turnedBox(turn, box);
-        return { ...found, images: found.images.map(placed), ...(found.wholes && { wholes: found.wholes.map(placed) }), drawings: found.drawings.map(placed), rules: found.rules?.map(placed) };
+        return { ...found, images: found.images.map(placed), wholes: found.wholes?.map(placed), drawings: found.drawings.map(placed), rules: found.rules?.map(placed) };
       },
     }),
   };

@@ -288,8 +288,9 @@ describe("the pictures a model chose", () => {
 
     // The text of the page is printed as outlines, which pdf.js gives no letters of.
     const drawn = vi.fn();
-    const outlined = (kind: string) => make({ images: [LARGE], reply: all(kind), change: (pdf) => {
-      const [page, own] = [pdf.page.bind(pdf), pdf.renderWithout!.bind(pdf)];
+    const outlined = (kind: string, isMasked = false) => make({ images: [LARGE], reply: all(kind), change: (pdf) => {
+      const [page, own, pictures] = [pdf.page.bind(pdf), pdf.renderWithout!.bind(pdf), pdf.pictures!.bind(pdf)];
+      if (isMasked) pdf.pictures = async (number) => ({ ...(await pictures(number))!, hasDrawnMask: true });
       pdf.renderWithout = (number, scale, what) => (drawn(what), own(number, scale, what));
       pdf.page = async (number) => {
         const read = await page(number);
@@ -297,6 +298,8 @@ describe("the pictures a model chose", () => {
       };
     } });
     expect(find((await outlined("diagram")).built, "pictures-unsure")).toMatchObject({ pages: [2] });
+    expect(drawn).not.toHaveBeenCalled();
+    await outlined("photo", true);
     expect(drawn).not.toHaveBeenCalled();
     expect((await outlined("photo")).built.counts.pictures).toBe(1);
     expect(drawn.mock.calls).toEqual([["all-but-images"]]);

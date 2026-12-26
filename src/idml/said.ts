@@ -1,4 +1,4 @@
-import { around } from "./layout.js";
+import { around, shifted } from "./layout.js";
 import { letterBox, lettersOf, reachIn } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { isListItem, saidTogether, textOf } from "./stories.js";
@@ -43,7 +43,7 @@ function cellsOf({ print, match, layout }: IdmlBook, words: BookPara[]): Cell[] 
     const cellAt = (at: number): Cell => {
       const key = `${story} ${at}`;
       const [own, { left, top }] = [frames[at], page];
-      const cell = cells.get(key) ?? { lines: [], spots: [], down: 0, frame: own ? { x0: own.x0 + left, y0: own.y0 + top, x1: own.x1 + left, y1: own.y1 + top } : null };
+      const cell = cells.get(key) ?? { lines: [], spots: [], down: 0, frame: own ? shifted(own, left, top) : null };
       cells.set(key, cell);
       return cell;
     };

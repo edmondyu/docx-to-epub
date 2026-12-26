@@ -7,7 +7,7 @@ import { chapterFile } from "../epub/chapter.js";
 import { panguSpace } from "../text/pangu.js";
 import { ADDED_BREAK, SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
 import type { BlankLines, Chapter, FontClass, ImageRef, PanguOptions, ReportItem, StructureLabel } from "../types.js";
-import { DASH, NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, isNextTitle, isNumber, gapAfter, joinedTitle, withoutMarks } from "./headings.js";
+import { DASH, NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, isNextTitle, isNumber, gapAfter, joinedTitle, titleWords } from "./headings.js";
 import { findImprint, imprintTitle } from "./imprint.js";
 import { AUTO, inlinesHtml, type InlineContext } from "./inline.js";
 import { TYPED } from "./foot.js";
@@ -22,7 +22,6 @@ import { byReading } from "./order.js";
 import { lettersOf, pageAt } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { SPACE, settingsOf, usualCss, type Setting } from "./setting.js";
-import { withoutSigns } from "./signs.js";
 import { notesOf, replaced, runsOf, textOf, unbroken } from "./stories.js";
 import type { Inline, LeftOut, StoryPara } from "./types.js";
 
@@ -60,8 +59,7 @@ const EYEBROW = 2;
 const EYEBROW_CHARS = 60;
 const excerpt = (text: string): string => `「${text.replace(/\s+/g, " ").slice(0, EXCERPT)}${text.length > EXCERPT ? "⋯⋯" : ""}」`;
 const wholeTitleOf = (para: StoryPara): string => unbroken(textOf(para).trim());
-/** The words of a title, as the table of contents has them; its signs stay where the text has it. */
-const titleOf = (para: StoryPara): string => withoutSigns(withoutMarks(wholeTitleOf(para)));
+const titleOf = (para: StoryPara): string => titleWords(wholeTitleOf(para));
 
 /** Tells of the blank lines among the text, most of which are kept as space. */
 function keptBlankLines(all: BlankLines[], isKept: (one: BlankLines) => boolean): ReportItem[] {

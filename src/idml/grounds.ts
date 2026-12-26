@@ -110,7 +110,9 @@ export async function findGrounds(pdf: PdfSource, found: PdfPictures[], { layout
     });
   }
   for (const [number, own] of filled) {
-    const { images, wholes = images, sizes, hides } = found[number - 1]!;
+    const { images, wholes = images, sizes, hides, hasDrawnMask } = found[number - 1]!;
+    // Without its drawings, what a drawn mask shows would look like nothing.
+    if (hasDrawnMask) continue;
     const likely = shownImages({ layout, print, offset }, number, images).flatMap((box, at) => {
       const under = isLarge(box) ? own.filter((one) => overlap(one.box, box) >= WITHIN * areaOf(box)) : [];
       return under.length ? [{ at, box, under }] : [];

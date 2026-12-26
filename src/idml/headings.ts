@@ -1,7 +1,7 @@
 import { opensPart } from "../rules/unnumbered-headings.js";
 import { chapterNumber, isNumberedTitle, parseChineseNumber, type ChapterNumber } from "../rules/chapter-numbers.js";
 import type { ParaInfo } from "../types.js";
-import { append } from "./lists.js";
+import { append, mainOf } from "./lists.js";
 import { lettersOf } from "./print.js";
 import { withoutSigns } from "./signs.js";
 import type { PagedContents } from "./toc.js";
@@ -144,14 +144,13 @@ const entriesIn = (line: string): string[] => line.split(/(?<=[）)])\s+(?=[^\s�
 const BULLET = /^[•·‧●○◆◇■□▪▶►※*＊-]/;
 
 /** The paragraphs that may be titles, for someone to look over: a title set in two is one, and the printed contents go. */
-export function titleInfos({ infos, contents, joined, subtitles }: { infos: ParaInfo[]; contents: Set<number>; joined: Map<number, number>; subtitles?: ReadonlySet<number> }): ParaInfo[] {
+export function titleInfos({ infos, contents, joined, subtitles }: Titles & { infos: ParaInfo[] }): ParaInfo[] {
   const seconds = new Set(joined.values());
   return infos.flatMap((info) => {
     if (contents.has(info.index) || seconds.has(info.index)) return [];
-    const own = chainFrom(joined, info.index).map((index) => ({ text: infos[index]!.text.trim(), isSubtitle: subtitles?.has(index) })).filter((one) => withoutSigns(one.text));
+    const own = chainFrom(joined, info.index).map((index) => ({ text: infos[index]!.text.trim(), isSubtitle: subtitles.has(index) })).filter((one) => withoutSigns(one.text));
     const text = own.length < 2 ? info.text : joinedTitle(own);
-    // As the book has it, without the marks print sets around it.
-    return [{ ...info, text: info.headingLevel ? withoutMarks(text) : text }];
+    return [{ ...info, text: info.headingLevel ? titleWords(text) : text }];
   });
 }
 
@@ -250,10 +249,10 @@ export interface Entry {
 }
 
 /** The size that most lines have, 0 for none. */
-function usualSize(sizes: number[]): number {
+function commonSize(sizes: number[]): number {
   const counts = new Map<number, number>();
   for (const size of sizes) counts.set(size, (counts.get(size) ?? 0) + 1);
-  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
+  return mainOf(counts) ?? 0;
 }
 
 /** Each entry by its letters, with its level by its number and its size beside the others'. */
@@ -261,7 +260,7 @@ function entriesOf(lines: { text: string; size: number }[]): Map<string, Entry> 
   const own = lines.map(({ text, size }) => ({ text: withoutFolio(text).trim(), size, isNumbered: hasFolio(text) })).filter(({ text }) => lettersOf(text).length > 1);
   // Where the others have numbers, one without is a part.
   const isPaged = own.filter(({ isNumbered }) => isNumbered).length * 2 >= own.length;
-  const [ofParts, ofOthers] = [false, true].map((isNumbered) => usualSize(own.flatMap((one) => (one.isNumbered === isNumbered ? [one.size] : []))));
+  const [ofParts, ofOthers] = [false, true].map((isNumbered) => commonSize(own.flatMap((one) => (one.isNumbered === isNumbered ? [one.size] : []))));
   // One of the parts may be set larger than the others by hand.
   const largest = isPaged && ofParts! > ofOthers! ? ofParts! : Math.max(0, ...own.map(({ size }) => size));
   const entries = new Map<string, Entry>();
@@ -547,6 +546,9 @@ export function withoutMarks(text: string): string {
   const ornament = titleOrnament(line);
   return ornament ? line.slice(ornament[0].length, -ornament[1].length).trim() : text;
 }
+
+/** The words of a title as the table of contents has them; its signs stay where the text has it. */
+export const titleWords = (text: string): string => withoutSigns(withoutMarks(text));
 
 /** What parts a title so far from its next part, which a sign that ends it does by itself. */
 export const gapAfter = (title: string, part: string): string => (/[：，、；！？]$/.test(title) ? "" : titleGap(part));

@@ -52,15 +52,21 @@ export const sizeOf = (box: Box): string => `${Math.round(box.x1 - box.x0)}×${M
 const placeOf = (box: Box): string => `${sizeOf(box)}@${Math.round(box.x0)},${Math.round(box.y0)}`;
 const isThin = (box: Box): boolean => Math.min(box.x1 - box.x0, box.y1 - box.y0) <= BLEED;
 
-/** Sets apart those of one size that are not the same. */
-export type Split = (marks: Mark[]) => Promise<Mark[][]>;
+/** Sets apart those in each list, which are of one size, that are not the same. */
+export type Split = (lists: Mark[][]) => Promise<Mark[][][]>;
+
+/** Marks by what may tell them alike, and what to do with one that is not on several pages. */
+export interface Named {
+  byName: Map<string, Mark[]>;
+  once: (one: Mark) => void;
+}
 
 /** Tells what is alike on several pages from the rest; without `split` those that go by one name are alike. */
-export async function sift(byName: Map<string, Mark[]>, once: (one: Mark) => void, often: (one: Mark) => void, split?: Split): Promise<void> {
+async function sift(all: Named[], often: (one: Mark) => void, split?: Split): Promise<void> {
   const isRepeated = (own: Mark[]): boolean => new Set(own.map(({ number }) => number)).size >= REPEATED;
-  for (const named of byName.values()) {
-    for (const own of split && isRepeated(named) ? await split(named) : [named]) own.forEach(isRepeated(own) ? often : once);
-  }
+  const repeated = all.flatMap(({ byName }) => [...byName.values()].filter(isRepeated));
+  const parted = new Map((split && repeated.length ? await split(repeated) : []).map((parts, i) => [repeated[i]!, parts]));
+  for (const { byName, once } of all) for (const named of byName.values()) for (const own of parted.get(named) ?? [named]) own.forEach(isRepeated(own) ? often : once);
 }
 
 /**
@@ -98,8 +104,8 @@ interface Group {
 const groupsOf = (boxes: Box[]): Group[] =>
   joinedBy(boxes.map((box) => ({ box, area: areaOf(box), count: 1 })), (a, b) => ({ box: around(a.box, b.box), area: a.area + b.area, count: a.count + b.count }));
 
-/** Sorts what is left on all pages into lettering, small pictures to be looked at, and what only dresses a page. */
-export async function sortLeftovers(pages: Leftovers[], split?: Split): Promise<{ lettering: Mark[]; slight: Mark[]; ornaments: Mark[] }> {
+/** Sorts what is left on all pages into lettering, small pictures to be looked at, and what only dresses a page, as some of `more` may do. */
+export async function sortLeftovers(pages: Leftovers[], split?: Split, more: Named[] = []): Promise<{ lettering: Mark[]; slight: Mark[]; ornaments: Mark[] }> {
   const [lettering, slight, ornaments]: [Mark[], Mark[], Mark[]] = [[], [], []];
   const lines = new Map<string, Mark[]>();
   const single = new Map<string, Mark[]>();
@@ -141,8 +147,8 @@ export async function sortLeftovers(pages: Leftovers[], split?: Split): Promise<
     }
   }
   const dresses = (one: Mark): void => void ornaments.push(one);
-  await sift(lines, (one) => void lettering.push(one), dresses);
-  await sift(groups, (one) => void slight.push(one), dresses, split);
+  await sift([{ byName: lines, once: (one): void => void lettering.push(one) }], dresses);
+  await sift([{ byName: groups, once: (one): void => void slight.push(one) }, ...more], dresses, split);
   return { lettering: lettering.sort((a, b) => a.number - b.number), slight, ornaments };
 }
 

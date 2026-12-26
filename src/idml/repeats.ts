@@ -1,5 +1,6 @@
 import type { PdfSource } from "../tables/pdf.js";
-import { cropped, scaled, squaresOf } from "./capture.js";
+import { cropped, scaled, squaresOf, withoutText } from "./capture.js";
+import { append } from "./lists.js";
 import type { Mark, Split } from "./untold.js";
 
 /** Drawn at so many pixels to the point, and told by the colours of so many squares across and down. */
@@ -21,18 +22,24 @@ function isAlike(a: Float64Array, b: Float64Array, isTurned: boolean): boolean {
 
 /** Sets apart places alike in size by what the PDF draws there; what dresses the outer edge of the pages is turned over on every other one. */
 export function byLook(pdf: PdfSource): Split {
-  return async (marks) => {
-    const groups: { look: Float64Array; own: Mark[] }[] = [];
-    // One page at a time, as each takes much memory.
-    for (const number of new Set(marks.map((one) => one.number))) {
-      const page = await (pdf.renderWithout ? pdf.renderWithout(number, SCALE, "text") : pdf.render(number, SCALE));
-      for (const mark of marks.filter((one) => one.number === number)) {
-        const look = squaresOf(cropped(page, scaled(mark.box, SCALE)), SQUARES, SQUARES);
+  return async (lists) => {
+    const onPage = new Map<number, Mark[]>();
+    for (const mark of lists.flat()) append(onPage, mark.number, mark);
+    const looks = new Map<Mark, Float64Array>();
+    // One page at a time, as each takes much memory, and each only once.
+    for (const [number, own] of onPage) {
+      const page = await withoutText(pdf, number, SCALE);
+      for (const mark of own) looks.set(mark, squaresOf(cropped(page, scaled(mark.box, SCALE)), SQUARES, SQUARES));
+    }
+    return lists.map((marks) => {
+      const groups: { look: Float64Array; own: Mark[] }[] = [];
+      for (const mark of marks) {
+        const look = looks.get(mark)!;
         const known = groups.find((one) => isAlike(one.look, look, false) || isAlike(one.look, look, true));
         if (known) known.own.push(mark);
         else groups.push({ look, own: [mark] });
       }
-    }
-    return groups.map(({ own }) => own);
+      return groups.map(({ own }) => own);
+    });
   };
 }

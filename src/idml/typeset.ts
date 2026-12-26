@@ -30,7 +30,7 @@ interface Print {
   layout: Layout;
   match: PageMatch;
   /** The stories set in vertical lines, whatever the rest is. */
-  upright: Set<string>;
+  upright: ReadonlySet<string>;
   /** The size of the running text. */
   body: number;
 }
@@ -70,7 +70,7 @@ const isLatinRun = (lines: string[]): boolean => lines.length > 1 && !/\p{Script
 const ADDRESS = /(?:\/\/|www\.)\S*[^\s/?&=._%-]$/;
 
 /** The stories with text that goes on by itself from line to line, and so shows how long a line is; others may have a frame made to fit them. */
-function runningStories(paragraphs: BookPara[], layout: Layout, upright: Set<string>): Set<string> {
+function runningStories(paragraphs: BookPara[], layout: Layout, upright: ReadonlySet<string>): Set<string> {
   const extents = new Map<string, number>();
   for (const { story, box } of layout.frames) extents.set(story, Math.max(extents.get(story) ?? 0, upright.has(story) ? box.y1 - box.y0 : box.x1 - box.x0));
   return new Set(paragraphs.filter((para) => textOf(para).split("\n").some((line) => lettersOf(line).length * (para.size ?? 0) > RUNNING * (extents.get(para.story) ?? Infinity))).map(({ story }) => story));
