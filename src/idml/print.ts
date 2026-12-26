@@ -336,7 +336,7 @@ const excerpt = (text: string): string => `「${text.slice(0, EXCERPT).replaceAl
 export function compareWithPrint({ paragraphs, notes, leftOut, layout, print, match }: Pick<IdmlBook, "paragraphs" | "notes" | "leftOut" | "layout" | "print" | "match">): ReportItem[] {
   const items: ReportItem[] = [];
   const printedOf = (page: number): number => print[page + match.offset]?.number ?? 0;
-  const pageOf = (page: number): string => (printedOf(page) ? `PDF 第 ${printedOf(page)} 頁` : `INDD 第 ${layout.pages[page]?.name ?? "?"} 頁`);
+  const pageOf = (page: number): string => (printedOf(page) ? `PDF 第 ${printedOf(page)} 頁` : `INDD 第 ${layout.pages[page]?.label ?? "?"} 頁`);
   // What is kept apart in one paragraph is printed apart.
   const own = paragraphs.flatMap((para) => (para.cells ?? [para]).map((one) => ({ para, letters: lettersOf(textOf(one)) })));
   const bodies = [...notes.values()].flat().map((para) => lettersOf(textOf(para)));

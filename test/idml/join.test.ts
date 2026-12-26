@@ -95,6 +95,8 @@ describe("the files of a book", () => {
     const own = [{ name: "甲", pages: 1 }, { name: "乙", pages: 1, likeness: 0.1 }];
     const book = await readIdml({ idml: await joinIdml([await file(0), await file(1)]), pdf: fakePdf([page(0), page(1)]), files: own });
     expect([...pagesOfFiles(book)]).toEqual([[1, { file: "甲", page: "1" }], [2, { file: "乙", page: "1" }]]);
+    // A page the PDFs lack goes by these.
+    expect(book.layout.pages.map(({ label }) => label)).toEqual(["1#1", "2#1"]);
     expect(book.report.find(({ code }) => code === "file-pair-differs")).toMatchObject({ level: "red", detail: "乙" });
   });
 });

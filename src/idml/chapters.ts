@@ -409,7 +409,7 @@ class Builder {
     const notes = notesOf(para).flatMap((id) => this.book.notes.get(id) ?? []);
     for (const one of [para, ...notes]) {
       const text = textOf({ inlines: typed(one.inlines) }).trim();
-      if (text) this.leftOut.push({ reason, text, page: this.book.layout.pages[para.page]!.name });
+      if (text) this.leftOut.push({ reason, text, page: this.book.layout.pages[para.page]!.label });
     }
   }
 
@@ -548,7 +548,7 @@ class Builder {
     const paragraphs = all.filter(titleOf);
     const at = paragraphs.map((para) => this.book.paragraphs.indexOf(para));
     const gaps = at.map((index) => this.book.gaps.get(index));
-    for (const para of all) if (!titleOf(para)) this.leftOut.push({ reason: "title-ornament", text: textOf(para), page: this.book.layout.pages[para.page]!.name });
+    for (const para of all) if (!titleOf(para)) this.leftOut.push({ reason: "title-ornament", text: textOf(para), page: this.book.layout.pages[para.page]!.label });
     const title = this.spaced(joinedTitle(paragraphs.map((para, i) => ({ text: titleOf(para), gap: gaps[i] }))));
     let id = "";
     if (isOpener) {

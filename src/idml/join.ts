@@ -64,7 +64,8 @@ export async function joinIdml(files: Uint8Array[]): Promise<Uint8Array> {
     for (const [name, whole] of fontsIn(pkg)) if (!known.has(name)) known.set(name, whole);
   }
   const zip = new JSZip();
-  const [spreads, masters] = [all.flatMap((one) => one.spreads), all.flatMap((one) => one.masters)];
+  // Each page tells its file, as two files may have pages of the same number.
+  const [spreads, masters] = [all.flatMap((one, i) => one.spreads.map((xml) => xml.replace(/<Page\b/g, `$& BookFile="${i + 1}"`))), all.flatMap((one) => one.masters)];
   // The pages are listed anew, under names of their own.
   const map = together(all.map(({ designmap }) => designmap.replace(/<(?:\w+:)?(?:Master)?Spread\b[^>]*\bsrc="[^"]*"[^>]*>/g, "")))!;
   const end = map.lastIndexOf("</");

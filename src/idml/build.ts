@@ -141,7 +141,7 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   /** Whether all the text of a page is in pictures, so that it has no order to tell of. */
   const isInPictures = (number: number): boolean => book.paragraphs.every((para, index) => inPictures.has(index) || para.isPicture || !textOf(para).trim() || book.print[para.page + book.match.offset]?.number !== number);
   const told = new Set(chosen.report.flatMap(({ code, pages }) => (code === "small-decoration" ? (pages ?? []) : [])));
-  const report = mergeReport(check.report, strayItems(book.stray.filter(isOpen)), book.report.flatMap((item) => (item.code === "columns-unsure" ? sideItems(item.pages!.filter((number) => !isInPictures(number)), (number) => number) : [item])), tableItems(book, pictured), tabled.report, front.report, design.report, built.report, flawItems(pictures.flaws, shown.pictures), skippedItems(skipped), chosen.report, untoldItems(book.lettering.filter(isUntold), book.ornaments.filter((one) => isUntold(one) && !told.has(one.number) && !isAmongWords(one))), orderItems(shown, images), leftOutItems(built.leftOut, new Set(design.openers.flatMap(({ pages }) => pages.map((page) => book.layout.pages[page]!.name)))), finished);
+  const report = mergeReport(check.report, strayItems(book.stray.filter(isOpen)), book.report.flatMap((item) => (item.code === "columns-unsure" ? sideItems(item.pages!.filter((number) => !isInPictures(number)), (number) => number) : [item])), tableItems(book, pictured), tabled.report, front.report, design.report, built.report, flawItems(pictures.flaws, shown.pictures), skippedItems(skipped), chosen.report, untoldItems(book.lettering.filter(isUntold), book.ornaments.filter((one) => isUntold(one) && !told.has(one.number) && !isAmongWords(one))), orderItems(shown, images), leftOutItems(built.leftOut, new Set(design.openers.flatMap(({ pages }) => pages.map((page) => book.layout.pages[page]!.label)))), finished);
   // That a chapter may be missing comes before all else to look at.
   report.sort((a, b) => Number(b.code === "contents-unmatched") - Number(a.code === "contents-unmatched"));
   return {
@@ -195,7 +195,7 @@ function tableItems({ paragraphs, layout, print, match }: IdmlBook, pictured: Re
     tables.set(table, { page, text: inlines.map((one) => (one.kind === "text" ? one.text : " ")).join("").trim() });
   }
   if (!tables.size) return [];
-  const own = [...tables.values()].map(({ page, text }) => ({ number: print[page + match.offset]?.number, name: layout.pages[page]!.name, text }));
+  const own = [...tables.values()].map(({ page, text }) => ({ number: print[page + match.offset]?.number, name: layout.pages[page]!.label, text }));
   return [{
     level: "yellow", code: "tables-as-text", message: `有 ${own.length} 個表格，格內文字已逐行輸出，沒有表格線，請核對次序`,
     detail: own.map(({ number, name, text }) => `${number ? `PDF 第 ${number} 頁` : `INDD 第 ${name} 頁`}：${text.slice(0, 30)}`).join("\n"),
