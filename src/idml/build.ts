@@ -171,7 +171,7 @@ function withoutContentsPictures(book: IdmlBook): IdmlBook {
 /** Print shows several pictures at once, but an EPUB one after another. */
 function orderItems({ pictures, print, match }: IdmlBook, images: Map<string, unknown>): ReportItem[] {
   const counts = new Map<number, number>();
-  for (const [id, { page }] of pictures) if (images.has(id)) counts.set(page, (counts.get(page) ?? 0) + 1);
+  for (const [id, { page, isInText }] of pictures) if (images.has(id) && !isInText) counts.set(page, (counts.get(page) ?? 0) + 1);
   // The halves of a spread are one page of the PDF, but which of them comes first is known.
   const totals = new Map<number, number>();
   const unsure = new Set<number>();

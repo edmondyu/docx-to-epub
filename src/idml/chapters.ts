@@ -535,7 +535,14 @@ class Builder {
     // The number InDesign draws before a note is the note's, which the EPUB sets itself.
     const own = ({ inlines, look }: StoryPara, i: number): Inline[] => (!i && look.mark?.kind === "number" ? typed(inlines) : i || isBare ? inlines : this.withoutNumber(inlines));
     for (const para of paragraphs) this.noteUnderlines(para);
-    return paragraphs.map((para, i) => inlinesHtml(own(para, i), ctx).replaceAll("<br/>", " ")).filter(Boolean);
+    return paragraphs.flatMap((para, i) => {
+      const html = inlinesHtml(own(para, i), ctx).replaceAll("<br/>", " ");
+      return [...(html ? [html] : []), ...this.picturesIn(para).map((image) => `<img class="fit" src="../${image.href}" alt=""/>`)];
+    });
+  }
+
+  private picturesIn({ inlines }: Pick<StoryPara, "inlines">): ImageRef[] {
+    return inlines.flatMap((one) => (one.kind === "graphic" ? (this.images.get(one.id) ?? []) : []));
   }
 
   private withoutNumber(inlines: Inline[]): Inline[] {
@@ -683,7 +690,7 @@ class Builder {
       this.push(ADDED_BREAK);
       return;
     }
-    const pictures = para.inlines.flatMap((one) => (one.kind === "graphic" ? (this.images.get(one.id) ?? []) : []));
+    const pictures = this.picturesIn(para);
     for (const image of pictures) this.push(imageHtml(image, [], ""));
     if (!text && !para.inlines.some(({ kind }) => kind === "note")) {
       if (!pictures.length && !para.isPicture) this.noteSigns(para, false);

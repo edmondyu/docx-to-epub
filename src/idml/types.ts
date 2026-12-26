@@ -35,7 +35,7 @@ export type Inline =
   /** Where the text refers to a note, by the note's id. */
   | { kind: "note"; id: string }
   /** A picture anchored in the text, by its `Graphic.id`; `ornament` is alike for the same small shape or file. */
-  | { kind: "graphic"; id: string; ornament: string | null }
+  | { kind: "graphic"; id: string; ornament: string | null; /** The file it was placed from and how large it is, in points. */ placed?: { file: string; width: number; height: number } }
   /** The end of a table's cell, or with `isWithin` of a paragraph in one, which keeps its words apart from the next. */
   | { kind: "gap"; isWithin?: true };
 
@@ -137,6 +137,8 @@ export interface Graphic {
   whole?: Box;
   /** Whether its caption is printed over it, so that images alone are to be drawn. */
   isUnderCaption?: boolean;
+  /** Whether it stands in the text or a note, by which its place in the book is known. */
+  isInText?: boolean;
   /** The name of the file it was placed from. */
   file: string;
 }

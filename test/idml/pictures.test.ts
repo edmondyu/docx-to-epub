@@ -444,6 +444,13 @@ describe("a chosen picture", () => {
     expect(drawn).not.toHaveBeenCalled();
   });
 
+  it("is drawn without the letters of the text that print has twice over", async () => {
+    const twice = (x: number) => make({ images: [[150, 105, 300, 400]], texts: [[x, 110, "故"]], reply: all("photo") });
+    expect((await twice(177.14)).built.counts.pictures).toBe(1);
+    // The same letter beside them is of the picture.
+    expect(why(await cut(await twice(230)))).toBe("PDF 第 2 頁：圖和文字未能分開");
+  });
+
   it("is known for an image by all its tiles", async () => {
     const tiles = [[0, 0, 200, 300], [200, 0, 400, 300], [0, 300, 200, 600], [200, 300, 400, 600]];
     const { judged } = await make({ images: tiles, reply: () => null });

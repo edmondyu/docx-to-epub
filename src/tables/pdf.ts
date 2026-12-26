@@ -45,7 +45,7 @@ export interface PdfPictures {
   parts?: number[];
   /** Straight lines and plain boxes, as the lines of a table. */
   rules?: number[][];
-  /** Whether leaving out text would not do: some is drawn as shapes, for its pattern or gradient, or masks something. */
+  /** Whether leaving out text would not do: some is drawn as shapes, for its pattern or gradient, or is within a mask. */
   hasDrawnText?: boolean;
   /** Whether shapes or text mask something, which goes with them when they are left out. */
   hasDrawnMask?: boolean;
@@ -60,7 +60,7 @@ export interface PdfSource {
   pictures?(number: number): Promise<PdfPictures>;
   /** Draws a page on white, `scale` pixels to the point. */
   render(number: number, scale: number): Promise<Raster>;
-  /** Draws a page the same less its text, or only its images; without it no picture is cut from under text. */
+  /** Draws a page the same less its text, or only its images, and in either case less what `throughLetters` tells of; without it no picture is cut from under text. */
   renderWithout?(number: number, scale: number, what: "text" | "all-but-images"): Promise<Raster>;
 }
 

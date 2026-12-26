@@ -233,7 +233,9 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
         return x.flatMap((across, i): (number | Origin)[] => {
           if (across + left <= box.x0 || across + left >= box.x1 || y[i]! + top <= box.y0 || y[i]! + top >= box.y1) return [];
           const owner = owners.get(at + match.offset)?.get(i);
-          return owner !== undefined ? [owner] : isHidden(i) && originOf(at + match.offset, i) === "head" ? [] : [originOf(at + match.offset, i)];
+          if (owner !== undefined) return [owner];
+          const origin = originOf(at + match.offset, i);
+          return origin === "again" || (origin === "head" && isHidden(i)) ? [] : [origin];
         });
       }));
       const printed = printedIn(least);

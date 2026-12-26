@@ -69,7 +69,6 @@ interface Look {
   stroke: boolean;
   /** Whether text is filled, outlined, both or neither, as the PDF numbers them. */
   mode: number;
-  clips: boolean;
   /** The settings by which what is drawn lets what is under it show, and whether its group does. */
   faint: { ca: boolean; BM: boolean; SMask: boolean };
   isInFaint: boolean;
@@ -91,8 +90,39 @@ function faintAfter(settings: [string, unknown][] | undefined, was: Look["faint"
 }
 const isFaint = ({ faint, isInFaint }: Look): boolean => isInFaint || faint.ca || faint.BM || faint.SMask;
 
+const OPENS = new Set(["save", "beginGroup", "paintFormXObjectBegin"]);
+const CLOSES = new Set(["restore", "endGroup", "paintFormXObjectEnd"]);
+const PAINTS = /^(paintI|paintSolid|constructPath|shadingFill)/;
+
+/**
+ * The steps of a page that show through its letters alone, by their place in pdf.js's operator list. Print is flattened so where text lies over
+ * a picture that lets some show: what looks like the letter is an image. `PdfSource.renderWithout` is to leave them out with the text, by the steps it draws, which `getOperatorList` has in another count.
+ */
+export function throughLetters({ fnArray, argsArray }: OperatorList, OPS: Record<string, number>): Set<number> {
+  const names = new Map(Object.entries(OPS).map(([name, op]) => [op, name]));
+  const out = new Set<number>();
+  /** Whether letters are taken for a clip, whether any were since the text began, and whether what is drawn now shows through them. */
+  let state = { clips: false, isThrough: false };
+  let hasLetters = false;
+  const saved: (typeof state)[] = [];
+  fnArray.forEach((op, i) => {
+    const name = names.get(op) ?? "";
+    if (OPENS.has(name)) saved.push(state);
+    else if (CLOSES.has(name)) state = saved.pop() ?? state;
+    else if (name === "beginText") hasLetters = false;
+    else if (name === "setTextRenderingMode") state = { ...state, clips: ((argsArray[i] as unknown[])[0] as number) >= 4 };
+    else if (name === "showText") hasLetters ||= state.clips;
+    else if (name === "endText") state = { ...state, isThrough: state.isThrough || hasLetters };
+    // A path that clips what follows has to stay.
+    else if (state.isThrough && PAINTS.test(name) && names.get((argsArray[i] as unknown[] | null)?.[0] as number) !== "endPath" && !/^(eo)?clip$/i.test(names.get(fnArray[i - 1]!) ?? "")) out.add(i);
+  });
+  return out;
+}
+
 /** The pictures on a page, for `PdfSource.pictures`, from its pdf.js operator list and the `OPS` that name its operators. */
-export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<string, number>): PdfPictures {
+export function pdfPictures(list: OperatorList, OPS: Record<string, number>): PdfPictures {
+  const { fnArray, argsArray } = list;
+  const ofLetters = throughLetters(list, OPS);
   const names = new Map(Object.entries(OPS).map(([name, op]) => [op, name]));
   const images: number[][] = [];
   const wholes: number[][] = [];
@@ -109,8 +139,8 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
   const isSeen = ([x0, y0, x1, y1]: number[]): boolean => clip[2]! >= clip[0]! && clip[3]! >= clip[1]! && x1! >= clip[0]! && x0! <= clip[2]! && y1! >= clip[1]! && y0! <= clip[3]!;
   /** What shows of a box. */
   const shownOf = ([x0, y0, x1, y1]: number[]): number[] => [Math.max(clip[0]!, x0!), Math.max(clip[1]!, y0!), Math.min(clip[2]!, x1!), Math.min(clip[3]!, y1!)];
-  /** Whether text is filled or outlined with a pattern, and whether what follows shows only through it. */
-  let look: Look = { fill: false, stroke: false, mode: 0, clips: false, faint: PLAIN, isInFaint: false };
+  /** Whether text is filled or outlined with a pattern. */
+  let look: Look = { fill: false, stroke: false, mode: 0, faint: PLAIN, isInFaint: false };
   const saved: { matrix: Matrix; clip: number[]; look: Look }[] = [];
   /** Of the groups that are open, whether each is of a mask. */
   const masks: boolean[] = [];
@@ -122,7 +152,7 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
     const args = (argsArray[i] ?? []) as unknown[];
     const image = (own?: Matrix, size: number[] | null = null): void => {
       const box = boxOf(own ? times(matrix, own) : matrix, UNIT);
-      if (!isSeen(box)) return;
+      if (ofLetters.has(i) || !isSeen(box)) return;
       images.push(shownOf(box));
       wholes.push(box);
       sizes.push(size);
@@ -137,14 +167,14 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
         if (names.get(op) === "endGroup") masks.pop();
         ({ matrix, clip, look } = saved.pop() ?? { matrix, clip, look });
         break;
-      case "setTextRenderingMode": look = { ...look, clips: (args[0] as number) >= 4, mode: (args[0] as number) & 3 }; break;
+      case "setTextRenderingMode": look = { ...look, mode: (args[0] as number) & 3 }; break;
       case "setFillColorN": look = { ...look, fill: true }; break;
       case "setStrokeColorN": look = { ...look, stroke: true }; break;
       case "setFillRGBColor": case "setFillTransparent": look = { ...look, fill: false }; break;
       case "setStrokeRGBColor": case "setStrokeTransparent": look = { ...look, stroke: false }; break;
       case "showText":
-        hasDrawnText ||= (look.fill && FILLS.has(look.mode)) || (look.stroke && STROKES.has(look.mode)) || look.clips || masks.includes(true);
-        hasDrawnMask ||= look.clips || masks.includes(true);
+        hasDrawnText ||= (look.fill && FILLS.has(look.mode)) || (look.stroke && STROKES.has(look.mode)) || masks.includes(true);
+        hasDrawnMask ||= masks.includes(true);
         for (const glyph of (args[0] ?? []) as ({ unicode?: string } | number)[]) if (typeof glyph === "object") letters += lettersIn(glyph.unicode ?? "");
         break;
       case "setGState": look = { ...look, faint: faintAfter(args[0] as [string, unknown][], look.faint) }; break;
@@ -179,7 +209,7 @@ export function pdfPictures({ fnArray, argsArray }: OperatorList, OPS: Record<st
         if (isClipping && box) clip = shownOf(box);
         isClipping = false;
         // A path that ends unpainted only clips.
-        if (names.get(painted) === "endPath" || !shown || !path?.length) break;
+        if (names.get(painted) === "endPath" || !shown || !path?.length || ofLetters.has(i)) break;
         if (isDrawing(path)) {
           drawings.push(shown);
           parts.push(partsOf(path));

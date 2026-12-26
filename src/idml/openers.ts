@@ -156,8 +156,8 @@ function sparseOn(book: IdmlBook, at: number, all: number[], ownedOn: ReturnType
   const rest = [...originsOf(book, at, owned)].filter(([i]) => !known.has(i));
   // Text that began on an earlier page may end on this one.
   if (rest.some(([, origin]) => origin === "text")) return null;
-  const of = (origin: Origin): number[] => rest.flatMap(([i, own]) => (own === origin ? [i] : [])).sort((a, b) => a - b);
-  return { spots, heads: of("head"), loose: of("file") };
+  const of = (...origins: Origin[]): number[] => rest.flatMap(([i, own]) => (origins.includes(own) ? [i] : [])).sort((a, b) => a - b);
+  return { spots, heads: of("head"), loose: of("file", "again") };
 }
 
 /** Where the letters of paragraphs are on a page. One too short to be looked for through the book is found among the letters no other has, where they say it in one place, which print may do twice over. */

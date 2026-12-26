@@ -9,6 +9,7 @@ import { pagedContents, type PagedContents } from "./toc.js";
 import { breakAtTabs, joinFullLines, widenDashes } from "./typeset.js";
 import { areaOf, around, clipped, fromPdf, overlap, readLayout, shifted, turned, type Layout } from "./layout.js";
 import { isAddress } from "./inline.js";
+import { anchoredPictures } from "./anchored.js";
 import { append, mainOf, middleOf, pagesOf } from "./lists.js";
 import { PLAIN_LOOK } from "./looks.js";
 import { TOUCH, betweenArrows, inReadingOrder, joinedByLines, printedBox, type Placed } from "./order.js";
@@ -235,11 +236,15 @@ export async function readIdml({ idml, pdf: source, files = [], onPage }: ReadIn
     hidden.set(page, own);
     return own(i);
   };
+  // They stand where their text does, and are of no frame.
+  const inText = anchoredPictures(said, stories.notes, { layout, print, match }, found);
   const { single: sorted, skipped } = sortPictures({ layout, print, offset: match.offset, stories, flow: flows.flat(), isHidden, isInCaption: (page, i) => !!captions.get(page)?.has(i) && !foundOn(page)?.hasDrawnMask, isPhoto });
+  // From here on their places are known like those of the others.
+  layout.graphics.push(...inText);
   const single = sorted.map((graphic) => byCaption(graphic, layout, (page) => placed.get(page) ?? []));
   for (const graphic of single) append(placed, graphic.page, { box: graphic.box, paragraphs: [pictureOf(graphic)] });
   const { paragraphs, unsure } = inOrder(flows, placed, layout, isVertical, print);
-  const pictures = new Map(single.map((one) => [one.id, one]));
+  const pictures = new Map([...single, ...inText].map((one) => [one.id, one]));
   const unsureCells = markCells(paragraphs, print);
   bindRows(paragraphs, pictures, layout);
   const numberOf = (page: number): number | null => print[page + match.offset]?.number ?? null;
@@ -413,11 +418,14 @@ function placeFlow(paragraphs: StoryPara[], frames: TextFrame[], print: PrintedP
     }
     return withPlace(para, page - offset, place, false);
   });
-  // A title not found goes with what follows it.
+  // A title not found goes with what follows it, as does a line printed there.
   for (let i = out.length - 2; i >= 0; i -= 1) {
     const [para, next] = [out[i]!, out[i + 1]!];
     const isTitle = lettersOf(textOf(para)).length <= TITLE_LETTERS && (para.size ?? 0) >= (next.size ?? 0);
-    if (!para.place && isTitle && next.page > para.page && i > 0) para.page = next.page;
+    // One too short to be looked for is where print has it right before what follows.
+    const own = lettersOf(textOf(para));
+    const isRightBefore = own !== "" && !!next.place && print[next.place.page]!.letters.slice(0, next.place.at).endsWith(own);
+    if (!para.place && (isTitle || isRightBefore) && next.page > para.page && i > 0) para.page = next.page;
   }
   return out;
 }

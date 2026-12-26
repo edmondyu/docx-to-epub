@@ -48,6 +48,12 @@ export function outlinesOf(item: Element, outer: Matrix = [1, 0, 0, 1, 0, 0]): {
   return [...own, ...childElements(item).filter(isItem).flatMap((inner) => outlinesOf(inner, matrix))];
 }
 
+/** How wide and high an item is, in points. */
+export function sizeOfItem(item: Element): { width: number; height: number } {
+  const { x0, y0, x1, y1 } = boxAround(outline(item), matrixOf(item));
+  return { width: x1 - x0, height: y1 - y0 };
+}
+
 /** What tells one drawn shape from another: its size and how many corners it has. */
 export function shapeOf(item: Element): { width: number; height: number; corners: number } {
   const points = outline(item);

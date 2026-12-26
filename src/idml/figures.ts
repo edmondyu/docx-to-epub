@@ -32,6 +32,9 @@ export interface Shown {
 const FEW_WORDS = 12;
 const fewWords = (alt: string): boolean => (alt.match(/[\p{L}\p{N}]/gu)?.length ?? 0) <= FEW_WORDS;
 
+/** A code to scan is one by itself, whatever else its page has. */
+const CODE = /(?<![a-z])QR(?![a-z])|二維碼|二维码/i;
+
 /** The width most of the running text is set in, in points, and the frame of a page it is in. */
 function columnsOf({ layout, paragraphs }: IdmlBook): { usual: number; on: (page: number) => Box | null } {
   const lengths = new Map<string, number>();
@@ -49,7 +52,7 @@ function columnsOf({ layout, paragraphs }: IdmlBook): { usual: number; on: (page
 
 /**
  * How the small pictures are shown, by their files: signatures, seals and codes. What has many words in it is not made small,
- * nor one that shares its page with another, which may be a group.
+ * nor one that shares its page with another, which may be a group, unless it is a code or stands in the text.
  */
 export function smallPictures(book: IdmlBook, images: ReadonlyMap<string, ImageRef>, plates: Plate[]): Map<string, Shown> {
   const { size } = bodyLook(book.infos);
@@ -72,9 +75,9 @@ export function smallPictures(book: IdmlBook, images: ReadonlyMap<string, ImageR
   const isAlone = (page: number): boolean => counts.get(page) === 1;
   for (const [id, { href, alt }] of images) {
     const graphic = book.pictures.get(id);
-    if (graphic && fewWords(alt) && graphic.pages.length === 1 && isAlone(graphic.page)) look(href, graphic.page, graphic.box);
+    if (graphic && fewWords(alt) && graphic.pages.length === 1 && (graphic.isInText || CODE.test(graphic.file) || isAlone(graphic.page))) look(href, graphic.page, graphic.box);
   }
-  for (const { image, page, box, isFull } of own) if (!isFull && fewWords(image.alt) && isAlone(page)) look(image.href, page, box);
+  for (const { image, page, box, isFull } of own) if (!isFull && fewWords(image.alt) && (CODE.test(image.alt) || isAlone(page))) look(image.href, page, box);
   return out;
 }
 
@@ -91,12 +94,13 @@ export function finishPictures({ parts }: Page, small: ReadonlyMap<string, Shown
     const numbers = parts.slice(first, end).filter((part) => CAPTION.test(part.trim())).flatMap((part) => NUMBERED.exec(stripTags(part))?.[1] ?? []);
     let seen = 0;
     for (let at = first; at < end; at += 1) {
-      parts[at] = parts[at]!.replace(/<p class="align-center( [^"]*)?"><img class="([^"]*)" src="\.\.\/([^"]+)" alt="([^"]*)"\/><\/p>/g, (_, others: string | undefined, classes: string, href: string, alt: string) => {
+      parts[at] = parts[at]!.replace(/<p class="(align-center|word-wrap-break-word)( [^"]*)?"><img class="([^"]*)" src="\.\.\/([^"]+)" alt="([^"]*)"\/><\/p>/g, (_, place: string, others: string | undefined, classes: string, href: string, alt: string) => {
         // One with a caption is something to look at.
         const shown = isFigure ? undefined : small.get(href);
         const name = alt || escapeHtml(numbers[Math.min(seen, numbers.length - 1)] ?? unnamed);
         seen += 1;
-        const align = shown?.side ? `align-${shown.side}` : "align-center";
+        // One of a note stands with its words.
+        const align = shown?.side && place === "align-center" ? `align-${shown.side}` : place;
         return `<p class="${align}${others ?? ""}"><img class="${classes}${shown ? ` ${className(shown.width)}` : ""}" src="../${href}" alt="${name}"/></p>`;
       });
     }

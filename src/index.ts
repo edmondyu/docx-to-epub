@@ -7,7 +7,7 @@ export { analyze } from "./analyze.js";
 export { captureTables } from "./tables/capture.js";
 export type { CapturedTable, TableCapture, TablePicture, TableProblem } from "./tables/capture.js";
 export type { Difference as TableDifference } from "./tables/locate.js";
-export { pdfPictures } from "./tables/pictures.js";
+export { pdfPictures, throughLetters } from "./tables/pictures.js";
 export type { PdfPage, PdfPictures, PdfSource, PdfText, Raster } from "./tables/pdf.js";
 export { mergeDocx } from "./merge.js";
 export { planMerge } from "./merge-plan.js";

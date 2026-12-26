@@ -1,6 +1,6 @@
 import type { Element } from "@xmldom/xmldom";
 import { childElements, parseXml } from "../docx/xml.js";
-import { FRAMES, drawnAs, isHidden, isItem, placedFile, shapeOf, type Layout } from "./layout.js";
+import { FRAMES, drawnAs, isHidden, isItem, placedFile, shapeOf, sizeOfItem, type Layout } from "./layout.js";
 import { append, mainOf } from "./lists.js";
 import { lookOf } from "./looks.js";
 import { Counter, runningLists, withMark, typed, unmarked } from "./marks.js";
@@ -455,7 +455,7 @@ class StoryReader {
     }
     if (file !== null || node.localName === "Polygon") {
       const { width, height, corners } = shapeOf(node);
-      draft.inlines.push({ kind: "graphic", id, ornament: height <= ORNAMENT_HEIGHT ? [file, width, height, corners].join("|") : null });
+      draft.inlines.push({ kind: "graphic", id, ornament: height <= ORNAMENT_HEIGHT ? [file, width, height, corners].join("|") : null, ...(file !== null && { placed: { file, ...sizeOfItem(node) } }) });
     } else if (node.localName !== "Group" && !childElements(node).some(isItem) && drawnAs(node, this.styles).colour) {
       const { width, height } = shapeOf(node);
       const look = [node.localName, width, height].join("|");
