@@ -77,9 +77,14 @@ describe("a line drawn within the text", () => {
   const line = (width: number, height = 0): string => `<GraphicLine Self="l${width}" StrokeWeight="0.5" StrokeColor="Color/Black" ItemTransform="1 0 0 1 0 0"><Properties><PathGeometry><GeometryPathType PathOpen="true"><PathPointArray><PathPointType Anchor="0 0"/><PathPointType Anchor="${width} ${height}"/></PathPointArray></GeometryPathType></PathGeometry></Properties></GraphicLine>`;
   const written = (item: string): ReturnType<typeof make> => make([{ story: para(`<Content>心中有</Content>${item}<Content>。</Content>`) + para(LINES[0]), print: [plain("心中有。"), plain(LINES[0], 1)] }]);
 
+  const words = (html: string): string => html.replace(/<[^>]*>/g, "");
+
   it("is a blank as long as it, up to what a small screen holds", async () => {
-    expect((await written(line(40))).html).toContain("心中有＿＿＿＿。");
-    expect((await written(line(400))).html).toContain(`心中有${"＿".repeat(15)}。`);
+    const { html, report } = await written(line(40));
+    expect(words(html)).toContain("心中有＿＿＿＿。");
+    // The file has no such letters, which is no mistake of the book.
+    expect(report.map(({ code }) => code)).not.toContain("conservation-failed");
+    expect(words((await written(line(400))).html)).toContain(`心中有${"＿".repeat(15)}。`);
   });
 
   it("is no blank where it is all there is of its paragraph", async () => {
@@ -89,18 +94,19 @@ describe("a line drawn within the text", () => {
 
   it("may end a line that asks for something, on however many pages", async () => {
     const { html } = await make(LINES.map((text) => ({ story: para(`<Content>姓名：</Content>${line(40)}`) + para(text), print: [plain("姓名："), plain(text, 1)] })));
-    expect(html.match(/姓名：＿＿＿＿</g)).toHaveLength(4);
+    expect(words(html).match(/姓名：＿＿＿＿/g)).toHaveLength(4);
   });
 
   it("goes with the space before it, where a table is set by tabs", async () => {
     const rows = ["姓名", "住址", "電話"].map((name) => para(`<Content>${name} </Content>${line(40)}<Content>\t備註\t日期</Content>`));
-    const { html } = await make([{ story: rows.join("") + para(LINES[0]), print: [plain("姓名備註日期"), plain("住址備註日期", 1), plain("電話備註日期", 2), plain(LINES[0], 3)] }]);
-    expect(html.replace(/<[^>]*>/g, "")).toMatch(/姓名 ＿＿＿＿\s*備註\s*日期/);
+    const { html, report } = await make([{ story: rows.join("") + para(LINES[0]), print: [plain("姓名備註日期"), plain("住址備註日期", 1), plain("電話備註日期", 2), plain(LINES[0], 3)] }]);
+    expect(report.map(({ code }) => code)).not.toContain("conservation-failed");
+    expect(words(html)).toMatch(/姓名 ＿＿＿＿\s*備註\s*日期/);
   });
 
   it("has what is said under its two ends as far apart as it is long", async () => {
     const { html } = await make([{ story: para(`<Content>*</Content>${line(60)}<Content>*</Content>`) + para("A\tB") + para(LINES[0]), print: [plain("**"), plain("AB", 1), plain(LINES[0], 2)] }]);
-    expect(html).toContain("*＿＿＿＿＿＿*");
+    expect(words(html)).toContain("*＿＿＿＿＿＿*");
     expect(html).toContain(`A${"\u3000".repeat(6)}B`);
   });
 
