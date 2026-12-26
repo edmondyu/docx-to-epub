@@ -5,6 +5,7 @@ import type { ImageProcessor, ImageRef, ReportItem } from "../types.js";
 import { areaOf, around, boxOn, clipped, fromPdf, holds, overlap, shifted } from "./layout.js";
 import { usualSize } from "./print.js";
 import type { IdmlBook } from "./read.js";
+import { remembered } from "./remember.js";
 import type { Box, Graphic } from "./types.js";
 
 /** A line no thicker than this, in points, on so large a share of the pages dresses them. */
@@ -54,7 +55,7 @@ const WHITE = [255, 255, 255];
 const NEAR = 6;
 
 /** Where on the raster something is drawn on its ground within a box, but for `marks`, null when nothing is. */
-function inkOf({ data, width }: Raster, box: Box, [red, green, blue]: number[] = WHITE, marks: Box[] = []): Box | null {
+export function inkOf({ data, width }: Raster, box: Box, [red, green, blue]: number[] = WHITE, marks: Box[] = []): Box | null {
   let [x0, y0, x1, y1] = [box.x1, box.y1, box.x0, box.y0];
   for (let y = box.y0; y < box.y1; y += 1) {
     for (let x = box.x0; x < box.x1; x += 1) {
@@ -236,6 +237,9 @@ function drawer(pdf: PdfSource): (number: number, scale: number, without?: Witho
 
 export type Without = Parameters<NonNullable<PdfSource["renderWithout"]>>[2];
 
+/** A table and a page have words in them, and a page goes in with all the paper its box has. */
+type Kind = "picture" | "table" | "page";
+
 export interface Cut {
   /** A JPEG, null when nothing is printed there. */
   data: Uint8Array | null;
@@ -246,42 +250,26 @@ export interface Cut {
 /** What was read of the pictures on a book's pages, as reading a page takes long. */
 const pages = new WeakMap<IdmlBook, Map<number, Promise<PdfPictures>>>();
 export async function picturesOn(book: IdmlBook, pdf: PdfSource, number: number): Promise<PdfPictures | undefined> {
-  const cleared = book.cleared.get(number);
-  if (cleared) return cleared;
-  const known = pages.get(book) ?? new Map<number, Promise<PdfPictures>>();
-  pages.set(book, known);
-  const own = known.get(number) ?? pdf.pictures?.(number);
-  if (!own) return undefined;
-  known.set(number, own);
-  own.catch(() => known.delete(number));
-  return own;
+  return book.cleared.get(number) ?? (pdf.pictures && remembered(pages, book, number, () => pdf.pictures!(number)));
 }
 
 /** What was cut out of a book, kept however often it is built, as that takes longest and no choice changes it. */
 const cuts = new WeakMap<IdmlBook, Map<string, Promise<Cut>>>();
 
-/** Cuts what is in a box, a table if `isTable`, from the top left of the PDF's page, out of the page as it is drawn, or gives what was cut before. */
-export function cutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): (number: number, box: Box, without?: Without, isTable?: boolean) => Promise<Cut> {
-  const known = cuts.get(book) ?? new Map<string, Promise<Cut>>();
-  cuts.set(book, known);
+/** Cuts what is in a box, a picture unless `kind` tells otherwise, from the top left of the PDF's page, out of the page as it is drawn, or gives what was cut before. */
+export function cutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): (number: number, box: Box, without?: Without, kind?: Kind) => Promise<Cut> {
   const cut = pageCutter(book, pdf, processor);
-  return (number, box, without, isTable = false) => {
-    const key = [number, box.x0, box.y0, box.x1, box.y1, without, isTable].join();
-    const made = known.get(key) ?? cut([{ number, box }], without, isTable);
-    known.set(key, made);
-    made.catch(() => known.delete(key));
-    return made;
-  };
+  return (number, box, without, kind = "picture") => remembered(cuts, book, [number, box.x0, box.y0, box.x1, box.y1, without, kind].join(), () => cut([{ number, box }], without, kind));
 }
 
-function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): (pieces: Piece[], without?: Without, isTable?: boolean) => Promise<Cut> {
+function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): (pieces: Piece[], without?: Without, kind?: Kind) => Promise<Cut> {
   const { print, layout } = book;
   const draw = drawer(pdf);
   /** The page as trimmed, both of a spread, in pixels. */
   const { width: across, height: down } = usualSize(layout.pages);
   const trimOf = (number: number, scale: number): Box =>
     scaled(print.filter((one) => one.number === number).map(({ left, top }) => shifted({ x0: 0, y0: 0, x1: across, y1: down }, left, top)).reduce(around), scale);
-  return async (pieces, without, isTable = false) => {
+  return async (pieces, without, kind = "picture") => {
     const { number, box } = pieces[0]!;
     const [width, height] = [pieces.reduce((sum, one) => sum + one.box.x1 - one.box.x0, 0), Math.max(...pieces.map((one) => one.box.y1 - one.box.y0))];
     const found = await picturesOn(book, pdf, number);
@@ -296,8 +284,8 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
     const each = await Promise.all(pieces.map(async (one) => resolution(await picturesOn(book, pdf, one.number), print.find((page) => page.number === one.number)!.view, one.box)));
     const known = each.filter((one) => one !== null);
     // Words are as sharp as they are drawn, whatever picture is under them.
-    const own = known.length && !isTable ? { main: Math.min(...known.map(({ main }) => main)), finest: Math.min(...known.map(({ finest }) => finest)) } : null;
-    const isDrawn = own === null && !!found?.sizes;
+    const own = known.length && kind === "picture" ? { main: Math.min(...known.map(({ main }) => main)), finest: Math.min(...known.map(({ finest }) => finest)) } : null;
+    const isDrawn = own === null && kind !== "page" && !!found?.sizes;
     const extra = isDrawn ? 2 * (MARGIN + STROKE) : 0;
     const scaleOf = (wide: number, high: number): number => Math.min(SCALE_MAX, IMAGE_BOX.maxWidth / (wide + extra), IMAGE_BOX.maxHeight / (high + extra), Math.max(SCALE_MIN, own?.finest ?? Infinity));
     const scale = scaleOf(width, height);
@@ -305,6 +293,7 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
       if (pieces.length === 1) {
         const at = scaled(box, by);
         const page = await draw(number, by, without);
+        if (kind === "page") return cropped(page, at);
         return isDrawn ? drawingIn(page, at, trimOf(number, by), by) : tightened(cropped(page, at), running.map((one) => shifted(scaled(one, by), -Math.round(at.x0), -Math.round(at.y0))));
       }
       const halves: Raster[] = [];
@@ -322,7 +311,7 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
     if (finer > scale * FINER) picture = await drawnAt(finer);
     if (!picture.data.length || isBlank(picture)) return { data: null, low: null };
     // The grounds of a table may sort it by colours as faint as the cast of black ink.
-    const { data } = await processor.toSrgbJpeg(await encodePng(isTable ? picture : untinted(picture)));
+    const { data } = await processor.toSrgbJpeg(await encodePng(kind === "table" ? picture : untinted(picture)));
     const isLow = own !== null && (own.main < SCALE_LOW || Math.max(width, height) * own.main < EDGE_LOW);
     return { data, low: isLow ? `${Math.round(width * own.main)} × ${Math.round(height * own.main)}` : null };
   };
@@ -375,14 +364,19 @@ export function pictureFile(at: number, data: Uint8Array, alt = ""): ImageRef {
 /** A page without its text, where the PDF can be drawn so. */
 export const withoutText = (pdf: PdfSource, number: number, scale: number): Promise<Raster> => (pdf.renderWithout ? pdf.renderWithout(number, scale, "text") : pdf.render(number, scale));
 
+export interface Captured {
+  images: Map<string, ImageRef>;
+  /** The pictures that are blank in print, and those that are coarse, with their sizes. */
+  flaws: Map<string, { number: number; size?: string }>;
+}
+
 /**
  * Cuts the pictures out of the PDF as it draws them, never the files inside it,
  * which may be cropped, masked, sliced or in the colours of print.
  */
-export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, onPicture?: (done: number, total: number) => void): Promise<{ images: Map<string, ImageRef>; report: ReportItem[] }> {
+export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, onPicture?: (done: number, total: number) => void): Promise<Captured> {
   const images = new Map<string, ImageRef>();
-  const low: { number: number; size: string }[] = [];
-  const failed: number[] = [];
+  const flaws: Captured["flaws"] = new Map();
   const cut = pageCutter(book, pdf, processor);
   /** Whether words or signs of the text reach into a picture that is pixels alone, as a long dash does, and nothing drawn is within it. */
   const isBesideText = async (graphic: Graphic): Promise<boolean> => {
@@ -406,12 +400,20 @@ export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor:
     const page = book.print[graphic.page + book.match.offset]!;
     const { data, low: size } = await cut(piecesOf(book, graphic), graphic.isUnderCaption || (await isBesideText(graphic)) ? "all-but-images" : undefined);
     if (!data) {
-      failed.push(page.number);
+      flaws.set(id, { number: page.number });
       continue;
     }
-    if (size) low.push({ number: page.number, size });
+    if (size) flaws.set(id, { number: page.number, size });
     images.set(id, pictureFile(images.size + 1, data));
   }
+  return { images, flaws };
+}
+
+/** Tells of what is wrong with the pictures that are to be in the book. */
+export function flawItems(flaws: Captured["flaws"], shown: ReadonlyMap<string, unknown>): ReportItem[] {
+  const own = [...flaws].flatMap(([id, flaw]) => (shown.has(id) ? [flaw] : []));
+  const low = own.flatMap(({ number, size }) => (size ? [{ number, size }] : []));
+  const failed = own.flatMap(({ number, size }) => (size ? [] : [number]));
   const report: ReportItem[] = [];
   if (low.length) {
     report.push({
@@ -422,7 +424,7 @@ export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor:
   if (failed.length) {
     report.push({ level: "yellow", code: "picture-blank", message: `有 ${failed.length} 張圖片在 PDF 的位置是空白，沒有放入 EPUB，請核對`, detail: failed.map((number) => `PDF 第 ${number} 頁`).join("\n"), pages: failed });
   }
-  return { images, report };
+  return report;
 }
 
 /** The fewer of an image's pixels to the point across and down; it may lie turned on the page, which its shape tells. */

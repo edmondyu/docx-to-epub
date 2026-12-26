@@ -229,7 +229,7 @@ async function make({ stories = {}, items = [], texts = [], images, reply, chang
     const page = await pageCandidates(book, pdf, number);
     return { page, reply: reply(page) };
   }));
-  const built = await buildIdmlWith({ book, pdf, meta, judged, structure: [{ index: 0, role: "h1" }, { index: 2, role: "h1" }] }, await nodeImageProcessor());
+  const built = await buildIdmlWith({ book, pdf, meta, judged, structure: [{ index: 0, role: "h1" }, { index: 2, role: "h1" }], options: { hasTextOpeners: true } }, await nodeImageProcessor());
   const zip = await JSZip.loadAsync(built.epub);
   const files = Object.keys(zip.files).filter((path) => /chapter_\d+\.xhtml$/.test(path)).sort();
   return { built, book, pdf, judged, html: (await Promise.all(files.map((path) => zip.file(path)!.async("string")))).join("") };
@@ -321,7 +321,7 @@ describe("the pictures a model chose", () => {
   it("are drawn once however often the book is built", async () => {
     const { built, book, pdf, judged } = await make({ images: [LARGE], reply: all("plate") });
     const drawn = [vi.spyOn(pdf, "render"), vi.spyOn(pdf, "renderWithout")];
-    const again = await buildIdmlWith({ book, pdf, meta, judged, structure: [{ index: 0, role: "h1" }, { index: 2, role: "h2" }] }, await nodeImageProcessor());
+    const again = await buildIdmlWith({ book, pdf, meta, judged, structure: [{ index: 0, role: "h1" }, { index: 2, role: "h2" }], options: { hasTextOpeners: true } }, await nodeImageProcessor());
     expect(again.counts).toEqual(built.counts);
     for (const one of drawn) expect(one).not.toHaveBeenCalled();
   });

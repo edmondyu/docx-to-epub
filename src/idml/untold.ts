@@ -2,6 +2,7 @@ import { areaOf, around, joinedBy, overlap, shifted, type Layout } from "./layou
 import { letteringIn, type Drawn } from "./lettering.js";
 import { append } from "./lists.js";
 import { PROBE_MIN, lettersOf } from "./print.js";
+import type { IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
 import type { ReportItem } from "../types.js";
 import type { Box, StoryPara } from "./types.js";
@@ -13,6 +14,15 @@ export interface Mark {
   /** On the PDF's page, from its top left. */
   box: Box;
 }
+
+/** Where on its page of the PDF something is that is known by its page in the InDesign file. */
+export function printedAt({ print, match }: Pick<IdmlBook, "print" | "match">, { page, box }: { page: number; box: Box }): Mark {
+  const { number, left, top } = print[page + match.offset]!;
+  return { number, box: shifted(box, left, top) };
+}
+
+/** Whether most of something is in one of others. */
+export const isWithin = ({ number, box }: Mark, others: Mark[]): boolean => others.some((own) => own.number === number && overlap(own.box, box) > 0.5 * areaOf(box));
 
 /** What a page prints that is not yet accounted for, by its trimmed page's top left. */
 export interface Leftovers {

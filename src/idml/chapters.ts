@@ -2,12 +2,13 @@ import { blankLinesDetail, unusualBlankLines, type Spacing } from "../build/blan
 import { groupFigures } from "../build/figures.js";
 import { Footnotes } from "../build/footnotes.js";
 import { imageHtml, tableHtml } from "../build/images.js";
+import { pageBreakAt, placePageBreaks } from "../build/page-breaks.js";
 import { classifyPages, type Page } from "../build/pages.js";
 import { chapterFile } from "../epub/chapter.js";
 import { panguSpace } from "../text/pangu.js";
 import { ADDED_BREAK, SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
 import type { BlankLines, Chapter, FontClass, ImageRef, PanguOptions, ReportItem, StructureLabel } from "../types.js";
-import { DASH, NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, isNextTitle, isNumber, gapAfter, joinedTitle, titleWords } from "./headings.js";
+import { DASH, NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, isNextTitle, isNumber, gapAfter, joinedTitle, levelsOf, titleWords } from "./headings.js";
 import { findImprint, imprintTitle } from "./imprint.js";
 import { AUTO, inlinesHtml, type InlineContext } from "./inline.js";
 import { TYPED } from "./foot.js";
@@ -18,6 +19,7 @@ import { boxesOf, isLongBox, type BookBoxes } from "./boxes.js";
 import { MarkedList, withMark, typed } from "./marks.js";
 import { placeOf, type Plate } from "./plates.js";
 import { notesOfTables } from "./tables.js";
+import type { Opener } from "./openers.js";
 import { byReading } from "./order.js";
 import { lettersOf, pageAt } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
@@ -35,6 +37,8 @@ export interface IdmlOptions {
   language?: string;
   /** The pictures a model chose. */
   plates?: Plate[];
+  /** The pages that go in as pictures of themselves. */
+  designs?: Opener[];
 }
 
 type Level = 1 | 2 | 3;
@@ -94,6 +98,10 @@ class Builder {
   private readonly leftOut: LeftOut[];
   private readonly report: ReportItem[] = [];
   private readonly levels: (Level | 0)[];
+  /** The pages that go in as pictures, by the paragraphs of their titles. */
+  private readonly designs: ReadonlyMap<BookPara, Opener>;
+  /** Those that are in the book by now. */
+  private readonly placed = new Set<Opener>();
   private readonly heads: Set<BookPara>;
   private readonly footnotes: Footnotes;
   private readonly dominantFont: FontClass;
@@ -127,10 +135,8 @@ class Builder {
   ) {
     this.splitLevels = new Set(opts.splitLevels ?? [1]);
     this.leftOut = [...book.leftOut];
-    this.levels = book.infos.map(({ headingLevel }) => headingLevel);
-    for (const { index, role } of labels) if (index in this.levels) this.levels[index] = role === "body" ? 0 : (Number(role[1]) as Level);
-    // A title set in two is one to whoever settles the titles.
-    for (const [first, second] of book.joined) this.levels[second] = this.levels[first]!;
+    this.levels = levelsOf(book, labels);
+    this.designs = new Map((opts.designs ?? []).flatMap((one) => one.titles.map((index) => [book.paragraphs[index]!, one])));
     this.heads = this.largerLines();
     const usual = usualFont(book.paragraphs);
     this.isFangsongUsual = usual === "f";
@@ -144,8 +150,11 @@ class Builder {
   build(): IdmlChapters {
     const { paragraphs, contents } = this.book;
     const ornaments = this.ornaments();
-    const { plates = [] } = this.opts;
-    const moved = new Set(plates.flatMap(({ caption, words }) => [...caption, ...words]));
+    const { plates = [], designs = [] } = this.opts;
+    // What stands on a page that goes in as a picture is seen there.
+    const onDesigns = designs.flatMap(({ pages, words }) => [...words, ...paragraphs.flatMap((para, index) => (pages.includes(para.page) && para.isPicture && this.levels[index] === 0 && !para.inlines.some((one) => one.kind === "graphic" && this.images.has(one.id)) ? [index] : []))]);
+    for (const { words } of designs) for (const index of words) this.leave("in-picture", paragraphs[index]!);
+    const moved = new Set([...plates.flatMap(({ caption, words }) => [...caption, ...words]), ...onDesigns]);
     // The first row of a table keeps its place until all else is where it goes.
     const tables = new Map(plates.flatMap((plate) => (plate.isTable ? [[plate.words[0]!, plate]] : [])));
     const order = this.joinNumbers(paragraphs.map((_, index) => [index]).filter(([index]) => !contents.has(index!) && (!moved.has(index!) || tables.has(index!))));
@@ -301,10 +310,12 @@ class Builder {
         pages: [...new Set(among.map(({ page }) => page))],
       });
     }
+    // What follows a page that is a picture starts on the next.
+    for (const page of this.pages) placePageBreaks(page, "keep", "");
     classifyPages(this.pages, this.bookTitle);
     groupFigures(this.pages);
     const chapters = this.pages.map(({ untitled: _untitled, parts, ...page }) => ({ ...page, html: parts.join("\n") }));
-    return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image)], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, css: usualCss(this.book.usual, this.settings.values(), [...this.boxed.keys()].flatMap((para) => this.settings.get(para) ?? [])) + this.titleColours.map((colour, i) => `.title-colour-${i + 1} { color: ${colour}; }\n`).join(""), report: this.report };
+    return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image), ...designs.map(({ image }) => image)], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, css: usualCss(this.book.usual, this.settings.values(), [...this.boxed.keys()].flatMap((para) => this.settings.get(para) ?? [])) + this.titleColours.map((colour, i) => `.title-colour-${i + 1} { color: ${colour}; }\n`).join(""), report: this.report };
   }
 
   /** The paragraphs of the imprint, unless someone made a title of one of them. */
@@ -496,8 +507,15 @@ class Builder {
       id = ` id="nav${this.anchors}"`;
       this.page().subnav.push({ id: id.slice(5, -1), title, level });
     }
-    this.enter(paragraphs[0]!);
-    for (const para of paragraphs) this.noteSigns(para, true);
+    // A number may be on such a page and its name on the next, and one page may have two titles, but goes in once.
+    const own = paragraphs.map((para) => this.designs.get(para));
+    const designs = new Set(own.flatMap((one) => (one && !this.placed.has(one) ? [one] : [])));
+    const isSeen = own.every((one) => one && designs.has(one));
+    // One in the picture of its page has its signs seen there.
+    if (!isSeen) {
+      this.enter(paragraphs[0]!);
+      for (const para of paragraphs) this.noteSigns(para, true);
+    }
     const align = paragraphs[0]!.align;
     // A number and its name may each have a colour of its own.
     const colours = paragraphs.map((para) => this.colourClass(para));
@@ -506,8 +524,22 @@ class Builder {
       const html = inlinesHtml(para.inlines, this.context(true));
       return isOne || !colours[i] ? html : `<span class="${colours[i]}">${html}</span>`;
     }).reduce((title, part, i) => title + (isSubtitle(paragraphs[i]!) ? `<span class="${AUTO}">${DASH}</span>` : wholeLines(paragraphs[i - 1]!) ? "<br/>" : gapAfter(titleOf(paragraphs[i - 1]!), titleOf(paragraphs[i]!))) + part);
-    const classes = [align, isOne && colours[0]].filter(Boolean).join(" ");
-    this.push(`<h${level}${id}${classes ? ` class="${classes}"` : ""}>${inner}</h${level}>`);
+    const classes = [align, isOne && colours[0], isSeen && "displaynone"].filter(Boolean).join(" ");
+    this.push(`<h${level}${isSeen ? "" : id}${classes ? ` class="${classes}"` : ""}>${inner}</h${level}>`);
+    for (const design of designs) {
+      this.placed.add(design);
+      // What is not seen is nowhere to go to.
+      this.picture(design, title, isSeen && design === own[0] ? id : "");
+    }
+  }
+
+  /** Sets the picture of a page under its title, which it says with all else that is written there. */
+  private picture({ image, words, pages, loose }: Opener, title: string, id: string): void {
+    const said = [title, ...words.map((index) => this.spaced(textOf(this.book.paragraphs[index]!).replace(/\s+/g, " ").trim())), loose].filter(Boolean);
+    this.push(`<div class="figure"${id}>`);
+    this.push(imageHtml(image, [], said.join("｜")));
+    this.push("</div>");
+    this.push(pageBreakAt(pages[0]!));
   }
 
   /** The class for the colour of a title, if it has one that can be read. */

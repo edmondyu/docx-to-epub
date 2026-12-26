@@ -396,7 +396,7 @@ export async function cutTables(book: IdmlBook, pdf: PdfSource, processor: Image
     const images: Uint8Array[] = [];
     for (const { page, box } of parts) {
       const { number, left, top } = print[page + match.offset]!;
-      const { data } = await cut(number, shifted(box, left, top), undefined, true);
+      const { data } = await cut(number, shifted(box, left, top), undefined, "table");
       if (data) images.push(data);
     }
     if (images.length < parts.length) continue;
