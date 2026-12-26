@@ -10,7 +10,8 @@ import { levelsOf } from "./headings.js";
 import { skippedItems, strayItems } from "./pictures.js";
 import { cutOpeners, cutTitlePages } from "./openers.js";
 import { cutPlates, type JudgedPage } from "./plates.js";
-import type { IdmlBook } from "./read.js";
+import { sideItems, type IdmlBook } from "./read.js";
+import { textOf } from "./stories.js";
 import { cutTables } from "./tables.js";
 import type { LeftOut } from "./types.js";
 import { isWithin, printedAt, untoldItems, type Mark } from "./untold.js";
@@ -136,8 +137,11 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   // One among the words is told of with them.
   const amongWords = new Set(built.report.flatMap(({ code, pages }) => (code === "picture-in-text" ? (pages ?? []) : [])));
   const isAmongWords = ({ number, box }: Mark): boolean => amongWords.has(number) && Math.max(box.x1 - box.x0, box.y1 - box.y0) < LETTER_MAX;
+  const inPictures = new Set(plates.flatMap(({ words }) => words));
+  /** Whether all the text of a page is in pictures, so that it has no order to tell of. */
+  const isInPictures = (number: number): boolean => book.paragraphs.every((para, index) => inPictures.has(index) || para.isPicture || !textOf(para).trim() || book.print[para.page + book.match.offset]?.number !== number);
   const told = new Set(chosen.report.flatMap(({ code, pages }) => (code === "small-decoration" ? (pages ?? []) : [])));
-  const report = mergeReport(check.report, strayItems(book.stray.filter(isOpen)), book.report, tableItems(book, pictured), tabled.report, front.report, design.report, built.report, flawItems(pictures.flaws, shown.pictures), skippedItems(skipped), chosen.report, untoldItems(book.lettering.filter(isUntold), book.ornaments.filter((one) => isUntold(one) && !told.has(one.number) && !isAmongWords(one))), orderItems(shown, images), leftOutItems(built.leftOut, new Set(design.openers.flatMap(({ pages }) => pages.map((page) => book.layout.pages[page]!.name)))), finished);
+  const report = mergeReport(check.report, strayItems(book.stray.filter(isOpen)), book.report.flatMap((item) => (item.code === "columns-unsure" ? sideItems(item.pages!.filter((number) => !isInPictures(number)), (number) => number) : [item])), tableItems(book, pictured), tabled.report, front.report, design.report, built.report, flawItems(pictures.flaws, shown.pictures), skippedItems(skipped), chosen.report, untoldItems(book.lettering.filter(isUntold), book.ornaments.filter((one) => isUntold(one) && !told.has(one.number) && !isAmongWords(one))), orderItems(shown, images), leftOutItems(built.leftOut, new Set(design.openers.flatMap(({ pages }) => pages.map((page) => book.layout.pages[page]!.name)))), finished);
   // That a chapter may be missing comes before all else to look at.
   report.sort((a, b) => Number(b.code === "contents-unmatched") - Number(a.code === "contents-unmatched"));
   return {
