@@ -498,7 +498,7 @@ describe("the pictures a model chose", () => {
 
   it("tell by page of what was left out", async () => {
     const none = await make({ images: [LARGE], reply: () => null });
-    expect(find(none.built, "pictures-unsure")).toMatchObject({ level: "yellow", pages: [2], detail: "PDF 第 2 頁：AI 沒有回覆或回覆無法使用" });
+    expect(find(none.built, "pictures-unsure")).toMatchObject({ level: "yellow", pages: [2], detail: "PDF 第 2 頁：AI 服務暫時未能回應，圖片可能沒有放入，請稍後再轉一次" });
     expect(none.built.counts).toMatchObject({ pictures: 0, skipped: 1 });
     // Told of once.
     expect(find(none.built, "pdf-only-picture")).toBeUndefined();

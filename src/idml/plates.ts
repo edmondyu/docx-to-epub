@@ -87,7 +87,7 @@ type Why = "lettering" | "unsure" | "no-reply" | "table" | "taken" | "cut" | "wo
 const WHY: Record<Why, string> = {
   lettering: "同頁的字是圖形，EPUB 沒有收入，所以這個也沒有放入",
   unsure: "AI 沒有把握",
-  "no-reply": "AI 沒有回覆或回覆無法使用",
+  "no-reply": "AI 服務暫時未能回應，圖片可能沒有放入，請稍後再轉一次",
   table: "表格，未能從 PDF 擷取，文字保留在正文",
   taken: "和已放入的圖重疊",
   cut: "跨頁圖，PDF 分在兩頁",
