@@ -33,6 +33,9 @@ async function make(lines: string[], splitLevels?: Level[]) {
   const names = Object.keys(zip.files).filter((one) => /chapter_\d+\.xhtml$/.test(one)).sort();
   const html = await Promise.all(names.map((one) => zip.file(one)!.async("string")));
   return {
+    /** The same, as it is told of the file. */
+    told: built.contents.map(({ level, title }) => `${" ".repeat(level - 1)}${title}`),
+    chapters: built.outline.length,
     pages: html.map((page) => [...page.matchAll(/<h([1-3])[^>]*>(.*?)<\/h\1>|<p[ >]/g)].map(([, level, title]) => (level ? `${level} ${title!.replace(/<[^>]*>/g, "")}` : "-")).join(" | ").replace(/-( \| -)+/g, "-")),
     /** The titles in the file's own table of contents, each set in by how far under the others it is. */
     toc: contentsOf(await zip.file(Object.keys(zip.files).find((one) => /nav\.xhtml$/.test(one))!)!.async("string")),
@@ -83,6 +86,12 @@ describe("the pages of a book by the levels chosen", () => {
   });
   it("take a part along with what stands under it before its first chapter", async () => {
     expect((await make(["/## 木橋", LINE, "/# 第二部", "### 引言", LINE, "/## 渡口", LINE], [2])).pages).toEqual(["2 木橋 | -", "1 第二部 | 3 引言 | -", "2 渡口 | -"]);
+  });
+  it.each<[Level[], number]>([[[1], 2], [[1, 2], 5], [[1, 2, 3], 7]])("at %j tell of all the contents of the file, and how many start a page", async (levels, chapters) => {
+    const made = await make(PARTS, levels);
+    expect(made.told).toEqual(made.toc);
+    expect(made.told).toEqual(["春之部", " 木橋", "  橋上", "  橋下", " 燈塔", "秋之部", " 渡口"]);
+    expect(made.chapters).toBe(chapters);
   });
   it("are of every level", async () => {
     expect((await make(PARTS, [1, 2, 3])).pages).toEqual(["1 春之部 | -", "2 木橋 | -", "3 橋上 | -", "3 橋下 | -", "2 燈塔 | -", "1 秋之部", "2 渡口 | -"]);

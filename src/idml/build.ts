@@ -1,3 +1,4 @@
+import { tocEntries } from "../epub/nav.js";
 import { PANGU, fixMeta, outlineOf, packageBook } from "../finish.js";
 import { mergeReport } from "../report.js";
 import type { PdfSource } from "../tables/pdf.js";
@@ -35,7 +36,10 @@ export interface IdmlBuildInput {
 export interface IdmlBuildResult {
   epub: Uint8Array;
   report: ReportItem[];
+  /** The pages of the EPUB that are in its table of contents. */
   outline: OutlineEntry[];
+  /** All of its table of contents, as deep as each entry stands there. */
+  contents: OutlineEntry[];
   blankLines: BlankLines[];
   /** The text of the file the EPUB lacks, and why. */
   leftOut: LeftOut[];
@@ -114,7 +118,7 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   const told = new Set(chosen.report.flatMap(({ code, pages }) => (code === "small-decoration" ? (pages ?? []) : [])));
   const report = mergeReport(check.report, strayItems(book.stray.filter(isOpen)), book.report, tableItems(book, pictured), tabled.report, built.report, pictures.report, skippedItems(skipped), chosen.report, untoldItems(book.lettering.filter(isUntold), book.ornaments.filter((one) => isUntold(one) && !told.has(one.number) && !isAmongWords(one))), orderItems(shown, pictures.images), leftOutItems(built.leftOut), finished);
   return {
-    epub, report, outline: outlineOf(built.chapters), blankLines: built.blankLines, leftOut: built.leftOut,
+    epub, report, outline: outlineOf(built.chapters), contents: tocEntries(built.chapters).map(({ href, title, depth }) => ({ file: href, level: depth, title })), blankLines: built.blankLines, leftOut: built.leftOut,
     counts: { pictures: pictures.images.size + plates.length, skipped: skipped.length + chosen.unsure + shown.pictures.size - pictures.images.size, notes: check.notes },
   };
 }
