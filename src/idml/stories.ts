@@ -482,7 +482,7 @@ export function joined(inlines: Inline[]): Inline[] {
   const out: Inline[] = [];
   for (const one of inlines) {
     const last = out.at(-1);
-    if (one.kind === "text" && last?.kind === "text" && one.marks.ruby === null && one.isLifted === last.isLifted && one.isAuto === last.isAuto && sameMarks(one.marks, last.marks)) out[out.length - 1] = { ...last, text: last.text + one.text };
+    if (one.kind === "text" && last?.kind === "text" && one.marks.ruby === null && one.isLifted === last.isLifted && one.isAuto === last.isAuto && one.isBlank === last.isBlank && sameMarks(one.marks, last.marks)) out[out.length - 1] = { ...last, text: last.text + one.text };
     else out.push(one);
   }
   return out;
@@ -527,6 +527,7 @@ function fillBlanks(para: StoryPara, blanks: ReadonlyMap<TextInline, Blank>): st
       continue;
     }
     line.text = "＿".repeat(letters);
+    line.isBlank = true;
     // The places of tabs after it move with it.
     if (para.tab !== undefined && isBeforeTab) para.tab += letters;
     para.columnsAt = para.columnsAt?.map((column, i) => (i < columns ? column : Math.max(column, words.trimStart().length) + letters));

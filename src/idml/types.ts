@@ -30,7 +30,7 @@ export interface Marks {
 
 export type Inline =
   /** `isAuto` for a number or sign that InDesign draws, which its file does not have. */
-  | { kind: "text"; text: string; marks: Marks; isAuto?: true; /** For a number set small and off its line, as that of a note is by hand. */ isLifted?: true }
+  | { kind: "text"; text: string; marks: Marks; isAuto?: true; /** For a line to write on, which the file has as a drawing. */ isBlank?: true; /** For a number set small and off its line, as that of a note is by hand. */ isLifted?: true }
   | { kind: "break" }
   /** Where the text refers to a note, by the note's id. */
   | { kind: "note"; id: string }

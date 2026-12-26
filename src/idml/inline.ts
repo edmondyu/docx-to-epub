@@ -77,7 +77,8 @@ export function inlinesHtml(inlines: Inline[], ctx: InlineContext): string {
       html += span(AUTO, escapeHtml(text));
       continue;
     }
-    html += text.trim() ? wrapped(ruby === null ? escapeHtml(text) : `<ruby>${escapeHtml(text)}<rt>${escapeHtml(ruby)}</rt></ruby>`, one.marks, ctx) : text;
+    if (one.isBlank) html += wrapped(span(AUTO, escapeHtml(text)), one.marks, ctx);
+    else html += text.trim() ? wrapped(ruby === null ? escapeHtml(text) : `<ruby>${escapeHtml(text)}<rt>${escapeHtml(ruby)}</rt></ruby>`, one.marks, ctx) : text;
   }
   linkTo(null);
   // One line goes on under words set in two ways.
