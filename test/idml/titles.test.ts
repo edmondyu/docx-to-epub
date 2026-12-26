@@ -149,3 +149,34 @@ describe("a title known by the character style of its words", () => {
     expect(levelsOf(["村口有一座木橋。", "孩子坐在樹下。"])).toEqual([2, 2, 2, 2, 0, 0, 0, 0]);
   });
 });
+
+describe("a title in several pieces", () => {
+  const PRINTED = ["目錄", "序◈木橋的來歷……1", "壹◈春之部︱谷中往事", "木橋︱一個牧人的故事……3", "燈塔︱一個水手的故事……4"];
+  const build = async (contents: string[], opening: string[]) => {
+    const pages = [["谷中小書", "作者甲"], contents, ["序", "木橋的來歷", LINE], opening, ["木橋", "一個牧人的故事", LINE], ["燈塔", "一個水手的故事", LINE]];
+    const sizes = (page: number, i: number): number => (!page ? 24 - i * 10 : page > 1 ? (pages[page]![i] === LINE ? 10 : page < 4 ? 18 : 16) : contents[i]!.includes("部") ? 12 : 11);
+    const idml = await makeIdml({
+      pages: pages.length, stories: Object.fromEntries(pages.map((own, page) => [`s${page}`, own.map((text, i) => para(text, { size: sizes(page, i) })).join("")])),
+      items: pages.map((_, page) => ({ page, story: `s${page}`, box: [40, 60, 360, 540] as [number, number, number, number] })),
+    });
+    const pdf = fakePdf(pages.map((own) => own.map((text, i): [number, number, string] => [40, 80 + i * 30, text])));
+    const book = await readIdml({ idml, pdf });
+    const built = await buildIdmlWith({ book, pdf, meta, options: { splitLevels: [1, 2] } }, await nodeImageProcessor());
+    const zip = await JSZip.loadAsync(built.epub);
+    const html = (await Promise.all(Object.keys(zip.files).filter((one) => /chapter_\d+\.xhtml$/.test(one)).sort().map((one) => zip.file(one)!.async("string")))).join("");
+    expect(find(built, "conservation-failed")).toBeUndefined();
+    return { listed: titleInfos(book).filter(({ headingLevel }) => headingLevel).map(({ headingLevel, text }) => `${headingLevel} ${text}`), titles: [...html.matchAll(/<h(\d)[^>]*>(.*?)<\/h\d>/g)].map(([, level, text]) => `${level} ${text!.replace(/<[^>]*>/g, "")}`), outline: built.outline.map(({ title }) => title) };
+  };
+
+  it("is one where the printed contents has it as one, its subtitle after a dash", async () => {
+    const { listed, titles, outline } = await build(PRINTED, ["壹", "◈", "春之部", "谷中往事"]);
+    expect(titles).toEqual(["1 序\u3000木橋的來歷", "1 壹\u3000春之部——谷中往事", "2 木橋——一個牧人的故事", "2 燈塔——一個水手的故事"]);
+    expect(listed).toEqual(titles);
+    expect(outline).toEqual(titles.map((one) => one.slice(2)));
+  });
+  it("is parted by a space where the contents has no line in it", async () => {
+    const { titles } = await build(PRINTED.map((one) => one.replace("︱", "\u3000")), ["壹", "◈", "春之部", "谷中往事"]);
+    expect(titles).toContain("2 木橋\u3000一個牧人的故事");
+    expect(titles).toContain("1 壹\u3000春之部\u3000谷中往事");
+  });
+});

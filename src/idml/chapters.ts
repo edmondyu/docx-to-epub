@@ -7,9 +7,9 @@ import { chapterFile } from "../epub/chapter.js";
 import { panguSpace } from "../text/pangu.js";
 import { ADDED_BREAK, SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
 import type { BlankLines, Chapter, FontClass, ImageRef, PanguOptions, ReportItem, StructureLabel } from "../types.js";
-import { NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, isNextTitle, isNumber, gapAfter, joinedTitle, withoutMarks } from "./headings.js";
+import { DASH, NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, isNextTitle, isNumber, gapAfter, joinedTitle, withoutMarks } from "./headings.js";
 import { findImprint, imprintTitle } from "./imprint.js";
-import { inlinesHtml, type InlineContext } from "./inline.js";
+import { AUTO, inlinesHtml, type InlineContext } from "./inline.js";
 import { TYPED } from "./foot.js";
 import { append } from "./lists.js";
 import { titleColour, unkeptItems } from "./unkept.js";
@@ -385,14 +385,19 @@ class Builder {
       if (taken.has(index!)) return;
       const level = this.levels[index!]!;
       const own = [index!];
-      const near = isNumber(titleOf(paragraphs[index!]!)) ? order.slice(at + 1, at + 1 + NUMBER_REACH).find(([one]) => this.levels[one!])?.[0] : undefined;
+      const titles = order.slice(at + 1, at + 1 + NUMBER_REACH).flatMap(([one]) => (this.levels[one!] ? [one!] : []));
+      const near = isNumber(titleOf(paragraphs[index!]!)) ? titles.find((one) => titleOf(paragraphs[one]!)) : undefined;
       // One with a number of its own is the next title, unless the list of contents has the two as one.
       const next = this.book.joined.get(index!) ?? (near !== undefined && !isNextTitle(titleOf(paragraphs[index!]!), titleOf(paragraphs[near]!)) ? near : undefined);
       if (level && next !== undefined && this.levels[next] === level && paragraphs[next]!.page - paragraphs[index!]!.page <= 1 && !isNumber(titleOf(paragraphs[next]!))) {
         // A name such as ／德國 comes after the one it is set over.
         if (SECOND_NAME.test(titleOf(paragraphs[index!]!))) own.unshift(next);
-        else own.push(next);
-        taken.add(next);
+        else {
+          // A sign between the two is of the title too.
+          const all = chainFrom(this.book.joined, next);
+          own.push(...(next === near ? titles.slice(0, titles.indexOf(near)) : []), ...all.filter((one) => this.levels[one] === level));
+        }
+        for (const one of own) taken.add(one);
       }
       out.push(own);
     });
@@ -475,8 +480,9 @@ class Builder {
   private heading(all: BookPara[], level: Level, isOpener: boolean): void {
     // A sign on a line of its own only parts the others, as the space between them does.
     const paragraphs = all.filter(titleOf);
+    const isSubtitle = (para: BookPara): boolean => this.book.subtitles.has(this.book.paragraphs.indexOf(para));
     for (const para of all) if (!titleOf(para)) this.leftOut.push({ reason: "title-ornament", text: textOf(para), page: this.book.layout.pages[para.page]!.name });
-    const title = this.spaced(joinedTitle(paragraphs.map(titleOf)));
+    const title = this.spaced(joinedTitle(paragraphs.map((para) => ({ text: titleOf(para), isSubtitle: isSubtitle(para) }))));
     let id = "";
     if (isOpener) {
       this.closeBox();
@@ -498,7 +504,7 @@ class Builder {
     const inner = paragraphs.map((para, i) => {
       const html = inlinesHtml(para.inlines, this.context(true));
       return isOne || !colours[i] ? html : `<span class="${colours[i]}">${html}</span>`;
-    }).reduce((title, part, i) => title + (wholeLines(paragraphs[i - 1]!) ? "<br/>" : gapAfter(titleOf(paragraphs[i - 1]!), titleOf(paragraphs[i]!))) + part);
+    }).reduce((title, part, i) => title + (isSubtitle(paragraphs[i]!) ? `<span class="${AUTO}">${DASH}</span>` : wholeLines(paragraphs[i - 1]!) ? "<br/>" : gapAfter(titleOf(paragraphs[i - 1]!), titleOf(paragraphs[i]!))) + part);
     const classes = [align, isOne && colours[0]].filter(Boolean).join(" ");
     this.push(`<h${level}${id}${classes ? ` class="${classes}"` : ""}>${inner}</h${level}>`);
   }

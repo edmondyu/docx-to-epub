@@ -3,6 +3,7 @@ import { chapterNumber, isNumberedTitle, parseChineseNumber, type ChapterNumber 
 import type { ParaInfo } from "../types.js";
 import { append } from "./lists.js";
 import { lettersOf } from "./print.js";
+import { withoutSigns } from "./signs.js";
 import type { PagedContents } from "./toc.js";
 
 export type Level = 1 | 2 | 3;
@@ -12,6 +13,8 @@ export interface Titles {
   contents: Set<number>;
   /** Titles set in two paragraphs, such as a chapter's number and its name: the first to the second. */
   joined: Map<number, number>;
+  /** Those of the second paragraphs that the printed contents sets apart by a line, as a subtitle. */
+  subtitles: Set<number>;
 }
 
 /** A line this long is no title. */
@@ -42,6 +45,8 @@ const PART = /[章部卷篇幕]\s*$/;
 const SECTION = /^\s*\d{1,3}\s*[.．]\s*\d{1,3}(\s*[.．]\s*\d{1,3})?(?!\d)/;
 /** How far below a chapter's number its name may stand, with a picture or an epigraph between. */
 export const NUMBER_REACH = 4;
+/** The name of a part is in at most this many paragraphs, with the signs between them. */
+const PIECES = 6;
 /** Lines that look alike must be this many to be taken for titles by their looks. */
 const ALIKE = 3;
 const BRACKETS = /^[\s〈《【「『（(\\/|｜]+|[\s〉》】」』）)\\/|｜]+$/g;
@@ -137,15 +142,22 @@ const entriesIn = (line: string): string[] => line.split(/(?<=[）)])\s+(?=[^\s�
 const BULLET = /^[•·‧●○◆◇■□▪▶►※*＊-]/;
 
 /** The paragraphs that may be titles, for someone to look over: a title set in two is one, and the printed contents go. */
-export function titleInfos({ infos, contents, joined }: { infos: ParaInfo[]; contents: Set<number>; joined: Map<number, number> }): ParaInfo[] {
+export function titleInfos({ infos, contents, joined, subtitles }: { infos: ParaInfo[]; contents: Set<number>; joined: Map<number, number>; subtitles?: ReadonlySet<number> }): ParaInfo[] {
   const seconds = new Set(joined.values());
   return infos.flatMap((info) => {
     if (contents.has(info.index) || seconds.has(info.index)) return [];
-    const second = joined.get(info.index);
-    const text = second === undefined ? info.text : joinedTitle([info.text.trim(), infos[second]!.text.trim()]);
+    const own = chainFrom(joined, info.index).map((index) => ({ text: infos[index]!.text.trim(), isSubtitle: subtitles?.has(index) })).filter((one) => withoutSigns(one.text));
+    const text = own.length < 2 ? info.text : joinedTitle(own);
     // As the book has it, without the marks print sets around it.
     return [{ ...info, text: info.headingLevel ? withoutMarks(text) : text }];
   });
+}
+
+/** A paragraph and those joined to it, one after another. */
+export function chainFrom(joined: ReadonlyMap<number, number>, first: number): number[] {
+  const out = [first];
+  for (let next = joined.get(first); next !== undefined && !out.includes(next); next = joined.get(next)) out.push(next);
+  return out;
 }
 
 /** The size and weight most of the text is set in. */
@@ -231,12 +243,25 @@ export interface Entry {
   /** Whether it is set smaller than others, and so one level down where one of those stands before it. */
   isSmall: boolean;
   letters: string;
+  /** All it says, its signs too. */
+  text: string;
+}
+
+/** The size that most lines have, 0 for none. */
+function usualSize(sizes: number[]): number {
+  const counts = new Map<number, number>();
+  for (const size of sizes) counts.set(size, (counts.get(size) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
 }
 
 /** Each entry by its letters, with its level by its number and its size beside the others'. */
 function entriesOf(lines: { text: string; size: number }[]): Map<string, Entry> {
   const own = lines.map(({ text, size }) => ({ text: withoutFolio(text).trim(), size, isNumbered: hasFolio(text) })).filter(({ text }) => lettersOf(text).length > 1);
-  const largest = Math.max(0, ...own.map(({ size }) => size));
+  // Where the others have numbers, one without is a part.
+  const isPaged = own.filter(({ isNumbered }) => isNumbered).length * 2 >= own.length;
+  const [ofParts, ofOthers] = [false, true].map((isNumbered) => usualSize(own.flatMap((one) => (one.isNumbered === isNumbered ? [one.size] : []))));
+  // One of the parts may be set larger than the others by hand.
+  const largest = isPaged && ofParts! > ofOthers! ? ofParts! : Math.max(0, ...own.map(({ size }) => size));
   const entries = new Map<string, Entry>();
   /** The titles of each key, by their letters in order. */
   const titles = new Map<string, Map<string, Entry>>();
@@ -247,7 +272,7 @@ function entriesOf(lines: { text: string; size: number }[]): Map<string, Entry> 
     const letters = lettersOf(text);
     const isPart = above.length > 2 && letters !== above && letters.startsWith(above);
     const level: Level = section ? (section[1] ? 3 : 2) : isPart ? 2 : 1;
-    const entry = { level, letters, isSmall: level === 1 && size < largest * 0.99 && !isMatter({ text }) };
+    const entry = { level, letters, text, isSmall: level === 1 && size < largest * 0.99 && !isMatter({ text: withoutSigns(text) }) };
     if (level === 1) above = letters;
     if (!isNumbered && above === letters) parts.push({ key: keyOf(withoutSubtitle(text)), entry });
     for (const title of [text, withoutAuthor(text)]) {
@@ -256,8 +281,7 @@ function entriesOf(lines: { text: string; size: number }[]): Map<string, Entry> 
       if (!alike.has(exactKeyOf(title))) alike.set(exactKeyOf(title), entry);
     }
   }
-  // Where the others have numbers, one without is a part, and the book may set its second title apart.
-  const isPaged = own.filter(({ isNumbered }) => isNumbered).length * 2 >= own.length;
+  // The book may set its second title apart.
   for (const { key, entry } of isPaged ? parts : []) if (key.length > 1 && !titles.has(key) && parts.filter((one) => one.key === key).length === 1) entries.set(key, entry);
   for (const [key, alike] of titles) {
     if (key.length < 2) continue;
@@ -284,6 +308,8 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
   // What the contents lists, once each, where it is set largest.
   const found = new Map<string, number[]>();
   const texts = infos.map(({ text }) => (text.length <= TITLE_CHARS * 2 ? text : ""));
+  /** The paragraphs of names in more than two. */
+  const pieces = new Set<number>();
   /** The entry that a line is, or that the line which opens a page begins with, whatever else is on it. */
   const keyOfLine = (at: number): string | undefined => {
     const text = texts[at]!;
@@ -299,6 +325,18 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
       if (!isOpen(next) || !lettersOf(texts[next]!) || both === undefined || joined.has(at)) continue;
       joined.set(at, next);
       append(found, both, at);
+    }
+    // The name of a part may stand on several lines, or in several frames, where it opens a page.
+    if (key !== undefined || joined.has(at) || !infos[at]!.pageBreakBefore) return;
+    let said = texts[at]!;
+    for (let end = at + 1; end < Math.min(infos.length, at + PIECES) && pages[end] === pages[at] && isOpen(end); end += 1) {
+      said += texts[end]!;
+      const all = end - at > 1 && lettersOf(texts[end]!) ? keyIn(entries, said) : undefined;
+      if (all === undefined) continue;
+      for (let one = at; one < end; one += 1) joined.set(one, one + 1);
+      for (let one = at; one <= end; one += 1) pieces.add(one);
+      append(found, all, at);
+      break;
     }
   });
   const letters = new Map<number, string>();
@@ -334,7 +372,7 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
   const places = [...found].map(([key, own]) => {
     const isExact = (at: number): number => Number(lettersOf(texts[at]!) === entries.get(key)!.letters);
     const at = own.sort((a, b) => isExact(b) - isExact(a) || sizeAt(b) - sizeAt(a) || a - b)[0]!;
-    return { at, own: [at, ...(keyOfLine(at) === key ? [] : [joined.get(at)!])], ...entries.get(key)! };
+    return { at, own: keyOfLine(at) === key ? [at] : chainFrom(joined, at), ...entries.get(key)! };
   });
   /** The size in the book of the last title at the top that smaller ones on the list are under. */
   let above: number | null = null;
@@ -372,10 +410,21 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
     }
   }
   for (const [first, second] of joined) if (!isListed.has(first) || !isListed.has(second)) joined.delete(first);
+  const subtitles = new Set<number>();
+  for (const { own, letters: said, text } of places) {
+    if (own.map((at) => lettersOf(texts[at]!)).join("") !== said) continue;
+    own.slice(1).forEach((at, i) => {
+      const before = own.slice(0, i + 1);
+      const name = withoutSigns(texts[own[i]!]!);
+      // What stands after a number, or after what a preface is called, is the name.
+      if (BAR.test(signsAfter(text, before.map((one) => lettersOf(texts[one]!)).join("").length)) && name && !isNumber(name) && !isMatter({ text: name })) subtitles.add(at);
+    });
+  }
 
   const looks = new Map<string, number[]>();
   infos.forEach(({ styleName, fontSizePt, bold }, at) => {
-    if (!isOpen(at)) return;
+    // The pieces of a name are each set their own way, as no other title is.
+    if (!isOpen(at) || pieces.has(at)) return;
     const look = [styleName, fontSizePt, bold].join("|");
     append(looks, look, at);
   });
@@ -444,11 +493,27 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
   infos.forEach((info, at) => {
     if (!info.headingLevel && isOpen(at) && isMatter(info) && isTitleLike(info) && (sizeAt(at) >= body * LARGER || (info.pageBreakBefore && sizeAt(at) >= body))) set(at, 1);
   });
-  return { contents, joined };
+  return { contents, joined, subtitles };
 }
 
 /** The other name of a title set on two lines, as ／德國 beside Germany. */
 export const SECOND_NAME = /^\s*[／/]/;
+
+/** What a subtitle follows in a title of one line. */
+export const DASH = "——";
+/** What print may set between the two in its contents. */
+const BAR = /[︱︳｜|—─―]/;
+/** The signs in a text after so many of its letters. */
+function signsAfter(text: string, count: number): string {
+  let [letters, signs] = [0, ""];
+  for (const one of text) {
+    const own = lettersOf(one).length;
+    if (own && letters >= count) break;
+    letters += own;
+    if (!own && letters >= count) signs += one;
+  }
+  return signs;
+}
 
 /** What parts a title from the part of it that follows. */
 const titleGap = (part: string): string => (SECOND_NAME.test(part) ? "" : "\u3000");
@@ -479,5 +544,5 @@ export function withoutMarks(text: string): string {
 export const gapAfter = (title: string, part: string): string => (/[：，、；！？]$/.test(title) ? "" : titleGap(part));
 
 /** The words of a title set in several paragraphs, as the book has them. */
-export const joinedTitle = (parts: string[]): string =>
-  [...parts].sort((a, b) => Number(SECOND_NAME.test(a)) - Number(SECOND_NAME.test(b))).reduce((title, part) => title + gapAfter(title, part) + part);
+export const joinedTitle = (parts: { text: string; isSubtitle?: boolean }[]): string =>
+  [...parts].sort((a, b) => Number(SECOND_NAME.test(a.text)) - Number(SECOND_NAME.test(b.text))).reduce((title, { text, isSubtitle }) => (title ? title + (isSubtitle ? DASH : gapAfter(title, text)) : "") + text, "");

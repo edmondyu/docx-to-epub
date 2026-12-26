@@ -289,7 +289,7 @@ function withNotesNamed(cell: Inline[], notes: ReadonlySet<number>): Inline[] {
     end += isRun(one) ? one.text.length : 1;
     if (!isRun(one)) return one;
     const own = marks.filter(({ at, mark }) => at >= from && at + mark.length <= end);
-    return { ...one, text: own.reduce((text, { n, at, mark }) => `${text.slice(0, at - from)}（註 ${n}）${text.slice(at - from + mark.length)}`, one.text) };
+    return { ...one, text: own.reduce((text, { n, at, mark }) => `${text.slice(0, at - from).trimEnd()}（註 ${n}）${text.slice(at - from + mark.length)}`, one.text) };
   });
 }
 
