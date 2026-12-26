@@ -9,7 +9,7 @@ import { pagedContents, type PagedContents } from "./toc.js";
 import { breakAtTabs, joinFullLines, widenDashes } from "./typeset.js";
 import { areaOf, around, clipped, fromPdf, overlap, readLayout, shifted, turned, type Layout } from "./layout.js";
 import { isAddress } from "./inline.js";
-import { append, middleOf, pagesOf } from "./lists.js";
+import { append, mainOf, middleOf, pagesOf } from "./lists.js";
 import { PLAIN_LOOK } from "./looks.js";
 import { TOUCH, betweenArrows, inReadingOrder, joinedByLines, printedBox, type Placed } from "./order.js";
 import { originsOf } from "./origins.js";
@@ -117,7 +117,7 @@ export async function readIdml({ idml, pdf: source, files = [], onPage }: ReadIn
   const own = readLayout(pkg, styles);
   const stories = readStories(pkg, styles, own);
   const print = await readPrint(pdf, usualSize(own.pages), own.isRightToLeft, onPage);
-  const { layout, match, versions } = matchVersions(own, print, stories.paragraphs);
+  const { layout, match, versions } = matchVersions(own, print, stories.paragraphs, files);
 
   const frames = new Map<string, TextFrame[]>();
   for (const frame of layout.frames) append(frames, frame.story, frame);
@@ -173,7 +173,7 @@ export async function readIdml({ idml, pdf: source, files = [], onPage }: ReadIn
     if (!own.some(({ page }) => isPrinted(page))) for (const { page } of own) unprinted.add(page);
     // A page put in is of the story where print has some of it there.
     const found = new Set(all.flatMap(({ place }) => (place ? [place.page - match.offset] : [])));
-    const real = own.filter(({ page }) => !versions.added.has(page) || found.has(page));
+    const real = own.filter(({ page }) => !layout.pages[page]!.isAdded || found.has(page));
     set.push({ all, end: oversetFrom(all, real, print, match.offset, stories.vertical.has(id)) ?? all.length, own, isFlow });
   }
   const overset = oversetIn(set);
@@ -248,13 +248,14 @@ export async function readIdml({ idml, pdf: source, files = [], onPage }: ReadIn
   breakAtTabs(paragraphs, { print, layout, match, upright: stories.vertical });
   const lines = joinFullLines(paragraphs, typed.bodies, { print, layout, match, upright: stories.vertical, body: bodyLook(infosOf(paragraphs)).size }, numberOf);
   widenDashes(paragraphs, stories.notes, { print, match });
-  const namesOf = (): string[] => paragraphs.map(({ page }) => folioOf(layout.pages[page]!));
-  splitTitles(paragraphs, namesOf());
+  // By their places, as pages of two files may have one number.
+  const pagesNow = (): string[] => paragraphs.map(({ page }) => String(page));
+  splitTitles(paragraphs, pagesNow());
   const infos = infosOf(paragraphs);
   const body = bodyLook(infos).size;
   const signed = signedIn(paragraphs, body);
   const paged = pagedContents(infos, paragraphs, print, layout.pages.map(folioOf), { body, isVertical });
-  const { contents, joined, gaps } = suggestTitles(infos, namesOf(), paged, new Set(paragraphs.flatMap((para, at) => (para.isByline || para.isUnderTitle || signed.has(para) ? [at] : []))), paragraphs.map(({ charStyle, isCaption }) => (isCaption ? undefined : charStyle)));
+  const { contents, joined, gaps } = suggestTitles(infos, pagesNow(), paged, new Set(paragraphs.flatMap((para, at) => (para.isByline || para.isUnderTitle || signed.has(para) ? [at] : []))), paragraphs.map(({ charStyle, isCaption }) => (isCaption ? undefined : charStyle)));
   // Only now, as the list of contents may well have the titles without their numbers.
   const numbered = writeNumbers(paragraphs, print, numberOf, unsureCells);
   for (const info of infos) info.text = textOf(paragraphs[info.index]!).trim();
@@ -298,7 +299,7 @@ function typeAreas(stories: { own: TextFrame[] }[], layout: Layout): (Box | null
 function commonSize(stories: { paragraphs: StoryPara[] }[]): number {
   const sizes = new Map<number, number>();
   for (const { size, inlines } of stories.flatMap(({ paragraphs }) => paragraphs)) if (size) sizes.set(size, (sizes.get(size) ?? 0) + textOf({ inlines }).length);
-  return [...sizes].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
+  return mainOf(sizes) ?? 0;
 }
 
 /** Short stories at a page's edge that say the same on several pages, or only its number. */
@@ -683,7 +684,7 @@ function cutLines({ inlines, lineSizes = [] }: BookPara, entries: Map<string, En
   if (breaks.length !== lineSizes.length - 1) return null;
   const lines = textOf({ inlines }).split("\n").map((text, i) => ({ chars: lettersOf(text).length, size: lineSizes[i] ?? 0 }));
   /** The size most of some lines is set in. */
-  const mainOf = (some: typeof lines): number => {
+  const mainSize = (some: typeof lines): number => {
     const chars = new Map<number, number>();
     for (const one of some) chars.set(one.size, (chars.get(one.size) ?? 0) + one.chars);
     return [...chars].sort((a, b) => b[1] - a[1])[0]![0];
@@ -694,7 +695,7 @@ function cutLines({ inlines, lineSizes = [] }: BookPara, entries: Map<string, En
     if (!above!.length || !under!.length || !isEntry(entries, textOf({ inlines: title }))) continue;
     // The list may have a second title too, after a dash.
     if (/^\s*[—―─]/.test(textOf({ inlines: rest })) && isEntry(entries, textOf({ inlines }))) return null;
-    if (Math.min(...above!.map(({ size }) => size)) >= Math.max(under![0]!.size, mainOf(under!)) * LARGER) return [{ inlines: title, size: mainOf(above!), lineSizes: undefined }, { inlines: rest, size: mainOf(under!), isUnderTitle: true }];
+    if (Math.min(...above!.map(({ size }) => size)) >= Math.max(under![0]!.size, mainSize(under!)) * LARGER) return [{ inlines: title, size: mainSize(above!), lineSizes: undefined }, { inlines: rest, size: mainSize(under!), isUnderTitle: true }];
   }
   return null;
 }

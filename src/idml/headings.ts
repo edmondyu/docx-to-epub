@@ -273,6 +273,12 @@ interface Line {
   depth?: Level;
 }
 
+/** What the parts of a book are counted by, as in 第二部 and 卷三, null for a title that is not numbered so. */
+const partUnitOf = (title: string): string | null => {
+  const found = /^(?:第\s*[\d〇零一二三四五六七八九十百]{1,5}\s*([部篇卷輯辑])|([部篇卷輯辑])\s*[\d〇零一二三四五六七八九十百]{1,5})(?=$|[\s\p{P}])/u.exec(title.trim());
+  return found && (found[1] ?? found[2]!);
+};
+
 /** The list with an entry for each part whose name stands on the line of its first chapter, and without the names of those who wrote the prefaces. */
 function inParts(lines: Line[], infos: ParaInfo[], pages: string[]): Line[] {
   const pairs = infos.slice(1).flatMap((second, i) => {
@@ -280,6 +286,7 @@ function inParts(lines: Line[], infos: ParaInfo[], pages: string[]): Line[] {
     return [first, second].every(({ text }) => text.length <= TITLE_CHARS) ? [{ first, second, both: lettersOf(first.text) + lettersOf(second.text), isApart: pages[first.index] !== pages[second.index] }] : [];
   });
   let isUnder = false;
+  let unit: string | null = null;
   return lines.flatMap((line): Line[] => {
     const [letters, name] = [lettersOf(withoutFolio(line.text)), withoutFolio(line.text).trim()];
     // A title may be on two lines, but not on two pages.
@@ -287,9 +294,12 @@ function inParts(lines: Line[], infos: ParaInfo[], pages: string[]): Line[] {
     if (part) {
       isUnder = true;
       const { text } = part.first;
+      unit = partUnitOf(text);
       return [{ ...line, text: text.trim(), depth: 1 }, { ...line, text: line.text.trimStart().slice(text.trim().length).trimStart(), depth: 2 }];
     }
-    if (!isMatter({ text: name })) return [isUnder ? { ...line, depth: 2 } : line];
+    // Another part may stand on a line of its own.
+    const isPart = unit !== null && partUnitOf(name) === unit;
+    if (!isMatter({ text: name })) return [isUnder ? { ...line, depth: isPart ? 1 : 2 } : line];
     // What comes after the parts is of none.
     isUnder = false;
     const preface = pairs.find(({ first, second, both, isApart }) => !isApart && first.pageBreakBefore && isMatter(first) && letters.startsWith(both) && letters !== both && WRITER.test(name.slice(name.indexOf(second.text.trim()) + second.text.trim().length)));

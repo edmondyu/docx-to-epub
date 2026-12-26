@@ -159,7 +159,7 @@ function readSpread(spread: Element, layout: Layout, threads: Map<string, { fram
     const [top = 0, left = 0, bottom = 0, right = 0] = (page.getAttribute("GeometricBounds") ?? "").split(" ").map(Number);
     const box = boxAround([[left, top], [right, top], [left, bottom], [right, bottom]], times(matrixOf(page), own));
     const [name, file] = [page.getAttribute("Name") ?? "", page.getAttribute("BookFile")];
-    layout.pages.push({ name, label: file ? `${file}#${name}` : name, left: box.x0, top: box.y0, width: box.x1 - box.x0, height: box.y1 - box.y0 });
+    layout.pages.push({ name, label: file ? `${file}#${name}` : name, ...(file && { file: Number(file) }), left: box.x0, top: box.y0, width: box.x1 - box.x0, height: box.y1 - box.y0 });
     return box;
   });
   const isShown = spread.getAttribute("SpreadHidden") !== "true";

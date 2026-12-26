@@ -198,6 +198,18 @@ describe("the names in the list of contents", () => {
     expect([...html.matchAll(/<h([1-3])[^>]*>(.*?)<\/h/g)].map(([, level, title]) => level + title!.replace(/<[^>]*>/g, ""))).toEqual(["1序一　山谷的聲音", "1山林", "2晨霧", "2木橋", "1鐘聲", "2細雨", "1結語　牧歌"]);
   });
 
+  it("may have another part on a line of its own after one that stands with its chapter", async () => {
+    const own = ["目錄", "第一部 山林 晨霧 3", "木橋 4", "第二部 鐘聲 5", "細雨 6", "牧歌 7"];
+    const { html } = await make([
+      { story: own.map((line) => para(line)).join(""), print: own.map(plain) },
+      ...["第一部 山林", "晨霧", "木橋", "第二部 鐘聲", "細雨", "牧歌"].map((name, i) => {
+        const text = name === "第一部 山林" ? [] : [LINES[i % 4]!.replace("。", `${i}。`)];
+        return { story: para(name, { style: "title", size: 20 }) + text.map((one) => para(one)).join(""), print: [[40, 60, name] as [number, number, string], ...text.map((one) => plain(one, 1))] };
+      }),
+    ]);
+    expect([...html.matchAll(/<h([1-3])[^>]*>(.*?)<\/h/g)].map(([, level, title]) => level + title!.replace(/<[^>]*>/g, ""))).toEqual(["1第一部 山林", "2晨霧", "2木橋", "1第二部 鐘聲", "2細雨", "2牧歌"]);
+  });
+
   it("keep what a preface is called apart from its name", async () => {
     expect((await titlesOf(["推薦序山谷的聲音 2", "鐘聲 3", "細雨 4"], ["推薦序", "山谷的聲音"], ["鐘聲"], ["細雨"]))[0]).toBe("推薦序　山谷的聲音");
     // Its name has begun on the first line here, and print only broke it.

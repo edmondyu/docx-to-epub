@@ -114,3 +114,40 @@ describe("an InDesign file and the PDF it is taken to be of", () => {
     expect((await own([])).likeness).toBeNull();
   });
 });
+
+describe("several files of which one is not as its PDF", () => {
+  it("keep words hidden that are under several conditions", async () => {
+    const map = `<Condition Self="Condition/a" Name="a" Visible="true"/><Condition Self="Condition/b" Name="b" Visible="false"/>`;
+    const hidden = para("藏起的話").replace("<CharacterStyleRange ", '<CharacterStyleRange AppliedConditions="Condition/a Condition/b" ');
+    expect(hidden).toContain("AppliedConditions");
+    const book = await readIdml({ idml: await joinIdml([await file(0, { map, body: para(LINES[0]) + hidden }), await file(1, { map, body: para(LINES[1]) + hidden })]), pdf: fakePdf([page(0), page(1)]) });
+    expect(book.paragraphs.map(textOf).join("")).not.toContain("藏起");
+  });
+
+  const joined = async (prints: Print[], counts: number[]): Promise<{ book: IdmlBook; files: BookFile[] }> => {
+    const files = counts.map((pages, at) => ({ name: `f${at + 1}`, pages }));
+    return { files, book: await readIdml({ idml: await joinIdml(await Promise.all(counts.map((_, at) => file(at)))), pdf: fakePdf(prints), files } as Parameters<typeof readIdml>[0]) };
+  };
+
+  it("have those after it at their own pages where its PDF has one more", async () => {
+    const { book } = await joined([page(0), page(1), [[40, 80, "完"]], page(2), page(3)], [1, 2, 1, 1]);
+    expect(book.match.offset).toBe(0);
+    expect(book.paragraphs.filter((one) => textOf(one) === NAMES[2] || textOf(one) === NAMES[3]).map((one) => one.page)).toEqual([3, 4]);
+    expect([...pagesOfFiles(book)].map(([number, one]) => [number, one.file, one.page])).toEqual([[1, "f1", "1"], [2, "f2", "1"], [3, "f2", null], [4, "f3", "1"], [5, "f4", "1"]]);
+    expect(book.report.find(({ code }) => code === "versions-differ")?.message).toContain("已按各章的文字重新對位");
+  });
+
+  it("are told to be out of place where its PDF has one fewer", async () => {
+    const two = await makeIdml({ pages: 2, styles: TITLE, stories: { s: para(NAMES[1], { style: "title", size: 20 }) + para(LINES[1]) }, items: [{ page: 0, box: FRAME, story: "s", id: "f" }] });
+    const files = [1, 1, 1].map((pages, at) => ({ name: `f${at + 1}`, pages }));
+    const book = await readIdml({ idml: await joinIdml([await file(0), two, await file(2)]), pdf: fakePdf([page(0), page(1), page(2)]), files } as Parameters<typeof readIdml>[0]);
+    expect(book.report.find(({ code }) => code === "versions-differ")?.message).toContain("未能重新對位");
+  });
+
+  it("have a part and its first chapter apart though both are on a page 1", async () => {
+    const list = await makeIdml({ pages: 1, styles: TITLE, stories: { s: ["目錄", "山林 木橋 1", "鐘聲 2", "細雨 3"].map((line) => para(line)).join("") }, items: [{ page: 0, box: FRAME, story: "s", id: "f" }] });
+    const prints: Print[] = [["目錄", "山林 木橋 1", "鐘聲 2", "細雨 3"].map((line, i): [number, number, string] => [40, 80 + 24 * i, line]), [[40, 80, "山林"]], page(1), page(2), page(3)];
+    const book = await readIdml({ idml: await joinIdml([list, await file(0, { body: "" }), await file(1), await file(2), await file(3)]), pdf: fakePdf(prints) });
+    expect(NAMES.map((name) => book.infos.find(({ text }) => text === name)?.headingLevel)).toEqual([1, 2, 2, 2]);
+  });
+});

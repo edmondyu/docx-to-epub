@@ -21,6 +21,8 @@ describe("U+2029 in the text of an IDML that InDesign exported", () => {
 
   it("ends a paragraph in the middle of the text", async () => {
     expect(await read(para(content(`${A}\u2029${B}`)))).toEqual([[A, 0], [B, 0], [C, 0]]);
+    // An instruction to InDesign may stand among the words.
+    expect(await read(para(content(`<?ACE 7?>${A}\u2029${B}`)))).toEqual([[A, 0], [B, 0], [C, 0]]);
   });
 
   it("is what <Br/> is", async () => {

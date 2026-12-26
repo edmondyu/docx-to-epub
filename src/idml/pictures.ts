@@ -126,7 +126,7 @@ export function sortPictures({ layout, print, offset, stories, flow = [], isHidd
 
   for (const graphic of layout.graphics) {
     const { page, pages, file } = graphic;
-    const { name, width, height } = layout.pages[page]!;
+    const { label, width, height } = layout.pages[page]!;
     const printed = print[page + offset];
     /** What shows of it on each of its pages, from the top left of that page. */
     const parts = pages.map((on) => ({ on, seen: clipped(boxOn(layout, graphic, on), { x0: 0, y0: 0, x1: layout.pages[on]!.width, y1: layout.pages[on]!.height }) })).filter(({ seen }) => areaOf(seen) > 0);
@@ -156,7 +156,7 @@ export function sortPictures({ layout, print, offset, stories, flow = [], isHidd
       : isCrossed ? "composite"
       : null;
     const others = parts.flatMap(({ on }) => print[on + offset]?.number ?? []).filter((number) => number !== printed?.number);
-    if (reason) skipped.push({ reason, page: name, number: printed?.number ?? null, ...(others.length && { others }), file });
+    if (reason) skipped.push({ reason, page: label, number: printed?.number ?? null, ...(others.length && { others }), file });
     else single.push({ ...graphic, pages: parts.map(({ on }) => on), box: visible, ...(isUnderCaption ? { isUnderCaption } : {}) });
   }
   return { single, skipped };

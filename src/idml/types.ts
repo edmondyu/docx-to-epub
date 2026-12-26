@@ -145,6 +145,10 @@ export interface LayoutPage {
   name: string;
   /** Its name, after the place of its file where the book is of several, as each may have a page of that name: 2#17. */
   label: string;
+  /** The place of its file, counted from 1, where the book is of several. */
+  file?: number;
+  /** Whether only the PDF has it. */
+  isAdded?: true;
   /** The number print has on it, where that is another. */
   printedName?: string;
   /** Where its top left stands in the file, by which the pages of a spread are laid out. */

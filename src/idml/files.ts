@@ -6,6 +6,7 @@ import { GRAM, gramsOf, lettersOf } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { excerptOn, textOf } from "./stories.js";
 import { IdmlStyles } from "./styles.js";
+import { folioOf } from "./types.js";
 
 /** One of the files that a book was joined from, with the PDF it goes with. */
 export interface BookFile {
@@ -105,7 +106,8 @@ export function pagesOfFiles({ files, print, layout, match }: Pick<IdmlBook, "fi
   const out = new Map<number, { file: string; page: string | null }>();
   print.forEach(({ number }, at) => {
     const file = files[fileOf(number)];
-    if (file && !out.has(number)) out.set(number, { file: file.name, page: layout.pages[at - match.offset]?.name ?? null });
+    const own = layout.pages[at - match.offset];
+    if (file && !out.has(number)) out.set(number, { file: file.name, page: own && !own.isAdded ? folioOf(own) : null });
   });
   return out;
 }

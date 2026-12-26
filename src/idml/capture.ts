@@ -370,7 +370,7 @@ export const withoutText = (pdf: PdfSource, number: number, scale: number): Prom
 export interface Captured {
   images: Map<string, ImageRef>;
   /** The pictures that are blank in print, those that are coarse, with their sizes, and those that have letters of the text in them. */
-  flaws: Map<string, { number: number; size?: string; isLettered?: boolean }>;
+  flaws: Map<string, { number: number; isBlank?: boolean; size?: string; isLettered?: boolean }>;
 }
 
 /**
@@ -405,7 +405,7 @@ export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor:
     const beside = graphic.isUnderCaption ? "apart" : await besideText(graphic);
     const { data, low: size } = await cut(piecesOf(book, graphic), beside === "apart" ? "all-but-images" : undefined);
     if (!data) {
-      flaws.set(id, { number: page.number });
+      flaws.set(id, { number: page.number, isBlank: true });
       continue;
     }
     const isLettered = beside === "mixed";
@@ -420,7 +420,7 @@ export function flawItems(flaws: Captured["flaws"], shown: ReadonlyMap<string, u
   const own = [...flaws].flatMap(([id, flaw]) => (shown.has(id) ? [flaw] : []));
   const low = own.flatMap(({ number, size }) => (size ? [{ number, size }] : []));
   const lettered = own.flatMap(({ number, isLettered }) => (isLettered ? [number] : []));
-  const failed = own.flatMap(({ number, size, isLettered }) => (size || isLettered ? [] : [number]));
+  const failed = own.flatMap(({ number, isBlank }) => (isBlank ? [number] : []));
   const report: ReportItem[] = [];
   if (low.length) {
     report.push({

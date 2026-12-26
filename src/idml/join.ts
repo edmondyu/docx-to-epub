@@ -39,7 +39,10 @@ function namesOf(pkg: IdmlPackage, number: number, known: ReadonlyMap<string, st
 
 function renamed(pkg: IdmlPackage, names: ReadonlyMap<string, string>): IdmlPackage {
   const own = (xml: string): string => xml.replace(VALUES, (all, open?: string, value?: string, tag?: string, text?: string) => {
-    const name = names.get(value ?? text!.trim());
+    const said = (value ?? text!).trim();
+    // What is hidden under several conditions names them all.
+    const several = said.split(" ");
+    const name = names.get(value ?? said) ?? (several.length > 1 && several.every((one) => names.has(one)) ? several.map((one) => names.get(one)).join(" ") : undefined);
     return name === undefined ? all : `${open ?? tag}${name}`;
   });
   return {
@@ -78,5 +81,6 @@ export async function joinIdml(files: Uint8Array[]): Promise<Uint8Array> {
   masters.forEach((xml, i) => zip.file(`MasterSpreads/${i}.xml`, xml));
   spreads.forEach((xml, i) => zip.file(`Spreads/${i}.xml`, xml));
   for (const { stories } of all) for (const [id, xml] of stories) zip.file(`Stories/Story_${id}.xml`, xml);
-  return zip.generateAsync({ type: "uint8array" });
+  // Kept as long as the book is, and many times as large as it is.
+  return zip.generateAsync({ type: "uint8array", compression: "DEFLATE", compressionOptions: { level: 1 } });
 }
