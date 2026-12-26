@@ -50,7 +50,7 @@ export class Counter {
 export const runningLists = (lists: Element[]): Set<string> =>
   new Set(lists.filter((list) => list.getAttribute("ContinueNumbersAcrossStories") === "true").map((list) => list.getAttribute("Self") ?? ""));
 
-const PLAIN: Marks = { bold: false, italic: false, underline: false, strike: false, dots: false, position: null, font: "m", ruby: null, link: null };
+const PLAIN: Marks = { bold: false, italic: false, underline: null, strike: false, dots: false, position: null, font: "m", ruby: null, link: null };
 
 /** A paragraph's runs with the sign or number print has before them, where no list of the EPUB shows it. */
 export function withMark({ inlines, look: { mark }, number }: Pick<StoryPara, "inlines" | "look" | "number">): Inline[] {

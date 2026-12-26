@@ -139,7 +139,7 @@ const CLOSING_QUOTE = new RegExp(`’(?![${LATIN}])`, "g");
 const count = (text: string, pattern: RegExp): number => text.match(pattern)?.length ?? 0;
 
 /** Every replacement is one character for one, so the text keeps its length. */
-function fixText(text: string): { text: string; count: number; review: string[] } {
+export function fixText(text: string): { text: string; count: number; review: string[] } {
   let fixes = 0;
   const apostrophe = (): string => {
     fixes += 1;

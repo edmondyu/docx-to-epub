@@ -253,7 +253,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       }
       const found = without && drawings;
       if (found && (without === "text" ? found.hasDrawnText : found.hasDrawnMask)) return "words";
-      const { data, low: size } = await cut(number, box, without);
+      const { data, low: size } = await cut(number, box, without, words.length ? "labelled" : "picture");
       if (!data) return "blank";
       if (size) low.push({ numbers: [number], text: size });
       const under = caption.map((id) => byId.get(id)!).filter((one) => !inside.includes(one) && one.text.length <= CAPTION_MAX && one.paragraphs.every(isFree)).flatMap((one) => one.paragraphs);
@@ -266,7 +266,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       const { half, share } = shares.filter((one) => one.share > 0.5 * Math.max(...shares.map((other) => other.share))).sort((a, b) => a.half.at - b.half.at)[0]!;
       const { left, top } = half.printed;
       ready.set(one, (at) => ({
-        image: pictureFile(at, data, saidInPicture(book, words.map((index) => paragraphs[index]!))),
+        image: { ...pictureFile(at, data, saidInPicture(book, words.map((index) => paragraphs[index]!))), ...(words.length && { hasWords: true }) },
         page: half.at, box: shifted(box, -left, -top), isFull: share >= FULL, isImageOnly: without === "all-but-images", caption: under, words,
       }));
       return null;

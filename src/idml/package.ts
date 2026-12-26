@@ -9,6 +9,8 @@ export interface IdmlPackage {
   preferences: string;
   /** The colours, which few files lack. */
   graphic: string | null;
+  /** The fonts, among them those made of others. */
+  fonts: string | null;
   /** In the order of the book. */
   spreads: string[];
   masters: string[];
@@ -52,6 +54,7 @@ export async function openIdml(data: Uint8Array): Promise<IdmlPackage> {
     styles: await read("Resources/Styles.xml"),
     preferences: await read("Resources/Preferences.xml"),
     graphic: (await zip.file("Resources/Graphic.xml")?.async("string")) ?? null,
+    fonts: (await zip.file("Resources/Fonts.xml")?.async("string")) ?? null,
     spreads: await Promise.all(sources("Spread").map(read)),
     masters: await Promise.all(sources("MasterSpread").map(read)),
     stories,

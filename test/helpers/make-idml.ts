@@ -27,6 +27,8 @@ export interface BookSpec {
   items: ItemSpec[];
   masterStories?: string[];
   styles?: string;
+  /** The fonts, as `Resources/Fonts.xml` has them. */
+  fonts?: string;
   /** The colours, as `Resources/Graphic.xml` has them. */
   graphic?: string;
   /** More for the map of the book. */
@@ -46,7 +48,7 @@ export const note = (text: string): string => `<Footnote><ParagraphStyleRange Ap
 const path = ([x0, y0, x1, y1]: ItemSpec["box"]): string =>
   `<Properties><PathGeometry><GeometryPathType><PathPointArray>${[[x0, y0], [x0, y1], [x1, y1], [x1, y0]].map(([x, y]) => `<PathPointType Anchor="${x} ${y}"/>`).join("")}</PathPointArray></GeometryPathType></PathGeometry></Properties>`;
 
-export async function makeIdml({ pages, stories, items, masterStories = [], styles = "", graphic = "", layers = [], map = "", isFacing = false }: BookSpec): Promise<Uint8Array> {
+export async function makeIdml({ pages, stories, items, masterStories = [], styles = "", graphic = "", fonts = "", layers = [], map = "", isFacing = false }: BookSpec): Promise<Uint8Array> {
   const zip = new JSZip();
   const across = isFacing ? 2 : 1;
   const spread = (index: number): string => {
@@ -73,6 +75,7 @@ export async function makeIdml({ pages, stories, items, masterStories = [], styl
   );
   zip.file("Resources/Styles.xml", `<Styles><ParagraphStyle Self="ParagraphStyle/body" Name="body" PointSize="10"/>${styles}</Styles>`);
   if (graphic) zip.file("Resources/Graphic.xml", graphic);
+  if (fonts) zip.file("Resources/Fonts.xml", fonts);
   zip.file("Resources/Preferences.xml", "<Preferences/>");
   zip.file("MasterSpreads/m.xml", `<MasterSpreads><MasterSpread>${masterStories.map((id) => `<TextFrame ParentStory="${id}"/>`).join("")}</MasterSpread></MasterSpreads>`);
   for (const i of numbers) zip.file(`Spreads/${i}.xml`, `<Spreads>${spread(i)}</Spreads>`);

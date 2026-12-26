@@ -157,7 +157,7 @@ const VERSE_CHARS = 40;
 /** The sheet has a third of the page where 35% would be. */
 const threeDigits = (share: number): string => String(share === 35 ? 33 : share).padStart(3, "0");
 /** A length as the sheet's classes write it, as 1em50. */
-const lengthName = (em: number): string => `${Math.floor(em)}em${em % 1 ? String(Math.round((em % 1) * 100)).padStart(2, "0") : ""}`;
+export const lengthName = (em: number): string => `${Math.floor(em)}em${em % 1 ? String(Math.round((em % 1) * 100)).padStart(2, "0") : ""}`;
 
 /** The space between two paragraphs of a story, in letters of the running text. */
 const gapBetween = (before: BookPara, para: BookPara, usual: Usual): number => (before.look.after + para.look.before) / usual.size + para.blanks * usual.pitch;

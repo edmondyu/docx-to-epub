@@ -263,7 +263,9 @@ describe("the pictures a model chose", () => {
       reply: (page) => saying([{ parts: ["P1"], kind: "photo", caption: [idOf(page, "木橋")] }]),
     });
     expect(html).toMatch(/村口的老榕樹下.*?image_001\.jpg.*?<p class="caption">圖一\u3000木橋<\/p>.*?黃昏時分/s);
-    expect(html.split("圖一")).toHaveLength(2);
+    // Its number describes it, as the caption is shown under it.
+    expect(html).toContain('alt="圖一"');
+    expect(html.split("圖一　木橋".replace("　", "\u3000"))).toHaveLength(2);
     expect(find(built, "conservation-failed")).toBeUndefined();
   });
 

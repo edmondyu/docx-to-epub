@@ -403,7 +403,7 @@ export async function cutTables(book: IdmlBook, pdf: PdfSource, processor: Image
     parts.forEach((part, i) => {
       const notes = notesOn(part.page);
       const alt = `表格：${saidInRows(part.words.map((index) => saidIn(paragraphs[index]!, notes)))}`;
-      plates.push({ ...part, image: pictureFile(count + plates.length + 1, images[i]!, alt), isFull: false, isImageOnly: false, caption: [], isTable: true });
+      plates.push({ ...part, image: { ...pictureFile(count + plates.length + 1, images[i]!, alt), hasWords: true }, isFull: false, isImageOnly: false, caption: [], isTable: true });
     });
     const { number } = print[rows[0]!.page + match.offset]!;
     told.push({ number, text: excerptOn(number, rows[0]!) });

@@ -1,5 +1,5 @@
 import type { ReportItem } from "../types.js";
-import { append, pagesOf } from "./lists.js";
+import { append, mainOf, pagesOf } from "./lists.js";
 import { readable } from "./colours.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
@@ -22,18 +22,29 @@ export function isColour(name: string): boolean {
 /** The colour of a title as the book has it, null where it has none that can be read. */
 export const titleColour = ({ colours = [] }: BookPara, book: Pick<IdmlBook, "colours">): string | null => (colours.length === 1 ? readable(book.colours.get(colours[0]!)) : null);
 
+/** The font of most of the text, where that is an odd one; what the whole book has is not told of. */
+function mainFont(text: BookPara[]): string | undefined {
+  const odd = new Map<string, number>();
+  for (const { oddFonts } of text) for (const [font, count] of oddFonts ?? []) odd.set(font, (odd.get(font) ?? 0) + count);
+  const all = text.reduce((sum, para) => sum + textOf(para).length, 0);
+  const font = mainOf(odd);
+  return font !== undefined && odd.get(font)! * 2 > all ? font : undefined;
+}
+
 /** Tells where print sets text apart in a way the EPUB does not have. */
 export function unkeptItems(book: Pick<IdmlBook, "paragraphs" | "contents" | "print" | "match" | "usual" | "colours">, isTitle: (index: number) => boolean, imprint: ReadonlySet<number>, boxes: BookBoxes, pictured: ReadonlySet<number>): ReportItem[] {
   const { paragraphs, contents, print, match, usual } = book;
   const numberOf = (page: number): number => print[page + match.offset]?.number ?? 0;
   const text = paragraphs.filter((para, index) => !contents.has(index) && !imprint.has(index) && !isTitle(index) && !pictured.has(index) && !para.isPicture && textOf(para).trim());
   const found = new Map<string, number[]>();
+  const bodyFont = mainFont(text);
   const tell = (what: string, page: number): void => append(found, what, numberOf(page));
   for (const page of boxes.pages) if (!boxes.made.some((own) => own.some((para) => para.page === page))) tell("有底色、框線或上下線的方框", page);
   for (const para of text) {
     const { rules, isShaded } = para.look;
     if (isShaded) tell("段落底色", para.page);
     if (rules.above || rules.below || (rules.right && !rules.left)) tell("段落的上下線或右邊線", para.page);
+    for (const font of para.oddFonts?.keys() ?? []) if (font !== bodyFont) tell(`字體「${font}」（EPUB 用一般字體）`, para.page);
     if (para.colours?.some((colour) => isColour(colour) && colour !== usual.colour)) tell("有顏色的文字（EPUB 一律用深色字）", para.page);
   }
   for (const { page } of tablesOf(text).flat()) tell("表格或分欄的文字（欄與欄之間只有空格）", page);

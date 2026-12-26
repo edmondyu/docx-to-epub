@@ -43,7 +43,7 @@ export async function writeEpub(input: EpubInput): Promise<Uint8Array> {
     add("OEBPS/Text/cover.xhtml", coverXhtml(meta.title, lang, cover));
   }
   chapters.forEach((chapter, i) => add(`OEBPS/Text/${chapterFile(i)}`, chapterXhtml(chapter, lang, meta.title)));
-  add("OEBPS/Text/nav.xhtml", navXhtml(toc, lang));
+  add("OEBPS/Text/nav.xhtml", navXhtml(toc, lang, input.nav?.name));
   const sheetNames = sheets.map(([name]) => name);
   add("OEBPS/content.opf", contentOpf({ ...input, lang, identifier, modified: new Date(), sheetNames }));
   add("OEBPS/ncx/toc.ncx", tocNcx(meta.title, toc, identifier));

@@ -4,7 +4,7 @@ import { houseAppendix, measureColophonColumn } from "./epub/css.js";
 import { writeEpub } from "./epub/zip.js";
 import { autolink } from "./text/autolink.js";
 import { applyHouseTypo, fixEllipsis } from "./text/typo.js";
-import type { BookMeta, BuildInput, Chapter, FontClass, ImageProcessor, ImageRef, OutlineEntry, PanguOptions, ReportItem } from "./types.js";
+import type { BookMeta, BuildInput, Chapter, FontClass, ImageProcessor, ImageRef, NavPlace, OutlineEntry, PanguOptions, ReportItem } from "./types.js";
 import { validateEpub } from "./validate.js";
 
 export const PANGU: PanguOptions = { dash: "tight", ellipsis: "tight" };
@@ -59,6 +59,7 @@ export async function packageBook(book: {
   /** More CSS of the book's own. */
   css?: string;
   autolink: boolean;
+  nav?: NavPlace;
   processor: ImageProcessor;
 }): Promise<{ epub: Uint8Array; report: ReportItem[] }> {
   const { meta, chapters, processor } = book;
@@ -72,6 +73,7 @@ export async function packageBook(book: {
     chapters,
     images: images.images,
     cover: cover.cover,
+    nav: book.nav,
     houseAppendix: houseAppendix({ dominantFont: book.dominantFont, colophonEm }) + (book.css ?? ""),
   });
   return { epub, report: [...images.report, ...cover.report, ...typo, ...(await validateEpub(epub))] };

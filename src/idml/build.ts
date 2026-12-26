@@ -71,7 +71,9 @@ const LINE = 60;
 /** A picture in place of a letter is smaller than this, in points. */
 const LETTER_MAX = 24;
 
-function leftOutItems(leftOut: LeftOut[]): ReportItem[] {
+function leftOutItems(all: LeftOut[], whole: ReadonlySet<string>): ReportItem[] {
+  // An ornament of a page kept whole is seen in its picture.
+  const leftOut = all.filter(({ reason, page }) => reason !== "title-ornament" || page === null || !whole.has(page));
   return (Object.keys(REASONS) as (keyof typeof REASONS)[]).flatMap((reason): ReportItem[] => {
     const own = leftOut.filter((one) => one.reason === reason);
     if (!own.length) return [];
@@ -119,7 +121,7 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   const plates = [...tabled.plates, ...front.plates, ...chosen.plates];
   const built = buildIdmlChapters(book, meta.title, structure, images, { ...options, plates, designs: design.openers, pangu: options.pangu === false ? undefined : PANGU, language: meta.lang });
   const { epub, report: finished } = await packageBook({
-    meta, chapters: built.chapters, images: built.images, cover: input.cover, dominantFont: built.dominantFont, css: built.css, autolink: options.autolink !== false, processor,
+    meta, chapters: built.chapters, images: built.images, cover: input.cover, dominantFont: built.dominantFont, css: built.css, autolink: options.autolink !== false, nav: built.nav, processor,
   });
   const check = await checkIdml(book.data, epub, built.leftOut, book.typedNotes);
   // What a model settled is told of in its own words.
@@ -135,7 +137,7 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   const amongWords = new Set(built.report.flatMap(({ code, pages }) => (code === "picture-in-text" ? (pages ?? []) : [])));
   const isAmongWords = ({ number, box }: Mark): boolean => amongWords.has(number) && Math.max(box.x1 - box.x0, box.y1 - box.y0) < LETTER_MAX;
   const told = new Set(chosen.report.flatMap(({ code, pages }) => (code === "small-decoration" ? (pages ?? []) : [])));
-  const report = mergeReport(check.report, strayItems(book.stray.filter(isOpen)), book.report, tableItems(book, pictured), tabled.report, front.report, design.report, built.report, flawItems(pictures.flaws, shown.pictures), skippedItems(skipped), chosen.report, untoldItems(book.lettering.filter(isUntold), book.ornaments.filter((one) => isUntold(one) && !told.has(one.number) && !isAmongWords(one))), orderItems(shown, images), leftOutItems(built.leftOut), finished);
+  const report = mergeReport(check.report, strayItems(book.stray.filter(isOpen)), book.report, tableItems(book, pictured), tabled.report, front.report, design.report, built.report, flawItems(pictures.flaws, shown.pictures), skippedItems(skipped), chosen.report, untoldItems(book.lettering.filter(isUntold), book.ornaments.filter((one) => isUntold(one) && !told.has(one.number) && !isAmongWords(one))), orderItems(shown, images), leftOutItems(built.leftOut, new Set(design.openers.flatMap(({ pages }) => pages.map((page) => book.layout.pages[page]!.name)))), finished);
   return {
     epub, report, outline: outlineOf(built.chapters), contents: tocEntries(built.chapters).map(({ href, title, depth }) => ({ file: href, level: depth, title })), blankLines: built.blankLines, leftOut: built.leftOut,
     counts: { pictures: images.size + plates.length + design.openers.length, openers: design.openers.length, skipped: skipped.length + chosen.unsure + shown.pictures.size - images.size, notes: check.notes },

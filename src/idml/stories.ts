@@ -5,7 +5,7 @@ import { append, mainOf } from "./lists.js";
 import { lookOf } from "./looks.js";
 import { Counter, runningLists, withMark, typed, unmarked } from "./marks.js";
 import { child, childrenOf, propertiesOf, runsDown, type IdmlPackage } from "./package.js";
-import { alignOf, isBold, marksOf, opensPage, paragraphStyle, sizeOf, wholeOf, type IdmlStyles } from "./styles.js";
+import { alignOf, isBold, isOddFont, marksOf, opensPage, paragraphStyle, sizeOf, wholeOf, type IdmlStyles } from "./styles.js";
 import { codeName, withSigns } from "./signs.js";
 import type { Inline, Marks, StoryPara } from "./types.js";
 import { UNSEEN } from "./unseen.js";
@@ -75,6 +75,7 @@ interface Draft extends StoryPara {
   boldChars: number;
   chars: number;
   fills: Set<string>;
+  oddFonts: Map<string, number>;
   /** The character styles its words are in, "" where none. */
   charStyles: Set<string>;
   properties: Properties;
@@ -195,7 +196,7 @@ class StoryReader {
     cursor.cur = {
       story: cursor.story, inlines: [], styleName: this.styles.nameOf(id), size: null, bold: false, align: alignOf(properties), look: lookOf(properties),
       startsPage: cursor.startsPage || opensPage(properties.get("StartParagraph")), blanks: cursor.blanks, table: null,
-      sizes: new Map(), boldChars: 0, chars: 0, fills: new Set(), charStyles: new Set(), properties, after: [], isRest: false, lifted: [], lines: [new Map()],
+      sizes: new Map(), boldChars: 0, chars: 0, fills: new Set(), oddFonts: new Map(), charStyles: new Set(), properties, after: [], isRest: false, lifted: [], lines: [new Map()],
     };
     cursor.startsPage = false;
     return cursor.cur;
@@ -335,13 +336,15 @@ class StoryReader {
     for (const { index } of raw.matchAll(/\t/g)) noteColumns(draft, before(index));
     if (draft.tab === undefined && raw.includes("\t")) draft.tab = textOf(draft).length + cleaned(before(raw.indexOf("\t"))).length;
     const charStyle = run.get("AppliedCharacterStyle") ?? "";
-    const { marks, whole } = marksOf(draft.properties, this.styles.of(charStyle), run, link);
+    const { marks, whole } = marksOf(draft.properties, this.styles.of(charStyle), run, link, (name) => this.styles.fontOf(name));
     const signs = withSigns(text, whole, this.found.vertical.has(cursor.story));
     if (signs.unknown.length) {
       const unknown = signs.unknown.map((letter) => `${whole.get("AppliedFont")} ${codeName(letter)}`);
       this.found.unknownSigns.push(...unknown);
       (draft.unknownSigns ??= []).push(...unknown);
     }
+    const font = this.styles.fontOf(whole.get("AppliedFont") ?? "");
+    const isOdd = isOddFont(font);
     signs.text.split(/[\u2028\n]/).forEach((line, i) => {
       if (i) {
         draft.inlines.push({ kind: "break" });
@@ -356,6 +359,8 @@ class StoryReader {
       if (size !== null && Number(whole.get("BaselineShift")) > 0 && /^\s*\d+\s*$/.test(line)) draft.lifted.push({ inline, size });
       draft.chars += chars;
       if (chars) draft.fills.add(whole.get("FillColor") ?? "");
+      const chinese = isOdd ? (line.match(/\p{Script=Han}/gu)?.length ?? 0) : 0;
+      if (chinese) draft.oddFonts.set(font, (draft.oddFonts.get(font) ?? 0) + chinese);
       if (chars) draft.charStyles.add(charStyle.includes("$ID/") ? "" : charStyle);
       if (isBold(whole)) draft.boldChars += chars;
       if (size !== null) for (const sizes of [draft.sizes, draft.lines.at(-1)!]) sizes.set(size, (sizes.get(size) ?? 0) + chars);

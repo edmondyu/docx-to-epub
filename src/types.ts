@@ -218,6 +218,8 @@ export interface ImageRef {
   relId?: string;
   /** How Word shows it, until `processImages` has cropped it so. */
   shown?: ImageShown;
+  /** Whether it has words in it, which must stay legible. */
+  hasWords?: boolean;
   /** A table's picture, drawn at the size wanted, which is stored as it is. */
   isTable?: boolean;
 }
@@ -417,6 +419,15 @@ export interface EpubInput {
   cover?: CoverImage;
   /** Per-book CSS appended to 3ook-extra.css, as `houseAppendix` makes. */
   houseAppendix: string;
+  nav?: NavPlace;
+}
+
+/** What print says of its list of contents. */
+export interface NavPlace {
+  /** The chapter it stands before, by its position; unless given, the first with a heading. */
+  before?: number;
+  /** What it is called in Chinese. */
+  name?: string;
 }
 
 export interface ConservationFinding {

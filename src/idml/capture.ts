@@ -1,7 +1,7 @@
 import { encodePng } from "../tables/png.js";
 import type { PdfPictures, PdfSource, Raster } from "../tables/pdf.js";
-import { IMAGE_BOX } from "../image/processor.js";
-import type { ImageProcessor, ImageRef, ReportItem } from "../types.js";
+import { IMAGE_BOX, WORDS_BOX } from "../image/processor.js";
+import type { ImageBox, ImageProcessor, ImageRef, ReportItem } from "../types.js";
 import { areaOf, around, boxOn, clipped, fromPdf, holds, overlap, shifted } from "./layout.js";
 import { usualSize } from "./print.js";
 import type { IdmlBook } from "./read.js";
@@ -237,8 +237,9 @@ function drawer(pdf: PdfSource): (number: number, scale: number, without?: Witho
 
 export type Without = Parameters<NonNullable<PdfSource["renderWithout"]>>[2];
 
-/** A table and a page have words in them, and a page goes in with all the paper its box has. */
-type Kind = "picture" | "table" | "page";
+/** All but a picture have words in them, and a page goes in with all the paper its box has. */
+type Kind = "picture" | "labelled" | "table" | "page";
+const BOXES: Record<Kind, ImageBox> = { picture: IMAGE_BOX, labelled: WORDS_BOX, table: WORDS_BOX, page: IMAGE_BOX };
 
 export interface Cut {
   /** A JPEG, null when nothing is printed there. */
@@ -283,11 +284,13 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
     // The halves of a picture may be stored apart, one coarser than the other.
     const each = await Promise.all(pieces.map(async (one) => resolution(await picturesOn(book, pdf, one.number), print.find((page) => page.number === one.number)!.view, one.box)));
     const known = each.filter((one) => one !== null);
+    const measured = known.length && (kind === "picture" || kind === "labelled") ? { main: Math.min(...known.map(({ main }) => main)), finest: Math.min(...known.map(({ finest }) => finest)) } : null;
     // Words are as sharp as they are drawn, whatever picture is under them.
-    const own = known.length && kind === "picture" ? { main: Math.min(...known.map(({ main }) => main)), finest: Math.min(...known.map(({ finest }) => finest)) } : null;
+    const own = kind === "picture" ? measured : null;
     const isDrawn = own === null && kind !== "page" && !!found?.sizes;
     const extra = isDrawn ? 2 * (MARGIN + STROKE) : 0;
-    const scaleOf = (wide: number, high: number): number => Math.min(SCALE_MAX, IMAGE_BOX.maxWidth / (wide + extra), IMAGE_BOX.maxHeight / (high + extra), Math.max(SCALE_MIN, own?.finest ?? Infinity));
+    const most = BOXES[kind];
+    const scaleOf = (wide: number, high: number): number => Math.min(SCALE_MAX, most.maxWidth / (wide + extra), most.maxHeight / (high + extra), Math.max(SCALE_MIN, own?.finest ?? Infinity));
     const scale = scaleOf(width, height);
     const drawnAt = async (by: number): Promise<Raster> => {
       if (pieces.length === 1) {
@@ -312,8 +315,8 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
     if (!picture.data.length || isBlank(picture)) return { data: null, low: null };
     // The grounds of a table may sort it by colours as faint as the cast of black ink.
     const { data } = await processor.toSrgbJpeg(await encodePng(kind === "table" ? picture : untinted(picture)));
-    const isLow = own !== null && (own.main < SCALE_LOW || Math.max(width, height) * own.main < EDGE_LOW);
-    return { data, low: isLow ? `${Math.round(width * own.main)} × ${Math.round(height * own.main)}` : null };
+    const isLow = measured !== null && (measured.main < SCALE_LOW || Math.max(width, height) * measured.main < EDGE_LOW);
+    return { data, low: isLow ? `${Math.round(width * measured.main)} × ${Math.round(height * measured.main)}` : null };
   };
 }
 

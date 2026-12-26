@@ -33,7 +33,7 @@ export interface OpfInput extends Omit<EpubInput, "houseAppendix"> {
   sheetNames: string[];
 }
 
-export function contentOpf({ meta, lang, identifier, modified, sheetNames, chapters, images, cover }: OpfInput): string {
+export function contentOpf({ meta, lang, identifier, modified, sheetNames, chapters, images, cover, nav }: OpfInput): string {
   const manifest = [
     ...sheetNames.map((name) => item(sheetId(name), `Styles/${name}`, "text/css")),
     item("ncx", "ncx/toc.ncx", "application/x-dtbncx+xml"),
@@ -47,7 +47,7 @@ export function contentOpf({ meta, lang, identifier, modified, sheetNames, chapt
   // Front matter goes before the 目錄, as in print.
   const pages = chapters.map((_, i) => `chapter${i + 1}`);
   const body = chapters.findIndex((chapter) => !chapter.isFrontMatter);
-  const front = body < 0 ? pages.length : body;
+  const front = nav?.before ?? (body < 0 ? pages.length : body);
   const spine = [...(cover ? ["cover"] : []), ...pages.slice(0, front), "nav", ...pages.slice(front)]
     .map(itemref)
     .join("");

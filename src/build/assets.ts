@@ -1,5 +1,5 @@
 import { exifTurn, turnCrop } from "../image/crop.js";
-import { COVER_BOX, IMAGE_BOX, UnsupportedImageError } from "../image/processor.js";
+import { COVER_BOX, IMAGE_BOX, WORDS_BOX, UnsupportedImageError } from "../image/processor.js";
 import { chapterMark, listLines } from "../report.js";
 import type { BuildInput, Chapter, CoverImage, ImageProcessor, ImageRef, ReportItem } from "../types.js";
 import { removeImage, renameImages } from "./images.js";
@@ -91,7 +91,7 @@ export async function processImages(
     let fitted: { data: Uint8Array; mediaType: string };
     try {
       const { data, mediaType, state } = await cropImage(image, processor);
-      fitted = await processor.fit(data, mediaType, IMAGE_BOX);
+      fitted = await processor.fit(data, mediaType, image.hasWords ? WORDS_BOX : IMAGE_BOX);
       if (state === "whole") whole.push(image);
       if (state === "unsure") unsure.push(image);
     } catch (error) {
