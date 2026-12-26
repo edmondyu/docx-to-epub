@@ -3,7 +3,7 @@ import type { PdfPictures, PdfSource, Raster } from "../tables/pdf.js";
 import { IMAGE_BOX, WORDS_BOX } from "../image/processor.js";
 import type { ImageBox, ImageProcessor, ImageRef, ReportItem } from "../types.js";
 import { areaOf, around, boxOn, clipped, fromPdf, holds, overlap, shifted } from "./layout.js";
-import { usualSize } from "./print.js";
+import { usualSize, type PrintedPage } from "./print.js";
 import type { IdmlBook } from "./read.js";
 import { remembered } from "./remember.js";
 import type { Box, Graphic } from "./types.js";
@@ -367,6 +367,12 @@ export function pictureFile(at: number, data: Uint8Array, alt = ""): ImageRef {
 /** A page without its text, where the PDF can be drawn so. */
 export const withoutText = (pdf: PdfSource, number: number, scale: number): Promise<Raster> => (pdf.renderWithout ? pdf.renderWithout(number, scale, "text") : pdf.render(number, scale));
 
+/** How wide a letter of a page is, by how far the next or the last of its line stands from it; print tells only where it begins. */
+function widthAt({ x, y }: PrintedPage, at: number): number {
+  const apart = [at, at - 1].flatMap((i) => (x[i + 1] !== undefined && x[i] !== undefined && Math.abs(y[i + 1]! - y[i]!) < OUT ? [x[i + 1]! - x[i]!] : []));
+  return apart.find((own) => own > 0) ?? 0;
+}
+
 export interface Captured {
   images: Map<string, ImageRef>;
   /** The pictures that are blank in print, those that are coarse, with their sizes, and those that have letters of the text in them. */
@@ -393,7 +399,7 @@ export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor:
       // A mask that is drawn would be left out too, and what it shows with it.
       const own = shifted(on(page), left, top);
       if (!found) return null;
-      if (found.hasDrawnMask) return x.some((at, i) => holds(own, at + left, y[i]! + top, -OUT)) ? "mixed" : null;
+      if (found.hasDrawnMask) return x.some((at, i) => holds(own, Math.min(Math.max(at + left, own.x0 + OUT), at + widthAt(printed, i) + left), y[i]! + top, -OUT)) ? "mixed" : null;
       if ([...found.drawings, ...(found.rules ?? [])].map((one) => fromPdf(one, view)).some((one) => holds(own, one.x0, one.y0, OUT) && holds(own, one.x1, one.y1, OUT))) return null;
     }
     return "apart";
