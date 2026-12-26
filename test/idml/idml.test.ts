@@ -252,7 +252,7 @@ describe("a book from InDesign", () => {
   it("writes the triangle that a font of signs has for a letter, and tells of the letters it does not know", async () => {
     const own = (font: string): string => para(`<Properties><AppliedFont type="string">${font}</AppliedFont></Properties><Content>\uf07d${LINES[0]}</Content>`);
     const known = await make(book({ stories: { body: own("Wingdings 3") } }), fakePdf(PRINT));
-    expect(known.html.join("")).toContain(`\u25bc${LINES[0]}`);
+    expect(known.html.join("")).toContain(`\u25b6${LINES[0]}`);
     expect(known.codes).not.toContain("private-signs");
     const other = await make(book({ stories: { body: own("Other Signs") } }), fakePdf(PRINT));
     expect(item(other, "private-signs")).toMatchObject({ level: "yellow", message: expect.stringContaining("U+F07D") });

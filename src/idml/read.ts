@@ -17,12 +17,13 @@ import { oversetFrom } from "./overset.js";
 import { markCells, typed as typedRuns, unmarked, writeNumbers } from "./marks.js";
 import { readColours } from "./colours.js";
 import { findGrounds, type Grounds } from "./grounds.js";
-import { openIdml } from "./package.js";
+import { openIdml, runsDown } from "./package.js";
 import { EDGE, GRAM, compareWithPrint, findPlace, gramsOf, nearestPage, hiddenIn, lettersOf, matchPages, ownersOf, pageAt, readPrint, uncovered, usualSize, type PageMatch, type Place, type PrintedPage } from "./print.js";
 import { excerptOn, isRun, readStories, notesOf, textOf } from "./stories.js";
 import { uprightPdf } from "./upright.js";
 import { SMALL, usualOf, type Usual } from "./setting.js";
-import { IdmlStyles, PRIVATE } from "./styles.js";
+import { PRIVATE, RARE } from "./signs.js";
+import { IdmlStyles } from "./styles.js";
 import type { Box, Graphic, Inline, LeftOut, StoryPara, TextFrame, TypedNote } from "./types.js";
 
 /** A paragraph of the text, in the order the book is read. */
@@ -111,7 +112,7 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
 
   const frames = new Map<string, TextFrame[]>();
   for (const frame of layout.frames) append(frames, frame.story, frame);
-  const upright = new Set([...pkg.stories].filter(([, xml]) => /StoryOrientation="Vertical"/.test(xml)).map(([id]) => id));
+  const upright = new Set([...pkg.stories].filter(([, xml]) => runsDown(xml)).map(([id]) => id));
   const verticalFrames = layout.frames.filter(({ story }) => upright.has(story)).length;
   const isVertical = verticalFrames * 2 > layout.frames.length;
 
@@ -251,7 +252,7 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
   const matched = new Set(paged.titles.flatMap(({ own }) => own));
   // A title may stand on the page that faces the one named, if it is not of another entry.
   const isTitled = (page: number): boolean => infos.some(({ headingLevel }, at) => headingLevel > 0 && (paragraphs[at]!.page === page || (Math.abs(paragraphs[at]!.page - page) === 1 && !matched.has(at))));
-  const report = [...typed.report, ...numbered, ...adornItems(adorning.map((at) => paragraphs[at]!), numberOf), ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...privateItems(paragraphs.filter((_, index) => !contents.has(index)), [...stories.notes.values()].flat(), numberOf), ...oversetItems(overset, said, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...marginItems(book, contents, numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...compareWithPrint(book)];
+  const report = [...typed.report, ...numbered, ...adornItems(adorning.map((at) => paragraphs[at]!), numberOf), ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...privateItems(paragraphs.filter((_, index) => !contents.has(index)), [...stories.notes.values()].flat(), stories.unknownSigns, numberOf), ...oversetItems(overset, said, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...marginItems(book, contents, numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...compareWithPrint(book)];
   return { data: idml, ...book, typedNotes: typed.typedNotes, infos, contents, joined, pictures, skipped, ...only, report };
 }
 
@@ -696,18 +697,25 @@ function sayerOf(said: BookPara[]): (letters: string) => { at: number; fresh: st
   };
 }
 
-/** Tells of letters that only their own font shows, which a reader has not. */
-function privateItems(paragraphs: BookPara[], notes: StoryPara[], numberOf: (page: number) => number | null): ReportItem[] {
-  const hasPrivate = (para: StoryPara): boolean => textOf(para).search(PRIVATE) >= 0;
-  const [own, inNotes] = [paragraphs.filter(hasPrivate), notes.filter(hasPrivate)];
-  const all = [...own, ...inNotes];
-  if (!all.length) return [];
-  const codes = new Set(all.flatMap((para) => textOf(para).match(PRIVATE) ?? []));
-  return [{
-    level: "yellow", code: "private-signs", message: `有 ${all.length} 段含特殊字型的符號（${[...codes].map((one) => `U+${one.codePointAt(0)!.toString(16).toUpperCase()}`).join("、")}），EPUB 不能顯示，請對照 PDF 改為一般符號`,
-    detail: [...own.map((para) => excerptOn(numberOf(para.page), para)), ...inNotes.map((para) => `註釋：${textOf(para).trim().slice(0, 40)}`)].join("\n"),
-    pages: pagesOf(own.flatMap(({ page }) => numberOf(page) ?? [])),
-  }];
+/** Tells of letters that only their own font shows, which a reader has not, of signs few readers have, and of those left out as no one knows what they are: `unknown` has all of these. */
+function privateItems(paragraphs: BookPara[], notes: StoryPara[], unknown: string[], numberOf: (page: number) => number | null): ReportItem[] {
+  const codeOf = (sign: string): string => `U+${sign.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}`;
+  const told = (code: string, signsIn: (para: StoryPara) => string[], message: (count: number, signs: string[]) => string, least: string[] = []): ReportItem[] => {
+    const [own, inNotes] = [paragraphs, notes].map((all) => all.filter((para) => signsIn(para).length)) as [BookPara[], StoryPara[]];
+    const signs = [...new Set([...least, ...[...own, ...inNotes].flatMap(signsIn)])];
+    if (!signs.length) return [];
+    return [{
+      level: "yellow", code, message: message(own.length + inNotes.length, signs),
+      detail: [...own.map((para) => excerptOn(numberOf(para.page), para)), ...inNotes.map((para) => `註釋：${textOf(para).trim().slice(0, 40)}`)].join("\n"),
+      pages: pagesOf(own.flatMap(({ page }) => numberOf(page) ?? [])),
+    }];
+  };
+  return [
+    ...told("private-signs", (para) => textOf(para).match(PRIVATE) ?? [], (count, signs) => `有 ${count} 段含特殊字型的符號（${signs.map(codeOf).join("、")}），EPUB 不能顯示，請對照 PDF 改為一般符號`),
+    ...told("rare-signs", (para) => textOf(para).match(RARE) ?? [], (count, signs) => `有 ${count} 段含少見的符號（${signs.join("、")}），部份閱讀器可能不能顯示，請核對`),
+    // One that stood alone on its line has no paragraph left to tell the page by.
+    ...told("unknown-signs", (para) => para.unknownSigns ?? [], (_, signs) => `有 ${unknown.length} 個符號字型的符號認不出是甚麼，沒有放入 EPUB（${signs.join("、")}），請對照 PDF 補回`, unknown),
+  ];
 }
 
 /** Tells of the text no page has room for: what `said`, the paragraphs of the book, has elsewhere, and what is nowhere. */

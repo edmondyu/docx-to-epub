@@ -18,7 +18,7 @@ describe("the marks around a title", () => {
     expect(titleOrnament(text)).toBeNull();
   });
 
-  it.each([["one run", "\\\\一\\\\"], ["marks alike to a scene break", "～～～一～～～"], ["several", `<Content>\\</Content>${run("\\一", 'FontStyle="Bold"')}${run("\\", "")}${run("\\", 'FontStyle="Bold"')}`]])("go from the title and the contents, and are told of, set in %s", async (_, title) => {
+  it.each([["one run", "\\\\一\\\\"], ["marks alike to a scene break", "～～～一～～～"], ["several", `<Content>\\</Content>${run("\\一", 'FontStyle="Bold"')}${run("\\", "")}${run("\\", 'FontStyle="Bold"')}`]])("stay with the title, and go from the contents, set in %s", async (_, title) => {
     const idml = await makeIdml({
       pages: 1, styles: `<ParagraphStyle Self="ParagraphStyle/title" Name="title" PointSize="20"/>`,
       stories: { body: para(title, { style: "title", size: 20 }) + para(LINE) }, items: [{ page: 0, story: "body", box: [40, 60, 360, 540] }],
@@ -26,9 +26,8 @@ describe("the marks around a title", () => {
     const pdf = fakePdf([[[40, 80, title.startsWith("～") ? title : "\\\\一\\\\"], [40, 110, LINE]]]);
     const built = await buildIdmlWith({ book: await readIdml({ idml, pdf }), pdf, meta, structure: [{ index: 0, role: "h1" }] }, await nodeImageProcessor());
     expect(built.outline.map(({ title }) => title)).toEqual(["一"]);
-    expect(find(built, "left-out-title-ornament")).toMatchObject({ level: "green" });
     const zip = await JSZip.loadAsync(built.epub);
-    for (const path of Object.keys(zip.files).filter((one) => /chapter_\d+\.xhtml$/.test(one))) expect(await zip.file(path)!.async("string")).not.toContain("\\");
+    for (const path of Object.keys(zip.files).filter((one) => /chapter_\d+\.xhtml$/.test(one))) expect((await zip.file(path)!.async("string")).replace(/<[^>]*>/g, "")).toContain(title.startsWith("～") ? title : "\\\\一\\\\");
     expect(find(built, "conservation-failed")).toBeUndefined();
   });
 });

@@ -62,6 +62,8 @@ export interface StoryPara {
   colours?: string[];
   /** The number InDesign draws before it, with the signs around it. */
   number?: string;
+  /** The letters left out of it, as no one knows what signs they are in their font. */
+  unknownSigns?: string[];
   /** Whether InDesign starts a new page or frame at it. */
   startsPage: boolean;
   /** The empty paragraphs right before it. */

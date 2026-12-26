@@ -5,6 +5,9 @@ import { stripTags, unescapeHtml } from "../text/html.js";
 import type { ReportItem } from "../types.js";
 import { AUTO } from "./inline.js";
 import { ARROWS } from "./order.js";
+import { runsDown } from "./package.js";
+import { withSigns } from "./signs.js";
+import { IdmlStyles, wholeOf } from "./styles.js";
 import type { LeftOut, TypedNote } from "./types.js";
 import { parseChineseNumber } from "../rules/chapter-numbers.js";
 import { UNSEEN } from "./unseen.js";
@@ -37,9 +40,8 @@ const isIgnored = (name: string, attributes: string): boolean => name === "Note"
 
 // The comparison takes [tip] and the like for marks of a Word manuscript, which here are words of the book.
 const BRACKET = "\ue000";
-// The file has a sign by its code in its own font, as ▼ of Wingdings 3.
 // A dash may be written as two signs where the file has one, whichever sign it is of.
-const kept = (text: string): string => text.replace(/[[［]/g, BRACKET).replace(/[─―\u2e3a]/g, "—").replaceAll("\uf07d", "\u25bc");
+const kept = (text: string): string => text.replace(/[[［]/g, BRACKET).replace(/[─―\u2e3a]/g, "—");
 const shown = (text: string): string => text.replaceAll(BRACKET, "[");
 
 /** The numbers and signs that print has and the file does not. */
@@ -62,8 +64,23 @@ async function readSource(idml: Uint8Array): Promise<Source> {
   const heads = new Set<number>();
   const bodies = new Map<string, string>();
   const refs: { id: string; before: string }[] = [];
+  const styles = new IdmlStyles(await zip.file("Resources/Styles.xml")!.async("string"));
   for (const [path, file] of Object.entries(zip.files)) {
     if (!path.startsWith("Stories/") || file.dir) continue;
+    const xml = await file.async("string");
+    const isVertical = runsDown(xml);
+    /** The ranges open, of paragraphs and of characters, each with what it sets itself. */
+    const ranges: { isParagraph: boolean; own: Map<string, string> }[] = [];
+    // The file has a sign by its code in its own font, as ² for ◈ of Wingdings 2.
+    const said = (raw: string): string => {
+      const text = raw.replace(UNSEEN, "");
+      const paragraph = [...ranges].reverse().find(({ isParagraph }) => isParagraph)?.own ?? new Map<string, string>();
+      const last = ranges.at(-1);
+      const own = last && !last.isParagraph ? last.own : new Map<string, string>();
+      const under = new Map([...styles.of(paragraph.get("AppliedParagraphStyle") ?? ""), ...paragraph]);
+      return kept(withSigns(text, wholeOf(under, styles.of(own.get("AppliedCharacterStyle") ?? ""), own), isVertical).text);
+    };
+    let isFont = false;
     let text = "";
     let isContent = false;
     let ignored = 0;
@@ -75,22 +92,29 @@ async function readSource(idml: Uint8Array): Promise<Source> {
       text = "";
     };
     let endnote: { id: string; from: number } | null = null;
-    for (const [, cdata, close, name = "", attributes = "", isEmpty, words] of (await file.async("string")).matchAll(TOKEN)) {
+    for (const [, cdata, close, name = "", attributes = "", isEmpty, words] of xml.matchAll(TOKEN)) {
       if (ignored) {
         if (name && !isEmpty) ignored += close ? -1 : 1;
         continue;
       }
       if (words !== undefined || cdata !== undefined) {
-        if (isContent) text += kept((cdata ?? unescapeXml(words!)).replace(UNSEEN, ""));
+        const own = cdata ?? unescapeXml(words!);
+        if (isContent) text += said(own);
+        else if (isFont) ranges.at(-1)?.own.set("AppliedFont", own.trim());
         continue;
       }
       if (!close && isIgnored(name, attributes)) {
         if (!isEmpty) ignored = 1;
         continue;
       }
-      if (name === "Content") isContent = !close && !isEmpty;
+      if (name === "ParagraphStyleRange" || name === "CharacterStyleRange") {
+        if (close) ranges.pop();
+        else if (!isEmpty) ranges.push({ isParagraph: name === "ParagraphStyleRange", own: new Map([...attributes.matchAll(/([\w:]+)="([^"]*)"/g)].map(([, key, value]) => [key!, unescapeXml(value!)])) });
+      }
+      if (name === "AppliedFont") isFont = !close && !isEmpty;
+      else if (name === "Content") isContent = !close && !isEmpty;
       else if (name === "Br") end();
-      else if (name === "TextVariableInstance" && !close) text += kept(attribute(attributes, "ResultText").replace(UNSEEN, ""));
+      else if (name === "TextVariableInstance" && !close) text += said(attribute(attributes, "ResultText"));
       else if (name === "Endnote" && !close) refs.push({ id: attribute(attributes, "Self"), before: text });
       else if (name === "ParagraphStyleRange" && close) end();
       else if (name === "EndnoteRange") {

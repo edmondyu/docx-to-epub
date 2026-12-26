@@ -4,8 +4,9 @@ import { FRAMES, isHidden, isItem, placedFile, shapeOf, type Layout } from "./la
 import { append } from "./lists.js";
 import { lookOf } from "./looks.js";
 import { Counter, runningLists, withMark, typed, unmarked } from "./marks.js";
-import { child, childrenOf, propertiesOf, type IdmlPackage } from "./package.js";
-import { alignOf, isBold, marksOf, opensPage, paragraphStyle, sizeOf, withSigns, type IdmlStyles } from "./styles.js";
+import { child, childrenOf, propertiesOf, runsDown, type IdmlPackage } from "./package.js";
+import { alignOf, isBold, marksOf, opensPage, paragraphStyle, sizeOf, type IdmlStyles } from "./styles.js";
+import { withSigns } from "./signs.js";
 import type { Inline, Marks, StoryPara } from "./types.js";
 import { UNSEEN } from "./unseen.js";
 
@@ -23,6 +24,8 @@ export interface Stories {
   hidden: string[];
   /** Kinds of elements in the text that are not known, and so not read. */
   unread: Set<string>;
+  /** The letters in fonts of signs that no one knows the sign of, each by its font and code. */
+  unknownSigns: string[];
 }
 
 type Properties = Map<string, string>;
@@ -97,9 +100,10 @@ class StoryReader {
   private readonly links: Map<string, string>;
   private readonly hiddenConditions: Set<string>;
   private readonly found: Stories = {
-    paragraphs: new Map(), notes: new Map(), outsideNotes: [], anchored: new Set(), tables: 0, hidden: [], unread: new Set(),
+    paragraphs: new Map(), notes: new Map(), outsideNotes: [], anchored: new Set(), tables: 0, hidden: [], unread: new Set(), unknownSigns: [],
   };
   private readonly roots = new Map<string, Element>();
+  private readonly vertical: ReadonlySet<string>;
   private readonly counter: Counter;
   private readonly isRunning: boolean;
 
@@ -122,6 +126,7 @@ class StoryReader {
     const running = runningLists(childrenOf(map, "NumberingList"));
     this.isRunning = running.size > 0;
     this.counter = new Counter(running);
+    this.vertical = new Set([...pkg.stories].flatMap(([id, xml]) => (runsDown(xml) ? [id] : [])));
     for (const [id, xml] of pkg.stories) {
       const root = child(parseXml(xml).documentElement!, "Story");
       if (root) this.roots.set(id, root);
@@ -312,7 +317,13 @@ class StoryReader {
     if (draft.tab === undefined && raw.includes("\t")) draft.tab = textOf(draft).length + cleaned(raw.slice(0, raw.indexOf("\t"))).length;
     const charStyle = run.get("AppliedCharacterStyle") ?? "";
     const { marks, whole } = marksOf(draft.properties, this.styles.of(charStyle), run, link);
-    withSigns(text, whole).split(/[\u2028\n]/).forEach((line, i) => {
+    const signs = withSigns(text, whole, this.vertical.has(cursor.story));
+    if (signs.unknown.length) {
+      const unknown = signs.unknown.map((letter) => `${whole.get("AppliedFont")} U+${letter.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}`);
+      this.found.unknownSigns.push(...unknown);
+      (draft.unknownSigns ??= []).push(...unknown);
+    }
+    signs.text.split(/[\u2028\n]/).forEach((line, i) => {
       if (i) {
         draft.inlines.push({ kind: "break" });
         draft.lines.push(new Map());

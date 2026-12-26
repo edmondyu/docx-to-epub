@@ -7,7 +7,7 @@ import { chapterFile } from "../epub/chapter.js";
 import { panguSpace } from "../text/pangu.js";
 import { ADDED_BREAK, SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
 import type { BlankLines, Chapter, FontClass, ImageRef, PanguOptions, ReportItem, StructureLabel } from "../types.js";
-import { NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, isNextTitle, isNumber, gapAfter, joinedTitle, titleOrnament, withoutMarks } from "./headings.js";
+import { NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, isNextTitle, isNumber, gapAfter, joinedTitle, withoutMarks } from "./headings.js";
 import { findImprint, imprintTitle } from "./imprint.js";
 import { inlinesHtml, type InlineContext } from "./inline.js";
 import { TYPED } from "./foot.js";
@@ -22,6 +22,7 @@ import { byReading } from "./order.js";
 import { lettersOf, pageAt } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { SPACE, settingsOf, usualCss, type Setting } from "./setting.js";
+import { withoutSigns } from "./signs.js";
 import { notesOf, replaced, runsOf, textOf, unbroken } from "./stories.js";
 import type { Inline, LeftOut, StoryPara } from "./types.js";
 
@@ -59,7 +60,8 @@ const EYEBROW = 2;
 const EYEBROW_CHARS = 60;
 const excerpt = (text: string): string => `「${text.replace(/\s+/g, " ").slice(0, EXCERPT)}${text.length > EXCERPT ? "⋯⋯" : ""}」`;
 const wholeTitleOf = (para: StoryPara): string => unbroken(textOf(para).trim());
-const titleOf = (para: StoryPara): string => withoutMarks(wholeTitleOf(para));
+/** The words of a title, as the table of contents has them; its signs stay where the text has it. */
+const titleOf = (para: StoryPara): string => withoutSigns(withoutMarks(wholeTitleOf(para)));
 
 /** Tells of the blank lines among the text, most of which are kept as space. */
 function keptBlankLines(all: BlankLines[], isKept: (one: BlankLines) => boolean): ReportItem[] {
@@ -459,35 +461,14 @@ class Builder {
     return replaced(inlines, 0, number.length);
   }
 
-  /** The runs of a title less the marks print sets around it, which are named as left out. */
-  private withoutOrnament(para: BookPara): Inline[] {
-    const ornament = titleOrnament(wholeTitleOf(para));
-    if (!ornament) return para.inlines;
-    for (const text of ornament) this.leftOut.push({ reason: "title-ornament", text, page: this.book.layout.pages[para.page]!.name });
-    const out = para.inlines.map((one) => ({ ...one }));
-    const texts = out.flatMap((one) => (one.kind === "text" && one.text.trim() ? [one] : []));
-    // The marks may be in several runs.
-    let [head, tail] = [ornament[0].length, ornament[1].length];
-    for (const one of texts) {
-      if (!head) break;
-      const text = one.text.trimStart();
-      one.text = text.slice(head);
-      head -= Math.min(head, text.length);
-    }
-    for (const one of texts.reverse()) {
-      if (!tail) break;
-      const text = one.text.trimEnd();
-      one.text = text.slice(0, Math.max(0, text.length - tail));
-      tail -= Math.min(tail, text.length);
-    }
-    return out;
-  }
-
   private spaced(text: string): string {
     return this.opts.pangu ? panguSpace(text, this.opts.pangu) : text;
   }
 
-  private heading(paragraphs: BookPara[], level: Level, isOpener: boolean): void {
+  private heading(all: BookPara[], level: Level, isOpener: boolean): void {
+    // A sign on a line of its own only parts the others, as the space between them does.
+    const paragraphs = all.filter(titleOf);
+    for (const para of all) if (!titleOf(para)) this.leftOut.push({ reason: "title-ornament", text: textOf(para), page: this.book.layout.pages[para.page]!.name });
     const title = this.spaced(joinedTitle(paragraphs.map(titleOf)));
     let id = "";
     if (isOpener) {
@@ -508,7 +489,7 @@ class Builder {
     const colours = paragraphs.map((para) => this.colourClass(para));
     const isOne = colours.every((name) => name === colours[0]);
     const inner = paragraphs.map((para, i) => {
-      const html = inlinesHtml(this.withoutOrnament(para), this.context(true));
+      const html = inlinesHtml(para.inlines, this.context(true));
       return isOne || !colours[i] ? html : `<span class="${colours[i]}">${html}</span>`;
     }).reduce((title, part, i) => title + (wholeLines(paragraphs[i - 1]!) ? "<br/>" : gapAfter(titleOf(paragraphs[i - 1]!), titleOf(paragraphs[i]!))) + part);
     const classes = [align, isOne && colours[0]].filter(Boolean).join(" ");
