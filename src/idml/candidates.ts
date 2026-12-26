@@ -2,7 +2,7 @@ import type { PdfSource } from "../tables/pdf.js";
 import { picturesOn } from "./capture.js";
 import { areaOf, around, boxOn, clipped, fromPdf, joinedBy, likeness, overlap, shifted } from "./layout.js";
 import { SLIGHT, shownImages } from "./pictures.js";
-import { reachIn } from "./print.js";
+import { lettersOf, reachIn } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
 import type { Box } from "./types.js";
@@ -100,12 +100,18 @@ function cropOf(shown: Box, whole: Box): number[] {
   return [(shown.x0 - whole.x0) / width, (shown.y0 - whole.y0) / height, (shown.x1 - whole.x0) / width, (shown.y1 - whole.y0) / height];
 }
 
-/** What letters take up that a PDF has at these places: those of a line from their left on its foot, those of a column from the middle of their top. */
-function reachOf(xs: number[], ys: number[], size: number): Box {
+/** The signs around a letter take no more room than this, in letters. */
+const SIGNS_MAX = 4;
+
+/**
+ * No less than what letters take up that a PDF has at these places, as those of a line stand there by their left on its foot,
+ * and those of a column by the middle of their top. `advance` is the room each takes with the signs after it, which have no place of their own.
+ */
+function reachOf(xs: number[], ys: number[], size: number, advance: number): Box {
   const down = xs.filter((x, i) => i > 0 && Math.abs(ys[i]! - ys[i - 1]!) > Math.abs(x - xs[i - 1]!)).length;
-  const isColumn = down * 2 > xs.length - 1;
-  const [left, right, top, bottom] = isColumn ? [0.6, 0.6, 0.1, 1.1] : [0.1, 1.1, 1, 0.3];
-  return { x0: Math.min(...xs) - left * size, y0: Math.min(...ys) - top * size, x1: Math.max(...xs) + right * size, y1: Math.max(...ys) + bottom * size };
+  const [isLine, isColumn] = [down * 2 < xs.length, down * 2 >= xs.length - 1];
+  const along = Math.max(1.1, Math.min(advance, SIGNS_MAX)) * size;
+  return { x0: Math.min(...xs) - 0.6 * size, y0: Math.min(...ys) - size, x1: Math.max(...xs) + (isLine ? along : 1.1 * size), y1: Math.max(...ys) + (isColumn ? along : 0.3 * size) };
 }
 
 /** How many points across and down tell what share of a box is image. */
@@ -167,7 +173,7 @@ export async function pageCandidates(book: IdmlBook, source: PdfSource, number: 
     if (!xs.length) return;
     const pad = (para.size ?? 10) * 0.6;
     const box = { x0: page.left + Math.min(...xs) - pad / 2, y0: page.top + Math.min(...ys) - pad, x1: page.left + Math.max(...xs) + pad, y1: page.top + Math.max(...ys) + pad };
-    const whole = around(box, shifted(reachOf(xs, ys, para.size ?? 10), page.left, page.top));
+    const whole = around(box, shifted(reachOf(xs, ys, Math.max(...(para.cells ?? [para]).map(({ size, largest }) => largest ?? size ?? 10)), text.length / Math.max(1, lettersOf(text).length)), page.left, page.top));
     const last = words.at(-1);
     // The rows of a table are one.
     if (last && para.table !== null && paragraphs[last.paragraphs.at(-1)!]!.table === para.table) {

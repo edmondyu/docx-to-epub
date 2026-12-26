@@ -218,16 +218,16 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       const hasLabels = isLabelled(kind);
       const inside = texts.filter((one) => overlap(one.box, hasLabels && named.includes(one.id) ? grown(drawn, beside) : drawn) > 0.5 * areaOf(one.box));
       // A label that sticks out is of the picture as a whole.
-      const box = hasLabels ? clipped([drawn, ...inside.map((one) => one.whole ?? one.box)].reduce(around), page.trim) : drawn;
+      const least = hasLabels ? clipped([drawn, ...inside.map((one) => one.box)].reduce(around), page.trim) : drawn;
       if (inside.some((one) => one.paragraphs.some((index) => paragraphs[index]!.table !== null))) return "table";
       // Where text runs through the picture and the PDF has no letters, it is printed as outlines, as shapes.
       const isTextPage = halves.some(({ printed: { left, top, letters }, at }) => (letters.length < FEW_LETTERS || outlined.has(at)) && layout.frames.some(({ story, page: on, box: frame }) => {
         const own = shifted(frame, left, top);
-        return on === at && flowing.has(story) && overlap(own, box) > TOUCH * areaOf(own);
+        return on === at && flowing.has(story) && overlap(own, least) > TOUCH * areaOf(own);
       }));
       const isOutlined = isTextPage || inside.some((one) => one.paragraphs.some((index) => !paragraphs[index]!.place));
-      /** The paragraphs with letters printed there, and what other letters there are. */
-      const printed = new Set(halves.flatMap(({ printed: own, at }): (number | Origin)[] => {
+      /** The paragraphs with letters printed within a box, and what other letters there are. */
+      const printedIn = (box: Box): Set<number | Origin> => new Set(halves.flatMap(({ printed: own, at }): (number | Origin)[] => {
         const { x, y, left, top } = own;
         const isHidden = hiddenIn(own, images, drawings);
         return x.flatMap((across, i): (number | Origin)[] => {
@@ -236,6 +236,13 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
           return owner !== undefined ? [owner] : isHidden(i) && originOf(at + match.offset, i) === "head" ? [] : [originOf(at + match.offset, i)];
         });
       }));
+      const printed = printedIn(least);
+      // The whole of each label shows, unless the letters of something else stand that near.
+      const known = new Set<number | Origin>([...printed, ...inside.flatMap((one) => one.paragraphs)]);
+      const box = !hasLabels ? least : inside.reduce((all, { whole = all }) => {
+        const larger = clipped(around(all, whole), page.trim);
+        return [...printedIn(larger)].every((one) => known.has(one)) ? larger : all;
+      }, least);
       const isPrinted = printed.size > 0;
       let words: number[] = [];
       let without: Without | undefined;
@@ -243,7 +250,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       // A reply may name a picture whole and by its half, of which only what is not in the larger counts.
       const bySize = parts.map((id) => byId.get(id)!).sort((a, b) => areaOf(b.box) - areaOf(a.box));
       const imageArea = bySize.reduce((sum, { box: own, image = 0 }, i) => sum + image * Math.max(0, areaOf(own) - bySize.slice(0, i).reduce((within, larger) => within + overlap(larger.box, own), 0)), 0);
-      const isImage = imageArea >= IMAGE * areaOf(box);
+      const isImage = imageArea >= IMAGE * areaOf(least);
       if (hasLabels) {
         // Its labels are drawn with it, so none may be said again in the text.
         words = inside.flatMap((one) => one.paragraphs);

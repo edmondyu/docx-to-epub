@@ -235,6 +235,7 @@ class StoryReader {
     if (!draft) return;
     const { sizes, boldChars, chars, fills, charStyles, properties, after, isRest, lifted, blankLines, lines, ...para } = draft;
     para.size = mainOf(sizes) ?? sizeOf(properties);
+    if (sizes.size > 1) para.largest = Math.max(...sizes.keys());
     if (lines.length > 1) para.lineSizes = lines.map(mainOf);
     para.bold = chars > 0 ? boldChars * 2 > chars : isBold(properties);
     for (const { inline, size } of lifted) if (para.size !== null && size <= LIFTED * para.size) inline.isLifted = true;

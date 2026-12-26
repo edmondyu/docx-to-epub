@@ -302,6 +302,24 @@ describe("the pictures a model chose", () => {
     expect(foot!.x1).toBeGreaterThanOrEqual(310);
   });
 
+  it("are cut out by less where the letters of something else stand near a label", async () => {
+    const near = async (texts: [number, number, string][]): Promise<IdmlBuildResult> => (await make({
+      stories: { label: para("起點", { size: 24 }) }, items: [{ page: 1, box: [150, 180, 250, 212], story: "label" }], texts: [[180, 208, "起點"], ...texts], images: [[100, 200, 300, 400]], reply: labelled("diagram", "起點"),
+    })).built;
+    for (const texts of [[], [[180, 188, "晨霧"]]] as [number, number, string][][]) expect((await near(texts)).counts.pictures).toBe(1);
+  });
+
+  it("leave room for the signs that end a label, and for its largest letters", async () => {
+    const said = "他說「走！」";
+    const { judged } = await make({
+      stories: { label: para(said), sum: para(`<Content>共有</Content></CharacterStyleRange><CharacterStyleRange PointSize="24"><Content>8</Content>`) }, items: [{ page: 1, box: [240, 290, 310, 302], story: "label" }, { page: 1, box: [150, 190, 250, 212], story: "sum" }],
+      texts: [[240, 300, said], [180, 208, "共有8"]], images: [[100, 200, 300, 400]], reply: labelled("diagram", "他說", "共有"),
+    });
+    const [label, sum] = ["他說", "共有"].map((text) => judged[0]!.page.candidates.find((one) => one.kind === "text" && one.text.includes(text))!.whole!);
+    expect(label!.x1).toBeGreaterThanOrEqual(300);
+    expect(sum!.y0).toBeLessThanOrEqual(184);
+  });
+
   it("are left out and told of where running text would be drawn with them", async () => {
     const paragraph = "這一整段文字很長，讀者要讀的是文字本身。它不是圖內的標籤，不可變成圖。";
     const inDiagram = await make({
