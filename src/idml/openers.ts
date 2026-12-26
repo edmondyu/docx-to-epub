@@ -272,7 +272,7 @@ export async function cutOpeners(book: IdmlBook, pdf: PdfSource, processor: Imag
   }
   // Words drawn as shapes are known to no one but who sees them.
   const lettered = pagesOf(openers.filter(({ number, box }) => book.lettering.some((one) => one.number === number && overlap(one.box, box) > 0)).map(({ number }) => number));
-  if (lettered.length) report.push({ level: "yellow", code: "opener-lettering", message: `有 ${lettered.length} 頁章首頁的圖內有圖形字，圖片說明沒有這些字，請核對並自行補上`, detail: `PDF 第 ${lettered.join("、")} 頁`, pages: lettered });
+  if (lettered.length) report.push({ level: "yellow", code: "opener-lettering", message: `有 ${lettered.length} 頁章首頁的圖內可能有圖形字，圖片說明沒有這些字；請核對，如有欠缺請自行補上`, detail: `PDF 第 ${lettered.join("、")} 頁`, pages: lettered });
   if (doubts.length) {
     report.push({ level: "yellow", code: "opener-unsure", message: `有 ${doubts.length} 頁章首頁可能是整頁設計，未能確定，已用文字標題，請核對`, detail: doubts.map(({ number, why }) => `PDF 第 ${number} 頁：${DOUBT[why]}`).join("\n"), pages: pagesOf(doubts.map(({ number }) => number)) });
   }
