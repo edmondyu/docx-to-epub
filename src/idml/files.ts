@@ -3,9 +3,18 @@ import type { ReportItem } from "../types.js";
 import { readLayout } from "./layout.js";
 import { openIdml } from "./package.js";
 import { GRAM, gramsOf, lettersOf } from "./print.js";
-import type { BookPara } from "./read.js";
+import type { BookPara, IdmlBook } from "./read.js";
 import { excerptOn, textOf } from "./stories.js";
 import { IdmlStyles } from "./styles.js";
+
+/** One of the files that a book was joined from, with the PDF it goes with. */
+export interface BookFile {
+  name: string;
+  /** How many pages its PDF has. */
+  pages: number;
+  /** As `comparePair` found. */
+  likeness?: number | null;
+}
 
 /** What tells whether an InDesign file and a PDF are of each other. */
 export interface FilePair {
@@ -46,10 +55,10 @@ const ENDED = /[。．.！？!?：:；;…⋯」』”"’'）)】》〉—─~�
 const LONG = 20;
 
 /** Tells of the files whose last paragraph has no end, as it may go on in the next, where the book has it as two. */
-export function fileEndItems(paragraphs: BookPara[], levels: number[], files: number[], numberOf: (page: number) => number | null): ReportItem[] {
+export function fileEndItems(paragraphs: BookPara[], levels: number[], files: BookFile[], numberOf: (page: number) => number | null): ReportItem[] {
   let last = 0;
-  const open = files.slice(0, -1).flatMap((count) => {
-    last += count;
+  const open = files.slice(0, -1).flatMap(({ pages }) => {
+    last += pages;
     const at = lastOf(paragraphs, (para) => !para.isPicture && !para.isCaption && para.table === null && textOf(para).trim() !== "" && (numberOf(para.page) ?? Infinity) <= last);
     const [own, next] = [paragraphs[at], paragraphs[at + 1]];
     return own && next && !levels[at] && !levels[at + 1] && lettersOf(textOf(own)).length >= LONG && !ENDED.test(textOf(own)) ? [own] : [];
@@ -59,4 +68,44 @@ export function fileEndItems(paragraphs: BookPara[], levels: number[], files: nu
     level: "yellow", code: "file-end-open", message: `有 ${open.length} 份檔案的最後一段沒有句末標點，可能和下一份檔案的第一段是同一段；EPUB 沒有接合，請核對`,
     detail: open.map((para) => excerptOn(numberOf(para.page), para)).join("\n"), pages: open.flatMap(({ page }) => numberOf(page) ?? []),
   }];
+}
+
+/** A PDF with less than this of the text of its InDesign file is of another. */
+const ANOTHER = 0.5;
+
+/** Tells of the files whose PDF is of something else, which the text of the whole book would not show. */
+export function filePairItems(files: BookFile[]): ReportItem[] {
+  const wrong = files.filter(({ likeness }) => typeof likeness === "number" && likeness < ANOTHER);
+  if (!wrong.length) return [];
+  return [{ level: "red", code: "file-pair-differs", message: `有 ${wrong.length} 份 INDD 和所配的 PDF 文字大部分不同，請返回檢查配對`, detail: wrong.map(({ name }) => name).join("\n") }];
+}
+
+/** Which of the files each page of the joined PDFs is of. */
+export const fileOfPage = (files: BookFile[]): ((number: number) => number) => {
+  const ends = files.map((_, i) => files.slice(0, i + 1).reduce((sum, { pages }) => sum + pages, 0));
+  return (number) => ends.findIndex((end) => number <= end);
+};
+
+/** The pages in turns from each file, so that a limit on how many are taken falls on all of them alike. */
+export function inTurns(numbers: number[], files: BookFile[]): number[] {
+  if (files.length < 2) return numbers;
+  const fileOf = fileOfPage(files);
+  const seen = new Map<number, number>();
+  const turns = numbers.map((number) => {
+    const turn = seen.get(fileOf(number)) ?? 0;
+    seen.set(fileOf(number), turn + 1);
+    return { number, turn };
+  });
+  return turns.sort((a, b) => a.turn - b.turn || a.number - b.number).map(({ number }) => number);
+}
+
+/** For each page of the joined PDFs the file it is of and the number printed on it, null where InDesign has no such page. */
+export function pagesOfFiles({ files, print, layout, match }: Pick<IdmlBook, "files" | "print" | "layout" | "match">): Map<number, { file: string; page: string | null }> {
+  const fileOf = fileOfPage(files);
+  const out = new Map<number, { file: string; page: string | null }>();
+  print.forEach(({ number }, at) => {
+    const file = files[fileOf(number)];
+    if (file && !out.has(number)) out.set(number, { file: file.name, page: layout.pages[at - match.offset]?.name ?? null });
+  });
+  return out;
 }

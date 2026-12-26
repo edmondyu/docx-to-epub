@@ -11,8 +11,8 @@ import { judgedScale, numberedPage } from "./numbered.js";
 import type { IdmlBook } from "./read.js";
 
 export { joinIdml } from "./join.js";
-export { comparePair } from "./files.js";
-export type { FilePair } from "./files.js";
+export { comparePair, pagesOfFiles } from "./files.js";
+export type { BookFile, FilePair } from "./files.js";
 export { readIdml } from "./read.js";
 export type { BookPara, IdmlBook, ReadInput } from "./read.js";
 export type { IdmlBuildInput, IdmlBuildResult } from "./build.js";

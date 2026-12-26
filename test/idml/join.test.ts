@@ -1,7 +1,8 @@
 import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import { buildIdmlWith } from "../../src/idml/build.js";
-import { comparePair } from "../../src/idml/files.js";
+import { comparePair, pagesOfFiles, type BookFile } from "../../src/idml/files.js";
+import { pagesToJudge } from "../../src/idml/candidates.js";
 import { joinIdml } from "../../src/idml/join.js";
 import { readIdml, type IdmlBook } from "../../src/idml/read.js";
 import { textOf } from "../../src/idml/stories.js";
@@ -57,6 +58,13 @@ describe("several InDesign files as one", () => {
     expect([1, 3].map((at) => book.paragraphs[at]!.inlines.flatMap((one) => (one.kind === "text" ? [one.marks.font] : [])))).toEqual([["m"], ["k"]]);
   });
 
+  it("lose no words where a paragraph ends within them", async () => {
+    const prints = [0, 1].map((at): Print => [...page(at), [40, 140, LINES[at + 2]!]]);
+    const book = await readIdml({ idml: await joinIdml(await Promise.all([0, 1].map((at) => file(at, { body: para(`${LINES[at]}\u2029${LINES[at + 2]}`) })))), pdf: fakePdf(prints) });
+    expect(book.paragraphs).toHaveLength(6);
+    expect((await build(book, prints)).codes).not.toContain("conservation-failed");
+  });
+
   it("is the file itself where there is only one", async () => {
     const one = await file(0);
     expect(await joinIdml([one])).toBe(one);
@@ -66,9 +74,28 @@ describe("several InDesign files as one", () => {
     const [open, more] = ["晨霧籠罩山谷，牧人趕着羊群走過木橋，往村口的老榕樹走去的時候", "忽然聽見悠長的鐘聲。"];
     const prints: Print[] = [page(0, open), [[40, 80, more]]];
     const second = await makeIdml({ pages: 1, stories: { s: para(more) }, items: [{ page: 0, box: FRAME, story: "s", id: "f" }] });
-    const read = async (files?: number[]): Promise<IdmlBook["report"][number] | undefined> => (await readIdml({ idml: await joinIdml([await file(0, { body: para(open) }), second]), pdf: fakePdf(prints), files })).report.find(({ code }) => code === "file-end-open");
-    expect(await read([1, 1])).toMatchObject({ level: "yellow", pages: [1], detail: `PDF 第 1 頁：${open}` });
+    const read = async (files?: BookFile[]): Promise<IdmlBook["report"][number] | undefined> => (await readIdml({ idml: await joinIdml([await file(0, { body: para(open) }), second]), pdf: fakePdf(prints), files })).report.find(({ code }) => code === "file-end-open");
+    expect(await read([{ name: "01", pages: 1 }, { name: "02", pages: 1 }])).toMatchObject({ level: "yellow", pages: [1], detail: `PDF 第 1 頁：${open}` });
     expect(await read()).toBeUndefined();
+  });
+});
+
+describe("the files of a book", () => {
+  const files = [["甲", 100], ["乙", 100], ["丙", 100]].map(([name, pages]): BookFile => ({ name: name as string, pages: pages as number }));
+
+  it("share the most pages that AI may be shown", () => {
+    const stray = [...Array.from({ length: 90 }, (_, i) => i + 1), 110, 120, 130, 250].map((number) => ({ number, kind: "image", box: { x0: 0, y0: 0, x1: 100, y1: 100 } }));
+    const pages = Array.from({ length: 300 }, (_, i) => ({ number: i + 1 }));
+    const book = { stray, skipped: [], paragraphs: [], pictures: new Map(), print: pages, layout: { pages }, match: { offset: 0 } } as unknown as IdmlBook;
+    expect(pagesToJudge({ ...book, files }).slice(0, 80)).toEqual(expect.arrayContaining([110, 120, 130, 250]));
+    expect(pagesToJudge({ ...book, files: [] }).slice(0, 80)).toEqual(Array.from({ length: 80 }, (_, i) => i + 1));
+  });
+
+  it("are told of by name, with the numbers printed on their pages", async () => {
+    const own = [{ name: "甲", pages: 1 }, { name: "乙", pages: 1, likeness: 0.1 }];
+    const book = await readIdml({ idml: await joinIdml([await file(0), await file(1)]), pdf: fakePdf([page(0), page(1)]), files: own });
+    expect([...pagesOfFiles(book)]).toEqual([[1, { file: "甲", page: "1" }], [2, { file: "乙", page: "1" }]]);
+    expect(book.report.find(({ code }) => code === "file-pair-differs")).toMatchObject({ level: "red", detail: "乙" });
   });
 });
 

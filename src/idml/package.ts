@@ -29,6 +29,10 @@ export class IdmlError extends Error {
   }
 }
 
+/** InDesign may write the end of a paragraph into the words, by the sign for it, which is what a `Br` is. */
+const withEnds = (story: string): string =>
+  story.replace(/<Content>[^<]*(?:\u2029|&#x2029;|&#8233;)[^<]*<\/Content>/gi, (words) => words.replace(/\u2029|&#x2029;|&#8233;/gi, "</Content><Br/><Content>"));
+
 export async function openIdml(data: Uint8Array): Promise<IdmlPackage> {
   let zip: JSZip;
   try {
@@ -47,7 +51,7 @@ export async function openIdml(data: Uint8Array): Promise<IdmlPackage> {
   const stories = new Map<string, string>();
   for (const path of Object.keys(zip.files)) {
     const id = /^Stories\/Story_(.+)\.xml$/.exec(path)?.[1];
-    if (id) stories.set(id, await read(path));
+    if (id) stories.set(id, withEnds(await read(path)));
   }
   return {
     designmap,

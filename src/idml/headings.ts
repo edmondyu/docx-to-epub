@@ -633,7 +633,10 @@ export function withoutMarks(text: string): string {
 }
 
 /** The words of a title as the table of contents has them; its signs stay where the text has it. */
-export const titleWords = (text: string): string => withoutSigns(withoutMarks(text));
+export const titleWords = (text: string): string => closedUp(withoutSigns(withoutMarks(text)));
+
+/** Without the spaces typed after a wide sign, which has its own: they were to part the lines of the title in print. */
+export const closedUp = (title: string): string => title.replace(/(?<=[：，、；！？]) +(?=\S)/g, "");
 
 /** What parts a title so far from its next part, which a sign that ends it does by itself. */
 export const gapAfter = (title: string, part: string): string => (/[：，、；！？]$/.test(title) ? "" : titleGap(part));

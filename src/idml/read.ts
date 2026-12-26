@@ -17,7 +17,7 @@ import { oversetFrom } from "./overset.js";
 import { markCells, typed as typedRuns, unmarked, writeNumbers } from "./marks.js";
 import { readColours } from "./colours.js";
 import { findGrounds, type Grounds } from "./grounds.js";
-import { fileEndItems } from "./files.js";
+import { fileEndItems, filePairItems, type BookFile } from "./files.js";
 import { openIdml } from "./package.js";
 import { FLOW_FRAMES, matchVersions, versionItems } from "./align.js";
 import { EDGE, GRAM, compareWithPrint, findPlace, gramsOf, nearestPage, hiddenIn, PROBE_MIN, lettersOf, ownersOf, pageAt, readPrint, uncovered, usualSize, type PageMatch, type Place, type PrintedPage } from "./print.js";
@@ -54,6 +54,8 @@ export interface BookPara extends StoryPara {
 export interface IdmlBook {
   /** The IDML itself, which the check reads again on its own. */
   data: Uint8Array;
+  /** The files it was joined from, none for a book in one. */
+  files: BookFile[];
   paragraphs: BookPara[];
   /** The same as the rules for headings know them; `index` is the position in `paragraphs`. */
   infos: ParaInfo[];
@@ -96,8 +98,8 @@ export interface IdmlBook {
 export interface ReadInput {
   idml: Uint8Array;
   pdf: PdfSource;
-  /** The pages of each PDF, in their order, where the book is of several files, joined by `joinIdml`. */
-  files?: number[];
+  /** The files in their order, where the book is of several, joined by `joinIdml`. */
+  files?: BookFile[];
   onPage?: (done: number) => void;
 }
 
@@ -272,8 +274,8 @@ export async function readIdml({ idml, pdf: source, files = [], onPage }: ReadIn
   // A title may stand on the page that faces the one named, if it is not of another entry.
   const isTitled = (page: number): boolean => infos.some(({ headingLevel }, at) => headingLevel > 0 && (paragraphs[at]!.page === page || (Math.abs(paragraphs[at]!.page - page) === 1 && !matched.has(at))));
   const differ = versionItems(versions, { missing, kept: [...unprinted].sort((a, b) => a - b).map((page) => layout.pages[page]!.name) }, paragraphs.map(textOf), print, numberOf);
-  const report = [...differ, ...fileEndItems(paragraphs, infos.map(({ headingLevel }) => headingLevel), files, numberOf), ...oversetItems(overset, numberOf), ...typed.report, ...numbered, ...adornItems(adorning.map((at) => paragraphs[at]!), numberOf), ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...privateItems(paragraphs.filter((_, index) => !contents.has(index)), [...stories.notes.values()].flat(), stories.unknownSigns, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...marginItems(book, contents, numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...compareWithPrint(book).filter(({ code }) => !differ.length || code !== "pages-unsure")];
-  return { data: idml, ...book, typedNotes: typed.typedNotes, typedNumbers: typed.numbers, infos, contents, joined, gaps, pictures, skipped, ...only, report };
+  const report = [...filePairItems(files), ...differ, ...fileEndItems(paragraphs, infos.map(({ headingLevel }) => headingLevel), files, numberOf), ...oversetItems(overset, numberOf), ...typed.report, ...numbered, ...adornItems(adorning.map((at) => paragraphs[at]!), numberOf), ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...privateItems(paragraphs.filter((_, index) => !contents.has(index)), [...stories.notes.values()].flat(), stories.unknownSigns, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...marginItems(book, contents, numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...compareWithPrint(book).filter(({ code }) => !differ.length || code !== "pages-unsure")];
+  return { data: idml, files, ...book, typedNotes: typed.typedNotes, typedNumbers: typed.numbers, infos, contents, joined, gaps, pictures, skipped, ...only, report };
 }
 
 /** About as wide and as high as a letter of a caption. */

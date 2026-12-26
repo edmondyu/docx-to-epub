@@ -99,7 +99,10 @@ async function readSource(idml: Uint8Array): Promise<Source> {
       }
       if (words !== undefined || cdata !== undefined) {
         const own = cdata ?? unescapeXml(words!);
-        if (isContent) text += said(own);
+        if (isContent) own.split("\u2029").forEach((line, i) => {
+          if (i) end();
+          text += said(line);
+        });
         else if (isFont) ranges.at(-1)?.own.set("AppliedFont", own.trim());
         continue;
       }
