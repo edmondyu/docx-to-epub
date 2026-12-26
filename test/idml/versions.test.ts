@@ -1,0 +1,122 @@
+import { describe, expect, it } from "vitest";
+import { compareWithPrint, lettersOf } from "../../src/idml/print.js";
+import { readIdml, type IdmlBook } from "../../src/idml/read.js";
+import { textOf } from "../../src/idml/stories.js";
+import { fakePdf, makeIdml, para, type ItemSpec } from "../helpers/make-idml.js";
+
+/** Words of its own for every page, so that each is found on one alone. */
+const words = (page: number, line: number): string => Array.from({ length: 24 }, (_, i) => String.fromCodePoint(0x4e00 + ((page * 977 + line * 131 + i * 37) % 9000))).join("");
+type Page = [number, number, string][];
+const sheet = (page: number): Page => [0, 1, 2].map((line) => [40, 80 + line * 30, words(page, line)]);
+const PAGES = 24;
+const all = Array.from({ length: PAGES }, (_, i) => i);
+/** Four pages to a chapter, each in a thread of its own. */
+const CHAPTER = 4;
+
+async function read(pdf: Page[], { tail = {}, wordless, ...more }: { tail?: Record<number, string>; wordless?: number; items?: ItemSpec[]; stories?: Record<string, string> } = {}): Promise<{ book: IdmlBook; item: (code: string) => IdmlBook["report"][number] | undefined; said: string }> {
+  const stories: Record<string, string> = {};
+  const pages = all;
+  const items: ItemSpec[] = pages.map((_, at) => {
+    const [first, id] = [Math.floor(at / CHAPTER) * CHAPTER, `f${at}`];
+    return { page: at, id, story: `s${first}`, previous: at === first ? "n" : `f${at - 1}`, next: at === first + CHAPTER - 1 ? "n" : `f${at + 1}`, box: [40, 60, 360, 160] };
+  });
+  // The chapter then begins on the page after.
+  if (wordless !== undefined) {
+    items.splice(wordless, 1);
+    items[wordless]!.previous = "n";
+  }
+  pages.forEach((page, at) => {
+    if (page === wordless) return;
+    const id = `s${Math.floor(at / CHAPTER) * CHAPTER}`;
+    stories[id] = (stories[id] ?? "") + sheet(page).map(([, , text]) => para(text)).join("") + (tail[at] ? para(tail[at]) : "");
+  });
+  Object.assign(stories, more.stories);
+  const book = await readIdml({ idml: await makeIdml({ pages: pages.length, stories, items: [...items, ...(more.items ?? [])] }), pdf: fakePdf(pdf) });
+  return { book, item: (code) => book.report.find((one) => one.code === code), said: book.paragraphs.map((one) => textOf(one)).join("") };
+}
+const isWhole = (said: string): boolean => all.every((page) => sheet(page).every(([, , text]) => said.includes(text)));
+
+describe("an InDesign file and a PDF of two versions", () => {
+  it("are not told of where they are of one", async () => {
+    const { item, said } = await read(all.map(sheet));
+    expect(isWhole(said)).toBe(true);
+    expect(item("versions-differ")).toBeUndefined();
+  });
+
+  it("are brought together where print has more pages, and told of with the places", async () => {
+    // Two chapters each go on for two pages more in print.
+    const more = (page: number): Page => [[40, 80, words(page + 500, 0)]];
+    const { book, item, said } = await read([...all.slice(0, 8), 100, 101, ...all.slice(8, 16), 102, 103, ...all.slice(16)].map((page) => (page >= 100 ? more(page) : sheet(page))));
+    expect(isWhole(said)).toBe(true);
+    for (const one of book.paragraphs) expect(book.print[one.page + book.match.offset]!.letters).toContain(lettersOf(textOf(one)));
+    expect(item("versions-differ")).toMatchObject({ level: "yellow", pages: [11, 21], message: expect.stringContaining("INDD 有 24 頁，PDF 有 28 頁。已按各章的文字重新對位") });
+    expect(item("versions-differ")!.detail).toBe("PDF 第 11 頁之前：INDD 少 2 頁\nPDF 第 21 頁之前：INDD 少 2 頁");
+    expect(compareWithPrint(book).map(({ code }) => code)).not.toContain("pages-unsure");
+  });
+
+  it("lose no text the pages of a chapter go on with in print alone", async () => {
+    const tail = Array.from({ length: 12 }, (_, i) => words(700 + i, 0)).join("");
+    const over: Page = [[40, 80, tail]];
+    const { item, said } = await read([...all.slice(0, 8).map(sheet), over, over.map(([x, y]) => [x, y, words(900, 0)]), ...all.slice(8).map(sheet)], { tail: { 7: tail } });
+    expect(isWhole(said)).toBe(true);
+    expect(said).toContain(tail);
+    expect(item("overset-kept")).toBeUndefined();
+  });
+
+  it("lose no text where the PDF lacks some pages, has only the first, or has the chapters in another order", async () => {
+    const cases = {
+      lacking: [...all.slice(0, 9), ...all.slice(12)],
+      first: all.slice(0, 10),
+      swapped: [...all.slice(0, 4), ...all.slice(12, 16), ...all.slice(8, 12), ...all.slice(4, 8), ...all.slice(16)],
+    };
+    for (const [name, pages] of Object.entries(cases)) {
+      const { item, said } = await read(pages.map(sheet));
+      expect(isWhole(said), name).toBe(true);
+      expect(item("versions-differ"), name).toMatchObject({ level: "yellow", message: expect.stringContaining("未能重新對位") });
+    }
+  });
+
+  it("keep the text of chapters the PDF does not begin with in their order, and name their pages", async () => {
+    const { book, item, said } = await read(all.slice(8).map(sheet));
+    const heads = [0, 4, 8, 12].map((page) => said.indexOf(sheet(page)[0]![2]));
+    expect(heads).toEqual([...heads].sort((a, b) => a - b));
+    expect(book.paragraphs[0]!.page).toBe(0);
+    expect(item("versions-differ")!.detail).toContain("INDD 第 1、2、3、4、5、6、7、8 頁在 PDF 沒有");
+  });
+
+  it("are told of where print has ever fewer pages, however few stories agree on how many", async () => {
+    const { item, said } = await read(all.filter((page) => ![3, 7, 11, 15].includes(page)).map(sheet));
+    expect(isWhole(said)).toBe(true);
+    expect(item("versions-differ")).toBeDefined();
+  });
+
+  it("do not make pages of one short text that is printed elsewhere", async () => {
+    const more = (page: number): Page => [[40, 80, words(page + 500, 0)]];
+    const label = words(950, 0);
+    const pdf = [...all.slice(0, 8).map(sheet), more(1), ...all.slice(8, 16).map(sheet), more(2), ...all.slice(16).map(sheet), more(3), more(4), [[40, 80, label]] as Page];
+    const { item, said } = await read(pdf, { items: [{ page: PAGES - 1, box: [40, 300, 360, 320], story: "label" }], stories: { label: para(label) } });
+    expect(isWhole(said)).toBe(true);
+    expect(item("versions-differ")!.detail).toBe("PDF 第 10 頁之前：INDD 少 1 頁\nPDF 第 19 頁之前：INDD 少 1 頁");
+  });
+
+  it("put the page of a picture before a chapter with that chapter", async () => {
+    // Page 8 has a picture alone, and print has two more pages before it.
+    const blank: Page = [];
+    const pdf = [...all.slice(0, 8).map(sheet), [[40, 80, words(501, 0) + words(501, 1)]] as Page, [[40, 80, words(502, 0) + words(502, 1)]] as Page, blank, ...all.slice(9, 16).map(sheet), [[40, 80, words(503, 0)]] as Page, ...all.slice(16).map(sheet)];
+    const { item } = await read(pdf, { wordless: 8 });
+    expect(item("versions-differ")!.detail).toContain("PDF 第 11 頁之前：INDD 少 2 頁");
+  });
+});
+
+describe("a draft past the ends of two frames", () => {
+  it("is kept once", async () => {
+    const draft = "雨水落在山谷，鐘聲遠去".repeat(40);
+    const box = (y: number): ItemSpec["box"] => [40, y, 360, y + 30];
+    const book = await readIdml({
+      idml: await makeIdml({ pages: 1, stories: { a: para(words(1, 0)) + para(draft), b: para(words(2, 0)) + para(draft) }, items: [{ page: 0, box: box(60), story: "a" }, { page: 0, box: box(300), story: "b" }] }),
+      pdf: fakePdf([[[40, 80, words(1, 0)], [40, 320, words(2, 0)]]]),
+    });
+    expect(book.paragraphs.map((one) => textOf(one)).filter((text) => text === draft)).toHaveLength(1);
+    expect(book.report.filter(({ code }) => code.startsWith("overset")).map(({ code }) => code)).toEqual(["overset-kept", "overset-repeated"]);
+  });
+});

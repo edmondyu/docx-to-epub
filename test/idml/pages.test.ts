@@ -191,14 +191,14 @@ describe("text past the end of its last frame", () => {
     expect(oversetFrom(own([LINES[0]!, "短句", long("雨")], [0]), [frame(110)], print, 0, false)).toBe(2);
   });
 
-  it("stays out of the book and is told of with its page, beginning and length", async () => {
+  it("stays in the book where that has it nowhere else, and is told of with its page, beginning and length", async () => {
     const { texts, item } = await make(
       { pages: 1, stories: { body: [para(LINES[0]!), para(LINES[1]!), para(LINES[2]!.repeat(30))].join("") }, items: [{ page: 0, box: [40, 60, 360, 112], story: "body" }] },
       fakePdf([[[40, 80, LINES[0]!], [40, 100, LINES[1]!]]]),
     );
-    expect(texts).toEqual([LINES[0], LINES[1]]);
-    expect(item("left-out-overset")).toMatchObject({ level: "yellow", pages: [1] });
-    expect(item("left-out-overset")!.detail).toContain(LINES[2]!.slice(0, 8));
+    expect(texts).toEqual([LINES[0], LINES[1], LINES[2]!.repeat(30)]);
+    expect(item("overset-kept")).toMatchObject({ level: "yellow", pages: [1] });
+    expect(item("overset-kept")!.detail).toContain(LINES[2]!.slice(0, 8));
   });
 });
 
@@ -216,14 +216,14 @@ describe("text past the end of its frame that the book has elsewhere", () => {
     // An earlier draft differs in a word, and is one paragraph where the book has two.
     for (const text of [LONG, LONG.replace("黃昏時分", "傍晚")]) {
       const [lost, again] = await left(text);
-      expect(lost).toMatchObject({ level: "yellow", code: "left-out-overset", message: expect.stringContaining("共 400 字") });
+      expect(lost).toMatchObject({ level: "yellow", code: "overset-kept", message: expect.stringContaining("共 400 字") });
       expect(again).toMatchObject({ level: "green", code: "overset-repeated", detail: expect.stringContaining("正文在 PDF 第 2 頁"), pages: [2] });
     }
   });
 
   it("is told of where some of it is new", async () => {
     const [lost, again] = await left(`${LONG}燈火映着遠方的船影緩緩移動，岸上的人揮手道別，直到看不見為止。`);
-    expect(lost).toMatchObject({ code: "left-out-overset" });
+    expect(lost).toMatchObject({ code: "overset-kept" });
     expect(lost!.detail).toContain(LONG.slice(0, 20));
     expect(again).toBeUndefined();
   });

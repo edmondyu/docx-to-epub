@@ -18,13 +18,14 @@ import { markCells, typed as typedRuns, unmarked, writeNumbers } from "./marks.j
 import { readColours } from "./colours.js";
 import { findGrounds, type Grounds } from "./grounds.js";
 import { openIdml } from "./package.js";
-import { EDGE, GRAM, compareWithPrint, findPlace, gramsOf, nearestPage, hiddenIn, lettersOf, matchPages, ownersOf, pageAt, readPrint, uncovered, usualSize, type PageMatch, type Place, type PrintedPage } from "./print.js";
+import { FLOW_FRAMES, matchVersions, versionItems } from "./align.js";
+import { EDGE, GRAM, compareWithPrint, findPlace, gramsOf, nearestPage, hiddenIn, PROBE_MIN, lettersOf, ownersOf, pageAt, readPrint, uncovered, usualSize, type PageMatch, type Place, type PrintedPage } from "./print.js";
 import { excerptOn, isRun, readStories, notesOf, textOf } from "./stories.js";
 import { uprightPdf } from "./upright.js";
 import { SMALL, usualOf, type Usual } from "./setting.js";
 import { PRIVATE, RARE, codeName } from "./signs.js";
 import { IdmlStyles } from "./styles.js";
-import type { Box, Graphic, Inline, LeftOut, StoryPara, TextFrame, TypedNote } from "./types.js";
+import { folioOf, type Box, type Graphic, type Inline, type LeftOut, type StoryPara, type TextFrame, type TypedNote } from "./types.js";
 
 /** A paragraph of the text, in the order the book is read. */
 export interface BookPara extends StoryPara {
@@ -97,8 +98,6 @@ export interface ReadInput {
   onPage?: (done: number) => void;
 }
 
-/** A story whose thread is this long carries the running text; others are put in by their places. */
-const FLOW_FRAMES = 3;
 const RUNNING_HEAD_PAGES = 3;
 const RUNNING_HEAD_CHARS = 40;
 /** Beside the running text, a head said only once or twice is at most this large. */
@@ -110,9 +109,10 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
   const pdf = uprightPdf(source);
   const pkg = await openIdml(idml);
   const styles = new IdmlStyles(pkg.styles);
-  const layout = readLayout(pkg, styles);
-  const stories = readStories(pkg, styles, layout);
-  const print = await readPrint(pdf, usualSize(layout.pages), layout.isRightToLeft, onPage);
+  const own = readLayout(pkg, styles);
+  const stories = readStories(pkg, styles, own);
+  const print = await readPrint(pdf, usualSize(own.pages), own.isRightToLeft, onPage);
+  const { layout, match, versions } = matchVersions(own, print, stories.paragraphs);
 
   const frames = new Map<string, TextFrame[]>();
   for (const frame of layout.frames) append(frames, frame.story, frame);
@@ -143,15 +143,18 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
     if (own) printed.push({ id, paragraphs, own });
     else leave(layout.unprinted.get(id) ?? "no-frame", paragraphs, null);
   }
-  const match = matchPages(print, printed.map(({ paragraphs, own }) => ({ text: paragraphs.map(textOf).join(""), frame: own[0]! })));
   const isPrinted = (page: number): boolean => page + match.offset >= 0 && page + match.offset < print.length;
   const heads = runningHeads(printed, stories.paragraphs, layout);
 
   const flows: BookPara[][] = [];
-  const overset: Overset[] = [];
+  const set: { all: BookPara[]; end: number; own: TextFrame[]; isFlow: boolean }[] = [];
+  const missing = new Set(printed.filter(({ own }) => own.length >= FLOW_FRAMES).flatMap(({ own }) => own.map(({ page }) => page)).filter((page) => !isPrinted(page))).size;
+  // Pages the PDF lacks are as a rule the jacket. Where a running text goes on, or the files are of two versions, they may be of the book.
+  const isJacket = !versions.isParted && !versions.gaps.length && !missing;
+  const unprinted = new Set<number>();
   const placed = new Map<number, Placed[]>();
   for (const { id, paragraphs, own } of printed) {
-    if (!own.some(({ page }) => isPrinted(page))) {
+    if (isJacket && !own.some(({ page }) => isPrinted(page))) {
       leave("not-in-pdf", paragraphs, own[0]!.page);
       continue;
     }
@@ -161,15 +164,24 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
     }
     const isFlow = own.length >= FLOW_FRAMES;
     const all = isFlow ? placeFlow(paragraphs, own, print, match.offset) : placeApart(paragraphs, own, print, match.offset);
-    const end = oversetFrom(all, own, print, match.offset, stories.vertical.has(id)) ?? all.length;
-    const [shown, rest] = [all.slice(0, end), all.slice(end).filter((para) => textOf(para).trim())];
-    if (rest.length) {
-      const { page } = own.at(-1)!;
-      leave("overset", rest, page);
-      overset.push({ page, texts: rest.map((para) => textOf(para).trim()) });
+    if (!own.some(({ page }) => isPrinted(page))) for (const { page } of own) unprinted.add(page);
+    // A page put in is of the story where print has some of it there.
+    const found = new Set(all.flatMap(({ place }) => (place ? [place.page - match.offset] : [])));
+    const real = own.filter(({ page }) => !versions.added.has(page) || found.has(page));
+    set.push({ all, end: oversetFrom(all, real, print, match.offset, stories.vertical.has(id)) ?? all.length, own, isFlow });
+  }
+  const overset = oversetIn(set);
+  const kept = new Set(overset.flatMap((one) => one.kept));
+  for (const { all, end, own, isFlow } of set) {
+    const rest = all.slice(end);
+    leave("overset", rest.filter((para) => !kept.has(para)), own.at(-1)!.page);
+    const past = rest.filter((para) => kept.has(para));
+    if (isFlow) flows.push([...all.slice(0, end), ...past]);
+    else {
+      for (const [page, one] of onPages(all.slice(0, end), own)) append(placed, page, one);
+      // What is past its end is read after it, and is no part of a caption.
+      for (const [page, { box, paragraphs }] of onPages(past, own)) append(placed, page, { box: stories.vertical.has(all[0]!.story) ? { ...box, x0: box.x0 - 1, x1: box.x0 } : { ...box, y0: box.y1, y1: box.y1 + 1 }, paragraphs });
     }
-    if (isFlow) flows.push(shown);
-    else for (const [page, one] of onPages(shown, own)) append(placed, page, one);
   }
   const drawn: PdfPictures[] = [];
   if (pdf.pictures) for (let number = 1; number <= pdf.numPages; number += 1) drawn.push(await pdf.pictures(number));
@@ -230,12 +242,12 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
   breakAtTabs(paragraphs, { print, layout, match, upright: stories.vertical });
   const lines = joinFullLines(paragraphs, typed.bodies, { print, layout, match, upright: stories.vertical, body: bodyLook(infosOf(paragraphs)).size }, numberOf);
   widenDashes(paragraphs, stories.notes, { print, match });
-  const namesOf = (): string[] => paragraphs.map(({ page }) => layout.pages[page]!.name);
+  const namesOf = (): string[] => paragraphs.map(({ page }) => folioOf(layout.pages[page]!));
   splitTitles(paragraphs, namesOf());
   const infos = infosOf(paragraphs);
   const body = bodyLook(infos).size;
   const signed = signedIn(paragraphs, body);
-  const paged = pagedContents(infos, paragraphs, print, layout.pages.map(({ name }) => name), { body, isVertical });
+  const paged = pagedContents(infos, paragraphs, print, layout.pages.map(folioOf), { body, isVertical });
   const { contents, joined, subtitles } = suggestTitles(infos, namesOf(), paged, new Set(paragraphs.flatMap((para, at) => (para.isByline || para.isUnderTitle || signed.has(para) ? [at] : []))), paragraphs.map(({ charStyle, isCaption }) => (isCaption ? undefined : charStyle)));
   // Only now, as the list of contents may well have the titles without their numbers.
   const numbered = writeNumbers(paragraphs, print, numberOf, unsureCells);
@@ -255,7 +267,8 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
   const matched = new Set(paged.titles.flatMap(({ own }) => own));
   // A title may stand on the page that faces the one named, if it is not of another entry.
   const isTitled = (page: number): boolean => infos.some(({ headingLevel }, at) => headingLevel > 0 && (paragraphs[at]!.page === page || (Math.abs(paragraphs[at]!.page - page) === 1 && !matched.has(at))));
-  const report = [...typed.report, ...numbered, ...adornItems(adorning.map((at) => paragraphs[at]!), numberOf), ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...privateItems(paragraphs.filter((_, index) => !contents.has(index)), [...stories.notes.values()].flat(), stories.unknownSigns, numberOf), ...oversetItems(overset, said, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...marginItems(book, contents, numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...compareWithPrint(book)];
+  const differ = versionItems(versions, { missing, kept: [...unprinted].sort((a, b) => a - b).map((page) => layout.pages[page]!.name) }, paragraphs.map(textOf), print, numberOf);
+  const report = [...differ, ...oversetItems(overset, numberOf), ...typed.report, ...numbered, ...adornItems(adorning.map((at) => paragraphs[at]!), numberOf), ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...privateItems(paragraphs.filter((_, index) => !contents.has(index)), [...stories.notes.values()].flat(), stories.unknownSigns, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...marginItems(book, contents, numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...compareWithPrint(book).filter(({ code }) => !differ.length || code !== "pages-unsure")];
   return { data: idml, ...book, typedNotes: typed.typedNotes, typedNumbers: typed.numbers, infos, contents, joined, subtitles, pictures, skipped, ...only, report };
 }
 
@@ -347,6 +360,8 @@ const LEAP = 2;
 function placeFlow(paragraphs: StoryPara[], frames: TextFrame[], print: PrintedPage[], offset: number): BookPara[] {
   const pages = new Set(frames.map(({ page }) => page + offset));
   let at: Place = { page: Math.max(0, frames[0]!.page + offset), at: 0 };
+  // Of a story that begins on a page the PDF lacks, what is before the first paragraph found is there too.
+  let on = frames[0]!.page;
   const find = (para: StoryPara): Place | null => findPlace(print, textOf(para), at, undefined, (page) => pages.has(page));
   const out = paragraphs.map((para, i) => {
     const own = find(para);
@@ -354,9 +369,12 @@ function placeFlow(paragraphs: StoryPara[], frames: TextFrame[], print: PrintedP
     const after = own !== null && own.page >= at.page + LEAP ? paragraphs.slice(i + 1, i + 1 + AHEAD).flatMap((next) => find(next)?.page ?? []) : [];
     const isAgain = own !== null && 2 * after.filter((page) => page < own.page).length > after.length;
     const place = isAgain ? null : own;
-    const page = (place ?? at).page;
+    const page = place ? place.page : on + offset;
     // Past half of it, so that the same words said again right after are found where they are printed again.
-    if (place) at = { page, at: place.at + Math.ceil(lettersOf(textOf(para)).length / 2) };
+    if (place) {
+      at = { page, at: place.at + Math.ceil(lettersOf(textOf(para)).length / 2) };
+      on = page - offset;
+    }
     return withPlace(para, page - offset, place, false);
   });
   // A title not found goes with what follows it.
@@ -669,7 +687,10 @@ function infosOf(paragraphs: BookPara[]): ParaInfo[] {
 /** What a story has past the end of its last frame. */
 interface Overset {
   page: number;
-  texts: string[];
+  /** What the book has elsewhere, on which page, and the words that only this has. */
+  again: { para: BookPara; at: number; fresh: string[] }[];
+  /** What it has nowhere else. */
+  kept: BookPara[];
 }
 
 /** An earlier draft of a text, which differs in a few words here and there, shares this much of its letters in a row. */
@@ -720,34 +741,51 @@ function privateItems(paragraphs: BookPara[], notes: StoryPara[], unknown: strin
   ];
 }
 
-/** Tells of the text no page has room for: what `said`, the paragraphs of the book, has elsewhere, and what is nowhere. */
-function oversetItems(overset: Overset[], said: BookPara[], numberOf: (page: number) => number | null): ReportItem[] {
-  if (!overset.length) return [];
+/** The text of each story past its `end`, which no page has room for: what the rest of the book has elsewhere, and what is nowhere, which stays in the book. */
+function oversetIn(set: { all: BookPara[]; end: number; own: TextFrame[] }[]): Overset[] {
+  const cut = set.filter(({ all, end }) => end < all.length);
+  if (!cut.length) return [];
+  const said = set.flatMap(({ all, end }) => all.slice(0, end));
   const sayer = sayerOf(said);
-  const again: string[] = [];
-  const againOn: number[] = [];
-  const lost: { page: number; text: string; count: number }[] = [];
-  const countOf = (rows: { count: number }[]): number => rows.reduce((sum, { count }) => sum + count, 0);
-  const told = (rows: { text: string; count: number }[]): string => `：「${rows[0]!.text.replace(/\s+/g, " ").slice(0, 40)}⋯⋯」（${countOf(rows)} 字）`;
-  for (const { page, texts } of overset) {
-    const own = texts.map((text) => {
-      const letters = lettersOf(text);
+  const before = new Map<string, number>();
+  return cut.map(({ all, end, own }) => {
+    const [again, kept]: [Overset["again"], BookPara[]] = [[], []];
+    for (const para of all.slice(end)) {
+      const letters = lettersOf(textOf(para));
       const found = sayer(letters);
-      return { text, count: letters.length, at: found && said[found.at]?.page, fresh: found?.fresh ?? [] };
-    });
-    const place = `PDF 第 ${numberOf(page) ?? "?"} 頁之後`;
-    const [there, gone] = [own.filter(({ at }) => at !== undefined), own.filter(({ at, count }) => at === undefined && count)];
-    if (there.length) {
-      const pages = pagesOf(there.flatMap(({ at }) => numberOf(at!) ?? []));
-      const words = there.flatMap(({ fresh }) => fresh);
-      againOn.push(...pages);
-      again.push(`${place}${told(there)}，正文在 PDF 第 ${pages.join("、")} 頁${words.length ? `；正文沒有的字句：${words.map((one) => `「${one}」`).join("")}` : ""}`);
+      // Two frames may have the same draft past their ends.
+      const at = before.get(letters) ?? (found && said[found.at]?.page);
+      if (at !== undefined) again.push({ para, at, fresh: found?.fresh ?? [] });
+      else if (letters) {
+        kept.push(para);
+        if (letters.length >= PROBE_MIN) before.set(letters, para.page);
+      }
     }
-    if (gone.length) lost.push({ page, text: `${place}${told(gone)}`, count: countOf(gone) });
-  }
+    return { page: own.at(-1)!.page, again, kept };
+  });
+}
+
+/** Tells of the text no page has room for. */
+function oversetItems(overset: Overset[], numberOf: (page: number) => number | null): ReportItem[] {
+  const countOf = (own: BookPara[]): number => own.reduce((sum, para) => sum + lettersOf(textOf(para)).length, 0);
+  const told = (page: number, own: BookPara[]): string => `PDF 第 ${numberOf(page) ?? "?"} 頁之後：「${textOf(own[0]!).trim().replace(/\s+/g, " ").slice(0, 40)}⋯⋯」（${countOf(own)} 字）`;
+  const kept = overset.filter((one) => one.kept.length);
+  const again = overset.filter((one) => one.again.length);
+  const pagesFor = (one: Overset): number[] => pagesOf(one.again.flatMap(({ at }) => numberOf(at) ?? []));
   return [
-    ...(lost.length ? [{ level: "yellow" as const, code: "left-out-overset", message: `INDD 有 ${lost.length} 處文字超出文字框，PDF 沒有印出，EPUB 也沒有放入，共 ${countOf(lost)} 字，請確認`, detail: lost.map(({ text }) => text).join("\n"), pages: pagesOf(lost.flatMap(({ page }) => numberOf(page) ?? [])) }] : []),
-    ...(again.length ? [{ level: "green" as const, code: "overset-repeated", message: `INDD 有 ${again.length} 處超出文字框的文字，和書中另一處的正文相同或只差幾個字，已略去重複的一份`, detail: again.join("\n"), pages: pagesOf(againOn) }] : []),
+    ...(kept.length ? [{
+      level: "yellow" as const, code: "overset-kept",
+      message: `INDD 有 ${kept.length} 處文字超出文字框，在 PDF 找不到，書中別處也沒有，共 ${countOf(kept.flatMap((one) => one.kept))} 字。為免漏字，EPUB 已保留這些文字；請逐處核對，如是棄用的舊稿，請自行刪去`,
+      detail: kept.map((one) => told(one.page, one.kept)).join("\n"), pages: pagesOf(kept.flatMap(({ page }) => numberOf(page) ?? [])),
+    }] : []),
+    ...(again.length ? [{
+      level: "green" as const, code: "overset-repeated", message: `INDD 有 ${again.length} 處超出文字框的文字，和書中另一處的正文相同或只差幾個字，已略去重複的一份`,
+      detail: again.map((one) => {
+        const words = one.again.flatMap(({ fresh }) => fresh);
+        return `${told(one.page, one.again.map(({ para }) => para))}，正文在 PDF 第 ${pagesFor(one).join("、")} 頁${words.length ? `；正文沒有的字句：${words.map((word) => `「${word}」`).join("")}` : ""}`;
+      }).join("\n"),
+      pages: pagesOf(again.flatMap(pagesFor)),
+    }] : []),
   ];
 }
 
