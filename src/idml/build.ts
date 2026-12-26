@@ -8,10 +8,11 @@ import { buildIdmlChapters, type IdmlOptions } from "./chapters.js";
 import { checkIdml } from "./check.js";
 import { skippedItems, strayItems } from "./pictures.js";
 import { areaOf, overlap, shifted } from "./layout.js";
+import { cutOpeners, cutTitlePages } from "./openers.js";
 import { cutPlates, type JudgedPage } from "./plates.js";
 import type { IdmlBook } from "./read.js";
 import { cutTables } from "./tables.js";
-import type { LeftOut } from "./types.js";
+import type { Box, LeftOut } from "./types.js";
 import { untoldItems, type Mark } from "./untold.js";
 import { uprightPdf } from "./upright.js";
 
@@ -25,7 +26,9 @@ export interface IdmlBuildInput {
   structure?: StructureLabel[];
   /** Pages of `pageToJudge` with what a model replied; the pictures of pages not here are left out and listed. */
   judged?: JudgedPage[];
-  options?: Omit<IdmlOptions, "pangu" | "language" | "plates"> & {
+  options?: Omit<IdmlOptions, "pangu" | "language" | "plates" | "designs"> & {
+    /** Whether pages designed as a whole around their titles have the titles as text, their pictures beside, and not a picture of the page. */
+    hasTextOpeners?: boolean;
     autolink?: boolean;
     /** Spaces between Chinese and Latin text; on unless false. */
     pangu?: boolean;
@@ -85,41 +88,57 @@ function leftOutItems(leftOut: LeftOut[]): ReportItem[] {
 /** Builds the EPUB of a book read by `readIdml`, with its report. */
 export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProcessor): Promise<IdmlBuildResult> {
   const { book, options = {} } = input;
-  const shown = withoutContentsPictures(book);
+  const read = withoutContentsPictures(book);
   const pdf = uprightPdf(input.pdf);
   const meta = fixMeta(input.meta);
-  const pictures = await picturesOf(book, () => capturePictures(shown, pdf, processor, input.onPicture));
+  const pictures = await picturesOf(book, () => capturePictures(read, pdf, processor, input.onPicture));
   const structure = input.structure ?? [];
   const roles = new Map(structure.map(({ index, role }) => [index, role]));
+  const levels = new Map(book.infos.map(({ index, headingLevel }) => [index, headingLevel as number]));
+  for (const [index, role] of roles) levels.set(index, role === "body" ? 0 : Number(role[1]));
+  for (const [first, second] of book.joined) levels.set(second, levels.get(first) ?? 0);
   const titles = new Set(book.infos.filter(({ index, headingLevel }) => (roles.has(index) ? roles.get(index) !== "body" : headingLevel > 0)).map(({ index }) => index));
   const tabled = await cutTables(book, pdf, processor, titles, pictures.images.size);
   const pictured = new Set(tabled.plates.flatMap(({ words }) => words));
-  const framed = [...shown.pictures].flatMap(([id, one]) => (pictures.images.has(id) ? [one] : []));
-  const chosen = await cutPlates(book, pdf, processor, input.judged ?? [], titles, pictures.images.size + tabled.plates.length, { tables: tabled.plates, framed });
-  const plates = [...tabled.plates, ...chosen.plates];
-  const built = buildIdmlChapters(book, meta.title, structure, pictures.images, { ...options, plates, pangu: options.pangu === false ? undefined : PANGU, language: meta.lang });
+  const design = options.hasTextOpeners ? { openers: [], report: [] } : await cutOpeners(book, pdf, processor, (index) => levels.get(index) ?? 0, meta.title, pictures.images.size + tabled.plates.length);
+  const front = await cutTitlePages(book, pdf, processor, titles, meta, pictures.images.size + tabled.plates.length + design.openers.length);
+  const designed = new Set([...design.openers.flatMap(({ pages }) => pages), ...front.plates.map(({ page }) => page)]);
+  // The pictures on a page that goes in as one are seen there.
+  const shown = { ...read, pictures: new Map([...read.pictures].filter(([, { page }]) => !designed.has(page))) };
+  const images = new Map([...pictures.images].filter(([id]) => shown.pictures.has(id)));
+  const settled = new Set([...front.alone, ...design.openers.flatMap(({ number, isAlone }) => (isAlone ? [number] : []))]);
+  const judged = (input.judged ?? []).filter(({ page }) => !settled.has(page.number));
+  const framed = [...shown.pictures].flatMap(([id, one]) => (images.has(id) ? [one] : []));
+  const chosen = await cutPlates(book, pdf, processor, judged, titles, pictures.images.size + tabled.plates.length + design.openers.length + front.plates.length, { tables: tabled.plates, framed });
+  /** Where on its page of the PDF something is. */
+  const printedAt = (one: { page: number; box: Box }): Mark => {
+    const { number, left, top } = book.print[one.page + book.match.offset]!;
+    return { number, box: shifted(one.box, left, top) };
+  };
+  const isOnDesign = (one: { page: number; box: Box }): boolean => {
+    const { number, box } = printedAt(one);
+    return [...design.openers, ...front.plates.map(printedAt)].some((own) => own.number === number && overlap(own.box, box) > 0.5 * areaOf(box));
+  };
+  const plates = [...tabled.plates, ...front.plates, ...chosen.plates.filter((one) => !isOnDesign(one))];
+  const built = buildIdmlChapters(book, meta.title, structure, images, { ...options, plates, designs: design.openers, pangu: options.pangu === false ? undefined : PANGU, language: meta.lang });
   const { epub, report: finished } = await packageBook({
     meta, chapters: built.chapters, images: built.images, cover: input.cover, dominantFont: built.dominantFont, css: built.css, autolink: options.autolink !== false, processor,
   });
   const check = await checkIdml(book.data, epub, built.leftOut, book.typedNotes);
   // What a model settled is told of in its own words.
-  const isOpen = ({ number }: { number: number | null }): boolean => number === null || !chosen.settled.has(number);
+  const isOpen = ({ number }: { number: number | null }): boolean => number === null || !(chosen.settled.has(number) || settled.has(number));
   const skipped = book.skipped.filter(isOpen);
-  const inBook = [...plates.filter(({ isImageOnly }) => !isImageOnly), ...[...shown.pictures].flatMap(([id, one]) => (pictures.images.has(id) && !one.isUnderCaption ? piecesOf(book, one) : []))].map((one) => {
-    if ("number" in one) return one;
-    const { number, left, top } = book.print[one.page + book.match.offset]!;
-    return { number, box: shifted(one.box, left, top) };
-  });
+  const inBook = [...design.openers, ...plates.filter(({ isImageOnly }) => !isImageOnly), ...[...shown.pictures].flatMap(([id, one]) => (images.has(id) && !one.isUnderCaption ? piecesOf(book, one) : []))].map((one) => ("number" in one ? one : printedAt(one)));
   /** What is in a picture is seen there. */
   const isUntold = ({ number, box }: Mark): boolean => !inBook.some((one) => one.number === number && overlap(one.box, box) > 0.5 * areaOf(box));
   // One among the words is told of with them.
   const amongWords = new Set(built.report.flatMap(({ code, pages }) => (code === "picture-in-text" ? (pages ?? []) : [])));
   const isAmongWords = ({ number, box }: Mark): boolean => amongWords.has(number) && Math.max(box.x1 - box.x0, box.y1 - box.y0) < LETTER_MAX;
   const told = new Set(chosen.report.flatMap(({ code, pages }) => (code === "small-decoration" ? (pages ?? []) : [])));
-  const report = mergeReport(check.report, strayItems(book.stray.filter(isOpen)), book.report, tableItems(book, pictured), tabled.report, built.report, pictures.report, skippedItems(skipped), chosen.report, untoldItems(book.lettering.filter(isUntold), book.ornaments.filter((one) => isUntold(one) && !told.has(one.number) && !isAmongWords(one))), orderItems(shown, pictures.images), leftOutItems(built.leftOut), finished);
+  const report = mergeReport(check.report, strayItems(book.stray.filter(isOpen)), book.report, tableItems(book, pictured), tabled.report, front.report, design.report, built.report, pictures.report, skippedItems(skipped), chosen.report, untoldItems(book.lettering.filter(isUntold), book.ornaments.filter((one) => isUntold(one) && !told.has(one.number) && !isAmongWords(one))), orderItems(shown, images), leftOutItems(built.leftOut), finished);
   return {
     epub, report, outline: outlineOf(built.chapters), contents: tocEntries(built.chapters).map(({ href, title, depth }) => ({ file: href, level: depth, title })), blankLines: built.blankLines, leftOut: built.leftOut,
-    counts: { pictures: pictures.images.size + plates.length, skipped: skipped.length + chosen.unsure + shown.pictures.size - pictures.images.size, notes: check.notes },
+    counts: { pictures: images.size + plates.length + design.openers.length, skipped: skipped.length + chosen.unsure + shown.pictures.size - images.size, notes: check.notes },
   };
 }
 

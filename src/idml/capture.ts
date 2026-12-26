@@ -54,7 +54,7 @@ const WHITE = [255, 255, 255];
 const NEAR = 6;
 
 /** Where on the raster something is drawn on its ground within a box, but for `marks`, null when nothing is. */
-function inkOf({ data, width }: Raster, box: Box, [red, green, blue]: number[] = WHITE, marks: Box[] = []): Box | null {
+export function inkOf({ data, width }: Raster, box: Box, [red, green, blue]: number[] = WHITE, marks: Box[] = []): Box | null {
   let [x0, y0, x1, y1] = [box.x1, box.y1, box.x0, box.y0];
   for (let y = box.y0; y < box.y1; y += 1) {
     for (let x = box.x0; x < box.x1; x += 1) {
@@ -236,6 +236,9 @@ function drawer(pdf: PdfSource): (number: number, scale: number, without?: Witho
 
 export type Without = Parameters<NonNullable<PdfSource["renderWithout"]>>[2];
 
+/** A table and a page have words in them, and a page goes in with all the paper its box has. */
+type Kind = "picture" | "table" | "page";
+
 export interface Cut {
   /** A JPEG, null when nothing is printed there. */
   data: Uint8Array | null;
@@ -260,28 +263,28 @@ export async function picturesOn(book: IdmlBook, pdf: PdfSource, number: number)
 /** What was cut out of a book, kept however often it is built, as that takes longest and no choice changes it. */
 const cuts = new WeakMap<IdmlBook, Map<string, Promise<Cut>>>();
 
-/** Cuts what is in a box, a table if `isTable`, from the top left of the PDF's page, out of the page as it is drawn, or gives what was cut before. */
-export function cutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): (number: number, box: Box, without?: Without, isTable?: boolean) => Promise<Cut> {
+/** Cuts what is in a box, a picture unless `kind` tells otherwise, from the top left of the PDF's page, out of the page as it is drawn, or gives what was cut before. */
+export function cutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): (number: number, box: Box, without?: Without, kind?: Kind) => Promise<Cut> {
   const known = cuts.get(book) ?? new Map<string, Promise<Cut>>();
   cuts.set(book, known);
   const cut = pageCutter(book, pdf, processor);
-  return (number, box, without, isTable = false) => {
-    const key = [number, box.x0, box.y0, box.x1, box.y1, without, isTable].join();
-    const made = known.get(key) ?? cut([{ number, box }], without, isTable);
+  return (number, box, without, kind = "picture") => {
+    const key = [number, box.x0, box.y0, box.x1, box.y1, without, kind].join();
+    const made = known.get(key) ?? cut([{ number, box }], without, kind);
     known.set(key, made);
     made.catch(() => known.delete(key));
     return made;
   };
 }
 
-function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): (pieces: Piece[], without?: Without, isTable?: boolean) => Promise<Cut> {
+function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): (pieces: Piece[], without?: Without, kind?: Kind) => Promise<Cut> {
   const { print, layout } = book;
   const draw = drawer(pdf);
   /** The page as trimmed, both of a spread, in pixels. */
   const { width: across, height: down } = usualSize(layout.pages);
   const trimOf = (number: number, scale: number): Box =>
     scaled(print.filter((one) => one.number === number).map(({ left, top }) => shifted({ x0: 0, y0: 0, x1: across, y1: down }, left, top)).reduce(around), scale);
-  return async (pieces, without, isTable = false) => {
+  return async (pieces, without, kind = "picture") => {
     const { number, box } = pieces[0]!;
     const [width, height] = [pieces.reduce((sum, one) => sum + one.box.x1 - one.box.x0, 0), Math.max(...pieces.map((one) => one.box.y1 - one.box.y0))];
     const found = await picturesOn(book, pdf, number);
@@ -296,8 +299,8 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
     const each = await Promise.all(pieces.map(async (one) => resolution(await picturesOn(book, pdf, one.number), print.find((page) => page.number === one.number)!.view, one.box)));
     const known = each.filter((one) => one !== null);
     // Words are as sharp as they are drawn, whatever picture is under them.
-    const own = known.length && !isTable ? { main: Math.min(...known.map(({ main }) => main)), finest: Math.min(...known.map(({ finest }) => finest)) } : null;
-    const isDrawn = own === null && !!found?.sizes;
+    const own = known.length && kind === "picture" ? { main: Math.min(...known.map(({ main }) => main)), finest: Math.min(...known.map(({ finest }) => finest)) } : null;
+    const isDrawn = own === null && kind !== "page" && !!found?.sizes;
     const extra = isDrawn ? 2 * (MARGIN + STROKE) : 0;
     const scaleOf = (wide: number, high: number): number => Math.min(SCALE_MAX, IMAGE_BOX.maxWidth / (wide + extra), IMAGE_BOX.maxHeight / (high + extra), Math.max(SCALE_MIN, own?.finest ?? Infinity));
     const scale = scaleOf(width, height);
@@ -305,6 +308,7 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
       if (pieces.length === 1) {
         const at = scaled(box, by);
         const page = await draw(number, by, without);
+        if (kind === "page") return cropped(page, at);
         return isDrawn ? drawingIn(page, at, trimOf(number, by), by) : tightened(cropped(page, at), running.map((one) => shifted(scaled(one, by), -Math.round(at.x0), -Math.round(at.y0))));
       }
       const halves: Raster[] = [];
@@ -322,7 +326,7 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
     if (finer > scale * FINER) picture = await drawnAt(finer);
     if (!picture.data.length || isBlank(picture)) return { data: null, low: null };
     // The grounds of a table may sort it by colours as faint as the cast of black ink.
-    const { data } = await processor.toSrgbJpeg(await encodePng(isTable ? picture : untinted(picture)));
+    const { data } = await processor.toSrgbJpeg(await encodePng(kind === "table" ? picture : untinted(picture)));
     const isLow = own !== null && (own.main < SCALE_LOW || Math.max(width, height) * own.main < EDGE_LOW);
     return { data, low: isLow ? `${Math.round(width * own.main)} × ${Math.round(height * own.main)}` : null };
   };

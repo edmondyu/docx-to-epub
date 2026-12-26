@@ -1,0 +1,176 @@
+import JSZip from "jszip";
+import sharp from "sharp";
+import { describe, expect, it } from "vitest";
+import { buildIdmlWith, type IdmlBuildInput, type IdmlBuildResult } from "../../src/idml/build.js";
+import { readIdml } from "../../src/idml/read.js";
+import { nodeImageProcessor } from "../../src/image/node.js";
+import type { PdfSource } from "../../src/tables/pdf.js";
+import { PAGE, fakePdf, makeIdml, para, type BookSpec, type ItemSpec } from "../helpers/make-idml.js";
+
+const BODY = "晨霧籠罩山谷，牧人趕着羊群走過木橋，村口的老榕樹下，孩子圍坐聽故事。";
+const NEXT = "黃昏時分鐘聲響起，漁船陸續回港，碼頭上的人說着今天的風浪和收成。";
+type Line = [x: number, y: number, text: string];
+type Shape = { box: [number, number, number, number]; size: [number, number]; isPlain?: boolean };
+const drawing = (...box: Shape["box"]): Shape => ({ box, size: [1200, 1200] });
+
+/** A PDF whose text shows as black squares, but in its pages without text; that of the pages `outlined` is there without its letters. */
+function printed(pages: Line[][], images: Record<number, Shape[]>, { isSpread = false, outlined = [] as number[] } = {}): PdfSource {
+  const pdf = fakePdf(pages.map((lines, i) => (outlined.includes(i + 1) ? [] : lines)), { images, isSpread });
+  const bare = pdf.render.bind(pdf);
+  return {
+    ...pdf,
+    renderWithout: (number, scale) => bare(number, scale),
+    render: async (number, scale) => {
+      const raster = await bare(number, scale);
+      for (const [x, y, text] of pages[number - 1]!) {
+        for (let i = 0; i < text.length; i += 1) {
+          for (let down = Math.round((y - 7) * scale); down < y * scale; down += 1) for (let across = Math.round((x + i * 10 + 2) * scale); across < (x + i * 10 + 8) * scale; across += 1) raster.data.set([0, 0, 0, 255], (down * raster.width + across) * 4);
+        }
+      }
+      return raster;
+    },
+  };
+}
+
+/** Builds a book with one title made a chapter. */
+async function build(spec: BookSpec, pdf: PdfSource, title: string, { options, meta = {} }: { options?: IdmlBuildInput["options"]; meta?: { title?: string; author?: string } } = {}): Promise<{ built: IdmlBuildResult; html: string[]; sizeOf: (name: string) => Promise<{ width?: number; height?: number }> }> {
+  const book = await readIdml({ idml: await makeIdml(spec), pdf });
+  const structure = book.infos.flatMap(({ index, text }) => (text === title.trim() ? [{ index, role: "h1" as const }] : []));
+  const built = await buildIdmlWith({ book, pdf, meta: { title: "測試書", author: "某某人", ...meta }, structure, options }, await nodeImageProcessor());
+  const zip = await JSZip.loadAsync(built.epub);
+  const files = Object.keys(zip.files).filter((path) => /chapter_\d+\.xhtml$/.test(path)).sort();
+  return {
+    built, html: await Promise.all(files.map((path) => zip.file(path)!.async("string"))),
+    sizeOf: async (name) => sharp(await zip.file(`OEBPS/Images/${name}`)!.async("uint8array")).metadata(),
+  };
+}
+
+const styles = `<ParagraphStyle Self="ParagraphStyle/title" Name="title" PointSize="20"/>`;
+
+/** A book whose first chapter opens on a page of its own, on which `lines` are printed, and goes on over the next. */
+async function make({ title = "第一章　山谷", lines = [[150, 100, "第一章　山谷"]], images = {}, others = [], items = [], stories = {}, options, meta = {}, ...print }: {
+  title?: string; lines?: Line[]; images?: Record<number, Shape[]>; others?: string[]; items?: ItemSpec[]; stories?: Record<string, string>; options?: IdmlBuildInput["options"]; meta?: { title?: string; author?: string }; outlined?: number[];
+}): ReturnType<typeof build> {
+  const frame = (page: number, id: string, previous: string, next: string): ItemSpec => ({ page, id, previous, next, story: "body", box: [40, 60, 360, 540] });
+  return build({
+    pages: 4, styles,
+    stories: { body: [para(title, { style: "title", size: 20 }), ...others.map((text) => para(text)), para(BODY), para("第二章　鐘聲", { style: "title", size: 20 }), para(NEXT)].join(""), ...stories },
+    items: [frame(0, "f1", "n", "f2"), frame(1, "f2", "f1", "f3"), frame(2, "f3", "f2", "f4"), frame(3, "f4", "f3", "n"), ...items],
+  }, printed([lines, [[40, 80, BODY]], [[40, 80, "第二章　鐘聲"], [40, 110, NEXT]], []], images, print), title, { options, meta });
+}
+const find = ({ report }: IdmlBuildResult, code: string) => report.find((one) => one.code === code);
+const BELOW = { 1: [drawing(100, 200, 300, 400)] };
+
+describe("a page that opens a chapter", () => {
+  it("goes in as a picture where its title and an illustration are all it has, its title unseen", async () => {
+    const { built, html, sizeOf } = await make({ images: BELOW, items: [{ page: 0, box: [100, 200, 300, 400], file: "a.jpg" }] });
+    expect(html[0]).toMatch(/<h1 class="displaynone">第一章\u3000山谷<\/h1>\n<div class="figure">\n<p[^>]*><img[^>]*alt="第一章\u3000山谷"\/><\/p>\n<\/div>\n<p class="nextpage">晨霧/);
+    // The illustration is seen in it, and not again.
+    expect(html.join("").split("<img")).toHaveLength(2);
+    expect(built.contents.map(({ title }) => title)).toContain("第一章　山谷");
+    expect(built.counts).toMatchObject({ pictures: 1, skipped: 0 });
+    expect(find(built, "opener-pages")).toMatchObject({ level: "green", pages: [1] });
+    expect(find(built, "conservation-failed")).toBeUndefined();
+    // Without the paper around: from the title to the foot of the drawing.
+    const { width, height } = await sizeOf(/Images\/([^"]+)"/.exec(html[0]!)![1]!);
+    expect(width! / height!).toBeCloseTo(212 / 319, 1);
+  });
+
+  it("takes a line or two with it into its description", async () => {
+    const { built, html } = await make({ images: BELOW, others: ["橋下的水流過去了。"], lines: [[150, 100, "第一章　山谷"], [150, 130, "橋下的水流過去了。"]] });
+    expect(html[0]).toContain("alt=\"第一章　山谷｜橋下的水流過去了。\"");
+    expect(html.join("").split("橋下的水")).toHaveLength(2);
+    expect(find(built, "left-out-in-picture")).toBeDefined();
+    expect(find(built, "conservation-failed")).toBeUndefined();
+  });
+
+  it("keeps all of a page with a ground, to its edges", async () => {
+    const { html, sizeOf } = await make({ images: { 1: [{ ...drawing(0, 0, PAGE.width, PAGE.height), isPlain: true }] } });
+    expect(html[0]).toContain("displaynone");
+    const { width, height } = await sizeOf(/Images\/([^"]+)"/.exec(html[0]!)![1]!);
+    expect(width! / height!).toBeCloseTo(PAGE.width / PAGE.height, 2);
+  });
+
+  it("finds a title of one letter, printed twice in one place", async () => {
+    const { html } = await make({ title: "壹", images: BELOW, lines: [[150, 100, "壹"], [150, 100, "壹"]] });
+    expect(html[0]).toContain("<h1 class=\"displaynone\">壹</h1>");
+  });
+
+  it("has its title as text and its illustration beside where someone wants it so", async () => {
+    const { built, html } = await make({ images: BELOW, items: [{ page: 0, box: [100, 200, 300, 400], file: "a.jpg" }], options: { hasTextOpeners: true } });
+    expect(html[0]).toMatch(/<h1[^>]*>第一章\u3000山谷<\/h1>.*<img/s);
+    expect(html[0]).not.toContain("displaynone");
+    expect(find(built, "opener-pages")).toBeUndefined();
+  });
+
+  it.each<[string, Parameters<typeof make>[0]]>([
+    ["with nothing but its title", {}],
+    ["with a small sign", { images: { 1: [drawing(195, 200, 205, 210)] } }],
+    ["with running text", { images: BELOW, others: [NEXT.repeat(3)], lines: [[150, 100, "第一章　山谷"], [40, 420, NEXT.repeat(3).slice(0, 34)], [40, 440, NEXT.repeat(3).slice(34, 68)], [40, 460, NEXT.repeat(3).slice(68)]] }],
+  ])("is text %s", async (_, spec) => {
+    const { built, html } = await make(spec);
+    expect(html.join("")).not.toContain("displaynone");
+    expect(find(built, "opener-unsure")).toBeUndefined();
+  });
+
+  it("is text, and told of, where its title is not known to be in the picture", async () => {
+    const { built, html } = await make({ images: BELOW, outlined: [1] });
+    expect(html.join("")).not.toContain("displaynone");
+    expect(find(built, "opener-unsure")).toMatchObject({ level: "yellow", pages: [1], detail: "PDF 第 1 頁：未能在印刷頁確認標題的位置" });
+  });
+});
+
+describe("a spread that opens a chapter", () => {
+  const title = "第一章　山谷";
+  const { width: across, height: down } = PAGE;
+  /** The photograph is on the left, the title on the right. */
+  const spread = (ground: Shape["box"], left: Line[] = []) => build({
+    pages: 4, isFacing: true, styles,
+    stories: { name: para(title, { style: "title", size: 30 }), body: para(BODY) + para(NEXT), ...(left.length && { left: para(left[0]![2]) }) },
+    items: [{ page: 1, story: "name", box: [100, 80, 360, 120] }, { page: 2, story: "body", box: [40, 60, 360, 540] }, ...(left.length ? [{ page: 0, story: "left", box: [40, 60, 360, 90] as ItemSpec["box"] }] : [])],
+  }, printed([[...left, [across + 150, 100, title]], [[40, 80, BODY], [40, 110, NEXT]]], { 1: [{ ...drawing(...ground), isPlain: true }, drawing(80, 100, 380, 500)] }, { isSpread: true }), title);
+  const shapeOf = async ({ html, sizeOf }: Awaited<ReturnType<typeof build>>): Promise<number> => {
+    const { width, height } = await sizeOf(/Images\/([^"]+)"/.exec(html.join(""))![1]!);
+    return width! / height!;
+  };
+
+  it("goes in whole where both its pages are on one ground", async () => {
+    const made = await spread([0, 0, 2 * across, down]);
+    expect(made.html.join("")).toContain("displaynone");
+    expect(await shapeOf(made)).toBeCloseTo((2 * across) / down, 2);
+    expect(made.html.join("").split("<img")).toHaveLength(2);
+  });
+
+  it("goes in without the page beside where that has text", async () => {
+    const made = await spread([0, 0, 2 * across, down], [[40, 80, "上一章的最後一句話在這裏"]]);
+    expect(await shapeOf(made)).toBeCloseTo(across / down, 2);
+    expect(made.html.join("")).toContain("上一章的最後一句話在這裏");
+  });
+});
+
+describe("a title page", () => {
+  const title = "第一章　山谷";
+  const front = (lines: Line[], stories: Record<string, string>, images: Shape[], meta: { title: string; author: string }) => build({
+    pages: 3, styles,
+    stories: { ...stories, body: [para(title, { style: "title", size: 20 }), para(BODY), para(NEXT)].join("") },
+    items: [...Object.keys(stories).map((story, i): ItemSpec => ({ page: 0, story, box: [40, 60 + 40 * i, 360, 90 + 40 * i] })), { page: 1, story: "body", box: [40, 60, 360, 540] }],
+  }, printed([lines, [[40, 80, title], [40, 110, BODY], [40, 140, NEXT]], []], { 1: images }), title, { meta });
+  const meta = { title: "山谷來信", author: "林晚晴" };
+
+  it("goes in as a picture where its title is drawn, which its description says all the same", async () => {
+    const { built, html } = await front([[60, 500, "林晚晴著"]], { name: para("林晚晴著") }, [drawing(100, 100, 300, 400)], meta);
+    expect(html[0]).toMatch(/<div class="photo">\n<p[^>]*><img[^>]*alt="山谷來信｜林晚晴著"\/><\/p>/);
+    expect(html[0]).not.toMatch(/<h\d/);
+    expect(built.contents.map((one) => one.title)).toEqual([title]);
+    expect(find(built, "title-pages")).toMatchObject({ level: "yellow", pages: [1] });
+    expect(find(built, "conservation-failed")).toBeUndefined();
+  });
+
+  it("is text where it has nothing but that, and is told of where that lacks the title", async () => {
+    const whole = await front([[60, 100, "山谷來信"], [60, 500, "林晚晴著"]], { title: para("山谷來信"), name: para("林晚晴著") }, [], meta);
+    expect(whole.html.join("")).not.toContain("<img");
+    expect(find(whole.built, "title-page-lacks")).toBeUndefined();
+    const part = await front([[60, 500, "林晚晴著"]], { name: para("林晚晴著") }, [], meta);
+    expect(find(part.built, "title-page-lacks")).toMatchObject({ level: "yellow" });
+  });
+});

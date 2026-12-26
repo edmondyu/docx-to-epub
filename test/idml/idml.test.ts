@@ -1,7 +1,7 @@
 import JSZip from "jszip";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { buildIdmlWith, type IdmlBuildResult } from "../../src/idml/build.js";
+import { buildIdmlWith, type IdmlBuildInput, type IdmlBuildResult } from "../../src/idml/build.js";
 import { capturePictures } from "../../src/idml/capture.js";
 import { checkIdml } from "../../src/idml/check.js";
 import { titleInfos } from "../../src/idml/headings.js";
@@ -38,9 +38,9 @@ const PRINT: [number, number, string][][] = [
   [[40, 80, "第三章　細雨"], [40, 110, LINES[3]!]],
 ];
 
-async function make(spec: BookSpec, pdf: PdfSource, structure?: StructureLabel[]): Promise<{ read: IdmlBook; built: IdmlBuildResult; html: string[]; codes: string[] }> {
+async function make(spec: BookSpec, pdf: PdfSource, structure?: StructureLabel[], options?: IdmlBuildInput["options"]): Promise<{ read: IdmlBook; built: IdmlBuildResult; html: string[]; codes: string[] }> {
   const read = await readIdml({ idml: await makeIdml(spec), pdf });
-  const built = await buildIdmlWith({ book: read, pdf, meta, structure }, await nodeImageProcessor());
+  const built = await buildIdmlWith({ book: read, pdf, meta, structure, options }, await nodeImageProcessor());
   const zip = await JSZip.loadAsync(built.epub);
   const files = Object.keys(zip.files).filter((path) => /chapter_\d+\.xhtml$/.test(path)).sort();
   return { read, built, html: await Promise.all(files.map((path) => zip.file(path)!.async("string"))), codes: built.report.map(({ code }) => code) };
@@ -421,7 +421,7 @@ describe("a book from InDesign", () => {
       },
     };
     expect(w).toBeLessThan(h);
-    const made = await make(book({ items: [{ page: 0, box: [100, 200, 300, 400], file: "a.jpg", id: "one" }] }), turned);
+    const made = await make(book({ items: [{ page: 0, box: [100, 200, 300, 400], file: "a.jpg", id: "one" }] }), turned, undefined, { hasTextOpeners: true });
     expect(made.read.paragraphs.map(({ page }) => page)).toEqual([0, 0, 0, 0, 1, 1, 2, 2]);
     expect(made.built.counts).toMatchObject({ pictures: 1, skipped: 0 });
     expect(made.codes).toEqual(["cover-missing"]);
@@ -471,7 +471,7 @@ describe("a book from InDesign", () => {
     const drawn: number[] = [];
     const render = pdf.render.bind(pdf);
     pdf.render = (number, scale) => { drawn.push(number); return render(number, scale); };
-    const { built } = await make(book({ items: boxes.map((box, i) => ({ page: 0, box, file: `${i}.jpg`, id: `p${i}` })) }), pdf);
+    const { built } = await make(book({ items: boxes.map((box, i) => ({ page: 0, box, file: `${i}.jpg`, id: `p${i}` })) }), pdf, undefined, { hasTextOpeners: true });
     expect(built.counts.pictures).toBe(2);
     expect(drawn).toEqual([1]);
   });

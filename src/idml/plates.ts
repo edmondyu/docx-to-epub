@@ -122,6 +122,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
   const wordless = (known.framed ?? []).filter(({ page, box }) => page < firstTitle && !isLarge(page, box)).map(({ page }) => print[page + match.offset]!.number);
   const low: Row[] = [];
   const unsure: Row[] = [];
+  const wordy: Row[] = [];
   const decoration: { large: Row[]; openers: Row[]; small: number[] } = { large: [], openers: [], small: [] };
   const taken = new Set(known.tables?.flatMap(({ words }) => words));
   const flowing = new Set(paragraphs.filter((para) => !para.isPlaced && textOf(para).trim()).map(({ story }) => story));
@@ -290,6 +291,12 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       if (isOutside && (!plate.isFull || lines.length) && !plate.image.alt) wordless.push(number);
       kept.push(number);
     }
+    // Words of a file are in no paragraph, so those of what is taken for decoration are nowhere else.
+    const lost = halves.map(({ printed: { letters, x, y, left, top }, at }) => letters.split("").filter((_, i) => {
+      const isWithin = ({ x0, y0, x1, y1 }: Box): boolean => x[i]! + left > x0 && x[i]! + left < x1 && y[i]! + top > y0 && y[i]! + top < y1;
+      return result.decoration.some((id) => isWithin(byId.get(id)!.box)) && ![...ready.keys()].some(({ box }) => isWithin(box)) && owners.get(at + match.offset)?.get(i) === undefined && originOf(at + match.offset, i) === "file";
+    }).join("")).join("");
+    if (lost) wordy.push({ numbers: [number], text: `「${lost.length > WORDS_MAX ? `${lost.slice(0, WORDS_MAX)}⋯⋯` : lost}」` });
     for (const id of result.decoration) {
       const one = byId.get(id)!;
       // A spread offered whole and by its pages is one thing.
@@ -316,6 +323,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
   add("yellow", "pictures-wordless", `書名頁等位置有 ${wordless.length} 張圖可能是字樣，未能認出圖中文字，圖片說明留空，請自行補上`, counted(wordless));
   add("yellow", "pictures-unsure", `有 ${unsure.length} 個圖片沒有放入 EPUB，請按頁碼核對；如需要，請自行補圖`, unsure);
   add("yellow", "pictures-decoration", `AI 認為有 ${decoration.large.length} 個較大的圖案是裝飾，沒有放入 EPUB，請按頁碼核對`, decoration.large);
+  add("yellow", "decoration-words", `有 ${wordy.length} 頁的圖案被 AI 當作裝飾，沒有放入 EPUB，但圖中有字，請核對；如需要，請自行補上`, wordy);
   add("yellow", "opener-decoration", `有 ${decoration.openers.length} 頁章名頁的插圖沒有放入 EPUB（AI 認為是裝飾），請按頁碼核對`, decoration.openers);
   if (decoration.small.length) report.push({ level: "green", code: "small-decoration", message: `AI 認為有 ${decoration.small.length} 個細小圖案是裝飾，沒有放入 EPUB`, pages: pagesOf(decoration.small) });
   add("yellow", "judged-low-resolution", `由 AI 判斷放入的圖片有 ${low.length} 張解像度偏低，放大會不清晰；如有原圖，請更換`, low);
