@@ -358,7 +358,9 @@ export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: I
     const { letters, number, left, top } = printed;
     // Two names or more are seldom in the order print has them.
     const all = paragraphs.flatMap((para, index) => (para.page === page && !para.isPicture && textOf(para).trim() ? [index] : []));
-    const isName = all.some((index) => lettersOf(textOf(paragraphs[index]!)) === name);
+    // It may be on lines of its own, but a word of a sentence is none.
+    const lines = all.map((index) => lettersOf(textOf(paragraphs[index]!)));
+    const isName = lines.some((_, from) => lines.some((__, to) => to >= from && lines.slice(from, to + 1).join("") === name));
     const [hasTitle, hasAuthor] = [isName || letters.includes(title), author.length > 1 && letters.includes(author)];
     if (!hasTitle && !hasAuthor) continue;
     // Who wrote the book may stand by a picture as a caption does.
@@ -366,8 +368,12 @@ export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: I
     if (!sparse || all.some((index) => lettersOf(textOf(paragraphs[index]!)).length > sparse.spots.get(index)!.length)) continue;
     const { loose, heads } = sparse;
     // A letter of the title that no font has may be a picture in its line.
-    const lacking = Math.min(...[name, title].map((one) => [...one].filter((letter) => !letters.includes(letter)).length).filter(Boolean));
-    const isPartDrawn = all.some((index) => lettersOf(textOf(paragraphs[index]!)) && isBookTitlePart(index) && paragraphs[index]!.inlines.filter(({ kind }) => kind === "graphic").length >= lacking);
+    const [isNameLacking, isTitleLacking] = [name, title].map((one) => [...one].some((letter) => !letters.includes(letter)));
+    const isPartDrawn = all.some((index, i) => {
+      if (!lines[i] || !isBookTitlePart(index) || !paragraphs[index]!.inlines.some(({ kind }) => kind === "graphic")) return false;
+      // A subtitle may not be there at all, so only its own line tells that some of it is drawn.
+      return isNameLacking || (isTitleLacking && !name.includes(lines[i]!));
+    });
     const seen = await look(book, pdf, page, [...all.map((index) => saidBy(book, sparse, index)), { size: 10, isNumber: false, spots: loose }].filter((one) => one.spots.length), heads, isPartDrawn);
     const data = seen?.isDesign && seen.doubt !== "unfound" ? (await cut(number, seen.box, undefined, "page")).data : null;
     if (!seen || !data) {

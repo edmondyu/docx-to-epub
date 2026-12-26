@@ -65,9 +65,9 @@ const joined = (shapes: Shape[]): Shape[] =>
   joinedBy(shapes, (a, b) => ({ box: around(a.box, b.box), images: a.images + b.images, drawings: a.drawings + b.drawings, rules: a.rules + b.rules }));
 
 /** The pages that each plain shape drawn in the text is on. */
-export function lookPages(paragraphs: Pick<BookPara, "inlines" | "page">[]): Map<string, Set<number>> {
+export function lookPages(paragraphs: Pick<BookPara, "drawn" | "page">[]): Map<string, Set<number>> {
   const out = new Map<string, Set<number>>();
-  for (const { inlines, page } of paragraphs) for (const one of inlines) if (one.kind === "drawn") out.set(one.look, (out.get(one.look) ?? new Set()).add(page));
+  for (const { drawn = [], page } of paragraphs) for (const look of drawn) out.set(look, (out.get(look) ?? new Set()).add(page));
   return out;
 }
 

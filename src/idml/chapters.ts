@@ -626,7 +626,11 @@ class Builder {
 
   private noteSigns(para: BookPara, isTitle: boolean): void {
     const text = textOf(para).trim();
-    const isMissing = (one?: Inline): boolean => (one?.kind === "graphic" && !this.images.has(one.id)) || (one?.kind === "drawn" && this.looks.get(one.look)!.size < OFTEN);
+    if (para.drawn?.some((look) => this.looks.get(look)!.size < OFTEN)) {
+      const said = text.replace(/\s+/g, " ");
+      this.signs.push({ page: this.printedPages([para])[0] ?? 0, text: `「〔圖〕${said.slice(0, 2 * AROUND)}${said.length > 2 * AROUND ? "⋯⋯" : ""}」`, isTitle });
+    }
+    const isMissing = (one?: Inline): boolean => one?.kind === "graphic" && !this.images.has(one.id);
     // The shapes of one drawing follow each other.
     const missing = para.inlines.flatMap((one, i) => (isMissing(one) && !isMissing(para.inlines[i - 1]) ? [i] : []));
     if (missing.length && !text) this.signs.push({ page: this.printedPages([para])[0] ?? 0, text, isTitle });

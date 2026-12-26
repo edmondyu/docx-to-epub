@@ -73,6 +73,18 @@ export function readStories(pkg: IdmlPackage, styles: IdmlStyles, layout: Layout
 }
 
 /** A paragraph being read. */
+type TextInline = Inline & { kind: "text" };
+
+/** A line that may be one to write on. */
+interface Blank {
+  /** How many letters it is as wide as. */
+  letters: number;
+  look: string;
+  /** How many tabs that part its words stand before it, and whether the first of all comes after. */
+  columns: number;
+  isBeforeTab: boolean;
+}
+
 interface Draft extends StoryPara {
   sizes: Map<number, number>;
   boldChars: number;
@@ -89,9 +101,9 @@ interface Draft extends StoryPara {
   /** How many letters each of its lines has of each size. */
   lines: Map<number, number>[];
   /** Its numbers that stand off the line, with the size of each. */
-  lifted: { inline: Inline & { kind: "text" }; size: number }[];
-  /** The lines drawn level in it, by how many letters each is as wide as. */
-  blankLines: Map<Inline, number>;
+  lifted: { inline: TextInline; size: number }[];
+  /** The lines drawn level in it, by the empty text in the place of each. */
+  blankLines: Map<TextInline, Blank>;
 }
 
 /** Where a walk stands: its paragraph, and the note its endnote's story is in. */
@@ -103,7 +115,7 @@ interface Cursor {
   startsPage: boolean;
   note: string | null;
   /** What is drawn on lines of its own since the last paragraph. */
-  drawn: Inline[];
+  drawn: string[];
 }
 
 class StoryReader {
@@ -177,7 +189,9 @@ class StoryReader {
     const cursor = this.cursor(id);
     this.ranges(root, cursor);
     this.end(cursor);
-    cursor.out.at(-1)?.inlines.push(...cursor.drawn);
+    // A story of shapes alone is on no page of text, and the check of the PDF tells of those.
+    const last = cursor.out.at(-1);
+    if (last && cursor.drawn.length) last.drawn = [...(last.drawn ?? []), ...cursor.drawn];
     return labelsApart(cursor.out.map((para, at) => underLine(para, cursor.out[at - 1])));
   }
 
@@ -224,25 +238,28 @@ class StoryReader {
     if (lines.length > 1) para.lineSizes = lines.map(mainOf);
     para.bold = chars > 0 ? boldChars * 2 > chars : isBold(properties);
     for (const { inline, size } of lifted) if (para.size !== null && size <= LIFTED * para.size) inline.isLifted = true;
-    if (blankLines.size) fillBlanks(para, blankLines, marksOf(properties, NONE, NONE, null, (name) => this.styles.fontOf(name)).marks);
+    const drawn = [...cursor.drawn, ...(para.drawn ?? []), ...fillBlanks(para, blankLines)];
+    cursor.drawn = [];
     para.inlines = joined(para.inlines);
     para.colours = [...fills];
     const [charStyle] = charStyles;
     if (charStyle && charStyles.size === 1) para.charStyle = charStyle;
     const out = this.outOf(cursor);
     if (hasContent(para)) {
-      para.inlines.unshift(...cursor.drawn.splice(0));
+      if (drawn.length) para.drawn = drawn;
       if (para.look.mark?.kind === "number") para.number = this.counter.next(para.look.mark, para.story);
       // A note is set line by line, without lists.
       if (cursor.note !== null) para.inlines = withMark(para);
       out.push(para);
       cursor.blanks = 0;
-    } else if (!after.length && !isRest) {
-      cursor.blanks += 1;
+    } else {
       // What is drawn on a line of its own is told of with the words after it.
-      cursor.drawn.push(...para.inlines.filter(({ kind }) => kind === "drawn"));
-      // What follows a blank line opens the page that it would have.
-      if (para.startsPage) cursor.startsPage = true;
+      cursor.drawn = drawn;
+      if (!after.length && !isRest) {
+        cursor.blanks += 1;
+        // What follows a blank line opens the page that it would have.
+        if (para.startsPage) cursor.startsPage = true;
+      }
     }
     out.push(...after);
     if (after.length) cursor.blanks = 0;
@@ -278,6 +295,7 @@ class StoryReader {
         this.open(range, cursor).inlines.push({ kind: "note", id });
         const inner = this.cursor(cursor.story);
         this.ranges(node, inner);
+        cursor.drawn.push(...inner.drawn);
         this.found.notes.set(id, inner.out.map((para) => ({ ...para, inlines: withMark(para) })));
       } else if (name === "HyperlinkTextSource" || name === "CrossReferenceSource") this.contents(node, range, run, this.links.get(node.getAttribute("Self") ?? "") ?? link, cursor);
       else if (name === "TextVariableInstance") this.write(node.getAttribute("ResultText") ?? "", range, run, link, cursor);
@@ -385,6 +403,7 @@ class StoryReader {
       const [column = 0, row = 0] = (cell.getAttribute("Name") ?? "").split(":").map(Number);
       const inner = this.cursor(cursor.story);
       this.ranges(cell, inner);
+      cursor.drawn.push(...inner.drawn, ...inner.out.flatMap(({ drawn = [] }) => drawn));
       return { column, row, paragraphs: inner.out.map((para) => ({ ...para, inlines: withMark(para) })) };
     });
     // Without a word, it only draws a grid.
@@ -397,14 +416,16 @@ class StoryReader {
     const isSaid = ({ paragraphs }: (typeof cells)[number]): boolean => paragraphs.some((para) => textOf(para).trim() !== "");
     const columns = new Set(cells.filter(isSaid).map(({ column }) => column));
     this.open(range, cursor).isRest = true;
+    const inCells = cursor.drawn.splice(0);
     this.end(cursor);
+    cursor.drawn.push(...inCells);
     const out = this.outOf(cursor);
     for (const row of rows.values()) {
       const own = row.flatMap(({ paragraphs }) => (paragraphs.length ? [paragraphs] : []));
       if (!own.length) continue;
       const inlines = gapped(own.map((paragraphs) => ({ inlines: gapped(paragraphs, true) })));
       const among = row.filter((one) => one.paragraphs.length || columns.has(one.column)).map((one) => one.paragraphs.length > 0);
-      out.push({ ...own[0]![0]!, inlines, table, blanks: 0, startsPage: false, align: null, ...(among.includes(false) && { cellsAmong: among }) });
+      out.push({ ...own[0]![0]!, drawn: undefined, inlines, table, blanks: 0, startsPage: false, align: null, ...(among.includes(false) && { cellsAmong: among }) });
     }
     cursor.blanks = 0;
     this.open(range, cursor).isRest = true;
@@ -430,11 +451,14 @@ class StoryReader {
       draft.inlines.push({ kind: "graphic", id, ornament: height <= ORNAMENT_HEIGHT ? [file, width, height, corners].join("|") : null });
     } else if (node.localName !== "Group" && !childElements(node).some(isItem) && drawnAs(node, this.styles).colour) {
       const { width, height } = shapeOf(node);
-      const inline: Inline = { kind: "drawn", look: [node.localName, width, height].join("|") };
-      draft.inlines.push(inline);
+      const look = [node.localName, width, height].join("|");
       const size = sizeOf(draft.properties) ?? 10;
       const place = childElements(node).find((one) => one.localName === "AnchoredObjectSetting")?.getAttribute("AnchoredPosition") ?? "InlinePosition";
-      if (node.localName === "GraphicLine" && place === "InlinePosition" && !this.found.vertical.has(cursor.story) && height <= 1 && width >= size) draft.blankLines.set(inline, Math.min(BLANK_MAX, Math.max(2, Math.round(width / size))));
+      if (node.localName === "GraphicLine" && place === "InlinePosition" && !this.found.vertical.has(cursor.story) && height <= 1 && width >= size) {
+        const inline: TextInline = { kind: "text", text: "", marks: marksOf(draft.properties, NONE, NONE, null, (name) => this.styles.fontOf(name)).marks };
+        draft.inlines.push(inline);
+        draft.blankLines.set(inline, { letters: Math.min(BLANK_MAX, Math.max(2, Math.round(width / size))), look, columns: draft.columnsAt?.length ?? 0, isBeforeTab: draft.tab === undefined });
+      } else (draft.drawn ??= []).push(look);
     }
     for (const inner of childElements(node)) if (isItem(inner)) this.item(inner, range, cursor);
   }
@@ -480,24 +504,34 @@ const ENDS = /^(\s*)(\S{1,3})\s+(\S{1,3})\s*$/;
 function underLine(para: StoryPara, above: StoryPara | undefined): StoryPara {
   const [, line] = LINE_ALONE.exec(above ? textOf(above) : "") ?? [];
   const [, before, first, last] = ENDS.exec(textOf(para)) ?? [];
-  const [own, ...others] = para.inlines.filter(({ kind }) => kind !== "drawn");
+  const [own, ...others] = para.inlines;
   if (!line || !first || own?.kind !== "text" || others.length) return para;
   const { tab: _, columnsAt: __, ...rest } = para;
   return { ...rest, inlines: [{ ...own, text: `${before}${first}${"\u3000".repeat(Math.max(1, line.length - first.length - last!.length))}${last}` }] };
 }
 
-/** Makes a line to write on of each drawn between words of one line, `blanks` telling its letters; one at either end of a line dresses the words. */
-function fillBlanks(para: StoryPara, blanks: ReadonlyMap<Inline, number>, marks: Marks): void {
-  for (const [line, letters] of blanks) {
+/** What stands before a line at the end of the text that is to be written on, as 姓名： has one after it. */
+const ASKS = /[：:＿]\s*$/;
+
+/** Makes a line to write on of each drawn between words of one line, or after what asks for one; others at the ends of a line dress the words. */
+function fillBlanks(para: StoryPara, blanks: ReadonlyMap<TextInline, Blank>): string[] {
+  const others: string[] = [];
+  for (const [line, { letters, look, columns, isBeforeTab }] of blanks) {
     const at = para.inlines.indexOf(line);
-    const [before, after] = [para.inlines.slice(0, at), para.inlines.slice(at + 1)];
-    if (!textOf({ inlines: before }).split("\n").at(-1)!.trim() || !textOf({ inlines: after }).split("\n")[0]!.trim()) continue;
-    para.inlines[at] = { kind: "text", text: "＿".repeat(letters), marks };
+    const words = textOf({ inlines: para.inlines.slice(0, at) });
+    const before = words.split("\n").at(-1)!.trim();
+    const after = textOf({ inlines: para.inlines.slice(at + 1) }).split("\n")[0]!.trim();
+    if (!before || !(after || ASKS.test(before))) {
+      para.inlines.splice(at, 1);
+      others.push(look);
+      continue;
+    }
+    line.text = "＿".repeat(letters);
     // The places of tabs after it move with it.
-    const words = textOf({ inlines: before });
-    if (para.tab !== undefined && para.tab >= words.length) para.tab += letters;
-    para.columnsAt = para.columnsAt?.map((column) => (column >= words.trimStart().length ? column + letters : column));
+    if (para.tab !== undefined && isBeforeTab) para.tab += letters;
+    para.columnsAt = para.columnsAt?.map((column, i) => (i < columns ? column : Math.max(column, words.trimStart().length) + letters));
   }
+  return others;
 }
 
 /** Notes that a tab stands after words, `before` being those not in the paragraph yet; after the sign of a list it is none of a table. */

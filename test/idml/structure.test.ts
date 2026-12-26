@@ -87,6 +87,17 @@ describe("a line drawn within the text", () => {
     expect(html).not.toContain("＿");
   });
 
+  it("may end a line that asks for something, on however many pages", async () => {
+    const { html } = await make(LINES.map((text) => ({ story: para(`<Content>姓名：</Content>${line(40)}`) + para(text), print: [plain("姓名："), plain(text, 1)] })));
+    expect(html.match(/姓名：＿＿＿＿</g)).toHaveLength(4);
+  });
+
+  it("goes with the space before it, where a table is set by tabs", async () => {
+    const rows = ["姓名", "住址", "電話"].map((name) => para(`<Content>${name} </Content>${line(40)}<Content>\t備註\t日期</Content>`));
+    const { html } = await make([{ story: rows.join("") + para(LINES[0]), print: [plain("姓名備註日期"), plain("住址備註日期", 1), plain("電話備註日期", 2), plain(LINES[0], 3)] }]);
+    expect(html.replace(/<[^>]*>/g, "")).toMatch(/姓名 ＿＿＿＿\s*備註\s*日期/);
+  });
+
   it("has what is said under its two ends as far apart as it is long", async () => {
     const { html } = await make([{ story: para(`<Content>*</Content>${line(60)}<Content>*</Content>`) + para("A\tB") + para(LINES[0]), print: [plain("**"), plain("AB", 1), plain(LINES[0], 2)] }]);
     expect(html).toContain("*＿＿＿＿＿＿*");
@@ -109,7 +120,7 @@ describe("a line drawn within the text", () => {
   it("is told of where it is no blank", async () => {
     const { html, report } = await written(line(30, 30));
     expect(html).toContain("心中有。");
-    expect(report.find(({ code }) => code === "picture-in-text")).toMatchObject({ detail: "PDF 第 1 頁「心中有〔圖〕。」" });
+    expect(report.find(({ code }) => code === "picture-in-text")).toMatchObject({ detail: "PDF 第 1 頁「〔圖〕心中有。」" });
   });
 });
 
@@ -130,6 +141,17 @@ describe("a plain shape drawn in the text", () => {
     expect(html.match(/<h1/g)).toHaveLength(3);
   });
 
+  it("leaves the space before the text after it as it would be", async () => {
+    const text = (own: string): Promise<string> => make([{ story: own + para(`\u3000\u3000${LINES[0]}`), print: [plain(LINES[0])] }]).then(({ html }) => html);
+    expect(await text(para(shape(50, 6)))).toBe(await text(""));
+  });
+
+  it("is told of in a cell of a table, and in a note", async () => {
+    const note = `<Footnote><ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/body"><CharacterStyleRange><Content>山谷的註</Content><Br/></CharacterStyleRange></ParagraphStyleRange><ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/body"><CharacterStyleRange>${shape(9, 9)}</CharacterStyleRange></ParagraphStyleRange></Footnote>`;
+    const { report } = await make([{ story: para(`<Content>${LINES[0]}</Content>${note}`) + para(LINES[1]), print: [plain(LINES[0]), plain(LINES[1], 1)] }]);
+    expect(report.map(({ code }) => code)).toContain("picture-in-text");
+  });
+
   it("is told of where it is on a page or two, and not where it is on more", async () => {
     const book = (count: number): ReturnType<typeof make> => make(LINES.slice(0, count).map((text) => ({ story: para(shape(3, 10)) + para(text), print: [plain(text)] })));
     expect((await book(2)).report.find(({ code }) => code === "picture-in-text")).toMatchObject({ pages: [1, 2] });
@@ -145,11 +167,14 @@ describe("the names in the list of contents", () => {
   };
 
   it("may be Roman numerals alone", async () => {
-    expect(await titlesOf(["II 2", "III 3", "IV 4"], ["II"], ["III"], ["IV"])).toEqual(["II", "III", "IV"]);
+    const all = ["I", "II", "III", "IV", "V"];
+    expect(await titlesOf(all.map((name, i) => `${name} ${i + 2}`), ...all.slice(0, 4).map((name) => [name]))).toEqual(all.slice(0, 4));
   });
 
   it("keep what a preface is called apart from its name", async () => {
     expect((await titlesOf(["推薦序山谷的聲音 2", "鐘聲 3", "細雨 4"], ["推薦序", "山谷的聲音"], ["鐘聲"], ["細雨"]))[0]).toBe("推薦序　山谷的聲音");
+    // Its name has begun on the first line here, and print only broke it.
+    expect((await titlesOf(["前言：為甚麼我們要在山谷裡寫信 2", "鐘聲 3", "細雨 4"], ["前言：為甚麼我們要在山", "谷裡寫信"], ["鐘聲"], ["細雨"]))[0]).toBe("前言：為甚麼我們要在山谷裡寫信");
   });
 });
 

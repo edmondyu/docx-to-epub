@@ -279,7 +279,7 @@ function commonSize(sizes: number[]): number {
 /** Each entry by its letters, with its level by its number and its size beside the others'. */
 function entriesOf(lines: { text: string; size: number }[]): Map<string, Entry> {
   const own = lines.map(({ text, size }) => ({ text: withoutFolio(text).trim(), size, isNumbered: hasFolio(text) }))
-    .filter(({ text, isNumbered }, _, all) => lettersOf(text).length > 1 && (isNumbered || !ROMAN.test(lettersOf(text)) || !all.some((one) => one.isNumbered)));
+    .filter(({ text, isNumbered }, _, all) => (ROMAN.test(lettersOf(text)) ? isNumbered || (lettersOf(text).length > 1 && !all.some((one) => one.isNumbered)) : lettersOf(text).length > 1));
   // Where the others have numbers, one without is a part.
   const isPaged = own.filter(({ isNumbered }) => isNumbered).length * 2 >= own.length;
   const [ofParts, ofOthers] = [false, true].map((isNumbered) => commonSize(own.flatMap((one) => (one.isNumbered === isNumbered ? [one.size] : []))));
@@ -307,7 +307,7 @@ function entriesOf(lines: { text: string; size: number }[]): Map<string, Entry> 
   // The book may set its second title apart.
   for (const { key, entry } of isPaged ? parts : []) if (key.length > 1 && !titles.has(key) && parts.filter((one) => one.key === key).length === 1) entries.set(key, entry);
   for (const [key, alike] of titles) {
-    if (key.length < 2) continue;
+    if (key.length < 2 && !ROMAN.test(key)) continue;
     if (alike.size === 1) entries.set(key, [...alike.values()][0]!);
     else for (const [exact, entry] of alike) entries.set(exact, entry);
   }
@@ -353,7 +353,10 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
     if (!isOpen(at) || !lettersOf(texts[at]!)) return;
     const key = keyOfLine(at);
     if (key !== undefined) append(found, key, at);
+    // I and II, each a chapter, are not III on two lines.
+    const isRoman = key !== undefined && ROMAN.test(lettersOf(texts[at]!));
     for (let next = at + 1; next <= at + NUMBER_REACH && next < infos.length; next += 1) {
+      if (isRoman && ROMAN.test(lettersOf(texts[next]!))) continue;
       const both = keyIn(entries, `${texts[at]} ${texts[next]}`);
       if (!isOpen(next) || !lettersOf(texts[next]!) || both === undefined || joined.has(at)) continue;
       joined.set(at, next);
@@ -457,7 +460,8 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
       const name = withoutSigns(texts[own[i]!]!);
       // What stands after a number, or after what a preface is called, is the name.
       const signs = signsAfter(text, before.map((one) => lettersOf(texts[one]!)).join("").length);
-      if (isNumber(name) || isMatter({ text: name })) return;
+      // What a preface is called has its name after it, unless that has begun on its line.
+      if (isNumber(name) || (isMatter({ text: name }) && !/[\s：:─—―－\-·．.｜|（(《〈「]/.test(name))) return;
       if (!signs) gaps.set(at, "");
       else if (BAR.test(signs) && name) gaps.set(at, DASH);
     });
