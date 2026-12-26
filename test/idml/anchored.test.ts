@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { para, run } from "../helpers/make-idml.js";
-import { LINES, make, plain } from "../helpers/make-book.js";
+import { readIdml } from "../../src/idml/read.js";
+import { fakePdf, makeIdml, para, run } from "../helpers/make-idml.js";
+import { FRAME, LINES, make, plain } from "../helpers/make-book.js";
 
 const placed = (id: string, width: number, height: number, file = `${id}.png`): string =>
   `<Rectangle Self="${id}" ItemTransform="1 0 0 1 20 -20"><Properties><PathGeometry><GeometryPathType PathOpen="false"><PathPointArray>${[[0, 0], [0, height], [width, height], [width, 0]].map(([x, y]) => `<PathPointType Anchor="${x} ${y}"/>`).join("")}</PathPointArray></GeometryPathType></PathGeometry></Properties><Image Self="${id}i"><Link Self="${id}l" LinkResourceURI="file:/${file}"/></Image></Rectangle>`;
@@ -39,6 +40,16 @@ describe("a picture that stands in the text", () => {
     expect(html.indexOf("<img ")).toBeGreaterThan(html.indexOf(LINES[1]!));
     expect(html.lastIndexOf("<img ")).toBeLessThan(html.indexOf(LINES[2]!));
     expect(withoutPictures(report)).toEqual([]);
+  });
+});
+
+describe("pictures in the text of a PDF of spreads", () => {
+  it("are each looked for on their own page", async () => {
+    const page = (at: number): string => para(LINES[at]!) + para(placed(`p${at}`, 90, 60));
+    const idml = await makeIdml({ pages: 4, stories: Object.fromEntries([0, 1, 2, 3].map((at) => [`s${at}`, at < 2 ? page(at) : para(LINES[at]!)])), items: [0, 1, 2, 3].map((at) => ({ page: at, box: FRAME, story: `s${at}` })) });
+    const line = (at: number, x = 0): [number, number, string] => [40 + x, 110, LINES[at]!];
+    const pdf = fakePdf([[line(0), line(1, 400)], [line(2), line(3, 400)]], { isSpread: true, images: { 1: [image(60, 180, 90, 60), image(460, 180, 90, 60)] } });
+    expect([...(await readIdml({ idml, pdf })).pictures.values()].map(({ id, page }) => [id, page]).sort()).toEqual([["p0", 0], ["p1", 1]]);
   });
 });
 

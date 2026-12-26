@@ -51,6 +51,12 @@ describe("several InDesign files as one", () => {
     expect(codes).not.toContain("conservation-failed");
   });
 
+  it("keep what a variable says, though it is the name of a part", async () => {
+    const body = para(`<TextVariableInstance Self="v" ResultText="f"/><Content>${LINES[1]}</Content>`);
+    const book = await readIdml({ idml: await joinIdml([await file(0), await file(1, { body })]), pdf: fakePdf([page(0), [[40, 80, NAMES[1]!], [40, 110, `f${LINES[1]}`]]]) });
+    expect(book.paragraphs.map(textOf).at(-1)).toBe(`f${LINES[1]}`);
+  });
+
   it("keep fonts apart that were made of others by one name", async () => {
     const fonts = (name: string): string => `<Fonts><CompositeFont Self="CompositeFont/own" Name="own"><CompositeFontEntry><Properties><AppliedFont type="string">${name}</AppliedFont></Properties></CompositeFontEntry></CompositeFont></Fonts>`;
     const styles = TITLE + `<ParagraphStyle Self="ParagraphStyle/said" Name="said" PointSize="10"><Properties><AppliedFont type="string">own</AppliedFont></Properties></ParagraphStyle>`;
@@ -108,6 +114,13 @@ describe("an InDesign file and the PDF it is taken to be of", () => {
   it("are told by their pages and how much of the text is in both", async () => {
     expect(await own([[40, 80, text]])).toEqual({ pages: ["1"], likeness: 1 });
     expect((await own([[40, 80, "山谷來信".repeat(40)]])).likeness).toBe(0);
+  });
+
+  it("are told by all their words, whatever the file writes them with", async () => {
+    const idml = await file(0, { body: para(`<Content><?ACE 7?>${text}</Content>`) + para(`<Content><![CDATA[${text}]]></Content>`) });
+    expect((await comparePair({ idml, pdf: fakePdf([[[40, 80, "山谷來信".repeat(40)]]]) })).likeness).toBe(0);
+    const signs = await file(0, { body: para(`<Content>${"R&amp;D".repeat(60)}</Content>`) });
+    expect((await comparePair({ idml: signs, pdf: fakePdf([[[40, 80, "R&D".repeat(60)]]]) })).likeness).toBe(1);
   });
 
   it("tell nothing where the PDF has no text", async () => {

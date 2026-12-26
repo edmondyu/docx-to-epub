@@ -90,6 +90,14 @@ describe("an InDesign file and a PDF of two versions", () => {
     expect(item("versions-differ")).toBeDefined();
   });
 
+  it("are read where only short texts tell how far they are apart, each another way", async () => {
+    const at = [0, 1, 2, 3];
+    const pages = 12;
+    const idml = await makeIdml({ pages, stories: Object.fromEntries(at.map((i) => [`s${i}`, para(words(i, 0))])), items: at.map((i) => ({ page: i, box: [40, 60, 360, 160], story: `s${i}` })) });
+    const pdf = fakePdf(Array.from({ length: pages }, (_, i): Page => (i % 2 || i > 6 ? [] : [[40, 80, words(i / 2, 0)]])));
+    expect((await readIdml({ idml, pdf })).paragraphs.map(textOf)).toEqual(at.map((i) => words(i, 0)));
+  });
+
   it("do not make pages of one short text that is printed elsewhere", async () => {
     const more = (page: number): Page => [[40, 80, words(page + 500, 0)]];
     const label = words(950, 0);
@@ -105,6 +113,38 @@ describe("an InDesign file and a PDF of two versions", () => {
     const pdf = [...all.slice(0, 8).map(sheet), [[40, 80, words(501, 0) + words(501, 1)]] as Page, [[40, 80, words(502, 0) + words(502, 1)]] as Page, blank, ...all.slice(9, 16).map(sheet), [[40, 80, words(503, 0)]] as Page, ...all.slice(16).map(sheet)];
     const { item } = await read(pdf, { wordless: 8 });
     expect(item("versions-differ")!.detail).toContain("PDF 第 11 頁之前：INDD 少 2 頁");
+  });
+});
+
+describe("pages that the PDF lacks", () => {
+  // Three pages before the text, each with a story of its own.
+  const own = ["山谷來信", "這封信的故事由這裡開始", "木橋和鐘聲"];
+  const front = async (pdf: Page[], widths: Record<number, number>) => {
+    const running = Array.from({ length: 9 }, (_, i) => i);
+    const book = await readIdml({
+      idml: await makeIdml({
+        pages: 12, isFacing: true, widths, stories: { ...Object.fromEntries(own.map((text, i) => [`o${i}`, para(text)])), ...Object.fromEntries(running.map((i) => [`s${i}`, sheet(i).map(([, , text]) => para(text)).join("")])) },
+        items: [...own.map((_, i): ItemSpec => ({ page: i, box: [0, 60, 30, 160], story: `o${i}` })), ...running.map((i): ItemSpec => ({ page: i + 3, box: [40, 60, 360, 160], story: `s${i}` }))],
+      }),
+      pdf: fakePdf(pdf),
+    });
+    return { said: book.paragraphs.map(textOf), left: book.leftOut.map(({ reason, text }) => [reason, text]), differ: book.report.find(({ code }) => code === "versions-differ") };
+  };
+  const text = all.slice(0, 9).map(sheet);
+
+  it("are left out where they are a cover with its spine", async () => {
+    const { said, left, differ } = await front([[[40, 80, own[2]!]], ...text], { 1: 30 });
+    expect(left).toEqual([["not-in-pdf", own[0]], ["not-in-pdf", own[1]]]);
+    expect(said[0]).toBe(own[2]);
+    expect(differ).toBeUndefined();
+  });
+
+  it("are kept and told of where they are as any other, however little they say", async () => {
+    // The PDF has the first two pages, but not the next, so that most are one page off.
+    const { said, left, differ } = await front([[[40, 80, own[0]!]], [[40, 80, own[1]!]], ...text], {});
+    expect(left).toEqual([]);
+    expect(said.slice(0, 3)).toEqual(own);
+    expect(differ).toMatchObject({ level: "yellow", detail: expect.stringContaining("INDD 第 1 頁在 PDF 沒有") });
   });
 });
 

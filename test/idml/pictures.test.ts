@@ -450,6 +450,52 @@ describe("the pictures a model chose", () => {
     }
   });
 
+  it("have a photograph that the model names together with one that the book has", async () => {
+    const [own, free] = [[60, 180, 180, 300], [220, 180, 340, 300]];
+    const photo = (x: number, y: number): number[] => Array<number>(3).fill(128 + 60 * Math.sin(x / 9) + 60 * Math.cos(y / 7));
+    const both = (at: (x: number, y: number) => number[], kind = "photo") => make({
+      stories: { note: para("右圖　木橋") }, texts: [[230, 322, "右圖　木橋"]],
+      items: [{ page: 1, box: own as ItemSpec["box"], file: "own.jpg" }, { page: 1, box: [220, 310, 340, 330], story: "note" }], images: [own, free],
+      reply: (page) => saying([{ parts: page.candidates.filter((one) => one.kind !== "text").map(({ id }) => id), kind, caption: [idOf(page, "右圖")] }]),
+      change: (pdf) => {
+        // Its places are points, which the painting is not told of.
+        pdf.render = (number, scale) => paintedRender((x, y) => (x / scale < 200 ? photo : at)(x, y))(number, scale);
+        pdf.renderWithout = pdf.render;
+      },
+    });
+    const kept = await both(photo);
+    expect(kept.book.pictures.size).toBe(1);
+    expect(kept.html.match(/<img /g)).toHaveLength(2);
+    expect(find(kept.built, "pictures-unsure")).toBeUndefined();
+    expect(kept.html).toMatch(/image_002\.jpg"[^>]*>\s*<\/p>\s*<p class="caption">右圖/);
+    // What is no photograph, or is of a diagram, may be half of something.
+    for (const left of [await both(() => [200, 210, 220]), await both(photo, "diagram")]) {
+      expect(left.html.match(/<img /g)).toHaveLength(1);
+      expect(find(left.built, "pictures-unsure")).toMatchObject({ pages: [2] });
+    }
+  });
+
+  it("have a photograph on the ground of a spread that the model takes for decoration", async () => {
+    const idml = await makeIdml({ pages: 4, isFacing: true, stories: Object.fromEntries([0, 1, 2].map((i) => [`s${i}`, para(LINES[i]!)])), items: [0, 1, 2].map((i): ItemSpec => ({ page: i, box: [40, 60, 360, 160], story: `s${i}` })) });
+    const pdf = fakePdf([[[40, 110, LINES[0]!], [440, 110, LINES[1]!]], [[40, 110, LINES[2]!]]], { isSpread: true, images: { 1: [[0, 0, 800, 600], [80, 250, 320, 450]].map((box) => ({ box, size: [1600, 2400] })) } });
+    pdf.render = (_, scale) => {
+      const [width, height] = [800 * scale, 600 * scale];
+      const data = new Uint8ClampedArray(width * height * 4);
+      for (let i = 0; i < width * height; i += 1) {
+        const [x, y] = [(i % width) / scale, Math.floor(i / width) / scale];
+        const isIn = x >= 80 && x < 320 && y >= 250 && y < 450;
+        data.set([...Array<number>(3).fill(isIn ? 128 + 60 * Math.sin(x / 9) + 60 * Math.cos(y / 7) : 220), 255], i * 4);
+      }
+      return Promise.resolve({ width, height, data });
+    };
+    pdf.renderWithout = pdf.render;
+    const book = await readIdml({ idml, pdf });
+    const page = await pageCandidates(book, pdf, 1);
+    const reply = saying([], page.candidates.filter(({ kind }) => kind !== "text").map(({ id }) => id));
+    const { plates } = await cutPlates(book, pdf, await nodeImageProcessor(), [{ page, reply }], new Set(), 0);
+    expect(plates.map(({ page: at, box: { x0, y0, x1, y1 } }) => [at, x0, y0, x1, y1].map(Math.round))).toEqual([[0, 80, 250, 320, 450]]);
+  });
+
   it("tell by page of what was left out", async () => {
     const none = await make({ images: [LARGE], reply: () => null });
     expect(find(none.built, "pictures-unsure")).toMatchObject({ level: "yellow", pages: [2], detail: "PDF 第 2 頁：AI 沒有回覆或回覆無法使用" });
@@ -732,7 +778,10 @@ describe("a chosen picture", () => {
     const { book, pdf } = await make({ items: [0, 1, 2].map((page) => ({ page, box: [100, 200, 160, 260], file: "a.jpg" })), images: [], reply: () => null });
     const [first] = (await pageCandidates(book, pdf, 2)).candidates;
     expect(first).toMatchObject({ repeats: 3, isCut: false });
-    for (const one of book.layout.graphics) Object.assign(one, { file: "", pages: [one.page, 2] });
+    // Files of one name that are not as large are others.
+    const others = await make({ items: [0, 1, 2].map((page) => ({ page, box: [100, 200, 160, 260], file: "a.jpg", fileSize: `0~${page}` })), images: [], reply: () => null });
+    expect((await pageCandidates(others.book, others.pdf, 2)).candidates[0]).toMatchObject({ repeats: 1 });
+    for (const one of book.layout.graphics) Object.assign(one, { file: "", source: undefined, pages: [one.page, 2] });
     expect((await pageCandidates(book, pdf, 2)).candidates[0]).toMatchObject({ repeats: 0, isCut: true });
   });
 

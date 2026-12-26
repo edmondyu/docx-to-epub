@@ -92,14 +92,21 @@ export const isSame = (a: Box, b: Box): boolean => overlap(a, b) > SAME * Math.m
 /** So much of a box is within another that shows it too. */
 const WITHIN = 0.8;
 
+/** Those of `caption` that stand no nearer to any other of `all` than to `own`. */
+export function captionsOf(own: Box, all: { box: Box }[], caption: string[], candidates: PageCandidates["candidates"]): string[] {
+  const gap = (a: Box, b: Box): number => Math.hypot(Math.max(0, a.x0 - b.x1, b.x0 - a.x1), Math.max(0, a.y0 - b.y1, b.y0 - a.y1));
+  return caption.filter((id) => {
+    const text = candidates.find((one) => one.id === id)!.box;
+    return all.every((one) => gap(own, text) <= gap(one.box, text));
+  });
+}
+
 /** One of the candidates within a picture that cannot go in, with those of its captions that stand nearest to it. */
 export function partOf({ box, parts, caption }: Judged, id: string, candidates: PageCandidates["candidates"]): Judged | null {
   const inside = candidates.filter((one) => one.kind !== "text" && !parts.includes(one.id) && overlap(one.box, box) >= WITHIN * areaOf(one.box));
   const own = inside.find((one) => one.id === id);
   if (!own) return null;
-  const gap = (a: Box, b: Box): number => Math.hypot(Math.max(0, a.x0 - b.x1, b.x0 - a.x1), Math.max(0, a.y0 - b.y1, b.y0 - a.y1));
-  const isNearest = (text: Box): boolean => inside.every((one) => gap(own.box, text) <= gap(one.box, text));
-  return { kind: "photo", parts: [id], box: own.box, caption: caption.filter((one) => isNearest(candidates.find((text) => text.id === one)!.box)), words: [] };
+  return { kind: "photo", parts: [id], box: own.box, caption: captionsOf(own.box, inside, caption, candidates), words: [] };
 }
 
 /** The larger pictures among `judged` that show one of them too, as a spread is offered whole and by its pages, and a reply may choose both. */

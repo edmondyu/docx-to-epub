@@ -1,3 +1,4 @@
+import { parseXml } from "../docx/xml.js";
 import type { PdfSource } from "../tables/pdf.js";
 import type { ReportItem } from "../types.js";
 import { readLayout } from "./layout.js";
@@ -27,7 +28,6 @@ export interface FilePair {
 
 /** Text of fewer letters than this tells nothing of the two. */
 const TELLING = 100;
-const CONTENT = /<Content>([^<]+)<\/Content>/g;
 
 /** Looks through an InDesign file and the PDF it is taken to be of, before the book is read. */
 export async function comparePair({ idml, pdf }: { idml: Uint8Array; pdf: PdfSource }): Promise<FilePair> {
@@ -37,7 +37,7 @@ export async function comparePair({ idml, pdf }: { idml: Uint8Array; pdf: PdfSou
   for (let number = 1; number <= pdf.numPages; number += 1) printed += lettersOf((await pdf.page(number)).items.map(({ str }) => str).join(""));
   const grams = gramsOf(printed);
   let [all, met] = [0, 0];
-  for (const xml of pkg.stories.values()) for (const [, text] of xml.matchAll(CONTENT)) {
+  for (const xml of pkg.stories.values()) for (const { textContent: text } of [...parseXml(xml).getElementsByTagName("Content")]) {
     // One that goes on over a line is there as well, since the letters are taken without what parts them.
     const letters = lettersOf(text!);
     for (let at = 0; at + GRAM <= letters.length; at += GRAM) {

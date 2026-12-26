@@ -1,6 +1,6 @@
 import type { Element } from "@xmldom/xmldom";
 import { childElements, parseXml } from "../docx/xml.js";
-import { FRAMES, SAME, drawnAs, isHidden, isItem, matrixWithin, placedFile, shapeOf, sizeOfItem, type Layout, type Matrix } from "./layout.js";
+import { FRAMES, SAME, drawnAs, isHidden, isItem, matrixWithin, placedFile, shapeOf, sourceOf, sizeOfItem, type Layout, type Matrix } from "./layout.js";
 import { append, mainOf } from "./lists.js";
 import { lookOf } from "./looks.js";
 import { Counter, runningLists, withMark, typed, unmarked } from "./marks.js";
@@ -456,7 +456,7 @@ class StoryReader {
       return;
     }
     if (file !== null || node.localName === "Polygon") {
-      draft.inlines.push({ kind: "graphic", id, ornament: ornamentOf(node, file), ...(file !== null && { placed: { file, ...sizeOfItem(node, outer) } }) });
+      draft.inlines.push({ kind: "graphic", id, ornament: ornamentOf(node, file), ...(file !== null && { placed: { file, ...(file && { source: sourceOf(node) }), ...sizeOfItem(node, outer) } }) });
     } else if (node.localName !== "Group" && !childElements(node).some(isItem) && drawnAs(node, this.styles).colour) {
       const { width, height } = shapeOf(node);
       const look = [node.localName, width, height].join("|");
@@ -477,7 +477,7 @@ const placeOf = (node: Element): string => childElements(node).find((one) => one
 /** What tells an ornament from others, null for what is too high for one. */
 function ornamentOf(node: Element, file: string | null): string | null {
   const { width, height, corners } = shapeOf(node);
-  return height <= ORNAMENT_HEIGHT ? [file, width, height, corners].join("|") : null;
+  return height <= ORNAMENT_HEIGHT ? [file && sourceOf(node), width, height, corners].join("|") : null;
 }
 
 /** A line to write on is no longer than this, so as to stay on one line of a small screen. */
