@@ -17,6 +17,7 @@ import { oversetFrom } from "./overset.js";
 import { markCells, typed as typedRuns, unmarked, writeNumbers } from "./marks.js";
 import { readColours } from "./colours.js";
 import { findGrounds, type Grounds } from "./grounds.js";
+import { fileEndItems } from "./files.js";
 import { openIdml } from "./package.js";
 import { FLOW_FRAMES, matchVersions, versionItems } from "./align.js";
 import { EDGE, GRAM, compareWithPrint, findPlace, gramsOf, nearestPage, hiddenIn, PROBE_MIN, lettersOf, ownersOf, pageAt, readPrint, uncovered, usualSize, type PageMatch, type Place, type PrintedPage } from "./print.js";
@@ -95,6 +96,8 @@ export interface IdmlBook {
 export interface ReadInput {
   idml: Uint8Array;
   pdf: PdfSource;
+  /** The pages of each PDF, in their order, where the book is of several files, joined by `joinIdml`. */
+  files?: number[];
   onPage?: (done: number) => void;
 }
 
@@ -105,7 +108,7 @@ const SMALL_PRINT = 0.85;
 
 const middle = ({ x0, y0, x1, y1 }: Box): [number, number] => [(x0 + x1) / 2, (y0 + y1) / 2];
 
-export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promise<IdmlBook> {
+export async function readIdml({ idml, pdf: source, files = [], onPage }: ReadInput): Promise<IdmlBook> {
   const pdf = uprightPdf(source);
   const pkg = await openIdml(idml);
   const styles = new IdmlStyles(pkg.styles, pkg.fonts);
@@ -145,6 +148,7 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
   }
   const isPrinted = (page: number): boolean => page + match.offset >= 0 && page + match.offset < print.length;
   const heads = runningHeads(printed, stories.paragraphs, layout);
+  for (const id of repeatedTitle(printed, (page) => print[page + match.offset]?.letters.length ?? Infinity)) heads.add(id);
 
   const flows: BookPara[][] = [];
   const set: { all: BookPara[]; end: number; own: TextFrame[]; isFlow: boolean }[] = [];
@@ -268,7 +272,7 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
   // A title may stand on the page that faces the one named, if it is not of another entry.
   const isTitled = (page: number): boolean => infos.some(({ headingLevel }, at) => headingLevel > 0 && (paragraphs[at]!.page === page || (Math.abs(paragraphs[at]!.page - page) === 1 && !matched.has(at))));
   const differ = versionItems(versions, { missing, kept: [...unprinted].sort((a, b) => a - b).map((page) => layout.pages[page]!.name) }, paragraphs.map(textOf), print, numberOf);
-  const report = [...differ, ...oversetItems(overset, numberOf), ...typed.report, ...numbered, ...adornItems(adorning.map((at) => paragraphs[at]!), numberOf), ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...privateItems(paragraphs.filter((_, index) => !contents.has(index)), [...stories.notes.values()].flat(), stories.unknownSigns, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...marginItems(book, contents, numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...compareWithPrint(book).filter(({ code }) => !differ.length || code !== "pages-unsure")];
+  const report = [...differ, ...fileEndItems(paragraphs, infos.map(({ headingLevel }) => headingLevel), files, numberOf), ...oversetItems(overset, numberOf), ...typed.report, ...numbered, ...adornItems(adorning.map((at) => paragraphs[at]!), numberOf), ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...privateItems(paragraphs.filter((_, index) => !contents.has(index)), [...stories.notes.values()].flat(), stories.unknownSigns, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...marginItems(book, contents, numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...compareWithPrint(book).filter(({ code }) => !differ.length || code !== "pages-unsure")];
   return { data: idml, ...book, typedNotes: typed.typedNotes, typedNumbers: typed.numbers, infos, contents, joined, gaps, pictures, skipped, ...only, report };
 }
 
@@ -288,11 +292,16 @@ function typeAreas(stories: { own: TextFrame[] }[], layout: Layout): (Box | null
   });
 }
 
-/** Short stories at a page's edge that say the same on several pages, or only its number. */
-function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextFrame[] }[], all: Map<string, StoryPara[]>, layout: Layout): Set<string> {
+/** The size most of the text is set in. */
+function commonSize(stories: { paragraphs: StoryPara[] }[]): number {
   const sizes = new Map<number, number>();
   for (const { size, inlines } of stories.flatMap(({ paragraphs }) => paragraphs)) if (size) sizes.set(size, (sizes.get(size) ?? 0) + textOf({ inlines }).length);
-  const body = [...sizes].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
+  return [...sizes].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
+}
+
+/** Short stories at a page's edge that say the same on several pages, or only its number. */
+function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextFrame[] }[], all: Map<string, StoryPara[]>, layout: Layout): Set<string> {
+  const body = commonSize(stories);
   // What is printed larger elsewhere, such as the chapter's title.
   const said = new Map<string, number>();
   for (const [id, paragraphs] of all) {
@@ -344,6 +353,30 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
     if (new Set(same.map(({ page }) => page)).size >= RUNNING_HEAD_PAGES) for (const { id } of same) heads.add(id);
   }
   return heads;
+}
+
+/** The title page is among so many pages at the front, and it and those of parts have no more letters than this. */
+const FRONT = 8;
+const BARE = 60;
+/** The title is so many times as large as the text. */
+const TITLE_LARGER = 2;
+
+/** What the pages between the parts have of the title page, over the name of the part: the title of the book, and what is under it. */
+function repeatedTitle(stories: { id: string; paragraphs: StoryPara[]; own: TextFrame[] }[], lettersOn: (page: number) => number): string[] {
+  /** What goes on over pages is no title, and has no size here. */
+  const onPage = new Map<number, { id: string; said: string; size: number }[]>();
+  for (const { id, paragraphs, own } of stories) {
+    const said = lettersOf(paragraphs.map(textOf).join(""));
+    for (const { page } of said ? own : []) if (lettersOn(page) <= BARE) append(onPage, page, { id, said, size: own.length > 1 ? 0 : Math.max(0, ...paragraphs.map((para) => para.size ?? 0)) });
+  }
+  const body = commonSize(stories);
+  const pages = [...onPage].sort(([a], [b]) => a - b).map(([page, own]) => ({ page, own }));
+  for (const { page, own } of pages.filter((one) => one.page < FRONT)) {
+    const title = own.reduce((most, one) => (one.size > most.size ? one : most));
+    const again = pages.filter((one) => one.page > page && one.own.some(({ said, size }) => said === title.said && size === title.size) && one.own.some(({ said }) => own.every((other) => other.said !== said)));
+    if (title.said.length > 1 && title.size >= TITLE_LARGER * body && again.length + 1 >= RUNNING_HEAD_PAGES) return again.flatMap((one) => one.own.filter(({ said, size }) => size && own.some((other) => other.said === said)).map(({ id }) => id));
+  }
+  return [];
 }
 
 const withPlace = (para: StoryPara, page: number, place: Place | null, isPlaced: boolean): BookPara => ({ ...para, page, place, isPlaced, opensPage: false, isPicture: false, isCaption: false });

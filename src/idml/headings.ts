@@ -151,9 +151,11 @@ const isLong = (text: string): boolean => text.length > (/\p{Script=Han}/u.test(
 const withoutBook = (text: string): string => text.replace(/^\s*《[^》]+》\s*(?=\S)/, "");
 /** A preface or the like of one edition, as 文庫版後記. */
 const EDITION = /^\S{1,6}版(?=\S)/;
+/** One of several prefaces, as 序一. */
+const PREFACES = /^\s*序\s*[一二三四五六七八九十](?:$|[\s：:])/;
 export const isMatter = ({ text }: Pick<ParaInfo, "text">): boolean => {
   const own = withoutBook(text).replace(BRACKETS, "").replace(/\s+/g, " ");
-  return opensPart(own) || opensPart(own.replace(EDITION, ""));
+  return opensPart(own) || opensPart(own.replace(EDITION, "")) || PREFACES.test(own);
 };
 /** Two entries on one line, as 解說／甲（作家） 推薦序／乙. */
 const entriesIn = (line: string): string[] => line.split(/(?<=[）)])\s+(?=[^\s／/]{1,8}[／/])/);
@@ -257,7 +259,42 @@ export function printedContents(infos: ParaInfo[], pages: string[]): { paragraph
     const end = tail.findIndex((at) => infos[at]!.text.length > TITLE_CHARS || PROSE.test(infos[at]!.text) || !sizes.has(infos[at]!.fontSizePt ?? 0));
     for (const at of end < 0 ? tail : tail.slice(0, end)) paragraphs.add(at);
   }
-  return { paragraphs, entries: entriesOf(lines.filter((line, at) => !CONTENTS.test(line.text.trim()) && !isSaid(line, at))) };
+  const listed = lines.filter((line, at) => !CONTENTS.test(line.text.trim()) && !isSaid(line, at));
+  return { paragraphs, entries: entriesOf(inParts(listed, infos.filter(({ index, text }) => !paragraphs.has(index) && lettersOf(text)), pages)) };
+}
+
+/** Whoever wrote a preface, as the list names them after its title. */
+const WRITER = /^[\s／/]+[\p{L}·‧・．.\s]{2,14}$/u;
+
+/** An entry of the list, `depth` being its level where the list tells it by more than how it is set. */
+interface Line {
+  text: string;
+  size: number;
+  depth?: Level;
+}
+
+/** The list with an entry for each part whose name stands on the line of its first chapter, and without the names of those who wrote the prefaces. */
+function inParts(lines: Line[], infos: ParaInfo[], pages: string[]): Line[] {
+  const pairs = infos.slice(1).flatMap((second, i) => {
+    const first = infos[i]!;
+    return [first, second].every(({ text }) => text.length <= TITLE_CHARS) ? [{ first, second, both: lettersOf(first.text) + lettersOf(second.text), isApart: pages[first.index] !== pages[second.index] }] : [];
+  });
+  let isUnder = false;
+  return lines.flatMap((line): Line[] => {
+    const [letters, name] = [lettersOf(withoutFolio(line.text)), withoutFolio(line.text).trim()];
+    // A title may be on two lines, but not on two pages.
+    const part = pairs.find(({ first, both, isApart }) => isApart && both === letters && name.startsWith(`${first.text.trim()} `));
+    if (part) {
+      isUnder = true;
+      const { text } = part.first;
+      return [{ ...line, text: text.trim(), depth: 1 }, { ...line, text: line.text.trimStart().slice(text.trim().length).trimStart(), depth: 2 }];
+    }
+    if (!isMatter({ text: name })) return [isUnder ? { ...line, depth: 2 } : line];
+    // What comes after the parts is of none.
+    isUnder = false;
+    const preface = pairs.find(({ first, second, both, isApart }) => !isApart && first.pageBreakBefore && isMatter(first) && letters.startsWith(both) && letters !== both && WRITER.test(name.slice(name.indexOf(second.text.trim()) + second.text.trim().length)));
+    return [preface ? { ...line, text: `${preface.first.text.trim()} ${preface.second.text.trim()}${line.text.slice(withoutFolio(line.text).length)}` } : line];
+  });
 }
 
 export interface Entry {
@@ -277,8 +314,8 @@ function commonSize(sizes: number[]): number {
 }
 
 /** Each entry by its letters, with its level by its number and its size beside the others'. */
-function entriesOf(lines: { text: string; size: number }[]): Map<string, Entry> {
-  const own = lines.map(({ text, size }) => ({ text: withoutFolio(text).trim(), size, isNumbered: hasFolio(text) }))
+function entriesOf(lines: Line[]): Map<string, Entry> {
+  const own = lines.map(({ text, size, depth }) => ({ text: withoutFolio(text).trim(), size, depth, isNumbered: hasFolio(text) }))
     .filter(({ text, isNumbered }, _, all) => (ROMAN.test(lettersOf(text)) ? isNumbered || (lettersOf(text).length > 1 && !all.some((one) => one.isNumbered)) : lettersOf(text).length > 1));
   // Where the others have numbers, one without is a part.
   const isPaged = own.filter(({ isNumbered }) => isNumbered).length * 2 >= own.length;
@@ -290,11 +327,11 @@ function entriesOf(lines: { text: string; size: number }[]): Map<string, Entry> 
   const titles = new Map<string, Map<string, Entry>>();
   const parts: { key: string; entry: Entry }[] = [];
   let above = "";
-  for (const { text, size, isNumbered } of own) {
+  for (const { text, size, depth, isNumbered } of own) {
     const section = SECTION.exec(text);
     const letters = lettersOf(text);
     const isPart = above.length > 2 && letters !== above && letters.startsWith(above);
-    const level: Level = section ? (section[1] ? 3 : 2) : isPart ? 2 : 1;
+    const level: Level = section ? (section[1] || depth === 2 ? 3 : 2) : depth ?? (isPart ? 2 : 1);
     const entry = { level, letters, text, isSmall: level === 1 && size < largest * 0.99 && !isMatter({ text: withoutSigns(text) }) };
     if (level === 1) above = letters;
     if (!isNumbered && above === letters) parts.push({ key: keyOf(withoutSubtitle(text)), entry });

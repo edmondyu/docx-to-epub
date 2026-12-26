@@ -165,6 +165,16 @@ describe("a plain shape drawn in the text", () => {
   });
 });
 
+describe("the title of the book on the pages between its parts", () => {
+  it("is left out, but stays on the title page", async () => {
+    const title = (own: string): { story: string; print: Print } => ({ story: para(own, { size: 24 }), print: [[200, 300, own], [40, 200, "山谷來信"]] });
+    const pages = [{ story: para("林晚晴"), print: [[40, 60, "林晚晴"], [40, 200, "山谷來信"]] as Print }, ...["山林", "木橋"].flatMap((name, i) => [title(name), { story: para(LINES[i]!.repeat(4)), print: [plain(LINES[i]!.repeat(4))] }])];
+    const { html, report } = await make(pages, { items: [0, 1, 3].map((page): ItemSpec => ({ page, box: [40, 180, 200, 240], story: `t${page}` })), stories: Object.fromEntries([0, 1, 3].map((page) => [`t${page}`, para("山谷來信", { size: 40 })])) });
+    expect(html.match(/山谷來信/g)).toHaveLength(1);
+    expect(report.map(({ code }) => code)).toContain("left-out-running-head");
+  });
+});
+
 describe("the names in the list of contents", () => {
   const titlesOf = async (contents: string[], ...pages: string[][]): Promise<string[]> => {
     const { html } = await make([{ story: ["目錄", ...contents].map((line) => para(line)).join(""), print: ["目錄", ...contents].map(plain) },
@@ -175,6 +185,17 @@ describe("the names in the list of contents", () => {
   it("may be Roman numerals alone", async () => {
     const all = ["I", "II", "III", "IV", "V"];
     expect(await titlesOf(all.map((name, i) => `${name} ${i + 2}`), ...all.slice(0, 4).map((name) => [name]))).toEqual(all.slice(0, 4));
+  });
+
+  it("may have a part on the line of its first chapter, which those after it are under too, but for what closes the book", async () => {
+    const { html } = await make([
+      { story: ["目錄", "序一 山谷的聲音 林晚晴 2", "山林 晨霧 4", "木橋 5", "鐘聲 細雨 7", "結語 牧歌 8"].map((line) => para(line)).join(""), print: ["目錄", "序一 山谷的聲音 林晚晴 2", "山林 晨霧 4", "木橋 5", "鐘聲 細雨 7", "結語 牧歌 8"].map(plain) },
+      ...[["序一", "山谷的聲音"], ["山林"], ["晨霧"], ["木橋"], ["鐘聲"], ["細雨"], ["結語", "牧歌"]].map((names, i) => {
+        const text = names[0] === "山林" || names[0] === "鐘聲" ? [] : [LINES[i % 4]!.replace("。", `${i}。`)];
+        return { story: names.map((name) => para(name, { style: "title", size: 20 })).join("") + text.map((one) => para(one)).join(""), print: [...names.map((name, n): [number, number, string] => [40, 60 + 24 * n, name]), ...text.map((one) => plain(one, 1))] };
+      }),
+    ]);
+    expect([...html.matchAll(/<h([1-3])[^>]*>(.*?)<\/h/g)].map(([, level, title]) => level + title!.replace(/<[^>]*>/g, ""))).toEqual(["1序一　山谷的聲音", "1山林", "2晨霧", "2木橋", "1鐘聲", "2細雨", "1結語　牧歌"]);
   });
 
   it("keep what a preface is called apart from its name", async () => {
