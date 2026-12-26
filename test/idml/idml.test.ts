@@ -616,6 +616,7 @@ describe("a book from InDesign", () => {
 
   describe("the imprint", () => {
     const IMPRINT = ["山谷的書", "作　者　甲", "出　版　某某出版社", "出版日期　二〇二五年一月", "國際書號　ISBN 978-0-00-000000-0", "版權所有　翻印必究"];
+    const NOT_SEEN = `<CharacterStyleRange AppliedCharacterStyle="CharacterStyle/$ID/[No character style]" FillColor="Swatch/None">`;
     const at = (page: number, lines: string[]) => ({
       spec: book({ pages: 4, stories: { imprint: lines.map((line) => para(line)).join("") }, items: [{ page, id: "imp", story: "imprint", box: [40, 60, 360, 540] }] }),
       pdf: fakePdf([...PRINT, lines.map((line, i): [number, number, string] => [40, 80 + i * 30, line])]),
@@ -642,12 +643,73 @@ describe("a book from InDesign", () => {
       const made = await make(spec, pdf);
       const told = item(made, "imprint-differs");
       expect(told).toMatchObject({ level: "yellow", pages: [4] });
-      expect(told!.detail).toMatch(/只在 INDD「.*燈塔街四號二樓.*\n只在 PDF「.*鐘聲文化服務/s);
+      expect(told!.detail).toBe("只在 INDD，已保留：「通訊地址 北岸燈塔街四號二樓」\n只在 PDF，沒有放入：「發行 鐘聲文化服務有限公司」");
       expect(made.html.at(-1)).toContain("燈塔街四號二樓");
       expect(made.html.at(-1)).not.toContain("鐘聲文化");
       expect(made.codes.filter((code) => ["pdf-unproved", "pdf-only-text"].includes(code))).toEqual([]);
       const same = at(3, IMPRINT);
       expect((await make(same.spec, same.pdf)).codes).not.toContain("imprint-differs");
+    });
+
+    it("pairs the lines that say one thing in two ways, and minds neither their order nor their breaks", async () => {
+      const { spec } = at(3, [...IMPRINT, "編輯：甲乙", "書號：ABCDE014E", "山谷出版社　燈塔街四號二樓"]);
+      const { pdf } = at(3, ["書號：ABCDE014", ...IMPRINT, "山谷出版社", "燈塔街四號二樓", "編　輯：丙丁"]);
+      expect(item(await make(spec, pdf), "imprint-differs")!.detail).toBe("兩邊不同：INDD「書號：ABCDE014E」，PDF「書號：ABCDE014」\n兩邊不同：INDD「編輯：甲乙」，PDF「編 輯：丙丁」");
+    });
+
+    it("tells two columns apart", async () => {
+      const { spec } = at(3, [...IMPRINT, "翻印必究", "第一次印刷", "校對：甲乙"]);
+      const { pdf } = at(3, IMPRINT);
+      const run = (str: string, x: number, y: number) => ({ str, dir: "ltr", transform: [10, 0, 0, 10, x, y], width: str.length * 10, height: 10 });
+      const beside: PdfSource = { ...pdf, page: async (number) => {
+        const page = await pdf.page(number);
+        return number === 4 ? { ...page, items: [...page.items, run("翻印必究", 65, 262), run("第一次印刷", 120, 262), run("校對：甲乙", 65, 222)] } : page;
+      } };
+      expect((await make(spec, beside)).codes).not.toContain("imprint-differs");
+    });
+
+    it("reads the lines of a page that is set down the page, with letters the PDF does not name", async () => {
+      const { spec } = at(3, [...IMPRINT, "鐘聲與山谷", "通訊地址　燈塔街四號"]);
+      const { pdf } = at(3, []);
+      const lines = [...IMPRINT.map((line) => line.replace("山", "\ufffd")), "發行　鐘聲文化 20 號"];
+      const down: PdfSource = { ...pdf, page: async (number) => {
+        const page = await pdf.page(number);
+        if (number !== 4) return page;
+        return { ...page, items: lines.map((str, i) => ({ str, dir: "ttb", transform: [10, 0, 0, 10, 340 - i * 20, 520], width: 10, height: str.length * 10 })).reverse().concat([..."鐘聲與山谷"].map((str, i) => ({ str, dir: "ltr", transform: [12, 0, 0, 12, 260 + i * 20, 500], width: 12, height: 12 }))) };
+      } };
+      expect(item(await make(spec, down), "imprint-differs")!.detail).toBe("只在 INDD，已保留：「通訊地址 燈塔街四號」\n只在 PDF，沒有放入：「發行 鐘聲文化 20 號」");
+    });
+
+    it("has the sign © that the file has no code for, and none of the letters in no colour", async () => {
+      const { spec } = at(3, IMPRINT);
+      spec.stories.imprint += para(`<Content>作</Content>${NOT_SEEN}<Content>者者</Content></CharacterStyleRange><Content>者：甲乙</Content>`) + para("<Content>版權所有<?ACE 1a?>2026 山谷出版社</Content>");
+      const { pdf } = at(3, [...IMPRINT, "作者：甲乙", "版權所有 2026 山谷出版社"]);
+      const made = await make(spec, pdf);
+      expect(made.html.at(-1)).toMatch(/作者：甲乙<.*版權所有 © 2026 山谷出版社/s);
+      expect(made.codes).not.toContain("conservation-failed");
+      expect(made.codes).not.toContain("imprint-differs");
+      expect(item(made, "unpainted-letters")).toMatchObject({ level: "green", pages: [4], detail: expect.stringContaining("（沒有放入「者者」）") as string });
+      expect(item(made, "copyright-restored")).toMatchObject({ level: "green", pages: [4] });
+      // Print that has them after all, or has the line nowhere, leaves it to be checked.
+      const seen = await make(spec, at(3, [...IMPRINT, "作者者者：甲乙", "版權所有 2026 山谷出版社"]).pdf);
+      expect([item(seen, "unpainted-letters"), item(seen, "unpainted-unsure")]).toMatchObject([undefined, { level: "yellow", pages: [4] }]);
+    });
+
+    it("tells of another letter without a code, and keeps a line that is all in no colour", async () => {
+      const { spec, pdf } = at(3, IMPRINT);
+      spec.stories.imprint += para("<Content>山谷<?ACE 1a?>鐘聲</Content>") + para(`${NOT_SEEN}<Content>整行沒有填色</Content></CharacterStyleRange>`);
+      const made = await make(spec, pdf);
+      expect(made.html.at(-1)).toMatch(/山谷鐘聲<.*整行沒有填色/s);
+      expect(item(made, "unknown-signs")!.message).toContain("沒有字碼的字");
+      expect(made.codes).not.toContain("conservation-failed");
+    });
+
+    it("is last in the book where print has it first", async () => {
+      const spec = book({ pages: 4, stories: { imprint: IMPRINT.map((line) => para(line)).join("") }, items: [{ page: 0, id: "imp", story: "imprint", box: [40, 60, 360, 540] }] });
+      const body = spec.items.filter(({ id }) => id !== "imp").map((one) => ({ ...one, page: one.page + 1 }));
+      const made = await make({ ...spec, items: [spec.items.at(-1)!, ...body] }, fakePdf([IMPRINT.map((line, i): [number, number, string] => [40, 80 + i * 30, line]), ...PRINT]));
+      expect(made.built.outline.map(({ title }) => title)).toEqual(["第一章\u3000山谷", "第二章\u3000鐘聲", "第三章\u3000細雨", "版權頁"]);
+      expect(item(made, "imprint-moved")).toMatchObject({ level: "green", pages: [1] });
     });
 
     it("leaves a page that only says some of it where it is, and names the page", async () => {

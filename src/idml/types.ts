@@ -30,7 +30,7 @@ export interface Marks {
 
 export type Inline =
   /** `isAuto` for a number or sign that InDesign draws, which its file does not have. */
-  | { kind: "text"; text: string; marks: Marks; isAuto?: true; /** For a line to write on, which the file has as a drawing. */ isBlank?: true; /** For an arrow, which the file has as a drawing, that an ornament may be. */ isArrow?: true; ornament?: string | null; /** For a number set small and off its line, as that of a note is by hand. */ isLifted?: true }
+  | { kind: "text"; text: string; marks: Marks; isAuto?: true; /** For a line to write on, which the file has as a drawing. */ isBlank?: true; /** For what print does not show, as it is drawn in no colour. */ isUnpainted?: true; /** For an arrow, which the file has as a drawing, that an ornament may be. */ isArrow?: true; ornament?: string | null; /** For a number set small and off its line, as that of a note is by hand. */ isLifted?: true }
   | { kind: "break" }
   /** Where the text refers to a note, by the note's id. */
   | { kind: "note"; id: string }
@@ -44,6 +44,10 @@ export interface StoryPara {
   tab?: number;
   /** What stands before the letter of the first line that its other lines are set in to, by the sign for it. */
   setInHere?: string;
+  /** What was among its words that print does not show, as it is drawn in no colour. */
+  unpainted?: { text: string; whole: string };
+  /** How many signs © it has that the file has no code for. */
+  restored?: number;
   /** After how many letters of it a tab parts its words, as in a row of a table. */
   columnsAt?: number[];
   /** Whether it may begin with such a label, but too few lines around it do to tell. */
