@@ -145,9 +145,9 @@ function ownedIn({ paragraphs, print }: IdmlBook): (at: number) => ReadonlyMap<n
 }
 
 /** Where the letters of a page are if it has no running text beside its paragraphs, and none of these is to stay text or goes on over the page. */
-function sparseOn(book: IdmlBook, at: number, all: number[], ownedOn: ReturnType<typeof ownedIn>): Sparse | null {
+function sparseOn(book: IdmlBook, at: number, all: number[], ownedOn: ReturnType<typeof ownedIn>, isTitlePage = false): Sparse | null {
   const { paragraphs, contents } = book;
-  if (all.some((index) => contents.has(index) || paragraphs[index]!.table !== null || paragraphs[index]!.isCaption || notesOf(paragraphs[index]!).length)) return null;
+  if (all.some((index) => contents.has(index) || paragraphs[index]!.table !== null || (paragraphs[index]!.isCaption && !isTitlePage) || notesOf(paragraphs[index]!).length)) return null;
   const owned = ownedOn(at);
   const spots = spotsOn(book, at, all, owned);
   if (all.some((index) => paragraphs[index]!.place && spots.get(index)!.length !== lettersOf(textOf(paragraphs[index]!)).length)) return null;
@@ -197,8 +197,8 @@ interface Said {
 }
 const saidBy = ({ paragraphs }: IdmlBook, { spots }: Sparse, index: number): Said => ({ size: paragraphs[index]!.size ?? 10, isNumber: isNumber(textOf(paragraphs[index]!)), spots: spots.get(index)! });
 
-/** Looks at a page in print, without its text and, where that is a design, with it. */
-async function lookAt(book: IdmlBook, pdf: PdfSource, page: number, said: Said[], heads: number[]): Promise<Look | null> {
+/** Looks at a page in print, without its text and, where that is a design or `isKept`, with it. */
+async function lookAt(book: IdmlBook, pdf: PdfSource, page: number, said: Said[], heads: number[], isKept: boolean): Promise<Look | null> {
   const { print, match, layout } = book;
   const printed = print[page + match.offset]!;
   const { number, left, top } = printed;
@@ -208,7 +208,7 @@ async function lookAt(book: IdmlBook, pdf: PdfSource, page: number, said: Said[]
   const found = await picturesOn(book, pdf, number);
   const isLine = ([x0, y0, x1, y1]: number[]): boolean => Math.min(Math.abs(x1! - x0!), Math.abs(y1! - y0!)) < SQUARE;
   const isNone: Look = { isDesign: false, box: trim, pages: [page], isAlone: false, doubt: null };
-  if (found && !found.images.length && !found.drawings.length && (found.rules ?? []).every(isLine) && !book.cleared.has(number)) return isNone;
+  if (!isKept && found && !found.images.length && !found.drawings.length && (found.rules ?? []).every(isLine) && !book.cleared.has(number)) return isNone;
   const own = said.map(({ size, spots }) => ({ letters: boxesAt(printed, spots, size, book.isVertical).map((box) => shifted(box, left, top)) }));
   const drawn = await withoutText(pdf, number, SCALE);
   const bare = cropped(drawn, scaled(trim, SCALE));
@@ -233,7 +233,7 @@ async function lookAt(book: IdmlBook, pdf: PdfSource, page: number, said: Said[]
   const [across, down] = [Math.ceil(bare.width / SQUARE), Math.ceil(bare.height / SQUARE)];
   const squares = new Set<number>();
   for (let y = 0; y < bare.height; y += 1) for (let x = 0; x < bare.width; x += 1) if (isDark(bare, (y * bare.width + x) * 4)) squares.add(Math.floor(y / SQUARE) * across + Math.floor(x / SQUARE));
-  if (!isOnGround && squares.size < DRAWN * across * down) return isNone;
+  if (!isKept && !isOnGround && squares.size < DRAWN * across * down) return isNone;
 
   const all = await pdf.render(number, SCALE);
   const whole = cropped(all, scaled(trim, SCALE));
@@ -266,7 +266,7 @@ async function lookAt(book: IdmlBook, pdf: PdfSource, page: number, said: Said[]
 
 /** What pages were found to look like, as drawing one takes long and no choice changes it but what is its title. */
 const looks = new WeakMap<IdmlBook, Map<string, Promise<Look | null>>>();
-const look = (book: IdmlBook, pdf: PdfSource, page: number, said: Said[], heads: number[]): Promise<Look | null> => remembered(looks, book, JSON.stringify([page, said]), () => lookAt(book, pdf, page, said, heads));
+const look = (book: IdmlBook, pdf: PdfSource, page: number, said: Said[], heads: number[], isKept = false): Promise<Look | null> => remembered(looks, book, JSON.stringify([page, said, isKept]), () => lookAt(book, pdf, page, said, heads, isKept));
 
 /** Cuts out the pages that are designed as a whole around their titles, numbered on from `count`. */
 export async function cutOpeners(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, levels: number[], bookTitle: string, count: number): Promise<Openers> {
@@ -340,9 +340,12 @@ function saidAt({ letters, x, y }: PrintedPage, spots: number[]): string {
 export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, titles: ReadonlySet<number>, meta: Pick<BookMeta, "title" | "author">, count: number): Promise<TitlePages> {
   const { print, match, paragraphs } = book;
   const [title, author] = [lettersOf(meta.title), lettersOf(meta.author)];
+  // A subtitle may stand apart from the title.
+  const names = [title, lettersOf(meta.title.split(/——|──|――|[：:｜|]/)[0]!)].filter((name) => name.length > 1 || name === title);
   const out: TitlePages = { plates: [], alone: [], report: [] };
   if (!pdf.renderWithout || !title) return out;
   const isBookTitle = (index: number): boolean => title.startsWith(lettersOf(textOf(paragraphs[index]!)));
+  const isBookTitlePart = (index: number): boolean => title.includes(lettersOf(textOf(paragraphs[index]!)));
   const first = paragraphs.find((_, index) => titles.has(index) && !isBookTitle(index))?.page ?? -1;
   const ownedOn = ownedIn(book);
   const cut = cutter(book, pdf, processor);
@@ -353,13 +356,16 @@ export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: I
     if (!printed || printed.letters.length > OTHER_LETTERS) continue;
     const { letters, number, left, top } = printed;
     // Two names or more are seldom in the order print has them.
-    const [hasTitle, hasAuthor] = [letters.includes(title), author.length > 1 && letters.includes(author)];
+    const [hasTitle, hasAuthor] = [names.some((name) => letters.includes(name)), author.length > 1 && letters.includes(author)];
     if (!hasTitle && !hasAuthor) continue;
     const all = paragraphs.flatMap((para, index) => (para.page === page && !para.isPicture && textOf(para).trim() ? [index] : []));
-    const sparse = sparseOn(book, at, all, ownedOn);
+    // Who wrote the book may stand by a picture as a caption does.
+    const sparse = sparseOn(book, at, all, ownedOn, true);
     if (!sparse || all.some((index) => lettersOf(textOf(paragraphs[index]!)).length > sparse.spots.get(index)!.length)) continue;
     const { loose, heads } = sparse;
-    const seen = await look(book, pdf, page, [...all.map((index) => saidBy(book, sparse, index)), { size: 10, isNumber: false, spots: loose }].filter((one) => one.spots.length), heads);
+    // A letter of the title that no font has may be a picture in its line.
+    const isPartDrawn = [...title].some((letter) => !letters.includes(letter)) && all.some((index) => paragraphs[index]!.inlines.some(({ kind }) => kind === "graphic") && lettersOf(textOf(paragraphs[index]!)) && isBookTitlePart(index));
+    const seen = await look(book, pdf, page, [...all.map((index) => saidBy(book, sparse, index)), { size: 10, isNumber: false, spots: loose }].filter((one) => one.spots.length), heads, isPartDrawn);
     const data = seen?.isDesign && seen.doubt !== "unfound" ? (await cut(number, seen.box, undefined, "page")).data : null;
     if (!seen || !data) {
       // What only the picture of a page says is lost with it.
@@ -367,8 +373,9 @@ export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: I
       isTitleSaid ||= all.some((index) => lettersOf(textOf(paragraphs[index]!)).includes(title));
       continue;
     }
-    if (!hasTitle) isTitleDrawn = true;
-    const said = [...(hasTitle ? [] : [meta.title]), ...all.map((index) => textOf(paragraphs[index]!).replace(/\s+/g, " ").trim()), saidAt(printed, loose)].filter(Boolean);
+    const isDrawn = !hasTitle || isPartDrawn;
+    isTitleDrawn ||= isDrawn;
+    const said = [...(isDrawn ? [meta.title] : []), ...all.filter((index) => !isPartDrawn || !isBookTitlePart(index)).map((index) => textOf(paragraphs[index]!).replace(/\s+/g, " ").trim()), saidAt(printed, loose)].filter(Boolean);
     out.plates.push({ image: pictureFile(count + out.plates.length + 1, data, said.join("｜")), page, box: shifted(seen.box, -left, -top), isFull: true, isImageOnly: false, caption: [], words: all });
     if (seen.isAlone) out.alone.push(number);
   }
@@ -376,7 +383,7 @@ export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: I
   if (pages.length) {
     out.report.push({
       level: isTitleDrawn ? "yellow" : "green", code: "title-pages", pages,
-      message: `書名頁（PDF 第 ${pages.join("、")} 頁）的書名和圖是一個整體，已保留整頁設計${isTitleDrawn ? "。書名是圖形，圖片說明用了你輸入的書名，請核對" : ""}`,
+      message: `書名頁（PDF 第 ${pages.join("、")} 頁）的書名和圖是一個整體，已保留整頁設計${isTitleDrawn ? "。書名有圖形字，圖片說明用了你輸入的書名，請核對" : ""}`,
     });
   } else if (hasTextPage && !isTitleSaid) {
     out.report.push({ level: "yellow", code: "title-page-lacks", message: `書名頁的文字沒有書名「${meta.title}」，可能是圖形，請自行補上` });

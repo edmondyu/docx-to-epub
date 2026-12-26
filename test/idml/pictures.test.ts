@@ -239,7 +239,7 @@ const all = (kind: string) => ({ candidates }: PageCandidates) => saying(candida
 const idOf = ({ candidates }: PageCandidates, text: string): string => candidates.find((one) => one.kind === "text" && one.text.includes(text))!.id;
 
 /** One picture with the text that is of it. */
-const labelled = (kind: string, text: string) => (page: PageCandidates) => saying(page.candidates.filter((one) => one.kind !== "text").map(({ id }) => ({ parts: [id], kind, words: [idOf(page, text)] })));
+const labelled = (kind: string, ...texts: string[]) => (page: PageCandidates) => saying(page.candidates.filter((one) => one.kind !== "text").map(({ id }) => ({ parts: [id], kind, words: texts.map((text) => idOf(page, text)) })));
 
 describe("the pictures a model chose", () => {
   it("stand after the title of their page, cut from under its text, which stays", async () => {
@@ -277,6 +277,17 @@ describe("the pictures a model chose", () => {
     expect(html).not.toContain("<p>起點</p>");
     expect(find(built, "left-out-in-picture")).toMatchObject({ level: "green" });
     expect(find(built, "conservation-failed")).toBeUndefined();
+  });
+
+  it("take many words out where a diagram has each few in a frame of its own, one of them right outside it", async () => {
+    const words = Array.from({ length: 8 }, (_, i) => `步驟${"甲乙丙丁戊己庚辛"[i]}把信息傳給下一位`);
+    const at = (i: number): [number, number] => [110, i === 7 ? 412 : 215 + 24 * i];
+    const { html } = await make({
+      stories: Object.fromEntries(words.map((text, i) => [`w${i}`, para(text)])), items: words.map((_, i): ItemSpec => ({ page: 1, box: [at(i)[0], at(i)[1] - 9, 290, at(i)[1] + 3], story: `w${i}` })),
+      texts: words.map((text, i) => [...at(i), text]), images: [[100, 200, 300, 400]], reply: labelled("diagram", ...words),
+    });
+    for (const text of words) expect(html).not.toContain(`<p>${text}</p>`);
+    expect(html).toMatch(new RegExp(`alt="[^"]*${words[0]}[^"]*${words[7]}`));
   });
 
   it("are left out and told of where running text would be drawn with them", async () => {

@@ -267,6 +267,17 @@ describe("a title page", () => {
     expect(find(built, "conservation-failed")).toBeUndefined();
   });
 
+  it("goes in whole where a letter of its title is a picture, though little is drawn there", async () => {
+    const letter = '<Content>山谷來</Content><Polygon Self="letter"><Properties><PathGeometry><GeometryPathType><PathPointArray><PathPointType Anchor="0 0"/><PathPointType Anchor="20 20"/></PathPointArray></GeometryPathType></PathGeometry></Properties></Polygon>';
+    const drawn = await front([[60, 80, "山谷來"], [60, 500, "林晚晴著"]], { title: para(letter), name: para("林晚晴著") }, [drawing(100, 70, 104, 74)], { ...meta, title: "山谷來信：晨霧" });
+    expect(drawn.html[0]).toMatch(/<p[^>]*><img[^>]*alt="山谷來信：晨霧｜林晚晴著"\/><\/p>/);
+    expect(drawn.html[0]).not.toContain("山谷來</p>");
+    const typed = await front([[60, 80, "山谷來信"], [60, 500, "林晚晴著"]], { title: para("山谷來信"), name: para("林晚晴著") }, [drawing(100, 70, 104, 74)], meta);
+    expect(typed.html[0]).toContain("山谷來信</p>");
+    const logo = await front([[60, 80, "山谷來信"], [60, 500, "林晚晴著"]], { title: para("山谷來信"), name: para(letter.replace("山谷來", "林晚晴著")) }, [drawing(100, 70, 104, 74)], meta);
+    expect(logo.html[0]).toContain("山谷來信</p>");
+  });
+
   it("is text where it has nothing but that, and is told of where that lacks the title", async () => {
     const whole = await front([[60, 100, "山谷來信"], [60, 500, "林晚晴著"]], { title: para("山谷來信"), name: para("林晚晴著") }, [], meta);
     expect(whole.html.join("")).not.toContain("<img");

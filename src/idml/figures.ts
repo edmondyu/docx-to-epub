@@ -91,13 +91,13 @@ export function finishPictures({ parts }: Page, small: ReadonlyMap<string, Shown
     const numbers = parts.slice(first, end).filter((part) => CAPTION.test(part.trim())).flatMap((part) => NUMBERED.exec(stripTags(part))?.[1] ?? []);
     let seen = 0;
     for (let at = first; at < end; at += 1) {
-      parts[at] = parts[at]!.replace(/<p class="align-center"><img class="([^"]*)" src="\.\.\/([^"]+)" alt="([^"]*)"\/><\/p>/g, (_, classes: string, href: string, alt: string) => {
+      parts[at] = parts[at]!.replace(/<p class="align-center( [^"]*)?"><img class="([^"]*)" src="\.\.\/([^"]+)" alt="([^"]*)"\/><\/p>/g, (_, others: string | undefined, classes: string, href: string, alt: string) => {
         // One with a caption is something to look at.
         const shown = isFigure ? undefined : small.get(href);
         const name = alt || escapeHtml(numbers[Math.min(seen, numbers.length - 1)] ?? unnamed);
         seen += 1;
         const align = shown?.side ? `align-${shown.side}` : "align-center";
-        return `<p class="${align}"><img class="${classes}${shown ? ` ${className(shown.width)}` : ""}" src="../${href}" alt="${name}"/></p>`;
+        return `<p class="${align}${others ?? ""}"><img class="${classes}${shown ? ` ${className(shown.width)}` : ""}" src="../${href}" alt="${name}"/></p>`;
       });
     }
   };

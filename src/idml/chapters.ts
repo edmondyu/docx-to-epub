@@ -10,12 +10,13 @@ import { fixText } from "../text/typo.js";
 import { ADDED_BREAK, SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
 import type { BlankLines, Chapter, FontClass, ImageRef, NavPlace, PanguOptions, ReportItem, StructureLabel } from "../types.js";
 import { titleSizes, type TitleSizes } from "./sizes.js";
-import { DASH, NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, isNextTitle, isNumber, gapAfter, joinedTitle, levelsOf, titleWords } from "./headings.js";
+import { NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, isNextTitle, isNumber, gapAfter, joinedTitle, levelsOf, titleWords } from "./headings.js";
 import { finishPictures, pictureName, smallPictures, widthsCss } from "./figures.js";
 import { findImprint, imprintTitle } from "./imprint.js";
 import { AUTO, inlinesHtml, UNDERLINE, type InlineContext } from "./inline.js";
 import { TYPED } from "./foot.js";
 import { append } from "./lists.js";
+import { tailItems, unmatchedItems } from "./structure.js";
 import { titleColour, unkeptItems } from "./unkept.js";
 import { groundItems } from "./grounds.js";
 import { boxesOf, isLongBox, type BookBoxes } from "./boxes.js";
@@ -27,7 +28,7 @@ import { byReading } from "./order.js";
 import { lettersOf, pageAt } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { SPACE, settingsOf, usualCss, type Setting } from "./setting.js";
-import { excerptOn, notesOf, replaced, runsOf, textOf, unbroken } from "./stories.js";
+import { excerpt, excerptOn, notesOf, replaced, runsOf, textOf, unbroken } from "./stories.js";
 import type { Inline, LeftOut, PrintFont, StoryPara } from "./types.js";
 
 export interface IdmlOptions {
@@ -62,14 +63,12 @@ export interface IdmlChapters {
 const UNDERLINE_CSS = `u.${UNDERLINE} { text-decoration-color: currentColor; text-decoration-thickness: auto; text-underline-offset: auto; text-decoration-skip-ink: auto; }\n`;
 /** What some books call their list of contents, for the 目錄 of the rest. */
 const MUCI = "目次";
-const EXCERPT = 24;
 /** What a tab parts from the text after it is no longer than this. */
 const TAB_LABEL = 12;
 /** So many characters on either side tell where something is within a line. */
 const AROUND = 10;
 const EYEBROW = 2;
 const EYEBROW_CHARS = 60;
-const excerpt = (text: string): string => `「${text.replace(/\s+/g, " ").slice(0, EXCERPT)}${text.length > EXCERPT ? "⋯⋯" : ""}」`;
 const wholeTitleOf = (para: StoryPara): string => unbroken(textOf(para).trim());
 const titleOf = (para: StoryPara): string => titleWords(wholeTitleOf(para));
 
@@ -221,6 +220,10 @@ class Builder {
       if (under >= 0) placed.get(from)!.splice(under, 0, plate);
       else append(placed, at, plate);
     }
+    this.report.push(
+      ...unmatchedItems(this.book, order.filter(isTitle)),
+      ...tailItems(this.book, order, { title: isTitle, opener: (index) => this.openers.has(index), imprint, followed: (at) => placed.has(at) }),
+    );
     this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint, boxes, moved), ...groundItems({ count: boxes.grounded.length, pages: this.printedPages(boxes.grounded.map(({ own }) => own[0]!)), notes: notesUnder.length, notePages: this.printedPages(notesUnder) }, boxes.isGroundDesign), ...this.titleSigns(order.filter(isTitle).flat()));
     let isImprint = false;
     let tableNumber = 0;
@@ -538,9 +541,10 @@ class Builder {
   private heading(all: BookPara[], level: Level, isOpener: boolean): void {
     // A sign on a line of its own only parts the others, as the space between them does.
     const paragraphs = all.filter(titleOf);
-    const isSubtitle = (para: BookPara): boolean => this.book.subtitles.has(this.book.paragraphs.indexOf(para));
+    const at = paragraphs.map((para) => this.book.paragraphs.indexOf(para));
+    const gaps = at.map((index) => this.book.gaps.get(index));
     for (const para of all) if (!titleOf(para)) this.leftOut.push({ reason: "title-ornament", text: textOf(para), page: this.book.layout.pages[para.page]!.name });
-    const title = this.spaced(joinedTitle(paragraphs.map((para) => ({ text: titleOf(para), isSubtitle: isSubtitle(para) }))));
+    const title = this.spaced(joinedTitle(paragraphs.map((para, i) => ({ text: titleOf(para), gap: gaps[i] }))));
     let id = "";
     if (isOpener) {
       this.closeBox();
@@ -569,8 +573,8 @@ class Builder {
     const inner = paragraphs.map((para, i) => {
       const html = inlinesHtml(para.inlines, this.context(true));
       return isOne || !colours[i] ? html : `<span class="${colours[i]}">${html}</span>`;
-    }).reduce((title, part, i) => title + (isSubtitle(paragraphs[i]!) ? `<span class="${AUTO}">${DASH}</span>` : wholeLines(paragraphs[i - 1]!) ? "<br/>" : gapAfter(titleOf(paragraphs[i - 1]!), titleOf(paragraphs[i]!))) + part);
-    const classes = [align, isOne && colours[0], isSeen ? "displaynone" : this.titleSizes.classOf(this.book.paragraphs.indexOf(paragraphs[0]!))].filter(Boolean).join(" ");
+    }).reduce((title, part, i) => title + (gaps[i] ? `<span class="${AUTO}">${gaps[i]}</span>` : gaps[i] ?? (wholeLines(paragraphs[i - 1]!) ? "<br/>" : gapAfter(titleOf(paragraphs[i - 1]!), titleOf(paragraphs[i]!)))) + part);
+    const classes = [align, isOne && colours[0], isSeen ? "displaynone" : this.titleSizes.classOf(at[0]!)].filter(Boolean).join(" ");
     this.push(`<h${level}${isSeen ? "" : id}${classes ? ` class="${classes}"` : ""}>${inner}</h${level}>`);
     for (const design of designs) {
       this.placed.add(design);

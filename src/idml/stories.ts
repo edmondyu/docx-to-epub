@@ -1,6 +1,6 @@
 import type { Element } from "@xmldom/xmldom";
 import { childElements, parseXml } from "../docx/xml.js";
-import { FRAMES, isHidden, isItem, placedFile, shapeOf, type Layout } from "./layout.js";
+import { FRAMES, drawnAs, isHidden, isItem, placedFile, shapeOf, type Layout } from "./layout.js";
 import { append, mainOf } from "./lists.js";
 import { lookOf } from "./looks.js";
 import { Counter, runningLists, withMark, typed, unmarked } from "./marks.js";
@@ -56,6 +56,9 @@ export const saidTogether = (lines: { text: string; isItem: boolean }[]): string
   return unbroken(said);
 };
 
+const EXCERPT = 24;
+export const excerpt = (text: string): string => `「${text.replace(/\s+/g, " ").slice(0, EXCERPT)}${text.length > EXCERPT ? "⋯⋯" : ""}」`;
+
 /** How a paragraph is told of: its page of the PDF and its first words. */
 export const excerptOn = (number: number | null, para: Pick<StoryPara, "inlines">): string => `PDF 第 ${number ?? "?"} 頁：${textOf(para).trim().slice(0, 40)}`;
 
@@ -87,6 +90,8 @@ interface Draft extends StoryPara {
   lines: Map<number, number>[];
   /** Its numbers that stand off the line, with the size of each. */
   lifted: { inline: Inline & { kind: "text" }; size: number }[];
+  /** The lines drawn level in it, and how many letters each is as wide as. */
+  blankLines: Map<Inline, number>;
 }
 
 /** Where a walk stands: its paragraph, and the note its endnote's story is in. */
@@ -196,7 +201,7 @@ class StoryReader {
     cursor.cur = {
       story: cursor.story, inlines: [], styleName: this.styles.nameOf(id), size: null, bold: false, align: alignOf(properties), look: lookOf(properties),
       startsPage: cursor.startsPage || opensPage(properties.get("StartParagraph")), blanks: cursor.blanks, table: null,
-      sizes: new Map(), boldChars: 0, chars: 0, fills: new Set(), oddFonts: new Map(), charStyles: new Set(), properties, after: [], isRest: false, lifted: [], lines: [new Map()],
+      sizes: new Map(), boldChars: 0, chars: 0, fills: new Set(), oddFonts: new Map(), charStyles: new Set(), properties, after: [], isRest: false, lifted: [], blankLines: new Map(), lines: [new Map()],
     };
     cursor.startsPage = false;
     return cursor.cur;
@@ -211,11 +216,16 @@ class StoryReader {
     const draft = cursor.cur;
     cursor.cur = null;
     if (!draft) return;
-    const { sizes, boldChars, chars, fills, charStyles, properties, after, isRest, lifted, lines, ...para } = draft;
+    const { sizes, boldChars, chars, fills, charStyles, properties, after, isRest, lifted, blankLines, lines, ...para } = draft;
     para.size = mainOf(sizes) ?? sizeOf(properties);
     if (lines.length > 1) para.lineSizes = lines.map(mainOf);
     para.bold = chars > 0 ? boldChars * 2 > chars : isBold(properties);
     for (const { inline, size } of lifted) if (para.size !== null && size <= LIFTED * para.size) inline.isLifted = true;
+    // A line among words is one to write on, while one alone parts them or is to look at.
+    if (blankLines.size && textOf(para).trim()) {
+      const { marks } = marksOf(properties, NONE, NONE, null, (name) => this.styles.fontOf(name));
+      para.inlines = para.inlines.map((one) => (blankLines.has(one) ? { kind: "text", text: "＿".repeat(blankLines.get(one)!), marks } : one));
+    }
     para.inlines = joined(para.inlines);
     para.colours = [...fills];
     const [charStyle] = charStyles;
@@ -413,13 +423,20 @@ class StoryReader {
     }
     const id = node.getAttribute("Self") ?? "";
     const file = placedFile(node);
-    if (file !== null || node.localName === "Polygon") {
+    // A line or a plain shape may be what the text speaks of, so it is told of as a picture is.
+    if (file !== null || node.localName === "Polygon" || (node.localName !== "Group" && !childElements(node).some(isItem) && drawnAs(node, this.styles).colour)) {
       const { width, height, corners } = shapeOf(node);
-      draft.inlines.push({ kind: "graphic", id, ornament: height <= ORNAMENT_HEIGHT ? [file, width, height, corners].join("|") : null });
+      const inline: Inline = { kind: "graphic", id, ornament: height <= ORNAMENT_HEIGHT ? [file, width, height, corners].join("|") : null };
+      draft.inlines.push(inline);
+      const size = sizeOf(draft.properties) ?? 10;
+      if (node.localName === "GraphicLine" && !this.found.vertical.has(cursor.story) && height <= 1 && width >= size) draft.blankLines.set(inline, Math.min(BLANK_MAX, Math.max(2, Math.round(width / size))));
     }
     for (const inner of childElements(node)) if (isItem(inner)) this.item(inner, range, cursor);
   }
 }
+
+/** A line to write on is no longer than this, so as to stay on one line of a small screen. */
+const BLANK_MAX = 15;
 
 /** Elements that hold no text of the book. */
 const SILENT = new Set(["Properties", "HyperlinkTextDestination", "Note", "ParagraphDestination", "GridDataInformation", "IndexMarker", "PageReference"]);

@@ -4,7 +4,7 @@ import { runningLines } from "./capture.js";
 import { byLook } from "./repeats.js";
 import { CAPTION_GAP, byCaption, captionOf, isShort, wayOf, shownImages, sortPictures, strayPictures, type SkippedPicture, type Stray } from "./pictures.js";
 import { linkTypedNotes } from "./foot.js";
-import { LARGER, PROSE, TITLE_CHARS, authorAt, bodyLook, isEntry, isNumber, isTitleStyle, printedContents, suggestTitles, type Entry } from "./headings.js";
+import { LARGER, PROSE, TITLE_CHARS, authorAt, bodyLook, isEntry, isNumber, isTitleStyle, printedContents, suggestTitles, type Entry, type Titles } from "./headings.js";
 import { pagedContents, type PagedContents } from "./toc.js";
 import { breakAtTabs, joinFullLines, widenDashes } from "./typeset.js";
 import { areaOf, around, clipped, fromPdf, overlap, readLayout, shifted, turned, type Layout } from "./layout.js";
@@ -67,8 +67,8 @@ export interface IdmlBook {
   contents: Set<number>;
   /** Titles set in two paragraphs, by their positions, the first to the second. */
   joined: Map<number, number>;
-  /** Those of them that are subtitles, by what the printed contents has before them. */
-  subtitles: Set<number>;
+  /** What stands before those of them that the printed contents tells it of. */
+  gaps: Titles["gaps"];
   /** The pictures to cut out of the PDF, by their ids. */
   pictures: Map<string, Graphic>;
   skipped: SkippedPicture[];
@@ -248,7 +248,7 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
   const body = bodyLook(infos).size;
   const signed = signedIn(paragraphs, body);
   const paged = pagedContents(infos, paragraphs, print, layout.pages.map(folioOf), { body, isVertical });
-  const { contents, joined, subtitles } = suggestTitles(infos, namesOf(), paged, new Set(paragraphs.flatMap((para, at) => (para.isByline || para.isUnderTitle || signed.has(para) ? [at] : []))), paragraphs.map(({ charStyle, isCaption }) => (isCaption ? undefined : charStyle)));
+  const { contents, joined, gaps } = suggestTitles(infos, namesOf(), paged, new Set(paragraphs.flatMap((para, at) => (para.isByline || para.isUnderTitle || signed.has(para) ? [at] : []))), paragraphs.map(({ charStyle, isCaption }) => (isCaption ? undefined : charStyle)));
   // Only now, as the list of contents may well have the titles without their numbers.
   const numbered = writeNumbers(paragraphs, print, numberOf, unsureCells);
   for (const info of infos) info.text = textOf(paragraphs[info.index]!).trim();
@@ -269,7 +269,7 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
   const isTitled = (page: number): boolean => infos.some(({ headingLevel }, at) => headingLevel > 0 && (paragraphs[at]!.page === page || (Math.abs(paragraphs[at]!.page - page) === 1 && !matched.has(at))));
   const differ = versionItems(versions, { missing, kept: [...unprinted].sort((a, b) => a - b).map((page) => layout.pages[page]!.name) }, paragraphs.map(textOf), print, numberOf);
   const report = [...differ, ...oversetItems(overset, numberOf), ...typed.report, ...numbered, ...adornItems(adorning.map((at) => paragraphs[at]!), numberOf), ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...privateItems(paragraphs.filter((_, index) => !contents.has(index)), [...stories.notes.values()].flat(), stories.unknownSigns, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...marginItems(book, contents, numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...compareWithPrint(book).filter(({ code }) => !differ.length || code !== "pages-unsure")];
-  return { data: idml, ...book, typedNotes: typed.typedNotes, typedNumbers: typed.numbers, infos, contents, joined, subtitles, pictures, skipped, ...only, report };
+  return { data: idml, ...book, typedNotes: typed.typedNotes, typedNumbers: typed.numbers, infos, contents, joined, gaps, pictures, skipped, ...only, report };
 }
 
 /** About as wide and as high as a letter of a caption. */
@@ -487,6 +487,8 @@ function inOrder(flows: BookPara[][], placed: Map<number, Placed[]>, layout: Lay
       if (first?.isPicture) return text.length;
       // A frame may begin well above its words, even above the title they follow; by the middle of a line, as others are told by its foot.
       const start = isVertical ? width - box.x1 : printedBox(one, print, 0.5).y0;
+      // Nothing begins higher than its frame, be it a title that many chapters have, which is not found in print.
+      if (flow && (isVertical ? width - flow.x1 : flow.y0) > start) return 0;
       const at = text.findIndex((para) => (startOf(para) ?? -Infinity) > start);
       return at < 0 ? text.length : at;
     };
