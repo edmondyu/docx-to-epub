@@ -137,7 +137,7 @@ class Builder {
     this.isBoldUsual = isMostlyBold(book.paragraphs);
     // The notes of a list of contents that goes are not numbered.
     const gone = new Set([...book.contents].flatMap((index) => notesOf(book.paragraphs[index]!)));
-    this.footnotes = new Footnotes(new Map([...book.notes].filter(([id]) => !gone.has(id)).map(([id, paragraphs]) => [id, this.note(paragraphs, id.startsWith(TYPED))])));
+    this.footnotes = new Footnotes(new Map([...book.notes].filter(([id]) => !gone.has(id)).map(([id, paragraphs]) => [id, this.note(paragraphs, id.startsWith(TYPED))])), this.printedNumbers(gone));
   }
 
   build(): IdmlChapters {
@@ -438,6 +438,13 @@ class Builder {
       append(alike, key, para);
     });
     return new Set([...alike.values()].filter((same) => same.length >= ORNAMENT_USES).flat());
+  }
+
+  /** The numbers the notes are typed with, where those count on through the whole book: one left out of the count, as in the picture of a table, would put the rest off. */
+  private printedNumbers(gone: ReadonlySet<string>): Map<string, number> {
+    const { paragraphs, typedNumbers } = this.book;
+    const numbers = [...new Set(paragraphs.flatMap((para) => [para, ...(para.cells ?? [])]).flatMap(notesOf))].filter((id) => !gone.has(id)).map((id) => typedNumbers.get(id));
+    return numbers.every((n, i) => n !== undefined && (!i || n > numbers[i - 1]!)) ? typedNumbers : new Map();
   }
 
   private context(isHeading = false): InlineContext {

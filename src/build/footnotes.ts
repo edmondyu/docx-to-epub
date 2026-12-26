@@ -31,11 +31,11 @@ export function loadFootnotes(root: Element | null, ctx: RunContext): Map<string
 
 /**
  * One note, which the epub:type pair with its reference lets readers show as a popup.
- * `back` is the id of the reference its number links back to.
+ * `back` is the id of the reference its number links back to, and `shown` its number in print where that is another.
  */
-export function footnoteDiv(n: number, paras: string[], back = `back_note_${n}`): string {
+export function footnoteDiv(n: number, paras: string[], back = `back_note_${n}`, shown = n): string {
   const body = (paras.length ? paras : [""])
-    .map((text, i) => (i === 0 ? `<a href="#${back}" title="返回">${n}</a> ${text}` : text))
+    .map((text, i) => (i === 0 ? `<a href="#${back}" title="返回">${shown}</a> ${text}` : text))
     .map((text) => `<p class="word-wrap-break-word">${text}</p>`)
     .join("");
   return `<div class="footnote" epub:type="footnote" id="note_${n}">${body}</div>`;
@@ -57,7 +57,8 @@ export class Footnotes implements FootnoteCollector {
   /** The file each note is listed in, which is the first to refer to it. */
   private readonly homes = new Map<number, string>();
 
-  constructor(private readonly notes: Map<string, string[]>) {}
+  /** `printed` has the number each note is shown by, which is the one it is counted by unless given. */
+  constructor(private readonly notes: Map<string, string[]>, private readonly printed: ReadonlyMap<string, number> = new Map()) {}
 
   /** Adds a note that is not Word's own, by an id of the caller's. */
   add(id: string, paras: string[]): void {
@@ -76,11 +77,12 @@ export class Footnotes implements FootnoteCollector {
     }
     const seen = (this.refs.get(n) ?? 0) + 1;
     this.refs.set(n, seen);
+    const shown = this.printed.get(noteId) ?? n;
     const anchor = seen === 1 ? `back_note_${n}` : `back_note_${n}_${seen}`;
     this.used.push({ n, id: noteId, anchor });
     return (
       `<sup><small><a epub:type="noteref" class="noteref" href="#note_${n}" id="${anchor}" ` +
-      `role="doc-noteref" title="${n}">${n}</a></small></sup>`
+      `role="doc-noteref" title="${shown}">${shown}</a></small></sup>`
     );
   }
 
@@ -113,7 +115,7 @@ export class Footnotes implements FootnoteCollector {
       const home = this.homes.get(n);
       if (home === undefined) {
         this.homes.set(n, file);
-        divs.push(footnoteDiv(n, this.notes.get(id) ?? [], anchor));
+        divs.push(footnoteDiv(n, this.notes.get(id) ?? [], anchor, this.printed.get(id)));
       } else {
         for (let i = 0; i < parts.length; i++) parts[i] = parts[i]!.replaceAll(`href="#note_${n}"`, `href="${home}#note_${n}"`);
       }

@@ -60,6 +60,8 @@ export interface IdmlBook {
   leftOut: LeftOut[];
   /** What became of notes typed at the foot of the pages, for the check to look up in the file. */
   typedNotes: TypedNote[];
+  /** The number each of these is typed with, by its id. */
+  typedNumbers: Map<string, number>;
   /** The positions in `paragraphs` of the printed list of contents. */
   contents: Set<number>;
   /** Titles set in two paragraphs, by their positions, the first to the second. */
@@ -253,7 +255,7 @@ export async function readIdml({ idml, pdf: source, onPage }: ReadInput): Promis
   // A title may stand on the page that faces the one named, if it is not of another entry.
   const isTitled = (page: number): boolean => infos.some(({ headingLevel }, at) => headingLevel > 0 && (paragraphs[at]!.page === page || (Math.abs(paragraphs[at]!.page - page) === 1 && !matched.has(at))));
   const report = [...typed.report, ...numbered, ...adornItems(adorning.map((at) => paragraphs[at]!), numberOf), ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...privateItems(paragraphs.filter((_, index) => !contents.has(index)), [...stories.notes.values()].flat(), stories.unknownSigns, numberOf), ...oversetItems(overset, said, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...marginItems(book, contents, numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...compareWithPrint(book)];
-  return { data: idml, ...book, typedNotes: typed.typedNotes, infos, contents, joined, pictures, skipped, ...only, report };
+  return { data: idml, ...book, typedNotes: typed.typedNotes, typedNumbers: typed.numbers, infos, contents, joined, pictures, skipped, ...only, report };
 }
 
 /** About as wide and as high as a letter of a caption. */

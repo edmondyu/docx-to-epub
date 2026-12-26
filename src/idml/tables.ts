@@ -71,7 +71,8 @@ function cellsOf({ inlines, columnsAt = [] }: Pick<BookPara, "inlines" | "column
 }
 
 /** The words of a row as they are said, cell by cell, those of one cell together whatever lines it has. */
-function saidIn({ inlines, columnsAt, cellsAmong }: BookPara): string[] {
+function saidIn({ inlines: all, columnsAt, cellsAmong }: BookPara, notes: ReadonlySet<number>): string[] {
+  const inlines = notes.size ? partedAt(all, ({ kind }) => kind === "gap").flatMap((cell, i, { length }) => [...withNotesNamed(cell, notes), ...(i < length - 1 ? [all.filter(({ kind }) => kind === "gap")[i]!] : [])]) : all;
   const cells = partedAt(inlines, (one) => one.kind === "gap" && !one.isWithin);
   if (cells.length < 2 && columnsAt?.length) return cellsOf({ inlines, columnsAt });
   const said = cells.map((own) => {
@@ -257,7 +258,7 @@ async function bandOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: M
 }
 
 /** The numbers in a cell that refer to notes: those raised or in a mark of their own, and one set apart with no word right after it. An amount stands alone, or before what it counts. */
-function marksOf(cell: Inline[]): number[] {
+function marksOf(cell: Inline[]): { n: number; at: number; mark: string }[] {
   const parts = cell.map((one) => (isRun(one) ? one : { text: "\n", marks: null, isLifted: undefined }));
   const text = parts.map((one) => one.text).join("");
   const hasWordAt = (at: number): boolean => /^[^\S\n]*[\p{L}\p{Nd}]/u.test(text.slice(at));
@@ -273,10 +274,28 @@ function marksOf(cell: Inline[]): number[] {
   const isPower = (at: number, mark: string): boolean => /^[0-9０-９⁰¹²³⁴-⁹]+$/.test(mark) && (/(?:^|\n|[×xX*＊]\s*)\s*[0-9０-９]{1,2}$/.test(text.slice(0, at)) || (/^[23２３²³]$/.test(mark) && UNIT.test(text.slice(0, at))));
   const several = [...text.matchAll(/[0-9０-９]{1,3}(?:\s*[,，、]\s*[0-9０-９]{1,3})+/g)].filter(({ index, 0: own }) => isAfterWords(index) && raised.slice(index, index + own.length).every(Boolean));
   return [
-    ...noteMarks(text, raised).flatMap(({ n, at, mark, style }) => ((SURE_STYLES.includes(style) || (style === "circled" && !hasWordAt(at + mark.length))) && isAfterWords(at) && !isPower(at, mark) ? [n] : [])),
-    ...several.flatMap(([own]) => own.split(/[,，、]/).map((n) => Number(n.normalize("NFKC")))),
+    ...noteMarks(text, raised).flatMap(({ n, at, mark, style }) => ((SURE_STYLES.includes(style) || (style === "circled" && !hasWordAt(at + mark.length))) && isAfterWords(at) && !isPower(at, mark) ? [{ n, at, mark }] : [])),
+    ...several.flatMap(({ index, 0: own }) => [...own.matchAll(/[0-9０-９]+/g)].map(({ index: from, 0: mark }) => ({ n: Number(mark.normalize("NFKC")), at: index + from, mark }))),
   ];
 }
+
+/** A cell with the number of each of these notes in it told from its words, which only its place does in print. */
+function withNotesNamed(cell: Inline[], notes: ReadonlySet<number>): Inline[] {
+  const marks = marksOf(cell).filter(({ n }) => notes.has(n)).sort((a, b) => b.at - a.at);
+  let end = 0;
+  return cell.map((one) => {
+    const from = end;
+    // As `marksOf` counts them.
+    end += isRun(one) ? one.text.length : 1;
+    if (!isRun(one)) return one;
+    const own = marks.filter(({ at, mark }) => at >= from && at + mark.length <= end);
+    return { ...one, text: own.reduce((text, { n, at, mark }) => `${text.slice(0, at - from)}（註 ${n}）${text.slice(at - from + mark.length)}`, one.text) };
+  });
+}
+
+/** Whether a paragraph may be of a note printed by itself. */
+const isNoteIn = ({ usual }: Pick<IdmlBook, "usual">, para: BookPara): boolean =>
+  (!!para.isLooseNote || (para.isPlaced && !!para.size && para.size <= SMALL * usual.size)) && !para.isPicture && !para.isCaption && para.table === null;
 
 /** The last note told of, and the table it is of. */
 interface Counted {
@@ -287,15 +306,15 @@ interface Counted {
 }
 
 /** The typed notes beside tables whose numbers are in them, and so in their pictures, where no link can be; each is of the nearest table that has its number. */
-export function notesOfTables({ paragraphs, usual, layout, print, match, isVertical }: IdmlBook, tables: Plate[]): Map<Plate, BookPara[]> {
-  const marked = tables.map((table) => ({ table, marks: new Set(table.words.flatMap((index) => (paragraphs[index]!.cells ?? [paragraphs[index]!]).flatMap(cellsIn).flatMap(marksOf))) })).filter(({ marks }) => marks.size);
+export function notesOfTables(book: IdmlBook, tables: Plate[]): Map<Plate, BookPara[]> {
+  const { paragraphs, layout, print, match, isVertical } = book;
+  const marked = tables.map((table) => ({ table, marks: new Set(table.words.flatMap((index) => (paragraphs[index]!.cells ?? [paragraphs[index]!]).flatMap(cellsIn).flatMap(marksOf).map(({ n }) => n))) })).filter(({ marks }) => marks.size);
   const out = new Map<Plate, BookPara[]>();
   if (!marked.length) return out;
-  const isNote = (para: BookPara): boolean => !!para.isLooseNote || (para.isPlaced && !!para.size && para.size <= SMALL * usual.size);
   const gap = (a: Box, b: Box): number => Math.max(0, a.x0 - b.x1, b.x0 - a.x1) + Math.max(0, a.y0 - b.y1, b.y0 - a.y1);
   let last = null as Counted | null;
   for (const para of paragraphs) {
-    if (!isNote(para) || para.isPicture || para.isCaption || para.table !== null) continue;
+    if (!isNoteIn(book, para)) continue;
     const { story, page } = para;
     const n = startOf(para)?.n;
     if (n !== undefined) {
@@ -322,6 +341,7 @@ export async function cutTables(book: IdmlBook, pdf: PdfSource, processor: Image
   const imprint = imprintOf(book);
   const indexOf = new Map(paragraphs.map((para, index) => [para, index]));
   const isText = (para: BookPara, index: number): boolean => !contents.has(index) && !imprint.has(index) && !para.isPicture && textOf(para).trim() !== "";
+  const notesOn = (page: number): Set<number> => new Set(paragraphs.flatMap((para) => (para.page === page && isNoteIn(book, para) ? [startOf(para)?.n ?? []].flat() : [])));
   // A row may have a picture and no word.
   const mixed = new Set(paragraphs.filter(hasMore).map(({ table }) => table));
   const tables = tablesOf(paragraphs.filter(isText)).filter((rows) =>
@@ -352,7 +372,7 @@ export async function cutTables(book: IdmlBook, pdf: PdfSource, processor: Image
     }
     if (images.length < parts.length) continue;
     parts.forEach((part, i) => {
-      const alt = `表格：${saidInRows(part.words.map((index) => saidIn(paragraphs[index]!)))}`;
+      const alt = `表格：${saidInRows(part.words.map((index) => saidIn(paragraphs[index]!, notesOn(part.page))))}`;
       plates.push({ ...part, image: pictureFile(count + plates.length + 1, images[i]!, alt), isFull: false, isImageOnly: false, caption: [], isTable: true });
     });
     const { number } = print[rows[0]!.page + match.offset]!;

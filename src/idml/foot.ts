@@ -161,7 +161,7 @@ const FEET = 3;
  * Makes notes of the book of those typed at the foot of its pages or the end of its chapters, where each has one mark in the text and each mark one note.
  * Of those without one, the ones at the foot of a page go to the end of their chapter, as `isLooseNote`, and the others stay. All are told of.
  */
-export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryPara[]>, { body, pageOf, nameOf, numberOf }: { body: number; pageOf: (para: BookPara, letter: number) => number; nameOf: (page: number) => string; numberOf: (page: number) => number | null }): { leftOut: LeftOut[]; report: ReportItem[]; typedNotes: TypedNote[]; bodies: BookPara[] } {
+export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryPara[]>, { body, pageOf, nameOf, numberOf }: { body: number; pageOf: (para: BookPara, letter: number) => number; nameOf: (page: number) => string; numberOf: (page: number) => number | null }): { leftOut: LeftOut[]; report: ReportItem[]; typedNotes: TypedNote[]; numbers: Map<string, number>; bodies: BookPara[] } {
   const all = paragraphs.flatMap((para) => marksIn(para, pageOf));
   const isNear = (mark: Mark, page: number): boolean => mark.page <= page && mark.page >= page - BEHIND;
   const lists = noteLists(paragraphs);
@@ -220,6 +220,7 @@ export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryP
     paragraph: textOf(mark.para), before: textOf({ inlines: runsBefore(mark.para.inlines, mark.at) }), mark: mark.text,
     body: note.paragraphs.map(textOf), number: note.number ? textOf(note.number) : note.prefix, isNumberApart: !!note.number,
   }));
+  const numbers = new Map<string, number>();
   const gone = new Set<BookPara>();
   const bodies: BookPara[] = [];
   const kept = lists.flatMap(({ notes: listNotes }) => listNotes.filter((note) => !linked.has(note)));
@@ -238,6 +239,7 @@ export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryP
     const [first, ...rest] = note.paragraphs;
     const own = [{ ...first!, inlines: replaced(first!.inlines, 0, note.prefix.length) }, ...rest];
     notes.set(id, own);
+    numbers.set(id, note.n);
     bodies.push(...own);
     const leave = (text: string, page: number): void => void leftOut.push({ reason: "note-number", text: text.trim(), page: nameOf(page) });
     leave(note.number ? textOf(note.number) : note.prefix, note.page);
@@ -289,5 +291,5 @@ export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryP
       detail: after.map((para) => excerptOn(numberOf(para.page), para)).join("\n"), pages: pagesOf(after.flatMap(({ page }) => numberOf(page) ?? [])),
     });
   }
-  return { leftOut, report, typedNotes, bodies };
+  return { leftOut, report, typedNotes, numbers, bodies };
 }

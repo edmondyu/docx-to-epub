@@ -150,6 +150,8 @@ describe("tables of an InDesign book", () => {
       });
       expect(html).toMatch(new RegExp(`<img[^>]*data-table="1"[^>]*/?></p><p[^>]*>12｜ 山谷裏最舊的一座。</p>.*${LAST}.*13｜`));
       expect(report.find(({ code }) => code === "table-notes")).toMatchObject({ level: "yellow", pages: [1] });
+      expect(html).toMatch(/<img[^>]*alt="表格：[^"]*三座（註 12）[^"]*"/);
+      expect(html).not.toContain("（註 13）");
     });
 
     it("leave what opens with an amount of theirs where it is", async () => {
