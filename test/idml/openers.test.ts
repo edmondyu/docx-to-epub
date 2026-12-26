@@ -33,9 +33,12 @@ function printed(pages: Line[][], images: Record<number, Shape[]>, { isSpread = 
 }
 
 /** Builds a book with one title made a chapter. */
-async function build(spec: BookSpec, pdf: PdfSource, title: string, { options, meta = {} }: { options?: IdmlBuildInput["options"]; meta?: { title?: string; author?: string } } = {}): Promise<{ built: IdmlBuildResult; html: string[]; sizeOf: (name: string) => Promise<{ width?: number; height?: number }>; edgeOf: (name: string) => Promise<number> }> {
+async function build(spec: BookSpec, pdf: PdfSource, title: string | Record<string, "h1" | "h2">, { options, meta = {} }: { options?: IdmlBuildInput["options"]; meta?: { title?: string; author?: string } } = {}): Promise<{ built: IdmlBuildResult; html: string[]; sizeOf: (name: string) => Promise<{ width?: number; height?: number }>; edgeOf: (name: string) => Promise<number> }> {
   const book = await readIdml({ idml: await makeIdml(spec), pdf });
-  const structure = book.infos.flatMap(({ index, text }) => (text === title.trim() ? [{ index, role: "h1" as const }] : []));
+  const structure = book.infos.flatMap(({ index, text }) => {
+    const role = typeof title === "string" ? (text === title.trim() ? "h1" : undefined) : title[text];
+    return role ? [{ index, role }] : [];
+  });
   const built = await buildIdmlWith({ book, pdf, meta: { title: "測試書", author: "某某人", ...meta }, structure, options }, await nodeImageProcessor());
   const zip = await JSZip.loadAsync(built.epub);
   const files = Object.keys(zip.files).filter((path) => /chapter_\d+\.xhtml$/.test(path)).sort();
@@ -125,6 +128,7 @@ describe("a page that opens a chapter", () => {
   it("finds a title of one letter, printed twice in one place", async () => {
     const { html } = await make({ title: "壹", images: BELOW, lines: [[150, 100, "壹"], [150, 100, "壹"]] });
     expect(html[0]).toContain("<h1 class=\"displaynone\">壹</h1>");
+    expect(html[0]).toContain("alt=\"壹\"");
   });
 
   it("has its title as text and its illustration beside where someone wants it so", async () => {
@@ -148,6 +152,72 @@ describe("a page that opens a chapter", () => {
     const { built, html } = await make({ images: BELOW, outlined: [1] });
     expect(html.join("")).not.toContain("displaynone");
     expect(find(built, "opener-unsure")).toMatchObject({ level: "yellow", pages: [1], detail: "PDF 第 1 頁：未能在印刷頁確認標題的位置" });
+  });
+});
+
+/** A book of four pages with one story to each, its titles as told by `roles`. */
+async function pagesOf(stories: string[], lines: Line[][], images: Record<number, Shape[]>, roles: Record<string, "h1" | "h2">, items: ItemSpec[] = []): ReturnType<typeof build> {
+  return build({
+    pages: 4, styles, stories: Object.fromEntries(stories.map((story, i) => [`s${i}`, story])),
+    items: [...stories.map((_, i): ItemSpec => ({ page: i, story: `s${i}`, box: [40, 60, 360, 540] })), ...items],
+  }, printed(lines, images), roles);
+}
+const big = (text: string, size = 20): string => para(text, { style: "title", size });
+
+describe("what a designed page has beside a title of one line", () => {
+  const picture = [drawing(100, 200, 300, 400)];
+
+  it("keeps the name in sight that is on the page after its number", async () => {
+    const { html } = await pagesOf([big("第一章"), big("山谷") + para(BODY), para(NEXT)], [[[150, 100, "第一章"]], [[40, 80, "山谷"], [40, 110, BODY]], [[40, 80, NEXT]]], { 1: picture }, { 第一章: "h1", 山谷: "h1" });
+    expect(html.join("")).toMatch(/<h1>第一章.*山谷<\/h1>/);
+    expect(html.join("").split("<img")).toHaveLength(2);
+  });
+
+  it("goes in once where it has two titles, the second in sight", async () => {
+    const { html } = await pagesOf([big("山谷的早晨") + big("海邊的黃昏"), para(BODY), para(NEXT)], [[[150, 100, "山谷的早晨"], [150, 130, "海邊的黃昏"]], [[40, 80, BODY]], [[40, 80, NEXT]]], { 1: picture }, { 山谷的早晨: "h1", 海邊的黃昏: "h1" });
+    expect(html.join("").split("<img")).toHaveLength(2);
+    expect(html.join("")).toContain("<h1 class=\"displaynone\">山谷的早晨</h1>");
+    expect(html.join("")).toContain("<h1>海邊的黃昏</h1>");
+  });
+
+  it("keeps a picture that goes on over the facing page", async () => {
+    const { width: across } = PAGE;
+    const run = (to: number) => build({
+      pages: 4, isFacing: true, styles, stories: { name: big("山谷的早晨"), body: para(BODY) + para(NEXT) },
+      items: [{ page: 0, story: "name", box: [40, 60, 360, 120] }, { page: 1, story: "body", box: [40, 420, 360, 540] }, { page: 0, box: [100, 200, to, 400], file: "a.jpg" }],
+    }, printed([[[150, 100, "山谷的早晨"]], [[40, 440, BODY], [40, 470, NEXT]], [], []], { 1: [drawing(100, 200, Math.min(to, across), 400)], 2: to > across ? [drawing(0, 200, to - across, 400)] : [] }), "山谷的早晨");
+    expect((await run(300)).html.join("").split("<img")).toHaveLength(2);
+    const { built, html } = await run(across + 200);
+    expect(html.join("")).toContain("displaynone");
+    expect(html.join("").split("<img")).toHaveLength(3);
+    expect(built.counts).toMatchObject({ pictures: 2, openers: 1 });
+  });
+
+  it("is text where the name is too small, however large its number", async () => {
+    const { built, html } = await pagesOf([big("1", 60) + big("山谷的早晨", 9), para(BODY), para(NEXT)], [[[150, 100, "1"], [150, 130, "山谷的早晨"]], [[40, 80, BODY]], [[40, 80, NEXT]]], { 1: [{ ...drawing(0, 0, PAGE.width, PAGE.height), isPlain: true }] }, { 1: "h1", 山谷的早晨: "h1" });
+    expect(html.join("")).not.toContain("displaynone");
+    expect(find(built, "opener-unsure")!.detail).toContain("標題太小");
+  });
+
+  it("stays whole with a second name in small letters under the first", async () => {
+    const { html } = await pagesOf([big("山谷的早晨", 24) + big("Morning in the valley", 6), para(BODY), para(NEXT)], [[[150, 100, "山谷的早晨"], [150, 130, "Morning in the valley"]], [[40, 80, BODY]], [[40, 80, NEXT]]], { 1: [{ ...drawing(0, 0, PAGE.width, PAGE.height), isPlain: true }] }, { 山谷的早晨: "h1", "Morning in the valley": "h1" });
+    expect(html.join("")).toContain("displaynone");
+  });
+
+  it("is text where most of its level have but their titles", async () => {
+    const { built, html } = await pagesOf(["一號山谷", "二號海邊", "三號城市"].map((text) => big(text)).concat(para(BODY)), [[[150, 100, "一號山谷"]], [[150, 100, "二號海邊"]], [[150, 100, "三號城市"]], [[40, 80, BODY]]], { 1: picture }, { 一號山谷: "h1", 二號海邊: "h1", 三號城市: "h1" });
+    expect(html.join("")).not.toContain("displaynone");
+    expect(find(built, "opener-unsure")!.detail).toContain("沒有整頁設計");
+  });
+
+  it("is where the contents lead to if its title starts no file", async () => {
+    const { html } = await pagesOf([big("第一章　山谷") + para(BODY), big("山腰的小屋"), para(NEXT)], [[[40, 80, "第一章　山谷"], [40, 110, BODY]], [[150, 100, "山腰的小屋"]], [[40, 80, NEXT]]], { 2: picture }, { "第一章　山谷": "h1", 山腰的小屋: "h2" });
+    expect(html[0]).toMatch(/<h2 class="displaynone">山腰的小屋<\/h2>\n<div class="figure" id="nav1">/);
+  });
+
+  it("says what a file placed on it says", async () => {
+    const { html } = await make({ images: BELOW, lines: [[150, 100, "第一章　山谷"], [150, 300, "木橋和鐘樓"]], items: [{ page: 0, box: [100, 200, 300, 400], file: "map.pdf" }] });
+    expect(html[0]).toContain("alt=\"第一章　山谷｜木橋和鐘樓\"");
   });
 });
 

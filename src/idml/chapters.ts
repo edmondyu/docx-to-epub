@@ -100,6 +100,8 @@ class Builder {
   private readonly levels: (Level | 0)[];
   /** The pages that go in as pictures, by the paragraphs of their titles. */
   private readonly designs: ReadonlyMap<BookPara, Opener>;
+  /** Those that are in the book by now. */
+  private readonly placed = new Set<Opener>();
   private readonly heads: Set<BookPara>;
   private readonly footnotes: Footnotes;
   private readonly dominantFont: FontClass;
@@ -150,7 +152,7 @@ class Builder {
     const ornaments = this.ornaments();
     const { plates = [], designs = [] } = this.opts;
     // What stands on a page that goes in as a picture is seen there.
-    const onDesigns = designs.flatMap(({ pages, words }) => [...words, ...paragraphs.flatMap((para, index) => (pages.includes(para.page) && para.isPicture && this.levels[index] === 0 ? [index] : []))]);
+    const onDesigns = designs.flatMap(({ pages, words }) => [...words, ...paragraphs.flatMap((para, index) => (pages.includes(para.page) && para.isPicture && this.levels[index] === 0 && !para.inlines.some((one) => one.kind === "graphic" && this.images.has(one.id)) ? [index] : []))]);
     for (const { words } of designs) for (const index of words) this.leave("in-picture", paragraphs[index]!);
     const moved = new Set([...plates.flatMap(({ caption, words }) => [...caption, ...words]), ...onDesigns]);
     // The first row of a table keeps its place until all else is where it goes.
@@ -505,9 +507,12 @@ class Builder {
       id = ` id="nav${this.anchors}"`;
       this.page().subnav.push({ id: id.slice(5, -1), title, level });
     }
-    const design = this.designs.get(paragraphs[0]!);
+    // A number may be on such a page and its name on the next, and one page may have two titles, but goes in once.
+    const own = paragraphs.map((para) => this.designs.get(para));
+    const designs = new Set(own.flatMap((one) => (one && !this.placed.has(one) ? [one] : [])));
+    const isSeen = own.every((one) => one && designs.has(one));
     // One in the picture of its page has its signs seen there.
-    if (!design) {
+    if (!isSeen) {
       this.enter(paragraphs[0]!);
       for (const para of paragraphs) this.noteSigns(para, true);
     }
@@ -519,15 +524,19 @@ class Builder {
       const html = inlinesHtml(para.inlines, this.context(true));
       return isOne || !colours[i] ? html : `<span class="${colours[i]}">${html}</span>`;
     }).reduce((title, part, i) => title + (isSubtitle(paragraphs[i]!) ? `<span class="${AUTO}">${DASH}</span>` : wholeLines(paragraphs[i - 1]!) ? "<br/>" : gapAfter(titleOf(paragraphs[i - 1]!), titleOf(paragraphs[i]!))) + part);
-    const classes = [align, isOne && colours[0], design && "displaynone"].filter(Boolean).join(" ");
-    this.push(`<h${level}${id}${classes ? ` class="${classes}"` : ""}>${inner}</h${level}>`);
-    if (design) this.picture(design, title);
+    const classes = [align, isOne && colours[0], isSeen && "displaynone"].filter(Boolean).join(" ");
+    this.push(`<h${level}${isSeen ? "" : id}${classes ? ` class="${classes}"` : ""}>${inner}</h${level}>`);
+    for (const design of designs) {
+      this.placed.add(design);
+      // What is not seen is nowhere to go to.
+      this.picture(design, title, isSeen && design === own[0] ? id : "");
+    }
   }
 
   /** Sets the picture of a page under its title, which it says with all else that is written there. */
-  private picture({ image, words, pages }: Opener, title: string): void {
-    const said = [title, ...words.map((index) => this.spaced(textOf(this.book.paragraphs[index]!).replace(/\s+/g, " ").trim()))];
-    this.push("<div class=\"figure\">");
+  private picture({ image, words, pages, loose }: Opener, title: string, id: string): void {
+    const said = [title, ...words.map((index) => this.spaced(textOf(this.book.paragraphs[index]!).replace(/\s+/g, " ").trim())), loose].filter(Boolean);
+    this.push(`<div class="figure"${id}>`);
     this.push(imageHtml(image, [], said.join("｜")));
     this.push("</div>");
     this.push(pageBreakAt(pages[0]!));

@@ -105,8 +105,8 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   const front = await cutTitlePages(book, pdf, processor, titles, meta, count);
   count += front.plates.length;
   const designed = new Set([...design.openers.flatMap(({ pages }) => pages), ...front.plates.map(({ page }) => page)]);
-  // The pictures on a page that goes in as one are seen there.
-  const shown = { ...read, pictures: new Map([...read.pictures].filter(([, { page }]) => !designed.has(page))) };
+  // The pictures on a page that goes in as one are seen there, but for one that goes on over another.
+  const shown = { ...read, pictures: new Map([...read.pictures].filter(([, { pages, bled = [] }]) => !pages.every((page) => designed.has(page) || bled.includes(page)))) };
   const images = new Map([...pictures.images].filter(([id]) => shown.pictures.has(id)));
   const whole = [...designed].map((page) => {
     const { width, height } = book.layout.pages[page]!;

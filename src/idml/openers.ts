@@ -1,6 +1,7 @@
 import type { PdfSource, Raster } from "../tables/pdf.js";
 import type { BookMeta, ImageProcessor, ImageRef, ReportItem } from "../types.js";
 import { cropped, cutter, inkOf, pictureFile, picturesOn, scaled, withoutText } from "./capture.js";
+import { isNumber } from "./headings.js";
 import { around, overlap, shifted } from "./layout.js";
 import { append, middleOf, pagesOf } from "./lists.js";
 import { originsOf, type Origin } from "./origins.js";
@@ -23,6 +24,8 @@ export interface Opener {
   titles: number[];
   /** The other paragraphs drawn in it, which leave the running text for its alternative text. */
   words: number[];
+  /** What the files placed on it say. */
+  loose: string;
   /** Whether it is all its page of the PDF has, which may have two. */
   isAlone: boolean;
 }
@@ -188,9 +191,11 @@ function isOneGround(page: Raster, ...halves: Box[]): boolean {
 /** Letters that are to be seen on a page: those of a title, or of all it says. */
 interface Said {
   size: number;
+  /** Whether it is but the number of a chapter, which says little without its name. */
+  isNumber: boolean;
   spots: number[];
 }
-const saidBy = ({ paragraphs }: IdmlBook, { spots }: Sparse, index: number): Said => ({ size: paragraphs[index]!.size ?? 10, spots: spots.get(index)! });
+const saidBy = ({ paragraphs }: IdmlBook, { spots }: Sparse, index: number): Said => ({ size: paragraphs[index]!.size ?? 10, isNumber: isNumber(textOf(paragraphs[index]!)), spots: spots.get(index)! });
 
 /** Looks at a page in print, without its text and, where that is a design, with it. */
 async function lookAt(book: IdmlBook, pdf: PdfSource, page: number, said: Said[], heads: number[]): Promise<Look | null> {
@@ -202,8 +207,9 @@ async function lookAt(book: IdmlBook, pdf: PdfSource, page: number, said: Said[]
   // Paper with nothing on it but text and lines is no design, and drawing it takes time. A plain ground is told of as a line is.
   const found = await picturesOn(book, pdf, number);
   const isLine = ([x0, y0, x1, y1]: number[]): boolean => Math.min(Math.abs(x1! - x0!), Math.abs(y1! - y0!)) < SQUARE;
-  if (found && !found.images.length && !found.drawings.length && (found.rules ?? []).every(isLine) && !book.cleared.has(number)) return null;
-  const own = said.map(({ size, spots }) => ({ size, letters: boxesAt(printed, spots, size, book.isVertical).map((box) => shifted(box, left, top)) }));
+  const isNone: Look = { isDesign: false, box: trim, pages: [page], isAlone: false, doubt: null };
+  if (found && !found.images.length && !found.drawings.length && (found.rules ?? []).every(isLine) && !book.cleared.has(number)) return isNone;
+  const own = said.map(({ size, spots }) => ({ letters: boxesAt(printed, spots, size, book.isVertical).map((box) => shifted(box, left, top)) }));
   const drawn = await withoutText(pdf, number, SCALE);
   const bare = cropped(drawn, scaled(trim, SCALE));
   if (!bare.data.length) return null;
@@ -227,7 +233,7 @@ async function lookAt(book: IdmlBook, pdf: PdfSource, page: number, said: Said[]
   const [across, down] = [Math.ceil(bare.width / SQUARE), Math.ceil(bare.height / SQUARE)];
   const squares = new Set<number>();
   for (let y = 0; y < bare.height; y += 1) for (let x = 0; x < bare.width; x += 1) if (isDark(bare, (y * bare.width + x) * 4)) squares.add(Math.floor(y / SQUARE) * across + Math.floor(x / SQUARE));
-  if (!isOnGround && squares.size < DRAWN * across * down) return { isDesign: false, box: trim, pages: [page], isAlone: false, doubt: null };
+  if (!isOnGround && squares.size < DRAWN * across * down) return isNone;
 
   const all = await pdf.render(number, SCALE);
   const whole = cropped(all, scaled(trim, SCALE));
@@ -252,9 +258,10 @@ async function lookAt(book: IdmlBook, pdf: PdfSource, page: number, said: Said[]
   const joined = isFull ? others.filter(({ half, isBare }) => isBare && isOneGround(drawn, scaled(trim, SCALE), scaled(half, SCALE))) : [];
   const { x0, y0, x1, y1 } = [shown, ...joined.map(({ half }) => half)].reduce(around);
   const box = isFull ? { x0: x0 + CUT, y0: y0 + CUT, x1: x1 - CUT, y1: y1 - CUT } : { x0, y0, x1, y1 };
-  const isLegible = Math.max(...own.map(({ size }) => size)) * PHONE >= LEGIBLE * (box.x1 - box.x0);
+  const names = said.filter((one) => !one.isNumber);
+  const isLegible = Math.max(...(names.length ? names : said).map(({ size }) => size)) * PHONE >= LEGIBLE * (box.x1 - box.x0);
   const isAlone = others.every((one) => joined.includes(one) || (one.isBare && one.isBlank));
-  return { isDesign: true, box, pages: [page, ...joined.map((one) => one.page)], isAlone, doubt: !isSeen ? "unfound" : !isLegible ? "small" : null };
+  return { isDesign: true, box, pages: [page, ...joined.flatMap((one) => (layout.pages[one.page] ? [one.page] : []))], isAlone, doubt: !isSeen ? "unfound" : !isLegible ? "small" : null };
 }
 
 /** What pages were found to look like, as drawing one takes long and no choice changes it but what is its title. */
@@ -288,7 +295,10 @@ export async function cutOpeners(book: IdmlBook, pdf: PdfSource, processor: Imag
       doubts.push({ number, why: why ?? "text" });
       continue;
     }
-    openers.push({ image: pictureFile(count + openers.length + 1, data), pages, number, box, titles: bare.titles, words: bare.words, isAlone });
+    // Print may say a title twice in one place.
+    const known = lettersOf([...bare.titles, ...bare.words].map((index) => textOf(paragraphs[index]!)).join(""));
+    const loose = saidAt(print[bare.page + match.offset]!, bare.loose).split(" ").filter((one) => !known.includes(lettersOf(one))).join(" ");
+    openers.push({ image: pictureFile(count + openers.length + 1, data), pages, number, box, titles: bare.titles, words: bare.words, loose, isAlone });
   }
   const report: ReportItem[] = [];
   if (openers.length) {
@@ -349,7 +359,7 @@ export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: I
     const sparse = sparseOn(book, at, all, ownedOn);
     if (!sparse || all.some((index) => lettersOf(textOf(paragraphs[index]!)).length > sparse.spots.get(index)!.length)) continue;
     const { loose, heads } = sparse;
-    const seen = await look(book, pdf, page, [...all.map((index) => saidBy(book, sparse, index)), { size: 10, spots: loose }].filter((one) => one.spots.length), heads);
+    const seen = await look(book, pdf, page, [...all.map((index) => saidBy(book, sparse, index)), { size: 10, isNumber: false, spots: loose }].filter((one) => one.spots.length), heads);
     const data = seen?.isDesign && seen.doubt !== "unfound" ? (await cut(number, seen.box, undefined, "page")).data : null;
     if (!seen || !data) {
       // What only the picture of a page says is lost with it.
