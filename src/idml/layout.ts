@@ -4,9 +4,9 @@ import { child, childrenOf, propertiesOf, type IdmlPackage } from "./package.js"
 import type { IdmlStyles } from "./styles.js";
 import type { Box, DrawnShape, Graphic, LayoutPage, TextFrame } from "./types.js";
 
-type Matrix = [a: number, b: number, c: number, d: number, e: number, f: number];
+export type Matrix = [a: number, b: number, c: number, d: number, e: number, f: number];
 
-const SAME: Matrix = [1, 0, 0, 1, 0, 0];
+export const SAME: Matrix = [1, 0, 0, 1, 0, 0];
 
 /** `inner` first, then `outer`. */
 const times = ([a, b, c, d, e, f]: Matrix, [g, h, i, j, k, l]: Matrix): Matrix => [
@@ -39,7 +39,7 @@ const outline = (shape: Element): [number, number][] => cornersIn(geometryOf(sha
 
 /** Each outline that an item and those within it are drawn with, as they stand in the item's own place. */
 export function outlinesOf(item: Element, outer: Matrix = SAME): { item: Element; points: [number, number][] }[] {
-  const matrix = times(matrixOf(item), outer);
+  const matrix = matrixWithin(item, outer);
   const own = item.localName === "Group" ? [] : Array.from(geometryOf(item)?.getElementsByTagName("GeometryPathType") ?? [], (path) => ({
     item,
     points: cornersIn(path).map((point): [number, number] => {
@@ -50,10 +50,13 @@ export function outlinesOf(item: Element, outer: Matrix = SAME): { item: Element
   return [...own, ...childElements(item).filter(isItem).flatMap((inner) => outlinesOf(inner, matrix))];
 }
 
+/** What is within an item is set by its own matrix and by those around it. */
+export const matrixWithin = (item: Element, outer: Matrix): Matrix => times(matrixOf(item), outer);
+
 /** How wide and high an item is, in points. */
-export function sizeOfItem(item: Element): { width: number; height: number } {
+export function sizeOfItem(item: Element, outer: Matrix = SAME): { width: number; height: number } {
   const points = outline(item);
-  const { x0, y0, x1, y1 } = boxAround(points.length ? points : [[0, 0]], matrixOf(item));
+  const { x0, y0, x1, y1 } = boxAround(points.length ? points : [[0, 0]], matrixWithin(item, outer));
   return { width: x1 - x0, height: y1 - y0 };
 }
 

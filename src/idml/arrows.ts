@@ -1,5 +1,5 @@
 import type { Element } from "@xmldom/xmldom";
-import { outlinesOf } from "./layout.js";
+import { outlinesOf, type Matrix } from "./layout.js";
 
 /** One arrow: where it points, on which sides of its shaft its head stands out, and how high the shaft is. */
 interface Arrow {
@@ -49,10 +49,10 @@ function lineArrow(item: Element, points: Point[]): Arrow | null {
 }
 
 /** The sign for an arrow that is drawn among words of this size, or for two that point against each other, as of a reaction that goes both ways; null for any other drawing. */
-export function drawnArrow(item: Element, size: number): string | null {
+export function drawnArrow(item: Element, size: number, outer?: Matrix): string | null {
   // A drawing of many outlines is not read through.
   if (item.getElementsByTagName("GeometryPathType").length > 2) return null;
-  const drawn = outlinesOf(item);
+  const drawn = outlinesOf(item, outer);
   const all = drawn.flatMap(({ points }) => points);
   if (!all.length) return null;
   const spanOf = (at: 0 | 1): number => Math.max(...all.map((one) => one[at])) - Math.min(...all.map((one) => one[at]));

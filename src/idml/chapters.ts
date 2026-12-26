@@ -509,10 +509,10 @@ class Builder {
     const { paragraphs } = this.book;
     paragraphs.forEach((para, index) => {
       const { inlines } = para;
-      const shapes = inlines.flatMap((one) => (one.kind === "graphic" ? [one.ornament] : []));
+      const shapes = inlines.flatMap((one) => (one.kind === "graphic" ? [one.ornament] : one.kind === "text" && one.isArrow ? [one.ornament ?? null] : []));
       // In a frame of its own, only between paragraphs there.
       const isWithin = !para.isPlaced || [paragraphs[index - 1], paragraphs[index + 1]].every((one) => one?.story === para.story);
-      if (!isWithin || !shapes.length || shapes.includes(null) || textOf(para).trim() || inlines.some(({ kind }) => kind === "note")) return;
+      if (!isWithin || !shapes.length || shapes.includes(null) || textOf({ inlines: inlines.filter((one) => one.kind !== "text" || !one.isArrow) }).trim() || inlines.some(({ kind }) => kind === "note")) return;
       const key = shapes.join();
       append(alike, key, para);
     });
@@ -597,6 +597,8 @@ class Builder {
     }).reduce((title, part, i) => title + (gaps[i] ? `<span class="${AUTO}">${gaps[i]}</span>` : gaps[i] ?? (wholeLines(paragraphs[i - 1]!) ? "<br/>" : gapAfter(titleOf(paragraphs[i - 1]!), titleOf(paragraphs[i]!)))) + part);
     const classes = [align, isOne && colours[0], isSeen ? "displaynone" : this.titleSizes.classOf(at[0]!)].filter(Boolean).join(" ");
     this.push(`<h${level}${isSeen ? "" : id}${classes ? ` class="${classes}"` : ""}>${inner}</h${level}>`);
+    // One in the picture of its page is seen there.
+    if (!isSeen) for (const image of all.flatMap((para) => this.picturesIn(para))) this.push(imageHtml(image, [], ""));
     for (const design of designs) {
       this.placed.add(design);
       // What is not seen is nowhere to go to.
@@ -691,24 +693,26 @@ class Builder {
       this.push(ADDED_BREAK);
       return;
     }
-    const pictures = this.picturesIn(para);
-    for (const image of pictures) this.push(imageHtml(image, [], ""));
-    if (!text && !para.inlines.some(({ kind }) => kind === "note")) {
-      if (!pictures.length && !para.isPicture) this.noteSigns(para, false);
-      return;
-    }
-    if (!pictures.length) this.noteSigns(para, false);
+    const own = this.together.get(para);
+    const pictures = this.picturesIn(para).map((image) => imageHtml(image, [], ""));
+    const isEmpty = !text && !para.inlines.some(({ kind }) => kind === "note");
+    if (own && (!isEmpty || pictures.length) && !this.isOpenFor(para)) this.begin(own);
+    // In an item of a list they are under its words.
+    const inItem = own && this.open?.list && !isEmpty ? pictures.splice(0).join("") : "";
+    // They are within the box their paragraph is in.
+    if (own && this.isOpenFor(para) && !this.open?.list) this.page().parts.push(...pictures);
+    else for (const picture of pictures) this.push(picture);
+    if (!isEmpty || !para.isPicture) this.noteSigns(para, false);
+    if (isEmpty) return;
     if (partsScenes(para)) {
       this.push(`<p class="star">${isSceneBreak(text) && !para.inlines.some(({ kind }) => kind === "note") ? SCENE_BREAK : inlinesHtml(para.inlines, this.context())}</p>`);
       return;
     }
     const html = (inlines: Inline[]): string => inlinesHtml(withoutSpaces(withTab({ ...para, inlines }), this.settings.get(para)?.spaces ?? 0), { ...this.context(), isAllBold: this.heads.has(para) });
     const setting = this.settings.get(para);
-    const own = this.together.get(para);
-    if (own && !this.isOpenFor(para)) this.begin(own);
     if (own && this.open?.list) {
       const size = setting?.classes.find((name) => name.startsWith("font-"));
-      this.page().parts.push(this.open.list.push(para, (inlines): string => (size ? `<span class="${size}">${html(inlines)}</span>` : html(inlines))));
+      this.page().parts.push(this.open.list.push(para, (inlines): string => (size ? `<span class="${size}">${html(inlines)}</span>` : html(inlines)) + inItem));
       return;
     }
     const classes = para.isCaption ? ["caption"] : own ? inBox(setting!.classes, para === own[0], para === own.at(-1)) : (setting?.classes ?? (para.align ? [para.align] : []));

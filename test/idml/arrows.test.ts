@@ -32,6 +32,18 @@ describe("an arrow drawn among words", () => {
     expect(codes).not.toContain("conservation-failed");
   });
 
+  it("is none where it is set elsewhere on the page", async () => {
+    const { html } = await read(shape([FULL]).replace("</Polygon>", '<AnchoredObjectSetting AnchoredPosition="Anchored"/></Polygon>'));
+    expect(html).not.toContain("→");
+  });
+
+  it("parts scenes where it does so again and again, alone on its line", async () => {
+    const story = para("山谷", { style: "title", size: 20 }) + [0, 1, 2, 3].map((i) => para(LINES[i]!) + (i < 3 ? para(shape([FULL])) : "")).join("");
+    const { html, report } = await make([{ story, print: [[40, 80, "山谷"], ...LINES.map((line, i) => plain(line, i))] }]);
+    expect(html).not.toContain("→");
+    expect(report.map(({ code }) => code)).not.toContain("drawn-arrows");
+  });
+
   it("is its sign where it is a line that ends in a head", async () => {
     const line = (more: string): string => shape([[[0, 0], [14, 0]]], { name: "GraphicLine", more });
     expect((await read(line('RightLineEnd="SimpleArrowHead"'))).html).toContain("→");

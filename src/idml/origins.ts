@@ -138,10 +138,11 @@ export function originsOf({ paragraphs, notes, leftOut, layout, print, match }: 
       else for (let i = 0; i + GRAM <= text.length; i += 1) if (isSaid(text.slice(i, i + GRAM))) setText(start + i, GRAM);
     }
     if (hasText) for (const { from: start, text } of open(from, to, /\d+|\D+/g)) if (isSaid(text) || (/^\d+$/.test(text) && text.length <= NOTE_DIGITS)) mark(start, text.length, "text");
-    for (const { from: start, text } of open(from, to)) {
-      mark(start, text.length, "file");
-      for (let i = start; i < start + text.length; i += 1) if (spotsOf(letters[i]!).some((j) => j !== i && Math.abs(x[j]! - x[i]!) <= SAME_SPOT && Math.abs(y[j]! - y[i]!) <= SAME_SPOT && isKnown(j))) out.set(i, "again");
-    }
+    for (const { from: start, text } of open(from, to)) mark(start, text.length, "file");
+  }
+  // Once all that is of the text is known.
+  for (const [i, origin] of out) {
+    if (origin === "file" && spotsOf(letters[i]!).some((j) => j !== i && Math.abs(x[j]! - x[i]!) <= SAME_SPOT && Math.abs(y[j]! - y[i]!) <= SAME_SPOT && isKnown(j))) out.set(i, "again");
   }
   return out;
 }

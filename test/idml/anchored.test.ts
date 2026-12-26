@@ -53,6 +53,57 @@ describe("a paragraph that is a picture alone", () => {
   });
 });
 
+describe("where a picture in the text goes", () => {
+  const books = (pages: string[], images: Record<number, ReturnType<typeof image>[]>, structure?: { index: number; role: "h1" }[]) =>
+    make(pages.map((story, i) => ({ story, print: [...(i ? [] : [[40, 80, "山谷"] as [number, number, string]]), plain(LINES[i + 1]!)] })), { images, structure });
+  const title = para("山谷", { style: "title", size: 20 });
+  const alone = (id: string): string => para(placed(id, 90, 60));
+
+  it("is each on its own page, where pages in a row have one of the size", async () => {
+    const { html, order } = await books([title + para(LINES[1]) + alone("a"), para(LINES[2]) + alone("b")], { 1: [image(60, 300, 90, 60)], 2: [image(60, 300, 90, 60)] });
+    expect(html.match(/<img /g)).toHaveLength(2);
+    expect(order).toBeDefined();
+    expect(html.indexOf("<img ")).toBeLessThan(html.indexOf(LINES[2]!));
+    expect(html.lastIndexOf("<img ")).toBeGreaterThan(html.indexOf(LINES[2]!));
+  });
+
+  it("is on one page with another of the size that stands among words", async () => {
+    const { html } = await books([title + para(`<Content>${LINES[1]}</Content>${placed("a", 90, 60)}`) + alone("b"), para(LINES[2])], { 1: [image(60, 200, 90, 60), image(60, 300, 90, 60)] });
+    expect(html.match(/<img /g)).toHaveLength(2);
+  });
+
+  it("is under a title that it stands in, and is not lost", async () => {
+    const { html } = await books([para(`<Content>山谷</Content>${placed("a", 90, 60)}`, { style: "title", size: 20 }) + para(LINES[1])], { 1: [image(60, 300, 90, 60)] }, [{ index: 0, role: "h1" }]);
+    expect(html).toMatch(/<\/h1>\s*<p class="align-[a-z]+"><img /);
+  });
+
+  it("is within the box that its paragraph is in", async () => {
+    const ruled = '<ParagraphStyleRange ParagraphBorderOn="true" ParagraphBorderLeftLineWeight="2" LeftIndent="10" ';
+    const words = [0, 1, 2].map((i) => para(`${i === 1 ? placed("a", 90, 60) : ""}<Content>${LINES[i + 1]}</Content>`).replace("<ParagraphStyleRange ", ruled));
+    const { html } = await make([{ story: title + para(LINES[0]) + words.join(""), print: [[40, 80, "山谷"], plain(LINES[0]), ...[1, 2, 3].map((i) => plain(LINES[i]!, i))] }], { images: { 1: [image(60, 400, 90, 60)] } });
+    expect(html.match(/<div class="quote/g)).toHaveLength(1);
+    expect(/<div class="quote[^]*?<\/div>/.exec(html)![0]).toContain("<img ");
+  });
+
+  it("has the size that a group around it gives it", async () => {
+    const group = `<Group Self="g" ItemTransform="0.5 0 0 0.5 0 0">${placed("a", 180, 120)}</Group>`;
+    const { html } = await books([title + para(`<Content>${LINES[1]}</Content>${group}`)], { 1: [image(60, 300, 90, 60)] });
+    expect(html.match(/<img /g)).toHaveLength(1);
+  });
+
+  it("leaves the other small pictures of its paragraph to be told of", async () => {
+    const sign = '<Polygon Self="sign"><Properties><PathGeometry><GeometryPathType><PathPointArray><PathPointType Anchor="0 0"/><PathPointType Anchor="0 9"/><PathPointType Anchor="9 9"/></PathPointArray></GeometryPathType></PathGeometry></Properties></Polygon>';
+    const { html, report } = await books([title + para(`${placed("a", 90, 60)}<Content>${LINES[1]}</Content>${sign}`)], { 1: [image(60, 300, 90, 60)] });
+    expect(html.match(/<img /g)).toHaveLength(1);
+    expect(report.map(({ code }) => code)).toContain("picture-in-text");
+  });
+
+  it("is as small as in print and has a name in a note that has nothing else", async () => {
+    const { html } = await read(noteWith("", placed("code", 57, 57)), [image(300, 470, 57, 57)]);
+    expect(html).toMatch(/<a href="#back_note_[^>]*>1<\/a> <img class="fit wide-[^"]+" src="[^"]+" alt="[^"]+"\/>/);
+  });
+});
+
 describe("a line too short to be looked for", () => {
   it("stands on the page where print has it, after the picture it is under", async () => {
     const { html } = await make([

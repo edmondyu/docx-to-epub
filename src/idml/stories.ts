@@ -1,6 +1,6 @@
 import type { Element } from "@xmldom/xmldom";
 import { childElements, parseXml } from "../docx/xml.js";
-import { FRAMES, drawnAs, isHidden, isItem, placedFile, shapeOf, sizeOfItem, type Layout } from "./layout.js";
+import { FRAMES, SAME, drawnAs, isHidden, isItem, matrixWithin, placedFile, shapeOf, sizeOfItem, type Layout, type Matrix } from "./layout.js";
 import { append, mainOf } from "./lists.js";
 import { lookOf } from "./looks.js";
 import { Counter, runningLists, withMark, typed, unmarked } from "./marks.js";
@@ -434,7 +434,7 @@ class StoryReader {
   }
 
   /** An object anchored in the text: a picture stays in its place, and a frame's text follows the paragraph. */
-  private item(node: Element, range: Element, cursor: Cursor): void {
+  private item(node: Element, range: Element, cursor: Cursor, outer: Matrix = SAME, place = placeOf(node)): void {
     if (isHidden(node, this.layout.hiddenLayers)) return;
     const draft = this.open(range, cursor);
     if (FRAMES.has(node.localName!)) {
@@ -449,27 +449,35 @@ class StoryReader {
     const id = node.getAttribute("Self") ?? "";
     const file = placedFile(node);
     const marks = (): Marks => marksOf(draft.properties, NONE, NONE, null, (name) => this.styles.fontOf(name)).marks;
-    const arrow = file === null && !this.found.vertical.has(cursor.story) ? drawnArrow(node, sizeOf(draft.properties) ?? 10) : null;
+    // One set somewhere else on the page is no sign among the words.
+    const arrow = file === null && place === "InlinePosition" && !this.found.vertical.has(cursor.story) ? drawnArrow(node, sizeOf(draft.properties) ?? 10, outer) : null;
     if (arrow) {
-      draft.inlines.push({ kind: "text", text: arrow, marks: marks(), isArrow: true });
+      draft.inlines.push({ kind: "text", text: arrow, marks: marks(), isArrow: true, ...(node.localName === "Polygon" && { ornament: ornamentOf(node, null) }) });
       return;
     }
     if (file !== null || node.localName === "Polygon") {
-      const { width, height, corners } = shapeOf(node);
-      draft.inlines.push({ kind: "graphic", id, ornament: height <= ORNAMENT_HEIGHT ? [file, width, height, corners].join("|") : null, ...(file !== null && { placed: { file, ...sizeOfItem(node) } }) });
+      draft.inlines.push({ kind: "graphic", id, ornament: ornamentOf(node, file), ...(file !== null && { placed: { file, ...sizeOfItem(node, outer) } }) });
     } else if (node.localName !== "Group" && !childElements(node).some(isItem) && drawnAs(node, this.styles).colour) {
       const { width, height } = shapeOf(node);
       const look = [node.localName, width, height].join("|");
       const size = sizeOf(draft.properties) ?? 10;
-      const place = childElements(node).find((one) => one.localName === "AnchoredObjectSetting")?.getAttribute("AnchoredPosition") ?? "InlinePosition";
       if (node.localName === "GraphicLine" && place === "InlinePosition" && !this.found.vertical.has(cursor.story) && height <= 1 && width >= size) {
         const inline: TextInline = { kind: "text", text: "", marks: marks() };
         draft.inlines.push(inline);
         draft.blankLines.set(inline, { letters: Math.min(BLANK_MAX, Math.max(2, Math.round(width / size))), look, columns: draft.columnsAt?.length ?? 0, isBeforeTab: draft.tab === undefined });
       } else (draft.drawn ??= []).push(look);
     }
-    for (const inner of childElements(node)) if (isItem(inner)) this.item(inner, range, cursor);
+    for (const inner of childElements(node)) if (isItem(inner)) this.item(inner, range, cursor, matrixWithin(node, outer), place);
   }
+}
+
+/** How InDesign sets an item that is anchored in the text; those in a group are set with it. */
+const placeOf = (node: Element): string => childElements(node).find((one) => one.localName === "AnchoredObjectSetting")?.getAttribute("AnchoredPosition") ?? "InlinePosition";
+
+/** What tells an ornament from others, null for what is too high for one. */
+function ornamentOf(node: Element, file: string | null): string | null {
+  const { width, height, corners } = shapeOf(node);
+  return height <= ORNAMENT_HEIGHT ? [file, width, height, corners].join("|") : null;
 }
 
 /** A line to write on is no longer than this, so as to stay on one line of a small screen. */
@@ -490,7 +498,7 @@ export function joined(inlines: Inline[]): Inline[] {
   const out: Inline[] = [];
   for (const one of inlines) {
     const last = out.at(-1);
-    if (one.kind === "text" && last?.kind === "text" && one.marks.ruby === null && one.isLifted === last.isLifted && one.isAuto === last.isAuto && one.isBlank === last.isBlank && one.isArrow === last.isArrow && sameMarks(one.marks, last.marks)) out[out.length - 1] = { ...last, text: last.text + one.text };
+    if (one.kind === "text" && last?.kind === "text" && one.marks.ruby === null && one.isLifted === last.isLifted && one.isAuto === last.isAuto && one.isBlank === last.isBlank && !one.isArrow && !last.isArrow && sameMarks(one.marks, last.marks)) out[out.length - 1] = { ...last, text: last.text + one.text };
     else out.push(one);
   }
   return out;

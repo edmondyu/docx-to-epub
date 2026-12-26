@@ -94,14 +94,14 @@ export function finishPictures({ parts }: Page, small: ReadonlyMap<string, Shown
     const numbers = parts.slice(first, end).filter((part) => CAPTION.test(part.trim())).flatMap((part) => NUMBERED.exec(stripTags(part))?.[1] ?? []);
     let seen = 0;
     for (let at = first; at < end; at += 1) {
-      parts[at] = parts[at]!.replace(/<p class="(align-center|word-wrap-break-word)( [^"]*)?"><img class="([^"]*)" src="\.\.\/([^"]+)" alt="([^"]*)"\/><\/p>/g, (_, place: string, others: string | undefined, classes: string, href: string, alt: string) => {
+      parts[at] = parts[at]!.replace(/<p class="(align-center|word-wrap-break-word)( [^"]*)?">(<a href="#back_note_[^>]*>[^<]*<\/a> )?<img class="([^"]*)" src="\.\.\/([^"]+)" alt="([^"]*)"\/><\/p>/g, (_, place: string, others: string | undefined, back: string | undefined, classes: string, href: string, alt: string) => {
         // One with a caption is something to look at.
         const shown = isFigure ? undefined : small.get(href);
         const name = alt || escapeHtml(numbers[Math.min(seen, numbers.length - 1)] ?? unnamed);
         seen += 1;
         // One of a note stands with its words.
         const align = shown?.side && place === "align-center" ? `align-${shown.side}` : place;
-        return `<p class="${align}${others ?? ""}"><img class="${classes}${shown ? ` ${className(shown.width)}` : ""}" src="../${href}" alt="${name}"/></p>`;
+        return `<p class="${align}${others ?? ""}">${back ?? ""}<img class="${classes}${shown ? ` ${className(shown.width)}` : ""}" src="../${href}" alt="${name}"/></p>`;
       });
     }
   };

@@ -1,7 +1,7 @@
 import { areaOf, boxOn, fromPdf, overlap, shifted, type Layout } from "./layout.js";
 import { append } from "./lists.js";
 import { byReading } from "./order.js";
-import { lettersOf, type PageMatch, type PrintedPage } from "./print.js";
+import { lettersOf, pageAt, type PageMatch, type PrintedPage } from "./print.js";
 import type { BookPara } from "./read.js";
 import { notesOf, textOf } from "./stories.js";
 import { groupsOf } from "./untold.js";
@@ -35,49 +35,86 @@ function ofSize({ images, drawings, rules = [] }: PdfPictures, view: number[], {
   return groupsOf(boxes([...drawings, ...rules], isPart)).flatMap(({ box, count }) => (count > 1 && fits(box, WHITE) ? [box] : []));
 }
 
+interface Wanted {
+  one: Placed;
+  /** Where in print it may be, as it is counted there, the likeliest first. */
+  pages: number[];
+}
+
+/** The pages each picture in a paragraph may be on: from that of the letter before it to that of the one after, or the next where no more follow. */
+function pagesIn(para: Pick<BookPara, "inlines" | "page" | "place">, print: PrintedPage[], offset: number): Wanted[] {
+  const all = lettersOf(textOf(para)).length;
+  return placedIn([para]).map((one) => {
+    const before = lettersOf(textOf({ inlines: para.inlines.slice(0, para.inlines.indexOf(one)) })).length;
+    const first = pageAt(print, para, before - 1) ?? para.page + offset;
+    const last = before < all ? pageAt(print, para, before + 1) : null;
+    return { one, pages: [...new Set([first, last ?? first + 1])] };
+  });
+}
+
 /**
  * Finds the pictures that stand in the text or in a note, which InDesign has no place for, by their size on the pages where that text may be printed.
- * Only those are taken that one of these pages has as many boxes of the size for.
+ * Only those are taken that a page has as many boxes of the size for as are to be there.
  */
 export function anchoredPictures(paragraphs: Pick<BookPara, "inlines" | "page" | "place" | "cells">[], notes: ReadonlyMap<string, StoryPara[]>, { layout, print, match, isVertical }: { layout: Layout; print: PrintedPage[]; match: PageMatch; isVertical: boolean }, found: readonly (PdfPictures | undefined)[]): Graphic[] {
-  const wanted = new Map<string, { pages: number[]; own: Placed[] }>();
-  const seen = new Set<string>();
-  const want = (own: Placed[], all: number[], text: string): void => {
-    const there = all.filter((at) => print[at] && layout.pages[at - match.offset]);
-    const said = lettersOf(text).slice(0, 12);
-    const on = there.find((at) => said && print[at]!.letters.includes(said));
-    const pages = on === undefined ? there : [on];
-    for (const one of own) {
-      if (seen.has(one.id)) continue;
-      seen.add(one.id);
-      const key = [pages.join(), Math.round(one.placed.width), Math.round(one.placed.height)].join("|");
-      wanted.set(key, { pages, own: [...(wanted.get(key)?.own ?? []), one] });
-    }
+  const wanted = new Map<string, Wanted>();
+  const want = ({ one, pages }: Wanted): void => {
+    if (!wanted.has(one.id)) wanted.set(one.id, { one, pages: pages.filter((at) => print[at] && layout.pages[at - match.offset]) });
   };
   for (const para of paragraphs) {
     const at = para.place?.page ?? para.page + match.offset;
-    const own = placedIn([para, ...(para.cells ?? [])]);
-    if (own.length) want(own, [at, at + 1], textOf(para));
+    pagesIn(para, print, match.offset).forEach(want);
+    for (const one of placedIn(para.cells ?? [])) want({ one, pages: [at, at + 1] });
     for (const id of notesOf(para)) {
       const note = notes.get(id) ?? [];
-      const inNote = placedIn(note);
-      if (inNote.length) want(inNote, [at, at + 1, at + 2], note.map(textOf).join(""));
+      const said = lettersOf(note.map(textOf).join("")).slice(0, 12);
+      const pages = [at, at + 1, at + 2];
+      const on = pages.find((page) => said && print[page]?.letters.includes(said));
+      for (const one of placedIn(note)) want({ one, pages: on === undefined ? pages : [on] });
     }
   }
+
+  const out: Graphic[] = [];
   const taken = new Map<number, Box[]>();
-  return [...wanted.values()].flatMap(({ pages, own }) => {
-    const matches = pages.flatMap((at) => {
-      const { number, view, left, top } = print[at]!;
-      const pictures = found[number - 1];
-      if (!pictures) return [];
-      const page = at - match.offset;
-      const known = [...layout.graphics.flatMap((one) => (one.pages.includes(page) ? [shifted(boxOn(layout, one, page), left, top)] : [])), ...(taken.get(at) ?? [])];
-      const boxes = ofSize(pictures, view, own[0]!.placed, (box) => !known.some((one) => areaOf(box) > 0 && overlap(one, box) > KNOWN * areaOf(box)));
-      return boxes.length === own.length ? [{ at, page, left, top, boxes: boxes.sort((a, b) => byReading(a, b, isVertical)) }] : [];
-    });
-    if (matches.length !== 1) return [];
-    const { at, page, left, top, boxes } = matches[0]!;
-    append(taken, at, ...boxes);
-    return own.map(({ id, placed }, i): Graphic => ({ id, page, pages: [page], box: shifted(boxes[i]!, -left, -top), file: placed.file, isInText: true }));
-  });
+  const boxesOn = (at: number, size: Placed["placed"]): Box[] => {
+    const { number, view, left, top } = print[at]!;
+    const pictures = found[number - 1];
+    if (!pictures) return [];
+    const page = at - match.offset;
+    const known = [...layout.graphics.flatMap((one) => (one.pages.includes(page) ? [shifted(boxOn(layout, one, page), left, top)] : [])), ...(taken.get(at) ?? [])];
+    return ofSize(pictures, view, size, (box) => !known.some((one) => areaOf(box) > 0 && overlap(one, box) > KNOWN * areaOf(box)));
+  };
+  const alike: { size: Placed["placed"]; own: Wanted[] }[] = [];
+  for (const one of wanted.values()) {
+    const { width, height } = one.one.placed;
+    const same = alike.find(({ size }) => Math.abs(size.width - width) <= OFF && Math.abs(size.height - height) <= OFF);
+    if (same) same.own.push(one);
+    else alike.push({ size: one.one.placed, own: [one] });
+  }
+  for (const { size, own } of alike) {
+    let left = own;
+    // Those that can be on one page alone are settled first, which leaves fewer for the others, and then those on the likeliest.
+    const settle = (isOn: (pages: number[], at: number) => boolean): boolean => {
+      for (const at of new Set(left.flatMap(({ pages }) => pages))) {
+        const here = left.filter(({ pages }) => isOn(pages, at));
+        const boxes = here.length ? boxesOn(at, size) : [];
+        if (!here.length || boxes.length !== here.length) continue;
+        const { left: x, top: y } = print[at]!;
+        const page = at - match.offset;
+        append(taken, at, ...boxes);
+        boxes.sort((a, b) => byReading(a, b, isVertical)).forEach((box, i) => {
+          const { id, placed } = here[i]!.one;
+          out.push({ id, page, pages: [page], box: shifted(box, -x, -y), file: placed.file, isInText: true });
+        });
+        left = left.filter((one) => !here.includes(one));
+        return true;
+      }
+      return false;
+    };
+    for (let isMore = true; isMore && left.length; ) {
+      left = left.map(({ one, pages }) => ({ one, pages: pages.filter((at) => boxesOn(at, size).length) }));
+      isMore = settle((pages, at) => pages.length === 1 && pages[0] === at) || settle((pages, at) => pages[0] === at);
+    }
+  }
+  return out;
 }
