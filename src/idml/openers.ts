@@ -1,6 +1,7 @@
 import type { PdfSource, Raster } from "../tables/pdf.js";
 import type { BookMeta, ImageProcessor, ImageRef, ReportItem } from "../types.js";
 import { cropped, cutter, inkOf, pictureFile, picturesOn, scaled, withoutText } from "./capture.js";
+import { drawnOpener } from "./drawn-titles.js";
 import { isNumber } from "./headings.js";
 import { around, overlap, shifted } from "./layout.js";
 import { append, middleOf, pagesOf } from "./lists.js";
@@ -39,6 +40,11 @@ export interface Openers {
 /** Beside its title, a page has a line or two at most, as an epigraph is. */
 const OTHER_LETTERS = 80;
 const OTHER_SENTENCES = 2;
+/** Outside its pattern it may have more, where others of its level are as they should be. */
+const APART_LETTERS = 200;
+const APART_LEAST = 3;
+/** Those of one level are all kept as they are designed where so many of them can be, and none of them else. */
+const MOST = 0.8;
 /** Pixels to the point are enough to tell what is on a page. */
 const SCALE = 1;
 /** No channel of paper is under this, be it cream or a faint grey. */
@@ -53,6 +59,8 @@ const PHONE = 360;
 const LEGIBLE = 10;
 /** The paper left around what is on a white page, in points. */
 const MARGIN = 6;
+/** The space left around a pattern cut out of its page, in points. */
+const EDGED = 2;
 /** What comes this near to every edge takes the whole page, in points. */
 const BLEEDS = 4;
 /** Such a page is cut this much within its trim, where a crop mark or the end of its ground may show. */
@@ -76,7 +84,7 @@ const DOUBT: Record<Doubt, string> = {
   unfound: "未能在印刷頁確認標題的位置",
   small: "縮至手機闊度後，標題太小",
   levels: "同一頁有不同級別的標題",
-  odd: "同級的其他章首頁沒有整頁設計",
+  odd: "同級的其他章首頁多數不能保留整頁設計",
   text: "未能分開頁上的文字和圖",
 };
 
@@ -95,6 +103,8 @@ interface Bare extends Sparse {
   page: number;
   titles: number[];
   words: number[];
+  /** Whether it has more beside its title than an epigraph. */
+  isLong: boolean;
 }
 
 /** What such a page looks like in print. */
@@ -138,9 +148,11 @@ function barePages(book: IdmlBook, levels: number[], bookTitle: string): Bare[] 
     const at = page + match.offset;
     if (!titles.length || !print[at] || lettersOf(titles.map((index) => textOf(paragraphs[index]!)).join("")) === title) return [];
     const other = words.map((index) => textOf(paragraphs[index]!)).join("\n");
-    if (lettersOf(other).length > OTHER_LETTERS || (other.match(/[。！？!?]+/g)?.length ?? 0) > OTHER_SENTENCES) return [];
+    const { length } = lettersOf(other);
+    if (length > APART_LETTERS) return [];
+    const isLong = length > OTHER_LETTERS || (other.match(/[。！？!?]+/g)?.length ?? 0) > OTHER_SENTENCES;
     const sparse = sparseOn(book, at, all, ownedOn);
-    return sparse ? [{ page, titles, words, ...sparse }] : [];
+    return sparse ? [{ page, titles, words, isLong, ...sparse }] : [];
   });
 }
 
@@ -200,6 +212,8 @@ interface Said {
   /** Whether it is but the number of a chapter, which says little without its name. */
   isNumber: boolean;
   spots: number[];
+  /** Whether it is known to be there as shapes. */
+  isDrawn?: boolean;
 }
 const saidBy = ({ paragraphs }: IdmlBook, { spots }: Sparse, index: number): Said => ({ size: paragraphs[index]!.size ?? 10, isNumber: isNumber(textOf(paragraphs[index]!)), spots: spots.get(index)! });
 
@@ -215,7 +229,7 @@ async function lookAt(book: IdmlBook, pdf: PdfSource, page: number, said: Said[]
   const isLine = ([x0, y0, x1, y1]: number[]): boolean => Math.min(Math.abs(x1! - x0!), Math.abs(y1! - y0!)) < SQUARE;
   const isNone: Look = { isDesign: false, box: trim, pages: [page], isAlone: false, doubt: null };
   if (!isKept && found && !found.images.length && !found.drawings.length && (found.rules ?? []).every(isLine) && !book.cleared.has(number)) return isNone;
-  const own = said.map(({ size, spots }) => ({ letters: boxesAt(printed, spots, size, book.isVertical).map((box) => shifted(box, left, top)) }));
+  const own = said.map(({ size, spots, isDrawn }) => ({ isDrawn, letters: boxesAt(printed, spots, size, book.isVertical).map((box) => shifted(box, left, top)) }));
   const drawn = await withoutText(pdf, number, SCALE);
   const bare = cropped(drawn, scaled(trim, SCALE));
   if (!bare.data.length) return null;
@@ -252,7 +266,7 @@ async function lookAt(book: IdmlBook, pdf: PdfSource, page: number, said: Said[]
   const isFull = seen.x0 <= BLEEDS && seen.y0 <= BLEEDS && seen.x1 >= width - BLEEDS && seen.y1 >= height - BLEEDS;
   const shown = isFull ? trim : shifted({ x0: Math.max(0, seen.x0 - MARGIN), y0: Math.max(0, seen.y0 - MARGIN), x1: Math.min(width, seen.x1 + MARGIN), y1: Math.min(height, seen.y1 + MARGIN) }, trim.x0, trim.y0);
 
-  const isSeen = own.every(({ letters: all }) => all.length > 0 && all.every((letter) => shareOf(letter, (i) => [0, 1, 2].some((c) => Math.abs(whole.data[i + c]! - bare.data[i + c]!) > SEEN)) > 0));
+  const isSeen = own.every(({ letters: all, isDrawn }) => isDrawn || all.length > 0 && all.every((letter) => shareOf(letter, (i) => [0, 1, 2].some((c) => Math.abs(whole.data[i + c]! - bare.data[i + c]!) > SEEN)) > 0));
   // The other page of a spread may have pictures of its own, or be one with this.
   const others = print.flatMap((one, at) => {
     if (one.number !== number || one === printed) return [];
@@ -280,21 +294,42 @@ export async function cutOpeners(book: IdmlBook, pdf: PdfSource, processor: Imag
   const { print, match, paragraphs } = book;
   // A sign alone has no letters.
   const hasLetters = (index: number): boolean => lettersOf(textOf(paragraphs[index]!)) !== "";
-  const found: { bare: Bare; level: number; look: Look }[] = [];
+  const found: { bare: Bare; level: number; look: Look; isDrawn: boolean }[] = [];
   for (const bare of barePages(book, levels, bookTitle)) {
-    const own = await look(book, pdf, bare.page, bare.titles.filter(hasLetters).map((index) => saidBy(book, bare, index)), bare.heads);
+    const { page, spots, titles, words } = bare;
+    const printed = print[page + match.offset]!;
+    const said = [...titles, ...words].filter(hasLetters);
+    const at = new Map(said.flatMap((index) => (spots.get(index)!.length ? [[index, boxesAt(printed, spots.get(index)!, paragraphs[index]!.size ?? 10, book.isVertical).reduce(around)] as const] : [])));
+    const pictures = await picturesOn(book, pdf, printed.number);
+    const { drawn, apart } = pictures && said.some((index) => words.includes(index) || !at.has(index)) ? drawnOpener(book, page, titles.filter(hasLetters), words.filter(hasLetters), at, pictures) : { drawn: new Map<number, Box>(), apart: null };
+    if (bare.isLong && !apart) continue;
+    const own = await look(book, pdf, page, titles.filter(hasLetters).map((index) => ({ ...saidBy(book, bare, index), ...(drawn.has(index) && { isDrawn: true }) })), bare.heads);
     if (!own) continue;
-    const isLost = bare.words.some((index) => hasLetters(index) && !bare.spots.get(index)!.length);
-    found.push({ bare, level: Math.min(...bare.titles.map((index) => levels[index]!)), look: isLost ? { ...own, doubt: "unfound" } : own });
+    const level = Math.min(...titles.map((index) => levels[index]!));
+    if (apart && own.isDesign) {
+      const { x0, y0, x1, y1 } = shifted(apart, printed.left, printed.top);
+      const box = { x0: x0 - EDGED, y0: y0 - EDGED, x1: x1 + EDGED, y1: y1 + EDGED };
+      const isLegible = Math.max(...titles.map((index) => paragraphs[index]!.size ?? 10)) * PHONE >= LEGIBLE * (box.x1 - box.x0);
+      found.push({ bare: { ...bare, words: [] }, level, isDrawn: drawn.size > 0, look: { ...own, box, doubt: own.doubt === "unfound" ? "unfound" : isLegible ? null : "small" } });
+      continue;
+    }
+    const isLost = words.some((index) => hasLetters(index) && !spots.get(index)!.length);
+    found.push({ bare, level, isDrawn: drawn.size > 0, look: isLost ? { ...own, doubt: "unfound" } : own });
   }
+  const isKept = ({ look: { isDesign, doubt } }: (typeof found)[number]): boolean => isDesign && !doubt;
+  // What is in one story with its title is the text it stands over, not an epigraph.
+  const isOverText = ({ titles, words }: Bare): boolean => words.some((word) => titles.some((title) => paragraphs[word]!.story === paragraphs[title]!.story));
   const doubts: { number: number; why: Doubt }[] = [];
   const openers: Opener[] = [];
+  const told: number[] = [];
   const cut = cutter(book, pdf, processor);
-  for (const { bare, level, look: { isDesign, box, pages, isAlone, doubt } } of found) {
+  for (const { bare, level, isDrawn, look: { isDesign, box, pages, isAlone, doubt } } of found) {
     if (!isDesign) continue;
     const { number } = print[bare.page + match.offset]!;
-    const same = found.filter((one) => one.level === level);
-    const isOdd = same.filter((one) => one.look.isDesign).length * 2 < same.length;
+    const all = found.filter((one) => one.level === level && (one.look.isDesign || !isOverText(one.bare)));
+    const short = all.filter((one) => !one.bare.isLong);
+    if (bare.isLong && short.filter(isKept).length < APART_LEAST) continue;
+    const isOdd = all.filter(isKept).length < MOST * all.length;
     const why = doubt ?? (new Set(bare.titles.map((index) => levels[index])).size > 1 ? "levels" : isOdd ? "odd" : null);
     const data = why ? null : (await cut(number, box, undefined, "page")).data;
     if (!data) {
@@ -304,6 +339,7 @@ export async function cutOpeners(book: IdmlBook, pdf: PdfSource, processor: Imag
     // Print may say a title twice in one place.
     const known = lettersOf([...bare.titles, ...bare.words].map((index) => textOf(paragraphs[index]!)).join(""));
     const loose = saidAt(print[bare.page + match.offset]!, bare.loose).split(" ").filter((one) => !known.includes(lettersOf(one))).join(" ");
+    if (isDrawn) told.push(number);
     openers.push({ image: pictureFile(count + openers.length + 1, data), pages, number, box, titles: bare.titles, words: bare.words, loose, isAlone });
   }
   const report: ReportItem[] = [];
@@ -311,6 +347,7 @@ export async function cutOpeners(book: IdmlBook, pdf: PdfSource, processor: Imag
     const pages = pagesOf(openers.map(({ number }) => number));
     report.push({ level: "green", code: "opener-pages", message: `有 ${openers.length} 頁章首頁的標題和圖是一個整體，已保留整頁設計，標題仍在目錄，圖片說明也有標題；如要改用文字標題，請到上方「排版選項」選擇`, detail: `PDF 第 ${pages.join("、")} 頁`, pages });
   }
+  if (told.length) report.push({ level: "yellow", code: "opener-drawn", message: `有 ${told.length} 頁章首頁的標題在 PDF 是圖形字，已按位置和字數跟 INDD 的標題核對，並保留整頁設計；請看一看圖內的標題和目錄是否相同`, detail: `PDF 第 ${pagesOf(told).join("、")} 頁`, pages: pagesOf(told) });
   // Words drawn as shapes are known to no one but who sees them.
   const lettered = pagesOf(openers.filter(({ number, box }) => book.lettering.some((one) => one.number === number && overlap(one.box, box) > 0)).map(({ number }) => number));
   if (lettered.length) report.push({ level: "yellow", code: "opener-lettering", message: `有 ${lettered.length} 頁章首頁的圖內可能有圖形字，圖片說明沒有這些字；請核對，如有欠缺請自行補上`, detail: `PDF 第 ${lettered.join("、")} 頁`, pages: lettered });

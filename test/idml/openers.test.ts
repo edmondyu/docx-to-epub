@@ -155,6 +155,63 @@ describe("a page that opens a chapter", () => {
   });
 });
 
+describe("a title that print has as shapes", () => {
+  const names = ["一　山谷", "二　海邊的家", "三　鐘樓", "四　雪山"];
+  const GRID: [number, number, number, number] = [60, 80, 340, 380];
+  /** A chapter for each name, on a grid of its own over a saying, then its text. `em` is how far apart its letters are. */
+  const chapters = async ({ em = 22, saying = "出發以前，誰也不知道路有多遠。", sayings = {} as Record<number, string>, top = 420, only = 4, grids = names.length } = {}): ReturnType<typeof build> => {
+    const used = names.slice(0, only);
+    const pdf = printed([...used.flatMap((): Line[][] => [[], [[40, 80, BODY], [40, 110, NEXT]]]), []], {});
+    pdf.pictures = async (number) => {
+      const at = (number - 1) / 2;
+      if (!Number.isInteger(at) || !used[at]) return { images: [], drawings: [], rules: [] };
+      const flat = ([x0, y0, x1, y1]: number[]): number[] => [x0!, PAGE.height - y1!, x1!, PAGE.height - y0!];
+      return { images: at < grids ? [flat(GRID)] : [], drawings: [flat([190, 101, 209, 101 + em * used[at].length]), flat([62, top + 2, 300, top + 18])], rules: [] };
+    };
+    const paint = (raster: Awaited<ReturnType<PdfSource["render"]>>, number: number, scale: number): typeof raster => {
+      if (number % 2 === 0 || !used[(number - 1) / 2]) return raster;
+      const [x0, y0, x1, y1] = (number - 1) / 2 < grids ? GRID : [190, 101, 209, 180];
+      for (let y = y0 * scale; y < y1 * scale; y += 1) for (let x = x0 * scale; x < x1 * scale; x += 1) if (x % (20 * scale) < 3 * scale) raster.data.set([120, 120, 120, 255], (y * raster.width + x) * 4);
+      return raster;
+    };
+    const [render, without] = [pdf.render, pdf.renderWithout!];
+    pdf.render = async (number, scale) => paint(await render(number, scale), number, scale);
+    pdf.renderWithout = async (number, scale, ...more) => paint(await without(number, scale, ...more), number, scale);
+    return build({
+      pages: used.length * 2 + 1, styles,
+      stories: Object.fromEntries(used.flatMap((name, i) => [[`t${i}`, para(name, { style: "title", size: 20 })], [`s${i}`, para(sayings[i] ?? saying)], [`b${i}`, para(BODY) + para(NEXT)]])),
+      items: used.flatMap((_, i): ItemSpec[] => [{ page: i * 2, story: `t${i}`, box: [189, 100, 211, 370] }, { page: i * 2, story: `s${i}`, box: [60, top, 340, top + 80] }, { page: i * 2 + 1, story: `b${i}`, box: [40, 60, 360, 540] }]),
+    }, pdf, Object.fromEntries(used.map((name) => [name, "h1" as const])));
+  };
+
+  it("goes in with the pattern it is in, what is outside that staying text", async () => {
+    const { built, html, sizeOf } = await chapters();
+    expect(html[0]).toMatch(/<h1 class="displaynone">一　山谷<\/h1>[^]*alt="一　山谷"[^]*<p[^>]*>出發以前/);
+    const { width, height } = await sizeOf(/Images\/([^"]+)"/.exec(html[0]!)![1]!);
+    expect(width! / height!).toBeCloseTo(284 / 304, 1);
+    expect(built.counts.openers).toBe(4);
+    expect(find(built, "opener-drawn")).toMatchObject({ level: "yellow", pages: [1, 3, 5, 7] });
+  });
+
+  it("stays text where its shapes are not as long as its words", async () => {
+    const { built, html } = await chapters({ em: 40 });
+    expect(html.join("")).not.toContain("displaynone");
+    expect(find(built, "opener-unsure")!.detail).toContain("未能在印刷頁確認標題的位置");
+  });
+
+  it("has more beside it only where the others of its level are kept", async () => {
+    const more = "他說。她說。他們都說。海也說。";
+    expect((await chapters({ sayings: { 3: more } })).built.counts.openers).toBe(4);
+    expect((await chapters({ sayings: { 1: more }, only: 2 })).built.counts.openers).toBe(1);
+  });
+
+  it("is kept on all pages of its level or on none, by whether most can be", async () => {
+    const { built, html } = await chapters({ grids: 3 });
+    expect(html.join("")).not.toContain("displaynone");
+    expect(find(built, "opener-unsure")!.detail).toContain("多數不能保留整頁設計");
+  });
+});
+
 /** A book of four pages with one story to each, its titles as told by `roles`. */
 async function pagesOf(stories: string[], lines: Line[][], images: Record<number, Shape[]>, roles: Record<string, "h1" | "h2">, items: ItemSpec[] = []): ReturnType<typeof build> {
   return build({
@@ -207,7 +264,7 @@ describe("what a designed page has beside a title of one line", () => {
   it("is text where most of its level have but their titles", async () => {
     const { built, html } = await pagesOf(["一號山谷", "二號海邊", "三號城市"].map((text) => big(text)).concat(para(BODY)), [[[150, 100, "一號山谷"]], [[150, 100, "二號海邊"]], [[150, 100, "三號城市"]], [[40, 80, BODY]]], { 1: picture }, { 一號山谷: "h1", 二號海邊: "h1", 三號城市: "h1" });
     expect(html.join("")).not.toContain("displaynone");
-    expect(find(built, "opener-unsure")!.detail).toContain("沒有整頁設計");
+    expect(find(built, "opener-unsure")!.detail).toContain("多數不能保留整頁設計");
   });
 
   it("is where the contents lead to if its title starts no file", async () => {
