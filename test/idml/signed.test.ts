@@ -44,6 +44,10 @@ describe("the names and dates that end a letter", () => {
   it("are no lines of a poem with whoever wrote it under them", () => {
     for (const source of ["——林溪", "林溪"]) expect(classesOf([[LETTER], ["山谷的燈", {}, 80], ["照著小路", {}, 80], [source, RIGHT]])[1]).toContain("m-left-");
   });
+  it("are none where a line of dashes ends them", () => {
+    const lines: Line[] = [[LETTER], ["林溪", RIGHT], ["———", {}, 80]];
+    expect(classesOf(lines).join(" ")).not.toContain("with-next");
+  });
   it("are found in print by what is beside them, though of one letter, and stay in the box of their letter", async () => {
     const pages = [[LETTER, "父"], ["他把信放下。山谷很靜，沒有人說話。"], ["第二天的早晨，路上的燈還亮著。"]];
     const right = `<ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/$ID/NormalParagraphStyle" Justification="RightAlign"><CharacterStyleRange><Content>父</Content></CharacterStyleRange></ParagraphStyleRange>`;

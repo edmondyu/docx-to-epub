@@ -10,13 +10,14 @@ import { imprintOf } from "./imprint.js";
 import { isLetteringAt } from "./lettering.js";
 import { originsOf, type Origin } from "./origins.js";
 import { PROBE_MIN, hiddenIn, lettersOf, ownersOf } from "./print.js";
-import { wordsOn } from "./openers.js";
+import { CUT, wordsOn } from "./openers.js";
 import { byReading } from "./order.js";
 import { shownImages } from "./pictures.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { remembered } from "./remember.js";
 import { isStepped } from "./steps.js";
 import { textOf } from "./stories.js";
+import { isAloneOnTint } from "./tinted-page.js";
 import { isWithin, printedAt, type Mark } from "./untold.js";
 import type { Box } from "./types.js";
 
@@ -119,6 +120,9 @@ const linesOf = (rows: Row[]): string => [...new Set(rows.map(({ numbers, text }
 const looked = new WeakMap<IdmlBook, Map<number, Promise<boolean>>>();
 const isPaper = (book: IdmlBook, pdf: PdfSource, number: number, trim: Box): Promise<boolean> =>
   remembered(looked, book, number, async () => isPlainPaper(await pdf.render(number, PAPER_SCALE), scaled(trim, PAPER_SCALE)));
+
+/** Which boxes of a page have all there is on its one tint. */
+const tinted = new WeakMap<IdmlBook, Map<string, Promise<boolean>>>();
 
 /** Which boxes of a page look like photographs. */
 const photographs = new WeakMap<IdmlBook, Map<string, Promise<boolean>>>();
@@ -240,6 +244,22 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       result.unsure = result.unsure.filter(({ ids }) => isLeft(ids));
       result.decoration = result.decoration.filter((id) => !grounds.has(id));
     }
+    // Cut out by itself, a small drawing on a page of one tint would be a patch of that tint on white.
+    let drawn: Raster | undefined;
+    /** What is cut out with its page, and how coarse it is by itself. */
+    let onTint: { one: Judged; low: string | null } | undefined;
+    const [only, ...others] = result.judged;
+    const [half, ...rest] = halves;
+    if (only && !others.length && areaOf(only.box) < FULL * pageArea && half && !rest.length && !texts.length && !half.printed.letters.length
+      && isBarePage(half.at) && !layout.frames.some(({ page: on, story }) => on === half.at && flowing.has(story))) {
+      const isAlone = await remembered(tinted, book, [number, ...Object.values(only.box)].join(), async () => isAloneOnTint((drawn ??= await pdf.render(number, PHOTO_SCALE)), scaled(page.trim, PHOTO_SCALE), scaled(only.box, PHOTO_SCALE)));
+      // A code to scan is read, and shown as large as in print, only by itself.
+      const own = isAlone ? await cut(number, only.box) : null;
+      if (own && !own.isCode) {
+        onTint = { one: { ...only, box: grown(page.trim, -CUT) }, low: own.low };
+        result.judged = [onTint.one];
+      }
+    }
     const isBare = halves.every(({ printed }) => printed.letters.length <= OPENER_LETTERS);
     const isIn = (line: Box, { box }: Judged): boolean => overlap(box, line) > 0.5 * areaOf(line);
     /** Whether it is but the lesser of the lettering a page such as that of the title has, the rest of which is left out. */
@@ -322,9 +342,10 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       }
       const found = without && drawings;
       if (found && (without === "text" ? found.hasDrawnText : found.hasDrawnMask)) return "words";
-      const { data, low: size, isCode, code } = await cut(number, box, without, words.length ? "labelled" : "picture");
+      const { data, low: size, isCode, code } = await cut(number, box, without, one === onTint?.one ? "page" : words.length ? "labelled" : "picture");
       if (!data) return "blank";
-      if (size) low.push({ numbers: [number], text: size });
+      const coarse = one === onTint?.one ? onTint.low : size;
+      if (coarse) low.push({ numbers: [number], text: coarse });
       const under = caption.map((id) => byId.get(id)!).filter((one) => !inside.includes(one) && one.text.length <= CAPTION_MAX && one.paragraphs.every((index) => isFree(index))).flatMap((one) => one.paragraphs);
       for (const index of [...words, ...under]) taken.add(index);
       // Of a spread, the page most of it is on, or the first read when it takes both.
@@ -348,7 +369,6 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       if (reason) refused.push({ one, reason });
     }
     // What the reply leaves out may be there only within a picture that did not go in, and a photograph is not left out on the word of a model, which may say otherwise the next time.
-    let drawn: Raster | undefined;
     const isPhoto = (box: Box): Promise<boolean> => remembered(photographs, book, [number, ...Object.values(box)].join(), async () => isPhotograph((drawn ??= await pdf.render(number, PHOTO_SCALE)), scaled(box, PHOTO_SCALE)));
     const inBook = candidates.filter(({ isTaken }) => isTaken).map(({ box }) => box);
     const shownBoxesOf = (): Box[] => [...inBook, ...[...ready.keys()].map(({ box }) => box)];
