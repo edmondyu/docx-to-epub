@@ -10,7 +10,7 @@ const WIDE = 0.85;
 
 type Book = Pick<IdmlBook, "infos" | "paragraphs" | "print" | "joined" | "gaps" | "isVertical" | "parted">;
 
-const LATIN = [/[\p{Script=Latin},.;:!?'’&-]$/u, /^[\p{Script=Latin}&'‘]/u] as const;
+const LATIN = [/[\p{Script=Latin},.;:!?'’&]$/u, /^[\p{Script=Latin}&'‘]/u] as const;
 
 const lettersAt = ({ paragraphs }: Pick<Book, "paragraphs">, at: number): string => lettersOf(textOf(paragraphs[at]!));
 

@@ -255,6 +255,13 @@ describe("a printed list of contents that names an author after each title", () 
     expect(read.contents.size).toBe(7);
   });
 
+  it("leaves a preface that begins under the list, and takes a year for a title", async () => {
+    const list = column(NAMES.map((name, i) => `${i + 1} ${name}`), 40);
+    const pages = book([list]);
+    pages[0]!.push(["前言", 40, 400, 16], [LINES[0]!, 40, 440], [LINES[1]!, 40, 470]);
+    expect(titles((await make(pages)).read)).toContain("1 前言");
+  });
+
   it("keeps a second name of a title that is no author", async () => {
     const pages = book([column(NAMES.map((name, i) => `${name}　${LINES[i]!.slice(0, 6)} ${FOLIOS[i]}`), 40)]);
     const { read } = await make(pages.map((frames, page) => frames.map((frame, i): Frame => (page && i === 1 ? [LINES[page - 1]!.slice(0, 6), 40, 90, 9] : frame))));

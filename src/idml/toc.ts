@@ -98,8 +98,10 @@ export function pagedContents(infos: ParaInfo[], paragraphs: BookPara[], print: 
       const [best] = options.sort((a, b) => b.size - a.size || b.length - a.length);
       return best ? [{ number, title: best.title, parts: best.parts, page: best.target, isMatter: [best.title[0]!, ...(line === null ? [] : near)].some((at) => isMatter(infos[at]!)) }] : [];
     });
+    // A piece may be called by a year, as 一九八四.
+    const isChapterNumber = (text: string): boolean => isNumberLine(text) && !/^\s*[〇零一二三四五六七八九]{4}\s*$/.test(text);
     /** Whether the second line of a title is but a name, set otherwise than the first. */
-    const isSigned = ({ title: [first, second] }: Match): boolean => second !== undefined && NAMES.test(infos[second]!.text.trim()) && !isMatter(infos[first!]!) && !isNumberLine(infos[first!]!.text) && sizeAt(second) <= sizeAt(first!) && (infos[first!]!.styleName !== infos[second]!.styleName || sizeAt(first!) !== sizeAt(second));
+    const isSigned = ({ title: [first, second] }: Match): boolean => second !== undefined && NAMES.test(infos[second]!.text.trim()) && !isMatter(infos[first!]!) && !isChapterNumber(infos[first!]!.text) && sizeAt(second) <= sizeAt(first!) && (infos[first!]!.styleName !== infos[second]!.styleName || sizeAt(first!) !== sizeAt(second));
     if (matches.filter(isSigned).length < SIGNED) return matches;
     return matches.map((one) => {
       if (!isSigned(one)) return one;

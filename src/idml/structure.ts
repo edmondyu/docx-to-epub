@@ -27,9 +27,9 @@ export function unmatchedItems(book: Book, titles: number[][]): ReportItem[] {
     return { text, name, number: name && lettersOf(text).slice(0, -name.length) };
   };
   /** The titles by their first words, which are all that the list may have of them. */
-  const firstWords = new Map<string, number[]>();
+  const firstWords = new Map<string, number[][]>();
   texts.forEach((title, i) => {
-    for (const own of new Set([title, nameAfterNumber(title)])) append(firstWords, own.split(/\s/)[0]!, titles[i]!.at(-1)!);
+    for (const own of new Set([title, nameAfterNumber(title)])) append(firstWords, own.split(/\s/)[0]!, titles[i]!);
   });
   const others = texts.map(numbered).filter(({ name }) => name);
   const missed = [...contents].sort((a, b) => a - b).flatMap((index) => infos[index]!.text.split("\n").flatMap((line) => {
@@ -39,7 +39,7 @@ export function unmatchedItems(book: Book, titles: number[][]): ReportItem[] {
     const isFound = entry.name.length < 2 || keys.has(sortedLetters(all)) || keys.has(sortedLetters(entry.name)) || names.some((title) => title.includes(entry.name) || (title.length > 1 && all.includes(title)));
     if (isFound) return [];
     const signed = signedEntry(entry.text);
-    if (signed && firstWords.get(nameAfterNumber(signed.title) || signed.title)?.some((at) => isNamedBeside(book, at, signed.author))) return [];
+    if (signed && firstWords.get(nameAfterNumber(signed.title) || signed.title)?.some((title) => isNamedBeside(book, title, signed.author))) return [];
     // One of its number that shares most of its letters is the same, written another way.
     const other = others.find(({ name, number }) => number === entry.number && [...entry.name].filter((letter) => name.includes(letter)).length * 2 >= entry.name.length);
     return [{ number: pageIn(book, index), said: other ? `${excerpt(entry.text)}，正文是${excerpt(other.text)}` : excerpt(withUnit(entry.text)), isLost: !other }];

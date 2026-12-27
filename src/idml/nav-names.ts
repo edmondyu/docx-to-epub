@@ -164,7 +164,7 @@ export function navNames(book: IdmlBook, titles: { own: number[]; text: string }
     const whole = all.filter(({ text }) => isOf(entry.name, text));
     // The book may say more of a title that the list has with whoever wrote it.
     const signed = whole.length ? null : signedEntry(entry.name);
-    const like = signed ? all.filter(({ own, text }) => isOf(signed.title, text) && isNamedBeside(book, own.at(-1)!, signed.author)) : whole;
+    const like = signed ? all.filter((title) => isOf(signed.title, title.text) && (isNear(entry, title) || isNamedBeside(book, title.own, signed.author))) : whole;
     const near = like.filter((title) => isNear(entry, title));
     choices.set(entry, near.length ? near : like);
   }

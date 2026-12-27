@@ -262,7 +262,9 @@ export function printedContents(given: ParaInfo[], pages: string[]): { paragraph
       // What has no number after them, as an afterword, is set as they are or by its name of the book's matter.
       const lookOf = (at: number): string => `${infos[at]!.styleName}|${infos[at]!.fontSizePt}`;
       const looks = new Set(run.slice(0, end).filter((at) => LEADING.test(infos[at]!.text)).map(lookOf));
-      const isMore = (at: number): boolean => infos[at]!.text.length <= TITLE_CHARS && !PROSE.test(infos[at]!.text) && (looks.has(lookOf(at)) || isMatter(infos[at]!) || !infos[at]!.text);
+      // A preface may begin right under the list, whose name is said nowhere else.
+      const isOnlyListed = (at: number): boolean => !run.some((one) => one > at && PROSE.test(infos[one]!.text)) || infos.some(({ text, index }) => pages[index] !== pages[at] && lettersOf(text) === lettersOf(infos[at]!.text));
+      const isMore = (at: number): boolean => infos[at]!.text.length <= TITLE_CHARS && !PROSE.test(infos[at]!.text) && (looks.has(lookOf(at)) || (isMatter(infos[at]!) && isOnlyListed(at)) || !infos[at]!.text);
       if (isOfList !== hasFolio) while (end < run.length && isMore(run[end]!)) end += 1;
       const listed = run.slice(0, end);
       const list = (at: number): void => {
@@ -408,9 +410,13 @@ export function signedEntry(entry: string): { title: string; author: string } | 
   const [, title, author = ""] = SIGNED_ENTRY.exec(entry.trim()) ?? [];
   return title && NAMES.test(author) && !isNumber(title) ? { title, author } : null;
 }
-/** Whether the book has a name beside a title, which an entry may have after it. */
-export const isNamedBeside = ({ infos, contents }: { infos: Pick<ParaInfo, "index" | "text">[]; contents: ReadonlySet<number> }, at: number, author: string): boolean =>
-  infos.slice(Math.max(0, at - 1), at + NUMBER_REACH + 1).some(({ index, text }) => !contents.has(index) && text.length <= TITLE_CHARS && lettersOf(text).includes(lettersOf(author)));
+/** Whether the book names someone by a title, before it or up to the next, as whoever signs a piece does at its end. */
+export function isNamedBeside({ infos, contents }: { infos: Pick<ParaInfo, "index" | "text" | "headingLevel">[]; contents: ReadonlySet<number> }, title: number[], author: string): boolean {
+  const name = lettersOf(author).toLowerCase();
+  const last = title.at(-1)!;
+  const next = infos.findIndex(({ headingLevel }, at) => at > last && headingLevel > 0);
+  return infos.slice(Math.max(0, title[0]! - 1), next < 0 ? undefined : next).some(({ index, text }) => !contents.has(index) && text.length <= TITLE_CHARS && lettersOf(text).toLowerCase().includes(name));
+}
 /** What an entry may say of a title alone: all of it, and that without the number before it or the author after it. */
 export function sayingsOf(entry: string): string[] {
   const bare = entry.trim().replace(/^[\d０-９]{1,3}[\s.．、]+(?=\S)/, "");

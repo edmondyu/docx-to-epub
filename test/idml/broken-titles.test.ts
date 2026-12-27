@@ -74,6 +74,13 @@ describe("a title that print has on two lines", () => {
     expect(titles(read)[0]).toMatch(/^The Long Road Over the\sMountain$/);
   });
 
+  it("has no space after a hyphen that parts a word", async () => {
+    const read = await make([[["A Portrait of the Self-", 60, 18], ["Made Man", 200, 18], [LINES[0]!, 500]]]);
+    read.infos.slice(0, 2).forEach((info) => { info.headingLevel = 1; });
+    joinTitles(read, 0, 1);
+    expect(titles(read)[0]).toBe("A Portrait of the Self-Made Man");
+  });
+
   it("stays two in the EPUB where its number was parted from its name by hand", async () => {
     const pages: Frame[][] = [[["第一章", 60, 18], ["山谷", 100, 18], [LINES[0]!, 300]], [["第二章", 60, 18], ["渡口", 100, 18], [LINES[1]!, 300]]];
     const names = async (isParted: boolean): Promise<string[]> => {
