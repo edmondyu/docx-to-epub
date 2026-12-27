@@ -79,7 +79,7 @@ const SPREAD = /^(\p{Script=Han})\s+(\p{Script=Han})(?=$|[\s：:])/u;
 
 /** An entry as the contents of an EPUB has it, each gap in it one wide space. */
 export function navName(text: string): string {
-  const own = oneGap(withoutSigns(withoutMarks(text)).trim().replace(SPREAD, "$1$2").replace(/\s*[︱︳]\s*/g, DASH)).replace(/^[－–—-]\s*|(?<=\s)[－–-](?=\S)/g, "");
+  const own = oneGap(withoutSigns(withoutMarks(text)).trim().replace(SPREAD, "$1$2").replace(/\s*[︱︳]\s*/g, DASH)).replace(/^[－–—-]\s*/, "").replace(/\s+[－–-](?=\S)/g, "\u3000");
   const name = nameAfterNumber(own);
   const numbered = name && own.endsWith(name) ? own.slice(0, -name.length).replace(/\s+$/, "\u3000") + name : own;
   return closedUp(numbered.replace(/(?<=[\p{Script=Han}》」）】]) (?=\p{Script=Han})/gu, "\u3000")).replace(/(?<=[：，、；！？])\u3000/g, "").replace(/\s+(?=[／/])/g, "");
