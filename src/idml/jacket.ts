@@ -45,6 +45,9 @@ const FAR = 100;
 /** Who made the jacket, on a line of its own. */
 const CREDIT = /^\s*(?:(?:封面|書籍|裝幀|美術|版面)*設計|(?:cover |book )?des[gi]{2}n(?:ed)?(?: by)?\b)/i;
 const CREDIT_MAX = 40;
+/** Whose the rights are, which the imprint tells. */
+const RIGHTS = /all rights reserved|©|copyright|版權所有|版权所有|翻印必究/i;
+const RIGHTS_MAX = 80;
 /** What a jacket calls such a text, on a line above it. */
 const TITLED = /^[\s【〔［[]*(?:(?:使用|閱讀|註釋|註解|編輯|版本)?說明|凡例|(?:各界|名家|專業|好評|聯合)*推薦(?:語|人|序)?|(?:作者|譯者|著者|繪者|編者)(?:簡介|介紹)|關於(?:作者|譯者|本書))[\s】〕］\]：:]*$/;
 
@@ -64,7 +67,7 @@ export function jacketTexts(stories: JacketStory[], { pages }: Pick<Layout, "pag
     .map((one) => ({ ...one, paragraphs: saidIn(one.paragraphs).filter((para) => !isForShop(para)) }))
     .filter(({ paragraphs }) => {
       const text = wordsOf(paragraphs);
-      if (!paragraphs.length || ADDRESS.test(text) || (text.length <= CREDIT_MAX && CREDIT.test(text))) return false;
+      if (!paragraphs.length || ADDRESS.test(text) || (text.length <= CREDIT_MAX && CREDIT.test(text)) || (text.length <= RIGHTS_MAX && RIGHTS.test(text))) return false;
       const letters = lettersOf(text);
       const missing = uncovered(letters, grams).reduce((sum, gap) => sum + gap.length, 0);
       return missing > (1 - SAME) * letters.length;
