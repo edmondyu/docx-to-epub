@@ -810,7 +810,7 @@ class Builder {
     for (const index of captions) {
       const para = this.book.paragraphs[index]!;
       this.noteUnderlines(para);
-      this.push(`<p class="caption">${inlinesHtml(para.inlines, this.context())}</p>`);
+      this.push(`<p class="caption">${inlinesHtml(para.inlines, { ...this.context(), isCaption: true })}</p>`);
     }
   }
 
@@ -887,7 +887,7 @@ class Builder {
       const labelled = label ? withLabel(inlines, label) : inlines;
       // Another label than a name has its tab and its spaces seen to.
       const said = label && label.kind !== "name" ? labelled : withoutSpaces(withTab({ ...para, inlines: labelled }), setting?.spaces ?? 0);
-      return inlinesHtml(said, { ...this.context(), isAllBold: this.heads.has(para) });
+      return inlinesHtml(said, { ...this.context(), isAllBold: this.heads.has(para), isCaption: para.isCaption });
     };
     if (own && this.open?.list) {
       const size = setting?.classes.find((name) => name.startsWith("font-"));
