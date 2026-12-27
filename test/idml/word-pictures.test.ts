@@ -55,6 +55,30 @@ describe("small drawings among words", () => {
     expect(codes).toContain("picture-in-text");
   });
 
+  it("stand between the letters of a column, in the middle of a line across, where text runs down", async () => {
+    const upright = text.replace("<ParagraphStyleRange", '<StoryPreference StoryOrientation="Vertical"/><ParagraphStyleRange');
+    const down = (x: number, y: number, said: string): [number, number, string][] => [...said].map((letter, i) => [x, y + i * 10, letter]);
+    const { html, css, codes } = await make(upright, [[...down(300, 80, "山谷的名字是"), ...down(300, 152, "，沒有人記得。"), ...down(270, 80, LINES[1])]], [[293, 134, 299, 141], [300, 133, 304, 142], [305, 140, 307, 142]]);
+    expect(html).toMatch(/山谷的名字是<img class="word-\d+-\d+" src="[^"]+" alt="圖片"\/>，沒有人記得。/);
+    expect(css).toMatch(/img\.word-\d+-\d+ \{[^}]*height: (?:0\.9|1)[^}]*em;[^}]*vertical-align: -0\.[01]/);
+    expect(codes).not.toContain("picture-in-text");
+  });
+
+  const placed = (width: number): string => `<Content>山谷的名字是</Content><Rectangle Self="r" ItemTransform="1 0 0 1 0 0">${corners(box(width, width))}<Image><Link LinkResourceURI="file:/x/sign.ai"/></Image></Rectangle><Content>，沒有人記得。</Content>`;
+  it("may be a file as large as a letter, whatever it is drawn of", async () => {
+    const parts = [[101, 70, 112, 76], [103, 76, 108, 81], [102, 72, 104, 74]];
+    const { html, codes } = await make(para(placed(11)) + para(LINES[1]), print, parts);
+    expect(html).toMatch(/山谷的名字是<img class="word-[^>]+>，沒有人記得。/);
+    expect(codes).not.toContain("picture-in-text");
+    // Not where print has something smaller there.
+    expect((await make(para(placed(11)) + para(LINES[1]), print, parts.slice(2))).codes).toContain("picture-in-text");
+  });
+
+  it.each([["a speck", '<Rectangle Self="r" FillColor="Color/Black" ItemTransform="1 0 0 1 0 0">', 2, false], ["as large as a letter", '<Oval Self="r" FillColor="Color/Black" ItemTransform="1 0 0 1 0 0">', 9, true]] as const)("are told of but for %s that a paragraph only draws", async (_, open, size, isTold) => {
+    const drawn = `${open}${corners(box(size, size))}</${/\w+/.exec(open)![0]}><Content>${LINES[0]}</Content>`;
+    expect((await make(para(drawn) + para(LINES[1]), [[[40, 80, LINES[0]], [40, 110, LINES[1]]]], [])).codes.includes("picture-in-text")).toBe(isTold);
+  });
+
   it("are the letters that the list of contents has in a title", async () => {
     const contents = para("目錄", { style: "title", size: 20 }) + ["一 河邊的小村 2", "二 沉睡的木橋 3", "三 遠方的鐘聲 4"].map((line) => para(line)).join("");
     const body = para("一 河邊的小村", { style: "title", size: 20 }) + para(LINES[0]) + para(word("二 ", shape("a", box(15, 15)), "睡的木橋"), { style: "title", size: 20 }) + para(LINES[2]) + para("三 遠方的鐘聲", { style: "title", size: 20 }) + para(LINES[3]);

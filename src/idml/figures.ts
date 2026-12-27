@@ -1,4 +1,4 @@
-import { isTitle, maybeCaption } from "../build/figures.js";
+import { isCaption, isPicture, isTitle, maybeCaption } from "../build/figures.js";
 import { isTablePicture } from "../build/images.js";
 import { withClass } from "../build/page-breaks.js";
 import { CAPTION, type Page } from "../build/pages.js";
@@ -55,6 +55,26 @@ function captionsOf(count: number, lines: string[]): string[] {
   }, []);
   const each = own.length === count && own.every(([head]) => NUMBERED.test(head!) || POSITION.test(head!)) ? own : Array.from({ length: count }, () => lines);
   return each.map((said) => said.join(" "));
+}
+
+/** What stands between two pictures that go in no one box, until they are in theirs. */
+export const PARTED = "<!-- parted -->";
+
+/** Puts what each line of a caption says of one of the pictures above it, by its place on the page, right after that one. */
+export function pairCaptions(pages: { parts: string[] }[]): void {
+  for (const { parts } of pages) {
+    for (let at = 0; at < parts.length; at += 1) {
+      let from = at;
+      while (isPicture(parts[from])) from += 1;
+      const count = from - at;
+      let end = from;
+      while (isCaption(parts[end])) end += 1;
+      const lines = parts.slice(from, end);
+      const starts = lines.flatMap((line, i) => (POSITION.test(plainCaption(line)) ? [i] : []));
+      if (count > 1 && starts[0] === 0 && starts.length === count) parts.splice(at, end - at, ...parts.slice(at, from).flatMap((picture, i) => [picture, ...lines.slice(starts[i], starts[i + 1])]));
+      at = Math.max(at, end - 1);
+    }
+  }
 }
 
 /** A picture narrower than this share of the text is shown as small as in print. */

@@ -33,6 +33,7 @@ import { FLOW_FRAMES, matchVersions, versionItems } from "./align.js";
 import { EDGE, GRAM, compareWithPrint, findPlace, gramsOf, nearestPage, hiddenIn, PROBE_MIN, lettersOf, ownersOf, pageAt, printedLines, readPrint, uncovered, usualSize, type PageMatch, type Place, type PrintedPage } from "./print.js";
 import { excerptOn, isRun, readStories, notesOf, textOf } from "./stories.js";
 import { titleHeads, type EdgeText } from "./title-heads.js";
+import { bookTitlesIn } from "./title-page.js";
 import { uprightPdf } from "./upright.js";
 import { settleWordPictures } from "./word-pictures.js";
 import { SMALL, usualOf, type Usual } from "./setting.js";
@@ -335,6 +336,8 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const possible = possibleTitles(infos, paragraphs, (at) => contents.has(at) || imprint.has(at) || inJoined.has(at) || inBoxes().has(paragraphs[at]!));
   writeCharges([...paragraphs.flatMap((para) => [para, ...(para.cells ?? [])]), ...[...stories.notes.values()].flat()]);
   const book = { paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical, colours, grounds, framed, cleared, running: runningLines(drawn), usual: usualOf(paragraphs, { print, layout, match, isVertical }) };
+  const named = namedIn(book);
+  for (const at of bookTitlesIn({ paragraphs, contents }, infos.map(({ headingLevel }) => headingLevel), [named.title, named.fullTitle])) infos[at]!.headingLevel = 0;
   const only = await strayPictures({ layout, print, offset: match.offset, paragraphs, found, split: byLook(pdf) });
   const matched = new Set(paged.titles.flatMap(({ own }) => own));
   // A title may stand on the page that faces the one named, if it is not of another entry.
@@ -343,7 +346,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const imprintLines = (await Promise.all(imprintPages.map((page) => printedLines(pdf, page, usualSize(own.pages))))).flat();
   const differ = versionItems(versions, { missing, kept: [...unprinted].sort((a, b) => a - b).map((page) => layout.pages[page]!.label) }, paragraphs.map(textOf), print, numberOf);
   const report = [...filePairItems(files), ...differ, ...fileEndItems(paragraphs, infos.map(({ headingLevel }) => headingLevel), files, numberOf), ...oversetItems(overset, numberOf), ...paraItem(moved.map((at) => paragraphs[at]!), [], numberOf, { level: "yellow", code: "contents-order", message: `印刷目次有 ${moved.length} 項的次序和正文不同，EPUB 照正文的次序，請核對` }), ...typed.report, ...fontItems, ...colourItems, ...numbered, ...words.report, ...adornItems(adorning.map((at) => paragraphs[at]!), numberOf), ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...privateItems(paragraphs.filter((_, index) => !contents.has(index)), [...stories.notes.values()].flat(), stories.unknownSigns, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...marginItems(book, contents, numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...unseenItems(paragraphs, [...stories.notes.values()].flat(), gone, print, match.offset, numberOf), ...unsureSignItems(unsureSigns, paragraphs, [...stories.notes.values()].flat(), numberOf), ...compareWithPrint(book, imprintLines).filter(({ code }) => !differ.length || code !== "pages-unsure")];
-  return { data: idml, files, jacket: jacketTexts(jacket, layout, print.map(({ letters }) => letters)), ...book, typedNotes: typed.typedNotes, typedNumbers: typed.numbers, infos, contents, contentsLevel, listed: onList, named: namedIn(book), joined, gaps, titleGroups: titleGroups(infos, paragraphs, joined), possible, parts: partsOf(infos, joined), pictures, skipped, ...only, report };
+  return { data: idml, files, jacket: jacketTexts(jacket, layout, print.map(({ letters }) => letters)), ...book, typedNotes: typed.typedNotes, typedNumbers: typed.numbers, infos, contents, contentsLevel, listed: onList, named, joined, gaps, titleGroups: titleGroups(infos, paragraphs, joined), possible, parts: partsOf(infos, joined), pictures, skipped, ...only, report };
 }
 
 /** About as wide and as high as a letter of a caption. */
@@ -676,7 +679,7 @@ function inOrder(flows: BookPara[][], placed: Map<number, Placed[]>, layout: Lay
       for (const { at, paragraphs } of apart) if (at === i) own.push(...paragraphs);
       if (text[i]) own.push(text[i]!);
     }
-    bindCaptions(own, apart);
+    bindCaptions(own, apart, body);
     betweenArrows(own, apart, layout.frames.filter((frame) => frame.page === page), print, isVertical);
     if (own[0]) {
       const isNew = own[0].isPlaced || own[0].startsPage || out.at(-1)?.story !== own[0].story;
@@ -721,11 +724,12 @@ function bySpot(lines: BookPara[], pictures: Placed[]): Map<Placed, BookPara[]> 
 }
 
 /** Puts the caption of each picture right after it, and one that several share after the last. */
-function bindCaptions(own: BookPara[], apart: Placed[]): void {
+function bindCaptions(own: BookPara[], apart: Placed[], body: number): void {
   const isPicture = ({ paragraphs: [first] }: Placed): boolean => first?.isPicture ?? false;
   const taken = new Set<Placed>();
   for (const { box, paragraphs } of apart.filter(isPicture)) {
-    const caption = captionOf(box, apart.filter((one) => !isPicture(one) && !taken.has(one)));
+    // What is set larger than the text is a title beside a picture.
+    const caption = captionOf(box, apart.filter((one) => !isPicture(one) && !taken.has(one) && (!body || one.paragraphs.every(({ size }) => (size ?? 0) <= OVER_TEXT * body))));
     if (!caption) continue;
     taken.add(caption);
     own.splice(own.indexOf(caption.paragraphs[0]!), caption.paragraphs.length);

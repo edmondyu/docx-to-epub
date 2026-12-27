@@ -24,7 +24,7 @@ export const isAltCaption = (part: string | undefined): boolean => part?.include
 
 export const isPicture = (part: string | undefined): boolean => part !== undefined && IMG_P.test(part.trim());
 
-const isCaption = (part: string | undefined): boolean => part !== undefined && CAPTION.test(part.trim());
+export const isCaption = (part: string | undefined): boolean => part !== undefined && CAPTION.test(part.trim());
 /** Whether a part is a caption that names the table pictured after it. */
 export const isTitleAbove = (part: string | undefined): boolean => isCaption(part) && isTitle(bare(part!));
 const bare = (part: string): string => stripTags(part).trim();
