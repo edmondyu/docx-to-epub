@@ -15,7 +15,7 @@ describe("the texts of a jacket", () => {
   it("are those of some length that the pages do not have, each frame one", () => {
     const found = texts([
       story("title", 0, 10, ["山谷晨霧"]), story("isbn", 20, 40, ["ISBN 978-0-00-000000-0", "定價：港幣一百二十元正，全球發行，歡迎訂購"]),
-      story("by", 50, 60, ["Design by Somebody of the North Bank"]), story("web", 70, 80, ["www.example-of-a-valley.com/the/book"]),
+      story("by", 50, 60, ["Design by Somebody of the North Bank"]), story("rights", 62, 68, ["2026 Valley Paper Culture.", "All Rights Reserved."]), story("web", 70, 80, ["www.example-of-a-valley.com/the/book"]),
       story("known", 90, 120, [LINES[0]!]), story("author", 200, 240, ["林溪", LINES[1]!]),
     ], [LINES[0]!]);
     expect(found.map(({ id, page, text }) => [id, page, text])).toEqual([["author", "i", `林溪\n${LINES[1]}`]]);
