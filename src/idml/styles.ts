@@ -43,7 +43,7 @@ export class IdmlStyles {
     return this.composites.get(bareName(name))?.family ?? name;
   }
 
-  /** The font of the Chinese letters of a run and how heavy it is, null where its name does not tell. */
+  /** The font of the Chinese letters of a run and how heavy it is, as "300 Family", undefined where its name does not tell. */
   weightOf(whole: Properties): string | undefined {
     const name = whole.get("AppliedFont") ?? "";
     const made = this.composites.get(bareName(name));

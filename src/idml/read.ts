@@ -872,8 +872,7 @@ function unboxFigures(paragraphs: BookPara[]): void {
     if (own.some((para) => para.cells) || !own.some((para, at) => isPicture(para) && SAID.test(textOf(own[at + 1] ?? para))) || !isShort({ paragraphs: own })) continue;
     const first = own.findIndex(isPicture);
     for (const [at, para] of own.entries()) {
-      Object.assign(para, { table: null, isCaption: at > 0 && isPicture(own[at - 1]!) && !isPicture(para) });
-      if (at < first) Object.assign(para, { align: para.cellAlign ?? null, isOverPicture: true });
+      Object.assign(para, { table: null, isCaption: at > 0 && isPicture(own[at - 1]!) && !isPicture(para), ...(at < first && { align: para.cellAlign ?? null, isOverPicture: true }) });
     }
   }
 }

@@ -1,3 +1,4 @@
+import { hanOf } from "./print.js";
 import { isRun, joined } from "./stories.js";
 import type { Inline, StoryPara } from "./types.js";
 
@@ -21,7 +22,7 @@ const LEAST = 1000;
 /** Text heavier than this is no light one that a medium stands out from. */
 const PLAIN = 400;
 
-/** Makes bold the Chinese that is set in a heavier weight of the font that most of the text is in a light one of, as a medium among light letters. */
+/** Makes bold the Chinese that is set in a heavier weight of the font that most of the text is in a light one of, as a medium among light letters. `bold` of the paragraph stays as the file has it, as what tells titles goes by that. */
 export function settleWeights(all: StoryPara[]): void {
   const families = new Map<string, Map<number, number>>();
   const setIn = ({ marks }: Run): [string, number] => {
@@ -31,7 +32,7 @@ export function settleWeights(all: StoryPara[]): void {
   const weighed = (inlines: Inline[]): Run[] => inlines.filter((one): one is Run => isRun(one) && !!one.marks.weight);
   for (const one of all.flatMap(({ inlines }) => weighed(inlines))) {
     const [family, level] = setIn(one);
-    const chinese = one.text.match(/\p{Script=Han}/gu)?.length ?? 0;
+    const chinese = hanOf(one.text).length;
     const own = families.get(family) ?? new Map<number, number>();
     families.set(family, own.set(level, (own.get(level) ?? 0) + chinese));
   }

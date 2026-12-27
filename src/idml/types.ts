@@ -28,7 +28,7 @@ export interface Marks {
   link: string | null;
   /** The colour it is set in, only while a book is read and where that is no grey. */
   fill?: string;
-  /** The font and how heavy its letters are, only while a book is read. */
+  /** How heavy its letters are and the font, as "300 Family", only while a book is read. */
   weight?: string;
 }
 
