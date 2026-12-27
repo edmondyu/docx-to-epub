@@ -21,6 +21,7 @@ import { TOUCH, betweenArrows, inReadingOrder, joinedByLines, printedBox, type P
 import { originsOf } from "./origins.js";
 import { oversetFrom } from "./overset.js";
 import { markCells, typed as typedRuns, unmarked, writeCharges, writeNumbers } from "./marks.js";
+import { joinBrokenTitles } from "./broken-titles.js";
 import { possibleTitles, type PossibleTitles } from "./possible.js";
 import { settleColours } from "./voices.js";
 import { printFontItems } from "./print-font.js";
@@ -313,6 +314,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   // A small title within a box is of that, not of the book.
   const boxed = boxedAmong(paragraphs, infos, (runs, isTitle) => boxesOf({ paragraphs, layout, print, grounds, framed, isVertical }, runs, isTitle).made, loose);
   settleLooseTitles(infos, paragraphs, loose, boxed);
+  joinBrokenTitles({ infos, paragraphs, print, joined, gaps, isVertical }, onList, loose);
   // Only now, as the list of contents may well have the titles without their numbers.
   const numbered = writeNumbers(paragraphs, print, numberOf, unsureCells);
   const words = settleWordPictures({ paragraphs, infos, contents, upright: stories.vertical, layout, print, match, body }, found, numberOf);
