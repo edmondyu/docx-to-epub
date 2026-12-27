@@ -296,18 +296,47 @@ describe("a title page", () => {
     expect(html.join("")).toContain("獻給山谷裡的牧人</p>");
   });
 
+  /** Pages before the text with lettering drawn this high, or with this printed. */
+  const lettered = async (pages: (number | [size: number, text: string])[], own: Partial<typeof meta> = {}): ReturnType<typeof build> => {
+    const letters = (high: number): Shape[] => [100, 180, 260].map((x, i): Shape => drawing(x, 100, x + 56 + i, 100 + high - i));
+    const last = pages.length;
+    const typed = pages.flatMap((one, page) => (typeof one === "number" ? [] : [{ page, size: one[0], text: one[1] }]));
+    const pdf = printed([...pages.map((one): [number, number, string][] => (typeof one === "number" ? [] : [[60, 80, one[1]]])), [[40, 80, title], [40, 110, BODY], [40, 140, NEXT]], []], Object.fromEntries(pages.flatMap((one, i) => (typeof one === "number" ? [[i + 1, letters(one)]] : []))));
+    const known = pdf.pictures!;
+    pdf.pictures = async (number) => { const found = await known(number); return { images: [], drawings: found.images, rules: [], parts: found.images.map(() => 1) }; };
+    return build({
+      pages: last + 2, styles,
+      stories: { body: [para(title, { style: "title", size: 20 }), para(BODY), para(NEXT)].join(""), ...Object.fromEntries(typed.map(({ page, size, text }) => [`front${page}`, para(text, { size })])) },
+      items: [...typed.map(({ page }) => ({ page, story: `front${page}`, box: [60, 60, 340, 540] as [number, number, number, number] })), { page: last, story: "body", box: [40, 60, 360, 540] }],
+    }, pdf, title, { meta: { ...meta, ...own } });
+  };
+
   it("is known by its lettering where all of it is drawn, but not by the small lettering of an imprint", async () => {
-    const drawn = async (high: number): ReturnType<typeof build> => {
-      const letters = [100, 180, 260].map((x, i): Shape => drawing(x, 100, x + 56 + i, 100 + high - i));
-      const pdf = printed([[], [[40, 80, title], [40, 110, BODY], [40, 140, NEXT]], []], { 1: letters });
-      const known = pdf.pictures!;
-      pdf.pictures = async (number) => { const found = await known(number); return { images: [], drawings: found.images, rules: [], parts: found.images.map(() => 1) }; };
-      return build({ pages: 3, styles, stories: { body: [para(title, { style: "title", size: 20 }), para(BODY), para(NEXT)].join("") }, items: [{ page: 1, story: "body", box: [40, 60, 360, 540] }] }, pdf, title, { meta });
-    };
-    const large = await drawn(33);
+    const large = await lettered([33]);
     expect(large.html[0]).toContain('alt="山谷來信｜林晚晴 著"');
     expect(find(large.built, "title-pages")).toMatchObject({ level: "yellow", pages: [1] });
-    expect(find((await drawn(9)).built, "title-pages")).toBeUndefined();
+    expect(find((await lettered([9])).built, "title-pages")).toBeUndefined();
+  });
+
+  it("is not the cover before it, nor a drawn page where the title is set in type", async () => {
+    expect(find((await lettered([60, 33])).built, "title-pages")).toMatchObject({ pages: [2] });
+    const set = await lettered([33, [24, `山谷來信${"晨霧與牧人的故事".repeat(12)}`]]);
+    expect(find(set.built, "title-pages")).toBeUndefined();
+  });
+
+  it("is told of where it lacks its title, though another page is kept as it", async () => {
+    const { built } = await lettered([33, [12, "林晚晴著"]]);
+    expect(find(built, "title-pages")).toMatchObject({ pages: [1] });
+    expect(find(built, "title-page-lacks")).toMatchObject({ level: "yellow", pages: [2] });
+  });
+
+  it("says who wrote it as they are credited", async () => {
+    const said = async (author: string): Promise<string | undefined> => /alt="([^"]*)"/.exec((await lettered([33], { author })).html[0]!)?.[1];
+    expect(await said("林晚晴 主编")).toBe("山谷來信｜林晚晴 主编");
+    expect(await said("林晚晴 文")).toBe("山谷來信｜林晚晴 文");
+    expect(await said("林小文")).toBe("山谷來信｜林小文 著");
+    const two = await front([[60, 80, "山谷來"], [60, 500, "林晚晴著"], [60, 520, "周遠譯"]], { title: para(letter), name: para("林晚晴著") + para("周遠譯") }, [drawing(100, 70, 104, 74)], { ...meta, author: "林晚晴、周遠" });
+    expect(two.html[0]).toContain('alt="山谷來信｜林晚晴著｜周遠譯"');
   });
 
   it("is text where it has nothing but that, and is told of where that lacks the title", async () => {

@@ -12,7 +12,7 @@ import type { BlankLines, Chapter, FontClass, ImageRef, NavPlace, PanguOptions, 
 import { titleSizes, type TitleSizes } from "./sizes.js";
 import { NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, closedUp, isNextTitle, isNumber, gapAfter, joinedTitle, levelsOf, titleWords, type IdmlLabel, type Level } from "./headings.js";
 import { finishPictures, keepSources, keptCss, pictureName, smallPictures, widthsCss } from "./figures.js";
-import { codeName } from "./codes.js";
+import { codeNames, type PlacedImage } from "./codes.js";
 import { findImprint, imprintTitle } from "./imprint.js";
 import { wordPicture, wordsCss } from "./word-pictures.js";
 import { AUTO, inlinesHtml, UNDERLINE, type InlineContext } from "./inline.js";
@@ -376,12 +376,17 @@ class Builder {
     groupFigures(this.pages);
     const small = smallPictures(this.book, this.images, plates);
     for (const page of this.pages) keepSources(page);
-    const pageOf = new Map<string, number>([...[...this.images].flatMap(([id, { href }]): [string, number][] => { const one = this.book.pictures.get(id); return one ? [[href, one.page]] : []; }), ...plates.map(({ image, page }): [string, number] => [image.href, page])]);
-    const codes = new Map([...this.images.values(), ...plates.map(({ image }) => image)].filter(({ isCode }) => isCode).map(({ href }) => [href, codeName(this.opts.language, paragraphs.filter(({ page }) => page === pageOf.get(href)))]));
-    const nameless = this.pages.flatMap((page) => finishPictures(page, small, pictureName(this.opts.language), codes));
-    if (nameless.length) {
-      const pages = nameless.flatMap((href) => this.book.print[(pageOf.get(href) ?? NaN) + this.book.match.offset]?.number ?? []);
-      this.report.push({ level: "green", code: "pictures-unnamed", message: `有 ${nameless.length} 幅圖沒有說明，圖片說明只寫「${pictureName(this.opts.language)}」；如需要，請自行補上`, detail: `PDF 第 ${pagesOf(pages).join("、")} 頁`, pages: pagesOf(pages) });
+    const shown: PlacedImage[] = [...plates];
+    for (const [id, image] of this.images) {
+      const one = this.book.pictures.get(id);
+      if (one) shown.push({ image, page: one.page, box: one.box });
+    }
+    const codes = codeNames(this.book, shown, this.opts.language);
+    const unnamed = pictureName(this.opts.language);
+    const nameless = new Set(this.pages.flatMap((page) => finishPictures(page, small, unnamed, codes)));
+    if (nameless.size) {
+      const pages = this.numbersOf(shown.filter(({ image }) => nameless.has(image.href)).map(({ page }) => page));
+      this.report.push({ level: "green", code: "pictures-unnamed", message: `有 ${nameless.size} 幅圖沒有說明，圖片說明只寫「${unnamed}」；如需要，請自行補上`, detail: `PDF 第 ${pages.join("、")} 頁`, pages });
     }
     // Those in the contents have the apostrophes of the text.
     const chapters = this.pages.map(({ untitled: _untitled, parts, title, subnav, ...page }) => ({ ...page, nav: page.nav && page.level <= this.navLevel, title: fixText(title).text, subnav: subnav.map((one) => ({ ...one, title: fixText(one.title).text })), html: parts.join("\n") }));

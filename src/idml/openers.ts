@@ -329,21 +329,29 @@ export interface TitlePages {
 }
 
 /** Who wrote the book, as a title page in Chinese says it. */
-const writtenBy = ({ author, lang = "zh" }: Pick<BookMeta, "author" | "lang">): string => (author && /^zh\b/i.test(lang) && !/[著編譯绘繪]$/u.test(author) ? `${author} 著` : author);
+const writtenBy = (author: string, lang = "zh"): string => (author && /^zh\b/i.test(lang) && !/(?:[著編编譯译绘繪]|著者|作者|\s[文圖图])$/u.test(author) ? `${author} 著` : author);
 /** Lettering lower than this, in points, is of an imprint or a dedication rather than of a title. */
 const TITLE_HIGH = 12;
+/** A line of the book's title in letters this large, in points, is its title page's, not its imprint's. */
+const TITLE_SIZE = 18;
 
-/** The page before `first` that has nothing but drawings, among them the largest lettering of any such page, null where none is large enough. */
+/**
+ * The page before `first` that has nothing but drawings, among them the largest lettering of any such page, null where none is large enough.
+ * The first page of the book is its cover or half title where there is another.
+ */
 function letteredPage({ paragraphs, print, match, layout, lettering }: IdmlBook, first: number): number | null {
   const pages = print.flatMap((printed, at) => {
     const page = at - match.offset;
     const own = layout.pages[page];
-    if (!own || page < 0 || page >= first || printed.letters.length || paragraphs.some((para) => para.page === page && !para.isPicture && textOf(para).trim())) return [];
+    if (!own || page < 0 || page >= first) return [];
+    if (printed.letters.length || wordsOn(paragraphs, page).length) return [];
     const trim = shifted({ x0: 0, y0: 0, x1: own.width, y1: own.height }, printed.left, printed.top);
     const lines = lettering.filter(({ number, box }) => number === printed.number && overlap(box, trim) > 0);
-    return lines.length ? [{ page, high: Math.max(...lines.map(({ box }) => Math.min(box.y1 - box.y0, box.x1 - box.x0))) }] : [];
-  }).sort((a, b) => b.high - a.high);
-  return pages[0] && pages[0].high >= TITLE_HIGH ? pages[0].page : null;
+    const high = Math.max(0, ...lines.map(({ box }) => Math.min(box.y1 - box.y0, box.x1 - box.x0)));
+    return high >= TITLE_HIGH ? [{ page, high }] : [];
+  });
+  const inside = pages.length > 1 ? pages.filter(({ page }) => page > 0) : pages;
+  return inside.sort((a, b) => b.high - a.high)[0]?.page ?? null;
 }
 
 /** A space as wide as this many of the steps between letters parts two names. */
@@ -363,7 +371,7 @@ function saidAt({ letters, x, y }: PrintedPage, spots: number[]): string {
  */
 export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, titles: ReadonlySet<number>, meta: Pick<BookMeta, "title" | "author" | "lang">, count: number): Promise<TitlePages> {
   const { print, match, paragraphs } = book;
-  const [title, author] = [lettersOf(meta.title), lettersOf(meta.author)];
+  const title = lettersOf(meta.title);
   // A subtitle may stand apart from the title, or not at all.
   const name = lettersOf(mainTitle(meta.title));
   const out: TitlePages = { plates: [], alone: [], report: [] };
@@ -373,18 +381,33 @@ export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: I
   const first = paragraphs.find((_, index) => titles.has(index) && !isBookTitle(index))?.page ?? -1;
   const ownedOn = ownedIn(book);
   const cut = cutter(book, pdf, processor);
-  let [isTitleDrawn, hasTextPage, isTitleSaid] = [false, false, false];
+  let [isTitleDrawn, isTitleSaid, isTitleSet] = [false, false, false];
+  const texts: number[] = [];
+  /** Puts a page in as a picture of itself that says so much, and tells whether it could. */
+  const add = async (page: number, seen: Pick<Look, "box" | "isAlone">, said: string[], words: number[]): Promise<boolean> => {
+    const { number, left, top } = print[page + match.offset]!;
+    const { data } = await cut(number, seen.box, undefined, "page");
+    if (!data) return false;
+    out.plates.push({ image: pictureFile(count + out.plates.length + 1, data, said.filter(Boolean).join("｜")), page, box: shifted(seen.box, -left, -top), isFull: true, isImageOnly: false, caption: [], words });
+    if (seen.isAlone) out.alone.push(number);
+    return true;
+  };
+  // Each of its authors may have a line of their own.
+  const names = meta.author.split(/[、，,;；/／&＆]/).map((one) => one.trim()).filter(Boolean);
+  const authors = names.map(lettersOf);
   for (let page = 0; page < first; page += 1) {
     const at = page + match.offset;
     const printed = print[at];
-    if (!printed || printed.letters.length > OTHER_LETTERS) continue;
-    const { letters, number, left, top } = printed;
+    if (!printed) continue;
+    isTitleSet ||= paragraphs.some((para) => para.page === page && (para.size ?? 0) >= TITLE_SIZE && lettersOf(textOf(para)).startsWith(name));
+    if (printed.letters.length > OTHER_LETTERS) continue;
+    const { letters } = printed;
     // Two names or more are seldom in the order print has them.
     const all = wordsOn(paragraphs, page);
     // It may be on lines of its own, but a word of a sentence is none.
     const lines = all.map((index) => lettersOf(textOf(paragraphs[index]!)));
     const isName = lines.some((_, from) => lines.some((__, to) => to >= from && lines.slice(from, to + 1).join("") === name));
-    const [hasTitle, hasAuthor] = [isName || letters.includes(title), author.length > 1 && letters.includes(author)];
+    const [hasTitle, hasAuthor] = [isName || letters.includes(title), authors.every((one) => one.length > 1 && letters.includes(one)) && authors.length > 0];
     if (!hasTitle && !hasAuthor) continue;
     // Who wrote the book may stand by a picture as a caption does.
     const sparse = sparseOn(book, at, all, ownedOn, true);
@@ -398,28 +421,24 @@ export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: I
       return isNameLacking || (isTitleLacking && !name.includes(lines[i]!));
     });
     const seen = await look(book, pdf, page, [...all.map((index) => saidBy(book, sparse, index)), { size: 10, isNumber: false, spots: loose }].filter((one) => one.spots.length), heads, isPartDrawn);
-    const data = seen?.isDesign && seen.doubt !== "unfound" ? (await cut(number, seen.box, undefined, "page")).data : null;
-    if (!seen || !data) {
-      // What only the picture of a page says is lost with it.
-      hasTextPage = true;
-      isTitleSaid ||= isName || all.some((index) => lettersOf(textOf(paragraphs[index]!)).includes(title));
+    const isDrawn = !hasTitle || isPartDrawn;
+    const missing = names.filter((_, i) => !letters.includes(authors[i]!));
+    const by = missing.length === names.length ? meta.author : missing.join("、");
+    const said = [...(isDrawn ? [meta.title, writtenBy(by, meta.lang)] : []), ...all.filter((index) => !isPartDrawn || !isBookTitlePart(index)).map((index) => onOneLine(paragraphs[index]!)), saidAt(printed, loose)];
+    if (seen?.isDesign && seen.doubt !== "unfound" && (await add(page, seen, said, all))) {
+      isTitleDrawn ||= isDrawn;
       continue;
     }
-    const isDrawn = !hasTitle || isPartDrawn;
-    isTitleDrawn ||= isDrawn;
-    const said = [...(isDrawn ? [meta.title, ...(author && !letters.includes(author) ? [writtenBy(meta)] : [])] : []), ...all.filter((index) => !isPartDrawn || !isBookTitlePart(index)).map((index) => onOneLine(paragraphs[index]!)), saidAt(printed, loose)].filter(Boolean);
-    out.plates.push({ image: pictureFile(count + out.plates.length + 1, data, said.join("｜")), page, box: shifted(seen.box, -left, -top), isFull: true, isImageOnly: false, caption: [], words: all });
-    if (seen.isAlone) out.alone.push(number);
+    // What only the picture of a page says is lost with it.
+    texts.push(printed.number);
+    isTitleSaid ||= isName || all.some((index) => lettersOf(textOf(paragraphs[index]!)).includes(title));
   }
   // Where all of a title page is drawn, no letter of it tells whose it is.
-  const drawn = out.plates.length || isTitleSaid ? null : letteredPage(book, first);
-  const seen = drawn === null ? null : await look(book, pdf, drawn, [], [], true);
-  const data = seen ? (await cut(print[drawn! + match.offset]!.number, seen.box, undefined, "page")).data : null;
-  if (seen && data) {
-    const { number, left, top } = print[drawn! + match.offset]!;
-    isTitleDrawn = true;
-    out.plates.push({ image: pictureFile(count + 1, data, [meta.title, writtenBy(meta)].filter(Boolean).join("｜")), page: drawn!, box: shifted(seen.box, -left, -top), isFull: true, isImageOnly: false, caption: [], words: [] });
-    if (seen.isAlone) out.alone.push(number);
+  const isFound = out.plates.length > 0;
+  const drawn = isFound || isTitleSaid || isTitleSet ? null : letteredPage(book, first);
+  if (drawn !== null) {
+    const seen = await look(book, pdf, drawn, [], [], true);
+    if (seen && (await add(drawn, seen, [meta.title, writtenBy(meta.author, meta.lang)], []))) isTitleDrawn = true;
   }
   const pages = out.plates.map(({ page }) => print[page + match.offset]!.number);
   if (pages.length) {
@@ -427,8 +446,9 @@ export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: I
       level: isTitleDrawn ? "yellow" : "green", code: "title-pages", pages,
       message: `書名頁（PDF 第 ${pages.join("、")} 頁）的書名和圖是一個整體，已保留整頁設計${isTitleDrawn ? "。書名有圖形字，圖片說明用了你輸入的書名和作者，請核對" : ""}`,
     });
-  } else if (hasTextPage && !isTitleSaid) {
-    out.report.push({ level: "yellow", code: "title-page-lacks", message: `書名頁的文字沒有書名「${meta.title}」，可能是圖形，請自行補上` });
+  }
+  if (!isFound && texts.length && !isTitleSaid) {
+    out.report.push({ level: "yellow", code: "title-page-lacks", pages: pagesOf(texts), message: `書名頁的文字沒有書名「${meta.title}」，可能是圖形，請自行補上` });
   }
   return out;
 }

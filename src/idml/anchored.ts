@@ -51,8 +51,6 @@ function scaleName(paragraphs: Pick<StoryPara, "inlines">[], index: number): str
   return null;
 }
 
-const isSameSize = (a: Box, b: Box): boolean => Math.abs(a.x1 - a.x0 - b.x1 + b.x0) <= OFF && Math.abs(a.y1 - a.y0 - b.y1 + b.y0) <= OFF;
-
 interface Wanted {
   one: Placed;
   alt?: string;
@@ -127,6 +125,12 @@ export function anchoredPictures(paragraphs: Pick<BookPara, "inlines" | "page" |
     else alike.push({ size: sizeOf(one.one), own: [one] });
   }
   for (const { size, own } of alike) {
+    // A scale is the same wherever its file is placed, though only the first may be told how to mark.
+    for (const one of own) {
+      const { placed: { file, source }, isFigure } = one.one;
+      const alt = one.alt || !isFigure || !file ? undefined : own.find((other) => other.alt && other.one.placed.file === file && other.one.placed.source === source)?.alt;
+      if (alt) one.alt = alt;
+    }
     let left = own;
     // Looked for once on each page, until some are taken there.
     const seen = new Map<number, Box[]>();
@@ -159,7 +163,5 @@ export function anchoredPictures(paragraphs: Pick<BookPara, "inlines" | "page" |
       isMore = settle((pages, at) => pages.length === 1 && pages[0] === at) || settle((pages, at) => pages[0] === at);
     }
   }
-  // A scale is the same wherever its file is placed, though only the first may be told how to mark.
-  for (const one of out) if (one.isFigure && !one.alt) one.alt = out.find((other) => other.alt && other.isFigure && other.file === one.file && other.source === one.source && isSameSize(other.box, one.box))?.alt;
   return out;
 }

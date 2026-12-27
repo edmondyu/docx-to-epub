@@ -78,6 +78,15 @@ describe("a scale to mark, which is as low as an ornament", () => {
     expect(html.match(/alt="0 至 10 量尺"/g)).toHaveLength(4);
   });
 
+  it("gives its name to no other picture whose file is not told", async () => {
+    const far = Array.from({ length: 14 }, (_, i) => `第${i + 1}天，${LINES[i % 4]!}`);
+    const own = para("山谷", { style: "title", size: 20 }) + para(LINES[1]!) + para(asked) + para(placed("one", 170, 27, ""));
+    const later = { story: far.map((line) => para(line)).join("") + para(placed("two", 170, 27, "")), print: far.map((line, i): [number, number, string] => [40, 80 + 20 * i, line]) };
+    const { html } = await make([{ story: own, print }, later], { images: { 1: [image(60, 180, 170, 26)], 2: [image(60, 400, 170, 26)] } });
+    expect(html.match(/<img /g)).toHaveLength(2);
+    expect(html.match(/alt="0 至 10 量尺"/g)).toHaveLength(1);
+  });
+
   it("is a picture with a name each time, and parts no scenes", async () => {
     // Drawn from one side to the other, with room above alone.
     const { html, report, css } = await make([{ story, print }], { images: { 1: [180, 260, 340].map((y) => image(60, y, 170, 26)) } });
