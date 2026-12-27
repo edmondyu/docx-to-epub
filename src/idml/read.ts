@@ -13,7 +13,7 @@ import { LARGER, PROSE, TITLE_CHARS, authorAt, bodyLook, isEntry, isNumber, isTi
 import { diagramsIn, SAID, type Diagram } from "./diagrams.js";
 import { settlePictures } from "./picture-places.js";
 import { pagedContents, type PagedContents } from "./toc.js";
-import { breakAtTabs, joinFullLines, widenDashes } from "./typeset.js";
+import { breakAtTabs, joinFullLines, joinWithinBrackets, widenDashes } from "./typeset.js";
 import { areaOf, around, clipped, fromPdf, holds, overlap, readLayout, shifted, turned, type Layout } from "./layout.js";
 import { isAddress } from "./addresses.js";
 import { anchoredPictures } from "./anchored.js";
@@ -321,6 +321,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   leftOut.push(...typed.leftOut);
   const missingLetters = await dropMissingLetters(paragraphs, pdf, { print, offset: match.offset }, (page) => layout.pages[page]!.label);
   leftOut.push(...missingLetters.leftOut);
+  joinWithinBrackets(paragraphs);
   breakAtTabs(paragraphs, { print, layout, match, upright: stories.vertical });
   const lines = joinFullLines(paragraphs, typed.bodies, { print, layout, match, upright: stories.vertical, body: bodyLook(infosOf(paragraphs)).size }, numberOf);
   widenDashes(paragraphs, stories.notes, { print, match });

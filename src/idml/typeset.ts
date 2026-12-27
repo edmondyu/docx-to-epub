@@ -123,6 +123,26 @@ export function breakAtTabs(paragraphs: BookPara[], { print, layout, match, upri
   }
 }
 
+/** A bracket that is still open at the end, and the words since; and one that closes before any other opens. */
+const OPEN = /[（(][^（()）。！？!?]{0,80}$/;
+const CLOSED = /^[^（()）。！？!?]{0,80}[)）]/;
+
+/** Joins what was parted by hand within brackets, as where the rest of a sentence was sent to the next page by a new paragraph. */
+export function joinWithinBrackets(paragraphs: BookPara[]): void {
+  for (let index = paragraphs.length - 2; index >= 0; index -= 1) {
+    const [para, next] = [paragraphs[index]!, paragraphs[index + 1]!];
+    if ([para, next].some(({ align, table, isPicture, cells, isCaption }) => align || table !== null || isPicture || cells || isCaption) || para.story !== next.story || para.size !== next.size || next.opensPage) continue;
+    const [before, after] = [textOf(para).trimEnd(), textOf(next)];
+    if (/^\s{2}/.test(after) || !OPEN.test(before) || !CLOSED.test(after)) continue;
+    const head = [...para.inlines];
+    while (head.at(-1)?.kind === "break" || (isRun(head.at(-1)!) && !textOf({ inlines: head.slice(-1) }).trim())) head.pop();
+    const last = head.at(-1)!;
+    if (isRun(last)) head[head.length - 1] = { ...last, text: last.text.trimEnd() + (isBetweenWords(before, after.trimStart()) ? " " : "") };
+    const rest = next.inlines.map((one, i) => (i === 0 && isRun(one) ? { ...one, text: one.text.trimStart() } : one));
+    paragraphs.splice(index, 2, { ...para, inlines: [...head, ...rest], lineSizes: undefined });
+  }
+}
+
 /**
  * How far the lines of a paragraph go that end by themselves, among so many letters of a page from `from` on, but for those that end at `ends`.
  * Null where none does, as in a poem.

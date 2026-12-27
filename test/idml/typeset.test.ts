@@ -273,3 +273,19 @@ describe("a dash of one sign", () => {
     expect(codes).not.toContain("conservation-failed");
   });
 });
+
+describe("a paragraph that ends within brackets", () => {
+  const read = async (one: string, other: string): Promise<string[]> => {
+    const spec = { pages: 1, stories: { body: para(one) + para(other) + para(REST) }, items: [{ page: 0, box: [40, 60, 360, 400] as [number, number, number, number], story: "body" }] };
+    const print = [one.replace("\u2028", ""), other, REST].map((line, i): [number, number, string] => [40, 80 + 20 * i, line]);
+    return (await readIdml({ idml: await makeIdml(spec), pdf: fakePdf([print]) })).paragraphs.map((one) => textOf(one));
+  };
+
+  it("goes on in the next where they close", async () => {
+    expect(await read("鐘聲比說話傳得更遠。（Bells \u2028", "are heard far away.）老人這樣說。")).toEqual(["鐘聲比說話傳得更遠。（Bells are heard far away.）老人這樣說。", REST]);
+  });
+
+  it.each([["none closes", "鐘聲（一", "老人這樣說。"], ["the next has its own", "鐘聲（一", "老人（這樣）說。"], ["it was closed", "鐘聲（一）", "老人）這樣說。"], ["the next is set in", "鐘聲（一", "　　老人）這樣說。"]])("is apart where %s", async (_, one, other) => {
+    expect(await read(one, other)).toHaveLength(3);
+  });
+});
