@@ -45,6 +45,12 @@ describe("where a picture goes among the text", () => {
     expect(settled(page(TEXT), { p: box(220, 290, 360, 420) })).toBe("甲 小節 乙 [p]");
   });
 
+  it("knows a title of the size of the text by its weight", () => {
+    const bold = (text: string): Spot[] => [["甲", 40, 60], [text, 40, 300, { bold: true }], ["乙", 40, 320], ["丙", 40, 500]];
+    expect(settled(page(bold("小節")), { p: box(220, 300, 360, 420) })).toBe("甲 小節 乙 [p] 丙");
+    expect(settled(page(bold("一句話。")), { p: box(220, 300, 360, 420) })).toBe("甲 一句話。 [p] 乙 丙");
+  });
+
   it("is by its own column", () => {
     const columns: Spot[] = [["甲", 40, 60], ["乙", 40, 300], ["丙", 210, 60], ["丁", 210, 300]];
     expect(settled(page(columns, undefined, { columns: 2 }), { p: box(210, 100, 350, 280) })).toBe("甲 乙 丙 [p] 丁");

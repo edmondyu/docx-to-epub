@@ -25,6 +25,8 @@ const OUT = 6;
 const LEVEL = 1.5;
 /** So much larger than what follows it, a line is a title. */
 const LARGER = 1.1;
+/** A title in bold is no longer than this. */
+const TITLE_LETTERS = 30;
 /** One lower than so many lines is no letter or sign among the words. */
 const TALL = 2.5;
 
@@ -83,6 +85,10 @@ function startsOn(page: number, paragraphs: BookPara[], { layout, print, offset,
   });
 }
 
+/** Whether a line is the title of what follows it, being larger, or bold and no sentence. */
+const isOver = (line: BookPara, next: BookPara): boolean =>
+  (line.size ?? 0) >= LARGER * (next.size ?? 0) || (line.bold && !next.bold && lettersOf(textOf(line)).length <= TITLE_LETTERS && !/[。！？!?]\s*$/.test(textOf(line)));
+
 /**
  * Before which of some paragraphs, as they are read, a picture stands on a page of print: after the last one that begins ahead of it, or level with it, in its column.
  * Null where no paragraph begins on that page beside, above or below it.
@@ -92,9 +98,9 @@ export function slotOf(box: Box, page: number, paragraphs: BookPara[], printed: 
   const { along, across } = waysOf(isVertical);
   const all = startsOn(page, paragraphs, { ...printed, isVertical });
   const own = across(box);
-  const isOver = ({ column }: Start): boolean => shared(column, own) > IN_COLUMN * Math.min(column[1] - column[0], own[1] - own[0]);
+  const isAlong = ({ column }: Start): boolean => shared(column, own) > IN_COLUMN * Math.min(column[1] - column[0], own[1] - own[0]);
   if (!all.length) return null;
-  const over = all.filter(isOver);
+  const over = all.filter(isAlong);
   const [from, to] = along(box);
   const first = (starts: Start[]): number => Math.min(...starts.map(({ index }) => index));
   const after = (starts: Start[]): number => (starts.length ? Math.max(...starts.map(({ index }) => index)) + 1 : first(all));
@@ -114,7 +120,7 @@ export function slotOf(box: Box, page: number, paragraphs: BookPara[], printed: 
   const [title, next] = [paragraphs[last]!, paragraphs[last + 1]];
   // It does not part a title from the text that begins beside it.
   const isBeside = starts.some(({ index, line }) => index === last + 1 && line < to);
-  return isBeside && (title.size ?? 0) >= LARGER * (next!.size ?? 0) ? last + 2 : last + 1;
+  return isBeside && isOver(title, next!) ? last + 2 : last + 1;
 }
 
 /** A picture, or several with one caption, and that caption. */
