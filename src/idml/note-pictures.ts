@@ -41,14 +41,19 @@ function notesAt({ paragraphs, notes, print, match }: Pick<IdmlBook, "paragraphs
   const printed = print[page + match.offset];
   if (!printed) return [];
   const ids = new Set(paragraphs.flatMap((para) => (para.page === page || para.page === page - 1 ? notesOf(para) : [])));
-  const found = [...ids].flatMap((id): NoteAt[] => {
+  let end = printed.letters.length;
+  // From the last up, as two may begin alike.
+  const found = [...ids].reverse().flatMap((id): NoteAt[] => {
     const own = notes.get(id) ?? [];
     const text = own.map(textOf).join("");
     const letters = lettersOf(text);
     if (letters.length < LEAST) return [];
     // The text may say the same above.
-    const at = printed.letters.lastIndexOf(letters.slice(0, HEAD));
+    const head = letters.slice(0, HEAD);
+    const above = end > 0 ? printed.letters.lastIndexOf(head, end - 1) : -1;
+    const at = above >= 0 ? above : printed.letters.lastIndexOf(head);
     if (at < 0) return [];
+    end = at;
     const lines = printed.y.slice(at, at + letters.length).filter((y) => y >= printed.y[at]!);
     return [{ id, text, y0: printed.y[at]! - (own[0]!.size ?? SIZE), y1: lines.reduce((most, y) => Math.max(most, y), 0) }];
   }).sort((a, b) => a.y0 - b.y0);

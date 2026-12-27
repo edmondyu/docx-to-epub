@@ -83,6 +83,8 @@ const CAPTION_MAX = 200;
 /** Pixels to the point are enough to tell plain paper from a picture. */
 const PAPER_SCALE = 0.5;
 const SENTENCES = /[。！？!?].*[。！？!?]/s;
+/** And as many show the thinnest lines of a drawing. */
+const LINE_SCALE = 2;
 /** A page with a title and nothing else has no more letters than this. */
 const OPENER_LETTERS = 40;
 /** Pixels to the point are enough to tell a photograph from a pattern. */
@@ -236,7 +238,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       ];
       const grounds = new Set<string>();
       let raster: Raster | undefined;
-      const isPaleAt = (box: Box): Promise<boolean> => remembered(pales, book, [number, ...Object.values(box)].join(), async () => isPale((raster ??= await pdf.render(number, PAPER_SCALE)), scaled(box, PAPER_SCALE)));
+      const isPaleAt = (box: Box): Promise<boolean> => remembered(pales, book, [number, ...Object.values(box)].join(), async () => isPale((raster ??= await pdf.render(number, LINE_SCALE)), scaled(box, LINE_SCALE)));
       for (const { ids, box, isTold } of named) {
         if (isTold || areaOf(box) < NOTICED * pageArea || isLetteringAt(box, lines) || !(await isPaleAt(box))) continue;
         for (const id of ids) grounds.add(id);

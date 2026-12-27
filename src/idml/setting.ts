@@ -315,12 +315,13 @@ export function settingsOf(runs: BookPara[][], usual: Usual, designed = new Set<
       const gap = gapBetween(before, para, usual);
       if (Math.abs(gap - usual.gap) < SAME_GAP) return;
       if (gap > usual.gap && afterAnswers.has(para)) {
-        own.classes.push(ANSWER_SPACE);
+        // Items of a list have no room of their own above them.
+        if (para.look.mark && !before.look.mark) last.classes.push(ANSWER_SPACE.replace("top", "bottom"));
+        else own.classes.push(ANSWER_SPACE);
         own.isAnswered = true;
         return;
       }
       // The larger of the two margins is what a reader shows.
-      // Items of a list have no room of their own above them.
       if (gap > usual.gap && para.look.mark && !before.look.mark) last.classes.push(`m-bottom-${lengthName(inSteps(gap, 0.25, 0.25, 2))}`);
       else if (gap > usual.gap) own.classes.push(gap >= 2.5 ? "m-top-3em" : `m-top-${lengthName(inSteps(gap, 0.25, 0.25, 2))}`);
       else last.classes.push(gap < SAME_GAP ? "m-bottom-0" : `m-bottom-${lengthName(inSteps(gap, 0.25, 0.25, 2))}`);
@@ -420,7 +421,8 @@ export function usualCss({ first, gap }: Usual, settings: Iterable<Setting>, inB
   // In a box the sheet sets every paragraph alike, so what is set in there has to say so again.
   for (const name of new Set(inBoxes.flatMap(({ classes }) => classes))) {
     const [, side, share] = /^m-(left|right)-(\d+)per$/.exec(name) ?? [];
-    const rule = side ? `margin-${side}: ${Number(share)}%;` : spaceRule(name);
+    const inset = /^m-left-(\d)em$/.exec(name)?.[1];
+    const rule = side ? `margin-${side}: ${Number(share)}%;` : inset ? `margin-left: ${inset}em;` : spaceRule(name);
     const first = /^box-first-(\d)em$/.exec(name)?.[1];
     if (first) boxed.push(`div.box > p.${name} { text-indent: ${first}em; }\n`);
     if (rule) boxed.push(`div.box > p.${name} { ${rule} }\n`);

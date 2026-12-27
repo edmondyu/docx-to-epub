@@ -128,7 +128,7 @@ export function buildIdmlChapters(book: IdmlBook, bookTitle: string, labels: Idm
 }
 
 /** A picture on a paragraph of its own in a note, which is given its size and name with the others. */
-const notePicture = ({ href }: ImageRef): string => `<img class="fit" src="../${href}" alt=""/>`;
+const notePicture = ({ href, alt }: ImageRef): string => `<img class="fit" src="../${href}" alt="${escapeHtml(alt ?? "")}"/>`;
 
 class Builder {
   private readonly pages: Page[] = [];
@@ -444,7 +444,9 @@ class Builder {
       else if (one?.isByUser) described.delete(href);
     }
     const marks = publisherMarks(this.book, shown, new Map([...described].filter(([href]) => !byUser.has(href))), { title: this.bookTitle, first, width: textWidth(this.book), language });
-    const known = new Map([...marks, ...codeNames(this.book, shown, language)]);
+    // What whoever makes the book says of a picture stands before what it is taken for.
+    for (const href of byUser) marks.delete(href);
+    const known = new Map([...marks, ...[...codeNames(this.book, shown, language)].filter(([href]) => !byUser.has(href))]);
     const unnamed = pictureName(language);
     const untold = new Set(this.pages.flatMap((page) => finishPictures(page, small, unnamed, known, described)));
     /** Tells of some pictures by their pages. */

@@ -648,9 +648,11 @@ function inOrder(flows: BookPara[][], placed: Map<number, Placed[]>, layout: Lay
     /** Whether lines of the running text stand beside a picture. */
     function isRunAround({ box }: Placed, own: BookPara[], others: Placed[]): boolean {
       const printed = print[own.find(({ place }) => place)?.place?.page ?? -1];
-      if (isVertical || !flow || !printed) return false;
+      // The lines of the next column are no nearer for the picture in this one.
+      const within = layout.frames.filter((frame) => frame.page === page && flowStories.has(frame.story)).sort((a, b) => overlap(b.box, box) - overlap(a.box, box))[0];
+      if (isVertical || !printed || !within || within.columns || overlap(within.box, box) <= 0) return false;
       const words = others.filter(({ paragraphs }) => !paragraphs[0]?.isPicture);
-      const beside = printed.y.filter((y, i) => y > box.y0 && y < box.y1 && holds(flow, printed.x[i]!, y) && (printed.x[i]! < box.x0 || printed.x[i]! > box.x1) && !words.some((other) => holds(other.box, printed.x[i]!, y)));
+      const beside = printed.y.filter((y, i) => y > box.y0 && y < box.y1 && holds(within.box, printed.x[i]!, y) && (printed.x[i]! < box.x0 || printed.x[i]! > box.x1) && !words.some((other) => holds(other.box, printed.x[i]!, y)));
       return new Set(beside.map(Math.round)).size >= LINES_BESIDE;
     }
     /** After which paragraph a picture stands: the last that begins no lower than it. */

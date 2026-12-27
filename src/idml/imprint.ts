@@ -112,7 +112,7 @@ const NAMES: Record<"title" | "author" | "publisher", RegExp> = {
   title: /^\s*書\s*名\s*(?:[：:｜|／/]|—+|\s)\s*(\S.*)$/,
   author: /^\s*(?:原\s*)?(?:作\s*者|著\s*者)(?:\s*[／/]\s*\p{Script=Han}{2}(?=[\s：:]))?\s*(?:[：:｜|／/]|—+|\s)\s*(\S.*)$/u,
   // The record of a library has the place before a colon.
-  publisher: new RegExp(`^\\s*出\\s*版\\s*(?:社|者|發\\s*行|公\\s*司)?\\s*(?:[：:｜|／/]|—+|\\s)\\s*${NOT_PUBLISHER}([^\\s：:—][^：:]*)$`),
+  publisher: new RegExp(`^\\s*出\\s*版\\s*(?:社|者|發\\s*行|公\\s*司)?\\s*(?:[／/、及]\\s*(?:發\\s*行|印\\s*刷|製\\s*作)\\s*(?:者)?(?=[\\s：:｜|／/—]))?\\s*(?:[：:｜|／/]|—+|\\s)\\s*${NOT_PUBLISHER}([^\\s：:—][^：:]*)$`),
 };
 
 /** The month an ebook came out, on a line that says it is of one. */

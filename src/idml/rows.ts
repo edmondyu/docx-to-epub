@@ -137,6 +137,8 @@ function afterColon(rest: Inline[]): Inline[] {
   const [, colon] = /^\s*([：:])/.exec(one.text) ?? [];
   if (!colon) return rest;
   const after = one.text.trimStart().slice(1);
+  // Latin script has a space there, after a colon of its own.
+  if (colon === ":" && /^\s+[\p{Script=Latin}\d“‘"'(]/u.test(textOf({ inlines: [{ ...one, text: after }, ...rest.slice(at + 1)] }))) return rest;
   return after.trim() ? [{ ...one, text: colon + after.trimStart() }, ...rest.slice(at + 1)] : [{ ...one, text: colon }, ...trimmed(rest.slice(at + 1), "start")];
 }
 

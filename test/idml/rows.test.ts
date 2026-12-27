@@ -29,6 +29,12 @@ describe("lines that begin with whoever says them", () => {
     expect(run.map((para) => said(withLabel(para.inlines, labels.get(para)!)))).toEqual(["*甲*：早晨。", "*乙*：黃昏。", "*甲*：山谷。", "*乙*：木橋。"]);
   });
 
+  it("keep the space after a colon of Latin script", () => {
+    const run = ["Q: What is there?", "A: A bridge.", "Q: Where?", "A: 山谷。"].map((text) => line(text));
+    const labels = labelsIn([run]);
+    expect(run.map((para) => said(withLabel(para.inlines, labels.get(para)!)))).toEqual(["*Q*: What is there?", "*A*: A bridge.", "*Q*: Where?", "*A*:山谷。"]);
+  });
+
   it("have a tab for the colon in some", () => {
     expect(kinds(["甲\t早晨。", "乙\t黃昏。", "甲\t山谷。", "乙\t木橋。"])).toEqual(["name", "name", "name", "name"]);
   });

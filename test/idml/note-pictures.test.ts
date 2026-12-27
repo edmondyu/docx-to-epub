@@ -9,10 +9,10 @@ const PARAS = LINES.map((line, i) => ["一二三四"[i]!, line, line, line].join
 const lines = (i: number, from: number): Print => [0, 1, 2, 3].map((row) => [40, from + row * 15, PARAS[i]!.slice(row * 17, (row + 1) * 17)]).filter(([, , text]) => text) as Print;
 const NEXT = PARAS.slice(0, 3).map((text) => chapter("河邊", text));
 
-const NOTES: [string, string, number][] = [["n1", "甲園的資料見 https://example.com/first/", 480], ["n2", "乙園的資料見 https://example.com/\nsecond.html。", 520]];
+const ALL: [string, string, number][] = [["n1", "甲園的資料見 https://example.com/first/", 480], ["n2", "乙園的資料見 https://example.com/\nsecond.html。", 520]];
 const picture = (y0: number, address?: string): NotePicture => ({ page: 0, box: { x0: 300, y0, x1: 340, y1: y0 + 30 }, ...(address && { address }) });
 /** Which note each picture is of, on a page with two and with text at some height. */
-const of = (pictures: NotePicture[], { text = 100, isVertical = false } = {}) => {
+const of = (pictures: NotePicture[], { text = 100, isVertical = false, NOTES = ALL } = {}) => {
   const lines: [string, number][] = [["正文一段", text], ...NOTES.map(([, said, y]): [string, number] => [said, y])];
   const y = lines.flatMap(([said, at]) => [...lettersOf(said)].map(() => at));
   const book = {
@@ -32,6 +32,11 @@ describe("a picture beside the notes of its page", () => {
 
   it("is else of the note on its lines", () => {
     expect(of([picture(460), picture(505, "https://example.com/other")])).toMatchObject({ ids: ["n1", "n2"], unsure: 0, items: [] });
+  });
+
+  it("is of the one on its lines where two begin alike", () => {
+    const alike: typeof ALL = [["n1", "見 https://www.example.com/first", 480], ["n2", "見 https://www.example.com/second", 520]];
+    expect(of([picture(460), picture(512)], { NOTES: alike })).toMatchObject({ ids: ["n1", "n2"], unsure: 0 });
   });
 
   it("is of the last note, and told of, where nothing tells", () => {
@@ -71,6 +76,12 @@ describe("a picture the text runs around", () => {
     const small = para("木橋", { style: "title", size: 14 });
     const print: Print = [[40, 80, "山谷"], ...lines(0, 95), [40, 165, "木橋"], ...lines(1, 185), ...lines(2, 245), ...lines(3, 305)];
     expect(await at(print, title + para(PARAS[0]!) + small + PARAS.slice(1).map((text) => para(text)).join(""))).toContain(`木橋${PARAS[1]}［圖］${PARAS[2]}`);
+  });
+
+  it("stays at the end where it is in the next column, whose lines are not beside it", async () => {
+    const story = title + PARAS.map((text) => para(text)).join("");
+    const { html } = await make([{ story, print: [[40, 80, "山谷"], ...whole] }, ...NEXT], { isThread: true, items: [{ page: 0, box: [365, 150, 398, 260], file: "a.jpg" }], images: { 1: [{ box: [365, 150, 398, 260], size: [900, 1200] }] } });
+    expect(html.replace(/<img[^>]*>/, "［圖］").replace(/<[^>]+>/g, "")).toContain(`${PARAS[3]}［圖］`);
   });
 
   it("stays at the end where no lines are beside it", async () => {

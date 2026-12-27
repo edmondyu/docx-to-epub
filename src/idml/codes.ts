@@ -76,8 +76,13 @@ export async function codeText({ data, width, height }: Raster): Promise<string 
   const [across, down] = [width + 2 * edge, height + 2 * edge];
   const paper = new Uint8ClampedArray(across * down * 4).fill(255);
   for (let y = 0; y < height; y += 1) paper.set(data.subarray(y * width * 4, (y + 1) * width * 4), ((y + edge) * across + edge) * 4);
-  const { default: jsQR } = await import("jsqr");
-  return jsQR(paper, across, down, { inversionAttempts: "dontInvert" })?.data.trim() || null;
+  // The book is as good without what it says.
+  try {
+    const { default: jsQR } = await import("jsqr");
+    return jsQR(paper, across, down, { inversionAttempts: "dontInvert" })?.data.trim() || null;
+  } catch {
+    return null;
+  }
 }
 
 /** A picture where its page has it. */
