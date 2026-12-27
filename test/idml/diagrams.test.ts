@@ -21,6 +21,13 @@ async function page(names: Name[], { box = IMAGE, style = {}, more = [], structu
 const text = (html: string): string => html.replace(/<img[^>]*>/g, "［圖］").replace(/<[^>]+>/g, "");
 
 describe("a picture with names on it", () => {
+  it("stays apart from them where one calls for a note, which would be lost", async () => {
+    const note = '</Content><Footnote><ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/body"><CharacterStyleRange><Content>他是村長。</Content></CharacterStyleRange></ParagraphStyleRange></Footnote><Content>';
+    const { html, report } = await page([NAMES[0]!, NAMES[1]!, [`叔父${note}`, 250, 300]]);
+    expect(text(html)).toContain("叔父");
+    expect(report.map(({ code }) => code)).not.toContain("labels-pictured");
+  });
+
   it("goes in as one, between the paragraphs it stands between, and its names are not said again", async () => {
     const { html, report } = await page(NAMES);
     expect(text(html)).toContain(`${LINES[0]}［圖］${LINES[1]}`);

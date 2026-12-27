@@ -175,21 +175,28 @@ const joinedPara = (own: BookPara[]): BookPara => ({ ...own[0]!, charStyle: own.
 const IMPRINT_LABEL = /^(?:作者|著者|原著|編著|编著|譯者|译者|作|著|譯|译|繪|绘|撰文|文字|插[圖图畫画]|繪[圖畫]|攝影|摄影|照片|[責责]任?[編编][輯辑]|(?:執行|特約|美術|文字|行政|总|總|主|副)?[編编][輯辑]?|[編编]輯?|校[對对訂订]|(?:封面|書籍|书籍|美術|裝幀|装帧|內頁|内页|內文|版面|排版)*(?:設計|设计|插[圖图]|[裝装][幀帧]|排版|攝影|製作)|封面|統籌|策劃|策划|監製|发行人|發行人?|出版(?:者|社|人|發行|日期|地|統籌)?|總?經銷商?|總?代理|印[刷製制裝务務]+|承印|製作|地址|電話|电话|傳真|传真|電郵|电邮|電子郵件|網[址站]|网址|臉書|郵寄地址|聯絡|查詢|定價|定价|[售書]價|書號|书号|國際(?:標準)?書號|国际(?:标准)?书号|ISBN|版次|[初再一二三四五六七八九十]版(?:[一二三四五六七八九十]刷)?|日期|[圖图][書书]分[類类]|分類|法律顧問|author|translator|editor|design(?:er)?|publisher|published|printer|printed|address|tel(?:ephone)?|fax|e-?mail|website|price)$/i;
 const isImprintLabel = (text: string): boolean => IMPRINT_LABEL.test(text.replace(/[\s：:｜|]+/g, ""));
 
-/** The lines of a paragraph that breaks part, each with where it is printed. */
-function linesOf(para: BookPara, print: PrintedPage[]): BookPara[] {
-  if (!para.inlines.some(({ kind }) => kind === "break")) return [para];
+/** The lines of a paragraph that breaks part, each with where it is printed, and with those next to it that only have signs. */
+function linesOf(para: BookPara, print: PrintedPage[]): { line: BookPara; signs: { before: BookPara[]; after: BookPara[] } }[] {
+  if (!para.inlines.some(({ kind }) => kind === "break")) return [{ line: para, signs: { before: [], after: [] } }];
   const parts = para.inlines.reduce<Inline[][]>((sum, one) => {
     if (one.kind === "break") sum.push([]);
     else sum.at(-1)!.push(one);
     return sum;
   }, [[]]);
+  const out: ReturnType<typeof linesOf> = [];
   let before: Inline[] = [];
-  return parts.flatMap((inlines, i) => {
+  let first: BookPara[] = [];
+  parts.forEach((inlines, i) => {
     const { place } = para;
     const at = place && before.length ? { ...place, at: place.at + reachIn(print, place, { inlines: before }) } : place;
     before = [...before, ...inlines];
-    return lettersOf(textOf({ inlines })) ? [{ ...para, inlines, place: at, lineSizes: undefined, isLine: true, ...(i && { startsPage: false, blanks: 0 }) }] : [];
+    const line: BookPara = { ...para, inlines, place: at, lineSizes: undefined, isLine: true, ...(i && { startsPage: false, blanks: 0 }) };
+    if (lettersOf(textOf({ inlines }))) {
+      out.push({ line, signs: { before: first, after: [] } });
+      first = [];
+    } else if (inlines.some((one) => one.kind !== "text" || one.text.trim())) (out.at(-1)?.signs.after ?? first).push(line);
   });
+  return out.length ? out : [{ line: para, signs: { before: [], after: [] } }];
 }
 
 /**
@@ -206,9 +213,33 @@ export function imprintRows(all: Placed[], text: BookPara[], print: PrintedPage[
     return upright.has(story) ? [-x, y] : [y, x];
   };
   const near = (para: BookPara): number => (para.size ?? 10) * LINE;
+  /** What each line was cut from, with the lines of signs beside it. */
+  const cutFrom = new Map<BookPara, { para: BookPara; count: number } & ReturnType<typeof linesOf>[number]["signs"]>();
+  /** Lines as they are read: those of a paragraph that are still all there, one after another, are that paragraph. */
+  const readAs = (lines: BookPara[]): BookPara[] => {
+    const read: BookPara[] = [];
+    for (let i = 0; i < lines.length;) {
+      const from = cutFrom.get(lines[i]!);
+      if (from && lines.slice(i, i + from.count).filter((one) => cutFrom.get(one)?.para === from.para).length === from.count) {
+        read.push(from.para);
+        i += from.count;
+        continue;
+      }
+      const line = lines[i]!;
+      const known = [line, ...(line.cells ?? [])].flatMap((one) => cutFrom.get(one) ?? []);
+      read.push(...known.flatMap(({ before }) => before), line, ...known.flatMap(({ after }) => after));
+      i += 1;
+    }
+    return read;
+  };
   const columns = runs.flatMap((run) => {
     const own: BookPara[][] = [];
-    for (const para of run.paragraphs.flatMap((one) => linesOf(one, print))) {
+    const cut = run.paragraphs.flatMap((one) => {
+      const lines = linesOf(one, print);
+      for (const { line, signs } of lines) cutFrom.set(line, { para: one, count: lines.length, ...signs });
+      return lines.map(({ line }) => line);
+    });
+    for (const para of cut) {
       const last = own.at(-1)?.at(-1);
       if (last && spot(para)[0] > spot(last)[0] - near(para)) own.at(-1)!.push(para);
       else own.push([para]);
@@ -242,7 +273,7 @@ export function imprintRows(all: Placed[], text: BookPara[], print: PrintedPage[
       const isIn = moved.some((one) => one.run === run);
       if (!isIn) return run.paragraphs;
       const first = columns.find((one) => one.run === host.run && moved.some(({ lines }) => lines === one.lines))!;
-      return columns.filter((one) => one.run === run).flatMap((one) => [...(run === host.run && one === first ? rows : []), ...(moved.some(({ lines }) => lines === one.lines) ? [] : one.lines)]);
+      return readAs(columns.filter((one) => one.run === run).flatMap((one) => [...(run === host.run && one === first ? rows : []), ...(moved.some(({ lines }) => lines === one.lines) ? [] : one.lines)]));
     };
     return {
       isVertical: upright.has(own[0]!.story), text: settled(flow),

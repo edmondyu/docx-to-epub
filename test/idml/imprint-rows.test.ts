@@ -5,15 +5,15 @@ import { para, type ItemSpec } from "../helpers/make-idml.js";
 const upright = (xml: string): string => xml.replace("<ParagraphStyleRange", '<StoryPreference StoryOrientation="Vertical"/><ParagraphStyleRange');
 const ROWS = [["作　　者", "甲乙"], ["責任編輯", "丙丁"], ["出　　版", "山谷出版社"], ["國際書號", "ISBN 978-988-00000-0-2"]] as const;
 const REST = "版權所有　翻印必究";
-interface Options { isUpright?: boolean; isBookUpright?: boolean; isBroken?: boolean; head?: string; credits?: string[]; more?: string; isOneFrame?: boolean }
+interface Options { isUpright?: boolean; isBookUpright?: boolean; isBroken?: boolean; head?: string; credits?: string[]; more?: string; isOneFrame?: boolean; notice?: string }
 
 /** A book whose imprint has its labels in one frame and what they are of in another. */
-async function imprint({ isUpright = false, isBookUpright = false, isBroken = false, head, credits, more, isOneFrame = false }: Options = {}) {
+async function imprint({ isUpright = false, isBookUpright = false, isBroken = false, head, credits, more, isOneFrame = false, notice }: Options = {}) {
   const said = [...(head ? [head] : []), ...ROWS.flatMap(([, text], i) => [text, ...(more && i === 2 ? [more] : [])]), REST];
   const line = (i: number): number => (isUpright ? 330 - 22 * i : 100 + 22 * i);
   const spot = (i: number, isLabel: boolean): [number, number] => (isUpright ? [line(i), isLabel ? 80 : 260] : [isLabel ? 60 : 240, line(i)]);
   const labels = ROWS.map(([label], i): Print[number] => [...spot(said.indexOf(ROWS[i]![1]), true), label]);
-  const set = (lines: readonly string[]): string => { const xml = isBroken ? para(lines.join("&#x2028;")) : lines.map((text) => para(text)).join(""); return isUpright ? upright(xml) : xml; };
+  const set = (lines: readonly string[]): string => { const xml = isBroken ? para(lines.join("&#x2028;")) : lines.map((text) => para(text)).join(""); return (isUpright ? upright(xml) : xml) + (notice && lines.includes(REST) ? para(notice) : ""); };
   const body = (text: string): string => (isBookUpright ? upright(para(text)) : para(text));
   const boxes: ItemSpec["box"][] = isUpright ? [[40, 60, 350, 200], [40, 240, 350, 560]] : [[50, 80, 150, 400], [230, 80, 380, 400]];
   const pages = [
@@ -21,7 +21,7 @@ async function imprint({ isUpright = false, isBookUpright = false, isBroken = fa
     ...(credits ? [{ story: credits.map((text) => para(text)).join(""), print: credits.map((text, i): Print[number] => [60, 80 + 20 * i, text]) }] : []),
   ];
   const page = pages.length;
-  const { html, report, files } = await make([...pages, { story: "", print: [...labels, ...said.map((text, i): Print[number] => [...spot(i, false), text])] }], {
+  const { html, report, files } = await make([...pages, { story: "", print: [...labels, ...(notice?.split("&#x2028;") ?? []).map((text, i): Print[number] => [240, 420 + 20 * i, text]), ...said.map((text, i): Print[number] => [...spot(i, false), text])] }], {
     ...(isOneFrame
       ? { stories: { one: set([...ROWS.map(([label]) => label), ...said]) }, items: [{ page, story: "one", box: [40, 60, 390, 560] }] }
       : { stories: { labels: set(ROWS.map(([label]) => label)), said: set(said) }, items: [{ page, story: "labels", box: boxes[0]! }, { page, story: "said", box: boxes[1]! }] }),
@@ -46,6 +46,16 @@ describe("an imprint with its labels in a frame of their own", () => {
     }
     expect(codes).not.toContain("conservation-failed");
     expect(codes).toContain("imprint-chapter");
+  });
+
+  it("keeps a line of signs, and what is in no column as it was", async () => {
+    const { text, html, codes } = await imprint({ isBroken: true, more: "————" });
+    expect(text).toContain("出　　版　山谷出版社｜————｜國際書號");
+    expect(codes).not.toContain("conservation-failed");
+    const NOTICE = "本書由山谷出版社出版&#x2028;燈塔街四號二樓全層&#x2028;電話二三四五六七八九";
+    const apart = await imprint({ notice: NOTICE });
+    expect(apart.html).toMatch(/出版<br\/>燈塔街四號二樓全層<br\/>電話/);
+    expect(html).not.toContain("undefined");
   });
 
   it("keeps a second line of what one is of under it", async () => {

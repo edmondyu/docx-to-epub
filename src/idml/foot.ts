@@ -258,7 +258,7 @@ export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryP
   lists.push(...untitled);
   pair(lists.flatMap(({ text, notes: listNotes }) => listNotes.map((note) => ({ note, found: free(note, (mark) => text.has(mark.para)) }))));
   // Print that lacks letters may tell the wrong page, where a mark still comes between those of the notes before and after its own.
-  const order = new Map(marks.map((mark, i) => [mark, i]));
+  const order = new Map(text.map((mark, i) => [mark, i]));
   const markOf = new Map(pairs.map(({ note, mark }) => [note, mark]));
   const frameOf = ({ page, story }: Note): string => `${page} ${story}`;
   const known = new Set([...linked].map(frameOf));
@@ -343,7 +343,16 @@ export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryP
   }
 
   const shownSmall = new Set(unlinked.map(({ para }) => para));
-  for (const para of shownSmall) para.inlines = para.inlines.map((one) => (isRun(one) && (one.isSmall || one.isLifted) ? { ...one, marks: { ...one.marks, position: "super" } } : one));
+  for (const para of shownSmall) {
+    const own = unlinked.filter((mark) => mark.para === para);
+    let end = 0;
+    para.inlines = para.inlines.map((one) => {
+      if (!isRun(one)) return one;
+      const start = end;
+      end += one.text.length;
+      return (one.isSmall || one.isLifted) && own.some(({ at, text: mark }) => at < end && at + mark.length > start) ? { ...one, marks: { ...one.marks, position: "super" } } : one;
+    });
+  }
 
   // Those that refer to no note are of the text around them; those in a table are asked for when it becomes a picture.
   for (const para of [...paragraphs, ...paragraphs.flatMap(({ cells }) => cells ?? []), ...[...notes.values()].flat()]) {

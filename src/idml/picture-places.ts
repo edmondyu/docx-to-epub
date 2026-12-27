@@ -218,7 +218,8 @@ export function settlePictures(paragraphs: BookPara[], pictures: ReadonlyMap<str
       const own = Object.assign(pictureOf(graphic), isAlone && { startsPage: para.startsPage, blanks: para.blanks });
       para.inlines = para.inlines.filter((one) => one.kind !== "graphic" || one.id !== graphic.id);
       units.push({ own: [own], page: graphic.page, box: graphic.box });
-      if (isAlone && !idIn(para)) out = rest;
+      // Signs that stand with it, or what calls for a note, are still to be read.
+      if (isAlone && para.inlines.every((one) => one.kind === "break" || one.kind === "gap" || (one.kind === "text" && !one.text.trim()))) out = rest;
     }
   }
   for (const unit of units.sort((a, b) => a.page - b.page || byReading(a.box, b.box, printed.isVertical))) {
@@ -231,9 +232,11 @@ export function settlePictures(paragraphs: BookPara[], pictures: ReadonlyMap<str
   // The first on a page is what opens it.
   const opening = new Set(paragraphs.filter(({ opensPage }) => opensPage).map(({ page }) => page));
   const seen = new Set<number>();
-  return out.map((para) => {
-    const opensPage = opening.has(para.page) && !seen.has(para.page);
-    seen.add(para.page);
+  return out.map((para, i) => {
+    // Text that only goes on from the page before opens none, though a picture that did is now after it.
+    const isOpening = para.isPicture || para.opensPage || para.isPlaced || para.startsPage || para.story !== out[i - 1]?.story;
+    const opensPage = opening.has(para.page) && !seen.has(para.page) && isOpening;
+    if (isOpening) seen.add(para.page);
     return para.opensPage === opensPage ? para : Object.assign(para, { opensPage });
   });
 }

@@ -410,7 +410,13 @@ function commonSize(stories: { paragraphs: StoryPara[] }[]): number {
 /** The heads of one side stand no more pages apart than this, but where a chapter opens. */
 const LEAVES = 4;
 /** What a head says without the number of its page at either end. */
-const withoutName = (text: string, name: string): string => (!name || text === name ? text : text.startsWith(name) ? text.slice(name.length) : text.endsWith(name) ? text.slice(0, -name.length) : text);
+function withoutName(text: string, name: string): string {
+  if (!name || text === name) return text;
+  // One with more digits beside it is part of another number, which the head itself has.
+  const isApart = (beside: string | undefined): boolean => !/\d$/.test(name) || !/\d/.test(beside ?? "");
+  if (text.startsWith(name) && isApart(text[name.length])) return text.slice(name.length);
+  return text.endsWith(name) && isApart(text.at(-name.length - 1)) ? text.slice(0, -name.length) : text;
+}
 
 /** A table has a line around it, and one within each way. */
 const RULES_LEAST = 3;

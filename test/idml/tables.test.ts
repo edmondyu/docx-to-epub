@@ -191,6 +191,14 @@ describe("tables of an InDesign book", () => {
       expect(tabs.html).toContain('alt="表格：星期一、早上、下雨天；星期二、（空）、大晴天"');
     });
 
+    it("read across a page that lies across in an upright book", async () => {
+      const { stories, items } = inFrames(PAIRS);
+      const book = await make({ body: para(LONG) + para(LAST), rows: PAIRS, rules: grid(3, 2), stories, items });
+      expect(book.html).toContain(`alt="${SAID}"`);
+      const upright = para(LONG).replace("<ParagraphStyleRange", '<StoryPreference StoryOrientation="Vertical"/><ParagraphStyleRange') + para(LAST);
+      expect((await make({ body: upright, rows: PAIRS, rules: grid(3, 2), stories, items })).html).toContain(`alt="${SAID}"`);
+    });
+
     it.each([4, 8, 14])("are none where each cell has a frame of its own, %i points from the next", async (gap) => {
       const rows = PAIRS.slice(0, 2);
       const at = (i: number, j: number): number[] => [34 + j * (90 + gap), 186 + i * (18 + gap), 124 + j * (90 + gap), 204 + i * (18 + gap)];

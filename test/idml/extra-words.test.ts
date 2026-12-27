@@ -78,6 +78,11 @@ describe("a running head in a frame of its own on each page", () => {
     expect(texts).toHaveLength(8);
   });
 
+  it("is none of the text where its own number has the number of a page in it", async () => {
+    expect((await read(() => "1984年", [40, 20, 200, 35], { on: [0, 3, 5, 7] })).texts).not.toContain("1984年");
+    expect((await read((page) => (page === 0 ? "1984" : page === 7 ? "8184" : "1984"), [40, 20, 200, 35])).texts).not.toContain("1984");
+  });
+
   it("is none of the text where it reaches into that and is how a title begins", async () => {
     const { texts } = await read(() => "山谷故事", WITHIN, { title: "山谷故事：木橋", size: 8 });
     expect(texts).not.toContain("山谷故事");

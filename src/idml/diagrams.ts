@@ -59,6 +59,9 @@ interface Name {
   isCaption: boolean;
 }
 
+/** Whether there is something among its words that is none. */
+const hasMore = ({ inlines }: Pick<BookPara, "inlines">): boolean => inlines.some(({ kind }) => kind === "note" || kind === "graphic");
+
 /** Shapes no further apart than this touch. */
 const TOUCH = 1;
 
@@ -169,6 +172,8 @@ export function diagramsIn({ paragraphs, layout, print, offset, body, isVertical
     const names: Name[] = [];
     for (const [story, indexes] of stories) {
       const paras = indexes.map((index) => paragraphs[index]!);
+      // A note is called for from the text, which a picture has none of.
+      if (paras.some(hasMore)) continue;
       const text = paras.map(textOf).join("");
       if (!isName(text) || SAID.test(text) || !paras.every((para, i) => para.isPlaced && (para.size ?? 0) <= LARGER * body && !isOther(indexes[i]!))) continue;
       const frame = layout.frames.find((one) => one.page === page && one.story === story)?.box;
@@ -178,7 +183,7 @@ export function diagramsIn({ paragraphs, layout, print, offset, body, isVertical
     }
     for (const indexes of tables.values()) {
       const cells = indexes.flatMap((index) => paragraphs[index]!.cells ?? []).filter((cell) => textOf(cell).trim());
-      if (!cells.length || !cells.every((cell) => isName(textOf(cell))) || indexes.some(isOther)) continue;
+      if (!cells.length || cells.some(hasMore) || !cells.every((cell) => isName(textOf(cell))) || indexes.some(isOther)) continue;
       const spots = cells.flatMap((cell) => spot(cell) ?? []);
       if (spots.length) names.push({ indexes, box: spots.reduce(around), spots, texts: cells.map(textOf), isCaption: false });
     }

@@ -239,7 +239,8 @@ class Builder {
     // The captions that go to their pictures have their notes where they were set.
     this.numberNotes(bound.length ? [...order, ...bound.map((index) => [index])].sort((a, b) => a[0]! - b[0]!) : order);
     const imprint = this.imprint();
-    this.notesToEnd(order, imprint);
+    const ends = endPages(paragraphs, this.book.usual.size, { isOpener: (index) => this.openers.has(index), isTitle: (index) => this.levels[index]! > 0, isOther: (index) => imprint.has(index) || contents.has(index) });
+    this.notesToEnd(order, imprint, ends);
     let imprintFrom = this.imprintToEnd(order, imprint);
     const isTitle = ([index]: number[]): boolean => this.levels[index!]! > 0 && titleOf(paragraphs[index!]!) !== "";
     const named = navNames(this.book, order.filter(isTitle).map((own) => ({ own, text: joinedTitle(own.map((index) => ({ text: titleOf(paragraphs[index]!), gap: this.book.gaps.get(index) }))) })));
@@ -310,7 +311,6 @@ class Builder {
     let lastPage = -1;
     let before: BookPara | null = null;
     const imprintPages = new Set([...imprint].map((index) => paragraphs[index]!.page));
-    const ends = endPages(paragraphs, this.book.usual.size, { isOpener: (index) => this.openers.has(index), isTitle: (index) => this.levels[index]! > 0, isOther: (index) => imprint.has(index) || contents.has(index) });
     /** Sets the pictures that stand there, and tells where those of a page begin. */
     const plate = (at: number, on?: number): number | null => {
       let from: number | null = null;
@@ -563,12 +563,12 @@ class Builder {
   }
 
   /** Moves the typed notes that no mark in the text refers to, to the end of their chapter. */
-  private notesToEnd(order: number[][], imprint: Set<number>): void {
+  private notesToEnd(order: number[][], imprint: Set<number>, ends: ReadonlySet<number>): void {
     const { paragraphs } = this.book;
     const isLoose = ([index]: number[]): boolean => !!paragraphs[index!]!.isLooseNote && !this.levels[index!];
     for (const own of order.filter(isLoose)) {
       const from = order.indexOf(own);
-      const next = order.findIndex(([index], at) => at > from && (imprint.has(index!) || this.openers.has(index!)));
+      const next = order.findIndex(([index], at) => at > from && (imprint.has(index!) || this.openers.has(index!) || ends.has(paragraphs[index!]!.page)));
       // What stands above the title on the page it opens is of its chapter.
       const at = (one: number): BookPara => paragraphs[order[one]![0]!]!;
       let to = next;

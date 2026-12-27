@@ -28,6 +28,23 @@ function settled({ paragraphs, printed }: ReturnType<typeof page>, pictures: Rec
   return settlePictures(all, known, pictureOf, printed).map((para) => para.inlines.map((one) => (one.kind === "graphic" ? `[${one.id}]` : "")).join("") + textOf(para)).join(" ");
 }
 
+describe("what stands with a picture that goes elsewhere", () => {
+  it("stays, though it has no letters", () => {
+    const { paragraphs, printed } = page([["甲", 40, 60], ["＊＊＊", 40, 90], ["乙", 40, 400]]);
+    paragraphs[1]!.inlines = [picture("p"), words("＊＊＊")];
+    expect(settled({ paragraphs, printed }, { p: box(40, 420, 360, 540) }, true).split(" ").sort()).toEqual(["[p]", "乙", "甲", "＊＊＊"].sort());
+  });
+
+  it("does not open the page in its stead where it only goes on from the page before", () => {
+    const { paragraphs, printed } = page([["前", 40, 40], ["甲", 40, 60], ["乙", 40, 400]]);
+    const graphic = { id: "p", page: 1, pages: [1], box: box(40, 100, 360, 380), file: "a.jpg" } as Graphic;
+    for (const para of paragraphs.slice(1)) Object.assign(para, { page: 1, place: { page: 1, at: para.place!.at - 1 } });
+    const two = { ...printed, layout: { ...printed.layout, pages: [{}, {}], frames: [...printed.layout.frames, { ...printed.layout.frames[0]!, page: 1 }] }, print: [printed.print[0]!, { ...printed.print[0]!, number: 2, letters: "甲乙", x: [40, 40], y: [60, 400] }] } as unknown as Printed;
+    const out = settlePictures([paragraphs[0]!, { ...pictureOf(graphic), opensPage: true }, ...paragraphs.slice(1)], new Map([["p", graphic]]), pictureOf, two);
+    expect(out.map((para) => [textOf(para) || "[p]", para.opensPage])).toEqual([["前", true], ["甲", false], ["[p]", true], ["乙", false]]);
+  });
+});
+
 describe("where a picture goes among the text", () => {
   const TEXT: Spot[] = [["甲", 40, 60], ["小節", 40, 300, { size: 14 }], ["乙", 40, 330]];
 

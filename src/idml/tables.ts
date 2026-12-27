@@ -14,7 +14,7 @@ import { letterBox, lettersOf, ownersOf, reachIn } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { BLANK, saidInRows } from "./said.js";
 import { SMALL } from "./setting.js";
-import { excerptOn, isListItem, isRun, saidTogether, textOf } from "./stories.js";
+import { excerptOn, isListItem, isRun, joined, saidTogether, textOf } from "./stories.js";
 import { SURE_STYLES, noteMarks } from "../text/note-marks.js";
 import type { Box, Inline } from "./types.js";
 
@@ -303,8 +303,8 @@ const LEAST = 24;
  * The tables that only their lines tell, as each cell is in a frame of its own or two columns are set with tabs: what stands on a page within lines drawn
  * around it and between its rows and columns, each with its words in the order of the rows.
  */
-async function griddedOn(book: IdmlBook, pdf: PdfSource, on: number, indexes: number[], owners: Map<number, Map<number, number>>): Promise<{ words: number[]; box: Box; cells: string[][] }[]> {
-  const { paragraphs, print, match, layout, isVertical } = book;
+async function griddedOn(book: IdmlBook, pdf: PdfSource, on: number, indexes: number[], owners: Map<number, Map<number, number>>, notes: ReadonlySet<number>): Promise<{ words: number[]; box: Box; cells: string[][] }[]> {
+  const { paragraphs, print, match, layout } = book;
   const at = on + match.offset;
   const [page, size] = [print[at], layout.pages[on]];
   if (!page || !size || !book.ruled.has(page.number)) return [];
@@ -334,7 +334,7 @@ async function griddedOn(book: IdmlBook, pdf: PdfSource, on: number, indexes: nu
     const inCell = (row: number, column: number): number[] => [...new Set(spots.filter((one) => one.row === row && one.column === column).map(({ index }) => index))];
     // A paragraph over several cells says each of them in turn, or else all of it in the first.
     const said = new Map((words as number[]).map((index) => {
-      const pieces = saidIn(paragraphs[index]!, new Set()).filter((text) => text !== BLANK);
+      const pieces = saidIn(paragraphs[index]!, notes).filter((text) => text !== BLANK);
       const over = new Set(spots.filter((one) => one.index === index).map(({ row, column }) => `${row}|${column}`)).size;
       return [index, pieces.length === over ? pieces : [pieces.join("、")]];
     }));
@@ -344,6 +344,7 @@ async function griddedOn(book: IdmlBook, pdf: PdfSource, on: number, indexes: nu
       if (own.length) return text ? [text] : [];
       return grid.isApart(row, column, "over") && grid.isApart(row, column, "left") ? [BLANK] : [];
     };
+    const isVertical = (words as number[]).filter((index) => book.upright.has(paragraphs[index]!.story)).length * 2 > words.length;
     // Set upright, its rows are read down the page, from the right.
     const cells = isVertical ? columns.reverse().map((column) => rows.flatMap((row) => cellOf(row, column))) : rows.map((row) => columns.flatMap((column) => cellOf(row, column)));
     if (!hasPicture(book, on, box)) out.push({ words: (words as number[]).sort((a, b) => a - b), box: clipped(box, { x0: 0, y0: 0, x1: size.width, y1: size.height }), cells });
@@ -353,7 +354,8 @@ async function griddedOn(book: IdmlBook, pdf: PdfSource, on: number, indexes: nu
 
 /** The numbers in a cell that refer to notes: those raised or in a mark of their own, and one set apart with no word right after it. An amount stands alone, or before what it counts. */
 function marksOf(cell: Inline[]): { n: number; at: number; mark: string }[] {
-  const parts = cell.map((one) => (isRun(one) ? one : { text: "\n", marks: null, isLifted: undefined }));
+  // A smaller number is one with the words beside it, unless it is set another way too.
+  const parts = joined(cell.map((one) => (isRun(one) && one.isSmall ? { ...one, isSmall: undefined } : one))).map((one) => (isRun(one) ? one : { text: "\n", marks: null, isLifted: undefined }));
   const text = parts.map((one) => one.text).join("");
   const hasWordAt = (at: number): boolean => /^[^\S\n]*[\p{L}\p{Nd}]/u.test(text.slice(at));
   let end = 0;
@@ -481,11 +483,13 @@ export async function cutTables(book: IdmlBook, pdf: PdfSource, processor: Image
   });
   for (const [page, indexes] of small) {
     if (indexes.length < 2) continue;
-    for (const { words, box, cells } of await griddedOn(book, pdf, page, indexes, owners)) {
+    for (const { words, box, cells } of await griddedOn(book, pdf, page, indexes, owners, notesOn(page))) {
       const { number, left, top } = print[page + match.offset]!;
       const { data } = await cut(number, shifted(box, left, top), undefined, "table");
       if (!data) continue;
-      plates.push({ page, words, box, image: { ...pictureFile(count + plates.length + 1, data, `表格：${saidInRows(cells)}`), hasWords: true }, isFull: false, isImageOnly: false, caption: [], isTable: true, isLoose: words.some((index) => paragraphs[index]!.isPlaced) });
+      // Its notes go under it, which they do where its first words were.
+      const hasNotes = words.some((index) => (paragraphs[index]!.cells ?? [paragraphs[index]!]).flatMap(cellsIn).flatMap(marksOf).some(({ n }) => notesOn(page).has(n)));
+      plates.push({ page, words, box, image: { ...pictureFile(count + plates.length + 1, data, `表格：${saidInRows(cells)}`), hasWords: true }, isFull: false, isImageOnly: false, caption: [], isTable: true, isLoose: !hasNotes && words.some((index) => paragraphs[index]!.isPlaced) });
       told.push({ number, text: excerptOn(number, paragraphs[words[0]!]!) });
     }
   }

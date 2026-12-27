@@ -23,7 +23,7 @@ import { pagesOf } from "./lists.js";
 import type { Plate } from "./plates.js";
 import { unplacedItems, unplacedWords } from "./unplaced.js";
 import { isWithin, printedAt, untoldItems, type Mark } from "./untold.js";
-import { areaOf, overlap } from "./layout.js";
+import { areaOf, boxOn, overlap } from "./layout.js";
 import { uprightPdf } from "./upright.js";
 
 export interface IdmlBuildInput {
@@ -115,7 +115,8 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   // What the page of its title says is not a chapter, whatever else was said of it.
   const labelled = input.structure ?? [];
   const ownTitles = bookTitlesIn(book, levelsOf(book, labelled), book.named, meta.title);
-  const onDiagrams = book.diagrams.flatMap(({ words, caption }) => [...words, ...caption]);
+  // Those of a table are still text if it cannot be cut out.
+  const onDiagrams = book.diagrams.filter(({ isTable }) => !isTable).flatMap(({ words, caption }) => [...words, ...caption]);
   const structure = [...labelled, ...[...ownTitles, ...onDiagrams].map((index) => ({ index, role: "body" as const }))];
   const roles = new Map(structure.map(({ index, role }) => [index, role]));
   const titles = new Set(book.infos.filter(({ index, headingLevel }) => (roles.has(index) ? roles.get(index) !== "body" : headingLevel > 0)).map(({ index }) => index));
@@ -136,7 +137,7 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   count += adverts.plates.length;
   const designed = new Set([...isWhole, ...adverts.plates.map(({ page }) => page)]);
   // The pictures on a page that goes in as one are seen there, but for one that goes on over another.
-  const shown = { ...read, pictures: new Map([...read.pictures].filter(([, { page: on, box, pages, bled = [] }]) => !pages.every((page) => designed.has(page) || bled.includes(page)) && !diagrams.some((one) => one.page === on && overlap(one.box, box) > 0.5 * areaOf(box)))) };
+  const shown = { ...read, pictures: new Map([...read.pictures].filter(([, { page: main, box, pages, bled = [] }]) => !pages.every((page) => designed.has(page) || bled.includes(page)) && !diagrams.some((one) => pages.includes(one.page) && overlap(one.box, boxOn(book.layout, { box, page: main }, one.page)) > 0.5 * areaOf(box)))) };
   const images = new Map([...pictures.images].filter(([id]) => shown.pictures.has(id)));
   const whole = [...designed].map((page) => {
     const { width, height } = book.layout.pages[page]!;
