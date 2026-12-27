@@ -613,7 +613,7 @@ class Builder {
   private picture({ image, words, pages, loose }: Opener, title: string, id: string): void {
     const said = [title, ...words.map((index) => this.spaced(textOf(this.book.paragraphs[index]!).replace(/\s+/g, " ").trim())), loose].filter(Boolean);
     this.push(`<div class="figure"${id}>`);
-    this.push(imageHtml(image, [], said.join("｜") || image.alt));
+    this.push(imageHtml(image, [], said.join("｜")));
     this.push("</div>");
     this.push(pageBreakAt(pages[0]!));
   }
@@ -697,7 +697,7 @@ class Builder {
       return;
     }
     const own = this.together.get(para);
-    const pictures = this.picturesIn(para).map((image) => imageHtml(image, [], ""));
+    const pictures = this.picturesIn(para).map((image) => imageHtml(image, [], image.alt));
     const isEmpty = !text && !para.inlines.some(({ kind }) => kind === "note");
     if (own && (!isEmpty || pictures.length) && !this.isOpenFor(para)) this.begin(own);
     // In an item of a list they are under its words.
