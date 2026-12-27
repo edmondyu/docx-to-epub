@@ -7,9 +7,9 @@ import { fakePdf, makeIdml, para } from "../helpers/make-idml.js";
 
 const LINES = ["晨霧籠罩山谷，牧人趕着羊群走過木橋，孩子在後面數着鐘聲。", "細雨落在屋簷，孩子數着鐘聲等候天亮，船夫收起了漁網。", "林間小路通向湖邊，船夫收起了漁網，燈塔的光掃過海面。"];
 const STYLES = `<ParagraphStyle Self="ParagraphStyle/c" Name="c" Justification="CenterAlign"/><ParagraphStyle Self="ParagraphStyle/h2" Name="標題2"/>`;
-/** Each line of a page: "#" before a title, "@" before one set in the middle, "=" before one in a style of titles. */
+/** Each line of a page: "#" before a title, "@" before one set in the middle, "=" before one in a style of titles, "+" before one that is larger too. */
 async function make(pages: string[][]): Promise<{ read: IdmlBook; pdf: ReturnType<typeof fakePdf> }> {
-  const set = (line: string): [string, { style?: string; size?: number }] => (line[0] === "#" ? [line.slice(1), { size: 20 }] : line[0] === "@" ? [line.slice(1), { style: "c" }] : line[0] === "=" ? [line.slice(1), { style: "h2" }] : [line, {}]);
+  const set = (line: string): [string, { style?: string; size?: number }] => (line[0] === "#" ? [line.slice(1), { size: 20 }] : line[0] === "@" ? [line.slice(1), { style: "c" }] : line[0] === "=" ? [line.slice(1), { style: "h2" }] : line[0] === "+" ? [line.slice(1), { style: "h2", size: 16 }] : [line, {}]);
   const pdf = fakePdf(pages.map((lines) => lines.map((line, i): [number, number, string] => [40, 80 + i * 30, set(line)[0]])));
   const read = await readIdml({ idml: await makeIdml({ pages: pages.length, styles: STYLES, stories: Object.fromEntries(pages.map((lines, i) => [`s${i}`, lines.map((line) => para(...set(line))).join("")])), items: pages.map((_, page) => ({ page, story: `s${page}`, box: [40, 60, 360, 580] as [number, number, number, number] })) }), pdf });
   return { read, pdf };
@@ -30,9 +30,9 @@ describe("numbers alone over the sections of a chapter", () => {
 
   it("are in no contents however deep it goes, and start no page", async () => {
     const { read, pdf } = await make(book("@1", "@2"));
-    const { outline, epub } = await buildIdmlWith({ book: read, pdf, meta: { title: "書", author: "甲" } as never, splitLevels: [1, 2], navLevel: 4 }, await nodeImageProcessor());
-    expect(outline.map(({ title, children }) => [title, children?.length ?? 0])).toEqual([["山谷的燈", 0], ["渡口與漁網", 0], ["石塔之夜", 0]]);
-    expect(epub.length).toBeGreaterThan(0);
+    const { contents, outline } = await buildIdmlWith({ book: read, pdf, meta: { title: "書", author: "甲" } as never, options: { splitLevels: [1, 2], navLevel: 4 } }, await nodeImageProcessor());
+    for (const all of [contents, outline]) expect(all.map(({ title }) => title)).toEqual(["山谷的燈", "渡口與漁網", "石塔之夜"]);
+    expect(new Set(contents.map(({ file }) => file)).size).toBe(3);
   });
 
   it("are text with a warning where one is missing or it is alone", async () => {
@@ -41,6 +41,24 @@ describe("numbers alone over the sections of a chapter", () => {
       expect(titles(read)).toEqual(["1 山谷的燈", "1 渡口與漁網", "1 石塔之夜"]);
       expect(warned(read)).toContain(own[0]!.slice(1));
     }
+  });
+
+  it("go on from the chapter before, be it with one number", async () => {
+    const pages = [["#山谷的燈", "@1", LINES[0]!, "@2", LINES[1]!], ["#渡口與漁網", "@3", LINES[2]!, "@4", LINES[0]!], ["#石塔之夜", "@5", LINES[1]!]];
+    const { read } = await make(pages);
+    expect(titles(read)).toEqual(["1 山谷的燈", "2 1", "2 2", "1 渡口與漁網", "2 3", "2 4", "1 石塔之夜", "2 5"]);
+    expect([read.sections.size, warned(read)]).toEqual([5, undefined]);
+  });
+
+  it("are chapters in the contents where each opens a page, under the parts that the printed list has", async () => {
+    const parts = ["春之部", "秋之部", "冬之部"];
+    const pages = [["目錄", ...parts.map((name, i) => `${name} ${i * 3 + 2}`)], ...parts.flatMap((name) => [[`#${name}`], ["#1", LINES[0]!], ["#2", LINES[1]!]])];
+    const { read, pdf } = await make(pages);
+    expect(titles(read)).toEqual(parts.flatMap((name) => [`1 ${name}`, "2 1", "2 2"]));
+    expect([read.sections.size, read.contentsLevel]).toEqual([0, 2]);
+    const { contents } = await buildIdmlWith({ book: read, pdf, meta: { title: "書", author: "甲" } as never, options: { splitLevels: [1, 2] } }, await nodeImageProcessor());
+    expect(contents.map(({ title }) => title)).toEqual(parts.flatMap((name) => [name, "1", "2"]));
+    expect(new Set(contents.map(({ file }) => file.split("#")[0])).size).toBeGreaterThan(3);
   });
 
   it("are none of questions, of the text as it runs, or of years", async () => {
@@ -64,9 +82,15 @@ describe("lines that only the name of their style calls titles", () => {
     expect(read.possible.flatMap(({ own }) => own.map((at) => read.infos[at]!.text))).toEqual(["牧人過橋", "牧人過橋", "牧人過橋"]);
   });
 
-  it("are text where they are sentences", async () => {
+  it("are text where they are sentences no larger than the text, to be ticked by hand", async () => {
     const { read } = await make(["山谷的燈", "渡口與漁網", "石塔之夜"].map((name) => [`#${name}`, LINES[0]!, "=牧人走過木橋。", LINES[1]!]));
     expect(titles(read).some((one) => one.includes("牧人"))).toBe(false);
-    expect(read.possible).toEqual([]);
+    expect(read.possible.map(({ own }) => own.length)).toEqual([3]);
+  });
+
+  it("are titles where they are sentences that are larger or open a page", async () => {
+    const names = ["我走了。", "你還在。", "他回來了。"];
+    for (const sign of ["=", "+"]) expect(titles((await make(names.map((name) => [`${sign}${name}`, LINES[0]!, LINES[1]!]))).read).map((one) => one.slice(2))).toEqual(names);
+    expect(titles((await make([[LINES[0]!, ...names.flatMap((name) => [`+${name}`, LINES[1]!])]])).read).map((one) => one.slice(2))).toEqual(names);
   });
 });

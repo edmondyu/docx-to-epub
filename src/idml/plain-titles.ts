@@ -34,21 +34,25 @@ export function plainness(infos: ParaInfo[], paragraphs: BookPara[]): { isPlain:
 }
 
 /**
- * Makes text of what only the name of its style calls a title: sentences, and lines that print sets as the text around them.
+ * Makes text of what only the name of its style calls a title: lines that print sets as the text around them, and sentences
+ * no larger or bolder than that, which open no page.
  * Those the printed contents has stay. Set on `infos`; gives the lines that may be titles yet.
  */
 export function dropPlainTitles(infos: ParaInfo[], paragraphs: BookPara[], listed: ReadonlySet<number>, joined: ReadonlyMap<number, number>, loose: Map<number, unknown>): Set<number> {
   const { isPlain, hasRoom } = plainness(infos, paragraphs);
+  const { size: body, bold } = bodyLook(infos);
   const inJoined = new Set([...joined].flat());
   const maybe = new Set<number>();
   for (const { index: at, headingLevel, styleName, text, pageBreakBefore } of infos) {
     if (!headingLevel || listed.has(at) || inJoined.has(at) || !isTitleStyle(styleName) || !textOf(paragraphs[at]!).trim()) continue;
-    const isSentence = SENTENCE.test(text);
-    const isAsText = isPlain(at) && !hasRoom(at) && !paragraphs[at + 1]?.blanks && !pageBreakBefore && !isMatter({ text }) && !isNumber(text) && !isNumberedTitle(text);
+    if (pageBreakBefore) continue;
+    const { size, bold: isBold } = paragraphs[at]!;
+    const isSentence = SENTENCE.test(text) && (size ?? body) <= body * (1 + SAME_SIZE) && (!isBold || bold === "true");
+    const isAsText = isPlain(at) && !hasRoom(at) && !paragraphs[at + 1]?.blanks && !isMatter({ text }) && !isNumber(text) && !isNumberedTitle(text);
     if (!isSentence && !isAsText) continue;
     infos[at]!.headingLevel = 0;
     loose.delete(at);
-    if (!isSentence) maybe.add(at);
+    maybe.add(at);
   }
   return maybe;
 }

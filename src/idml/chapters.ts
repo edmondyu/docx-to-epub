@@ -202,7 +202,7 @@ class Builder {
     const depths = (own: Iterable<number>): number[] => [...own].map((index) => this.levels[index]!).filter(Boolean);
     const listed = depths(book.listed);
     // Never less than what the book has at its top.
-    this.navLevel = Math.max(opts.navLevel ?? (listed.length ? Math.max(...listed) : 2), this.levels.reduce<number>((least, level) => (level && level < least ? level : least), DEEPEST)) as Level;
+    this.navLevel = Math.max(opts.navLevel ?? (listed.length ? Math.max(book.contentsLevel ?? 1, ...listed) : 2), this.levels.reduce<number>((least, level) => (level && level < least ? level : least), DEEPEST)) as Level;
     this.designs = new Map((opts.designs ?? []).flatMap((one) => one.titles.map((index) => [book.paragraphs[index]!, one])));
     this.heads = this.largerLines();
     this.looks = lookPages(book.paragraphs);
