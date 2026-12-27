@@ -38,6 +38,16 @@ const OTHER = /^(?:參考(?:書目|文獻|資料)|参考(?:书目|文献|资料)
 /** Letters this many times as large as those of the imprint are a title. */
 const TITLE = 1.3;
 
+/** Whoever designed or drew a book, named on a page before its imprint. */
+const CREDIT = /^\s*(?:封\s*面|封\s*底|書\s*衣|書\s*名\s*題\s*字|題\s*字|(?:書\s*籍|美\s*術|內\s*頁|內\s*文|版\s*面)?\s*(?:設\s*計|设\s*计|排\s*版)|裝\s*幀|装\s*帧|插\s*[圖图畫画]|繪\s*[圖畫]|攝\s*影|摄\s*影|校\s*對|校\s*对|(?:責\s*任\s*|執\s*行\s*|特\s*約\s*)?編\s*輯|cover|illustrat|photo|design)[^。！？]{0,12}?(?:[：:｜|／/—\s]|by\b)/i;
+const CREDIT_LINES = 10;
+const CREDIT_CHARS = 40;
+/** Whether a page has nothing but such names. */
+function areCredits(own: BookPara[]): boolean {
+  const lines = linesOf(own).filter((line) => HAS_LETTERS.test(line));
+  return lines.length > 0 && lines.length <= CREDIT_LINES && lines.every((line) => line.length <= CREDIT_CHARS && !/[。！？]/.test(line)) && lines.filter((line) => CREDIT.test(line)).length * 2 >= lines.length;
+}
+
 /** Whether the paragraphs of a page beside an imprint go on with it, null where there is no telling. */
 function goesOn(own: BookPara[], imprint: BookPara[]): boolean | null {
   const lines = linesOf(own).filter((line) => HAS_LETTERS.test(line));
@@ -76,7 +86,8 @@ export function findImprint(paragraphs: BookPara[], isTaken: (index: number) => 
   const beside: number[] = [];
   for (const page of [first - 1, first + 1]) {
     const next = pages.get(page) ?? [];
-    const isOn = next.length && paragraphs[next[0]!]!.opensPage ? goesOn(next.map((index) => paragraphs[index]!), imprint) : false;
+    const said = next.map((index) => paragraphs[index]!);
+    const isOn = next.length && said[0]!.opensPage ? (page < first && areCredits(said)) || goesOn(said, imprint) : false;
     if (isOn && !next.some(isTaken)) own.push(...next);
     else if (isOn !== false) beside.push(page);
   }

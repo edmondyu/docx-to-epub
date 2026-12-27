@@ -19,7 +19,7 @@ import { isAddress } from "./addresses.js";
 import { anchoredPictures } from "./anchored.js";
 import { append, mainOf, middleOf, pagesOf } from "./lists.js";
 import { PLAIN_LOOK } from "./looks.js";
-import { TOUCH, betweenArrows, inReadingOrder, joinedByLines, printedBox, type Placed } from "./order.js";
+import { TOUCH, betweenArrows, imprintRows, inReadingOrder, joinedByLines, printedBox, type Placed } from "./order.js";
 import { originsOf } from "./origins.js";
 import { oversetFrom } from "./overset.js";
 import { markCells, typed as typedRuns, unmarked, writeCharges, writeNumbers } from "./marks.js";
@@ -65,6 +65,8 @@ export interface BookPara extends StoryPara {
   isUnderTitle?: boolean;
   /** What it was put together from, when that is printed apart. */
   cells?: BookPara[];
+  /** Whether it is one line of a paragraph of the file, whose others may stand elsewhere. */
+  isLine?: boolean;
 }
 
 /** A page this much off the usual size is a spine or a flap, or beside one. */
@@ -295,7 +297,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   layout.graphics.push(...inText);
   const single = sorted.map((graphic) => byCaption(graphic, layout, (page) => placed.get(page) ?? []));
   for (const graphic of single) append(placed, graphic.page, { box: graphic.box, paragraphs: [pictureOf(graphic)] });
-  const { paragraphs: ordered, unsure } = inOrder(flows, placed, layout, isVertical, print);
+  const { paragraphs: ordered, unsure } = inOrder(flows, placed, layout, isVertical, print, stories.vertical);
   const pictures = new Map([...single, ...inText].map((one) => [one.id, one]));
   const paragraphs = settlePictures(ordered, pictures, pictureOf, { layout, print, offset: match.offset, isVertical, upright: stories.vertical });
   const unsureCells = markCells(paragraphs, print);
@@ -615,7 +617,7 @@ const LINES_BESIDE = 3;
 const OVER_TEXT = 1.1;
 
 /** All paragraphs in the order the book is read, those in frames of their own put into the running text by their places. */
-function inOrder(flows: BookPara[][], placed: Map<number, Placed[]>, layout: Layout, isVertical: boolean, print: PrintedPage[]): { paragraphs: BookPara[]; unsure: number[] } {
+function inOrder(flows: BookPara[][], placed: Map<number, Placed[]>, layout: Layout, isVertical: boolean, print: PrintedPage[], upright: ReadonlySet<string>): { paragraphs: BookPara[]; unsure: number[] } {
   const running = new Map<number, BookPara[]>();
   for (const flow of [...flows].sort((a, b) => a[0]!.page - b[0]!.page)) {
     for (const para of flow) append(running, para.page, para);
@@ -635,7 +637,8 @@ function inOrder(flows: BookPara[][], placed: Map<number, Placed[]>, layout: Lay
   /** The pages on which columns may be read either way. */
   const unsure: number[] = [];
   for (let page = 0; page < layout.pages.length; page += 1) {
-    const text = running.get(page) ?? [];
+    const rows = imprintRows(placed.get(page) ?? [], running.get(page) ?? [], print, upright);
+    const text = rows?.text ?? running.get(page) ?? [];
     const { width } = layout.pages[page]!;
     const flow = boxes.get(page);
     const startOf = ({ place }: BookPara): number | null => {
@@ -684,7 +687,7 @@ function inOrder(flows: BookPara[][], placed: Map<number, Placed[]>, layout: Lay
       return before && next && (before.size ?? 0) >= OVER_TEXT * body && (startOf(next) ?? Infinity) < box.y1 ? after + 1 : after;
     }
     const lines = layout.shapes.flatMap((shape) => (shape.isLine && shape.page === page ? [shape.box] : []));
-    const { order, isUnsure } = inReadingOrder(joinedByLines(placed.get(page) ?? [], lines, isVertical), print, isVertical);
+    const { order, isUnsure } = inReadingOrder(joinedByLines(rows?.placed ?? placed.get(page) ?? [], lines, isVertical), print, rows?.isVertical ?? isVertical);
     if (isUnsure) unsure.push(page);
     const apart = order.map((one) => ({ ...one, at: before(one) }));
     const own: BookPara[] = [];

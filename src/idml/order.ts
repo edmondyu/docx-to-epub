@@ -2,7 +2,7 @@ import { around } from "./layout.js";
 import { lettersOf, reachIn, type PrintedPage } from "./print.js";
 import type { BookPara } from "./read.js";
 import { gapped, textOf } from "./stories.js";
-import type { Box } from "./types.js";
+import type { Box, Inline } from "./types.js";
 
 /** What stands in a frame of its own on a page. */
 export interface Placed {
@@ -170,6 +170,87 @@ export function inReadingOrder(all: Placed[], print: PrintedPage[], isVertical: 
 
 /** Several paragraphs as one, their words kept apart. */
 const joinedPara = (own: BookPara[]): BookPara => ({ ...own[0]!, charStyle: own.every((one) => one.charStyle === own[0]!.charStyle) ? own[0]!.charStyle : undefined, inlines: gapped(own), cells: own });
+
+/** What an imprint calls whoever made the book, and what else it tells, before each on its line. */
+const IMPRINT_LABEL = /^(?:作者|著者|原著|編著|编著|譯者|译者|作|著|譯|译|繪|绘|撰文|文字|插[圖图畫画]|繪[圖畫]|攝影|摄影|照片|[責责]任?[編编][輯辑]|(?:執行|特約|美術|文字|行政|总|總|主|副)?[編编][輯辑]?|[編编]輯?|校[對对訂订]|(?:封面|書籍|书籍|美術|裝幀|装帧|內頁|内页|內文|版面|排版)*(?:設計|设计|插[圖图]|[裝装][幀帧]|排版|攝影|製作)|封面|統籌|策劃|策划|監製|发行人|發行人?|出版(?:者|社|人|發行|日期|地|統籌)?|總?經銷商?|總?代理|印[刷製制裝务務]+|承印|製作|地址|電話|电话|傳真|传真|電郵|电邮|電子郵件|網[址站]|网址|臉書|郵寄地址|聯絡|查詢|定價|定价|[售書]價|書號|书号|國際(?:標準)?書號|国际(?:标准)?书号|ISBN|版次|[初再一二三四五六七八九十]版(?:[一二三四五六七八九十]刷)?|日期|[圖图][書书]分[類类]|分類|法律顧問|author|translator|editor|design(?:er)?|publisher|published|printer|printed|address|tel(?:ephone)?|fax|e-?mail|website|price)$/i;
+const isImprintLabel = (text: string): boolean => IMPRINT_LABEL.test(text.replace(/[\s：:｜|]+/g, ""));
+
+/** The lines of a paragraph that breaks part, each with where it is printed. */
+function linesOf(para: BookPara, print: PrintedPage[]): BookPara[] {
+  if (!para.inlines.some(({ kind }) => kind === "break")) return [para];
+  const parts = para.inlines.reduce<Inline[][]>((sum, one) => {
+    if (one.kind === "break") sum.push([]);
+    else sum.at(-1)!.push(one);
+    return sum;
+  }, [[]]);
+  let before: Inline[] = [];
+  return parts.flatMap((inlines, i) => {
+    const { place } = para;
+    const at = place && before.length ? { ...place, at: place.at + reachIn(print, place, { inlines: before }) } : place;
+    before = [...before, ...inlines];
+    return lettersOf(textOf({ inlines })) ? [{ ...para, inlines, place: at, lineSizes: undefined, isLine: true, ...(i && { startsPage: false, blanks: 0 }) }] : [];
+  });
+}
+
+/**
+ * Joins what an imprint calls each of its lines with what it says there, where the two are in columns of their own, however far apart these are:
+ * in two frames, or in one or in the running `text` of the page. Tells which way the lines run too, which may not be that of the book.
+ * Null where there is no such pair.
+ */
+export function imprintRows(all: Placed[], text: BookPara[], print: PrintedPage[], upright: ReadonlySet<string>): { placed: Placed[]; text: BookPara[]; isVertical: boolean } | null {
+  const flow: Placed = { box: { x0: 0, y0: 0, x1: 0, y1: 0 }, paragraphs: text };
+  const runs = [flow, ...all].filter((one) => one.paragraphs.length && isWords(one) && one.paragraphs.every(({ place }) => place));
+  /** Where a line stands among the others, and where on its way it begins. */
+  const spot = ({ place, story }: BookPara): [line: number, start: number] => {
+    const [x, y] = [print[place!.page]!.x[place!.at]!, print[place!.page]!.y[place!.at]!];
+    return upright.has(story) ? [-x, y] : [y, x];
+  };
+  const near = (para: BookPara): number => (para.size ?? 10) * LINE;
+  const columns = runs.flatMap((run) => {
+    const own: BookPara[][] = [];
+    for (const para of run.paragraphs.flatMap((one) => linesOf(one, print))) {
+      const last = own.at(-1)?.at(-1);
+      if (last && spot(para)[0] > spot(last)[0] - near(para)) own.at(-1)!.push(para);
+      else own.push([para]);
+    }
+    return own.map((lines) => ({ run, lines }));
+  });
+  const isLabels = (own: BookPara[]): boolean => own.length >= LABELS_MIN && own.every((para) => lettersOf(textOf(para)).length <= LABEL) && own.filter((para) => isImprintLabel(textOf(para))).length * 2 > own.length;
+  for (const labels of columns.filter(({ lines }) => isLabels(lines))) {
+    const own = labels.lines;
+    const [found] = columns.filter((one) => one !== labels && upright.has(one.lines[0]!.story) === upright.has(own[0]!.story)).map((one) => {
+      const beside = one.lines.map((para) => own.findIndex((label) => Math.abs(spot(label)[0] - spot(para)[0]) <= near(label) && spot(para)[1] > spot(label)[1]));
+      return { ...one, beside, met: new Set(beside.filter((at) => at >= 0)).size };
+    }).sort((one, other) => other.met - one.met);
+    if (!found || found.met < LABELS_MIN || found.met < ALIGNED * own.length) continue;
+    // Each line that has a label is said after it, and those with nothing beside them stay where they are among the others.
+    const rows: BookPara[] = [];
+    let next = 0;
+    found.lines.forEach((para, i) => {
+      const at = found.beside[i]!;
+      while (next < own.length && (at < 0 ? spot(own[next]!)[0] < spot(para)[0] - near(para) : next < at)) rows.push(own[next++]!);
+      const isFirst = at === next;
+      if (isFirst) next += 1;
+      rows.push(isFirst ? joinedPara([own[at]!, para]) : para);
+    });
+    rows.push(...own.slice(next));
+    const moved = [labels, found];
+    if (moved.some(({ lines }) => lines[0]!.startsPage)) rows[0] = { ...rows[0]!, startsPage: true };
+    const host = moved.find(({ run }) => run === flow) ?? labels;
+    /** What is left of a run, with the rows in the place of what was first moved from their host. */
+    const settled = (run: Placed): BookPara[] => {
+      const isIn = moved.some((one) => one.run === run);
+      if (!isIn) return run.paragraphs;
+      const first = columns.find((one) => one.run === host.run && moved.some(({ lines }) => lines === one.lines))!;
+      return columns.filter((one) => one.run === run).flatMap((one) => [...(run === host.run && one === first ? rows : []), ...(moved.some(({ lines }) => lines === one.lines) ? [] : one.lines)]);
+    };
+    return {
+      isVertical: upright.has(own[0]!.story), text: settled(flow),
+      placed: all.map((one) => ({ box: one === host.run ? around(labels.run.box, found.run.box) : one.box, paragraphs: settled(one) })).filter(({ paragraphs }) => paragraphs.length),
+    };
+  }
+  return null;
+}
 
 /** Nothing but signs that lead from what is before each to what is after it. */
 export const ARROWS = /^[\s←-↓⇐-⇓⇦-⇩➔➜➡]+$/;

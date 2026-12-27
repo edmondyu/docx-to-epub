@@ -241,8 +241,8 @@ function readTyped(typed: TypedNote[], blocks: string[], hidden: string[]): { ch
 const EXCERPT = 40;
 const LISTED = 20;
 
-/** Proves that the EPUB has all the text of the IDML but what is named in `leftOut`, nothing more, and each note where it belongs. */
-export async function checkIdml(idml: Uint8Array, built: Uint8Array, omitted: LeftOut[], typedNotes: TypedNote[] = []): Promise<{ notes: number; report: ReportItem[] }> {
+/** Proves that the EPUB has all the text of the IDML but what is named in `leftOut`, nothing more, and each note where it belongs. `lines` are those of paragraphs whose lines the build set apart, which may each stand elsewhere. */
+export async function checkIdml(idml: Uint8Array, built: Uint8Array, omitted: LeftOut[], typedNotes: TypedNote[] = [], lines: string[] = []): Promise<{ notes: number; report: ReportItem[] }> {
   const epub = await readable(built);
   const leftOut = omitted.map((one) => ({ ...one, text: kept(one.text) }));
   const [source, book, uses] = await Promise.all([readSource(idml), epubBlocks(epub), readNotes(epub)]);
@@ -259,12 +259,15 @@ export async function checkIdml(idml: Uint8Array, built: Uint8Array, omitted: Le
   const isNoteThere = (n: string): boolean => [...typed].some((number) => n.startsWith(number) && isThere(n.slice(number.length)));
   const hidden = leftOut.filter(({ reason }) => reason === "hidden" || reason === "unpainted" || reason === "title-ornament").map(({ text }) => norm(text));
   const typedIn = typedNotes.length ? readTyped(typedNotes, source.blocks, hidden) : { changed: [], heads: [], uses: [], false: [] };
+  const apart = new Set(lines.map((text) => normalOf(kept(text))));
   const lost = source.blocks.filter((text, at) => {
     const plain = normalOf(text);
     // Nearly all are there as they stand, and the other ways take long to tell.
     if (isThere(plain)) return false;
     // The arrows of a line may stand between the steps they lead to.
     if (ARROWS.test(plain) && [...plain.replace(/\s/g, "")].every(isThere)) return false;
+    const own = text.split("\u2028").map(normalOf).filter(Boolean);
+    if (own.length > 1 && own.every((line) => apart.has(line) && isThere(line))) return false;
     const ways = [plain, ...without(plain, hidden)].flatMap((way) => [way, ...typedIn.changed.flatMap(([from, to]) => (way.includes(from) ? [way.replace(from, () => to)] : []))]);
     return !ways.some(isThere) && !(source.heads.has(at) && ways.some(isNoteThere));
   });
