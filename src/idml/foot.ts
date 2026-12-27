@@ -69,10 +69,12 @@ export function startOf(para: BookPara): ReturnType<typeof noteStart> {
 
 /** The numbers set above the line, or small and off it, which may refer to notes, but the one a paragraph opens with. */
 function marksIn(para: BookPara, pageOf: (para: BookPara, letter: number) => number): Mark[] {
-  const raised = para.inlines.filter(isRun).flatMap((one) => Array<boolean>(one.text.length).fill(isRaised(one) || !!one.isLifted || !!one.isSmall));
+  const runs = para.inlines.filter(isRun);
+  const eachLetter = (is: (one: (typeof runs)[number]) => boolean): boolean[] => runs.flatMap((one) => Array<boolean>(one.text.length).fill(is(one)));
+  const raised = eachLetter((one) => isRaised(one) || !!one.isLifted || !!one.isSmall);
   if (!raised.includes(true)) return [];
-  const lifted = para.inlines.filter(isRun).flatMap((one) => Array<boolean>(one.text.length).fill(!!one.isLifted));
-  const small = para.inlines.filter(isRun).flatMap((one) => Array<boolean>(one.text.length).fill(!!one.isSmall));
+  const lifted = eachLetter((one) => !!one.isLifted);
+  const small = eachLetter((one) => !!one.isSmall);
   // All kinds of brackets around a raised number are as good.
   return noteMarks(runsOf(para).replace(/[〔【]/g, "［").replace(/[〕】]/g, "］"), raised).flatMap(({ n, at, mark, style }) => {
     const before = runsOf(para).slice(0, at);
@@ -249,7 +251,8 @@ export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryP
   const rows = typed.map((note) => ({ note, found: free(note, (mark) => mark.page === note.page) }));
   pair(rows.filter(({ found }) => found.length));
   pair(rows.filter(({ found }) => !found.length).map(({ note }) => ({ note, found: free(note, (mark) => isNear(mark, note.page)) })));
-  const untitled = untitledLists(paragraphs, text.filter((mark) => !taken.has(mark)), (para) => !listed.has(para) && !feet.has(para) && !pairs.some(({ note }) => note.paragraphs.includes(para)), body);
+  const paired = new Set(pairs.flatMap(({ note }) => note.paragraphs));
+  const untitled = untitledLists(paragraphs, text.filter((mark) => !taken.has(mark)), (para) => !listed.has(para) && !feet.has(para) && !paired.has(para), body);
   const inUntitled = new Set(untitled.flatMap(({ notes: listNotes }) => listNotes.flatMap(({ paragraphs: parts }) => parts)));
   marks.push(...text.filter((mark) => !isSure(mark) && untitled.some(({ text: of }) => of.has(mark.para))));
   lists.push(...untitled);

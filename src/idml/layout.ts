@@ -318,20 +318,31 @@ interface Edge {
   at: number;
 }
 
-/** Whether lines at one place reach from a point to another. */
-function isDrawn(edges: Edge[], at: number, start: number, end: number): boolean {
+/** Whether lines at one place, in the order they begin, reach from a point to another. */
+function isDrawn(edges: Edge[], start: number, end: number): boolean {
   let [reach, covered] = [start, 0];
-  for (const { from, to } of edges.filter((one) => Math.abs(one.at - at) <= ONE_LINE).sort((a, b) => a.from - b.from)) {
+  for (const { from, to } of edges) {
     covered += Math.max(0, Math.min(to, end) - Math.max(from, reach));
     reach = Math.max(reach, Math.min(to, end));
   }
   return covered >= ACROSS * (end - start);
 }
 
-/** The places of lines that reach all the way between two of some places that follow each other. */
+/** Those of some lines at a place, in the order they begin. */
+const edgesAt = (edges: Edge[], at: number): Edge[] => edges.filter((one) => Math.abs(one.at - at) <= ONE_LINE).sort((a, b) => a.from - b.from);
+
+/** The places of lines, given in their order, that reach all the way between two of some places that follow each other. A drawing may have thousands. */
 function linesAcross(edges: Edge[], places: number[]): number[] {
   const out: number[] = [];
-  for (const { at } of [...edges].sort((a, b) => a.at - b.at)) if (!(at - out.at(-1)! <= ONE_LINE) && places.slice(1).some((to, i) => isDrawn(edges, at, places[i]!, to))) out.push(at);
+  let [first, end, last] = [0, 0, -Infinity];
+  for (const { at } of edges) {
+    if (at === last || at - out.at(-1)! <= ONE_LINE) continue;
+    last = at;
+    while (at - edges[first]!.at > ONE_LINE) first += 1;
+    while (end < edges.length && edges[end]!.at - at <= ONE_LINE) end += 1;
+    const own = edges.slice(first, end).sort((a, b) => a.from - b.from);
+    if (places.slice(1).some((to, i) => isDrawn(own, places[i]!, to))) out.push(at);
+  }
   return out;
 }
 
@@ -349,8 +360,9 @@ export interface Grid {
  */
 export function gridOf(box: Box, shapes: Box[], spots: { x: number; y: number }[]): Grid | null {
   const isIn = ([from, to]: [number, number]) => ({ at }: Edge): boolean => at > from - ONE_LINE && at < to + ONE_LINE;
-  const flat = shapes.flatMap(({ x0, y0, x1, y1 }) => [{ from: x0, to: x1, at: y0 }, { from: x0, to: x1, at: y1 }]).filter(isIn([box.y0, box.y1]));
-  const upright = shapes.flatMap(({ x0, y0, x1, y1 }) => [{ from: y0, to: y1, at: x0 }, { from: y0, to: y1, at: x1 }]).filter(isIn([box.x0, box.x1]));
+  const byPlace = (a: Edge, b: Edge): number => a.at - b.at;
+  const flat = shapes.flatMap(({ x0, y0, x1, y1 }) => [{ from: x0, to: x1, at: y0 }, { from: x0, to: x1, at: y1 }]).filter(isIn([box.y0, box.y1])).sort(byPlace);
+  const upright = shapes.flatMap(({ x0, y0, x1, y1 }) => [{ from: y0, to: y1, at: x0 }, { from: y0, to: y1, at: x1 }]).filter(isIn([box.x0, box.x1])).sort(byPlace);
   const [long, high] = [linesAcross(flat, [box.x0, box.x1]), linesAcross(upright, [box.y0, box.y1])];
   if (long.length < 2 || high.length < 2) return null;
   // Where some cells are joined into one, a line is there only beside the others.
@@ -358,10 +370,10 @@ export function gridOf(box: Box, shapes: Box[], spots: { x: number; y: number }[
   if (down.length < 3 || across.length < 3) return null;
   /** Whether there is nothing between two lines, nor most of the lines that go the other way. */
   const hasGap = (lines: number[], others: number[], edges: Edge[], places: number[]): boolean =>
-    lines.slice(1).some((to, i) => !places.some((one) => one > lines[i]! && one < to) && others.filter((at) => isDrawn(edges, at, lines[i]!, to)).length * 2 < others.length);
+    lines.slice(1).some((to, i) => !places.some((one) => one > lines[i]! && one < to) && others.filter((at) => isDrawn(edgesAt(edges, at), lines[i]!, to)).length * 2 < others.length);
   if (hasGap(down, across, upright, spots.map(({ y }) => y)) || hasGap(across, down, flat, spots.map(({ x }) => x))) return null;
   return {
     down, across,
-    isApart: (row, column, way) => (way === "over" ? isDrawn(flat, down[row - 1]!, across[column - 1]!, across[column]!) : isDrawn(upright, across[column - 1]!, down[row - 1]!, down[row]!)),
+    isApart: (row, column, way) => (way === "over" ? isDrawn(edgesAt(flat, down[row - 1]!), across[column - 1]!, across[column]!) : isDrawn(edgesAt(upright, across[column - 1]!), down[row - 1]!, down[row]!)),
   };
 }

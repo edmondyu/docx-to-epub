@@ -45,7 +45,7 @@ export interface Plate {
   caption: number[];
   /** The paragraphs drawn in it, which leave the running text for its alternative text. */
   words: number[];
-  /** Whether it is a table, which stands where its rows did. */
+  /** Whether it is a table, which stands where its rows did unless it `isLoose`. */
   isTable?: boolean;
   /** Whether its cells are in frames that may be read apart, so that it goes where print has it. */
   isLoose?: boolean;
@@ -133,7 +133,7 @@ const photographs = new WeakMap<IdmlBook, Map<string, Promise<boolean>>>();
 /** Which boxes of a page are pale all over. */
 const pales = new WeakMap<IdmlBook, Map<string, Promise<boolean>>>();
 
-/** Cuts out the pictures a model chose, numbered on from `count`, beside the tables, the whole pages and the pictures that are in the book already; `titles` are the paragraphs that stay in the text whatever it says. */
+/** Cuts out the pictures a model chose, numbered on from `count`, beside the tables and the pictures with names, the whole pages and the pictures that are in the book already; `titles` are the paragraphs that stay in the text whatever it says. */
 export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, judged: JudgedPage[], titles: Set<number>, count: number, known: { tables?: Plate[]; whole?: Mark[]; framed?: { page: number; box: Box }[] } = {}): Promise<Plates> {
   const { paragraphs, print, match, layout, contents } = book;
   const cut = cutter(book, pdf, processor);

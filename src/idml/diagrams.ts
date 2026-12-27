@@ -1,3 +1,4 @@
+import { append } from "./lists.js";
 import type { PdfPictures, PdfSource } from "../tables/pdf.js";
 import { parseChineseNumber } from "../rules/chapter-numbers.js";
 import type { ImageProcessor } from "../types.js";
@@ -88,7 +89,7 @@ export function diagramsIn({ paragraphs, layout, print, offset, body, isVertical
   const out: Diagram[] = [];
   const owners = ownersOf(paragraphs, print);
   const byPage = new Map<number, number[]>();
-  paragraphs.forEach(({ page }, index) => byPage.set(page, [...(byPage.get(page) ?? []), index]));
+  paragraphs.forEach(({ page }, index) => append(byPage, page, index));
   const pagesOf = new Map<string, Set<number>>();
   for (const para of paragraphs) {
     const text = lettersOf(textOf(para));
@@ -107,7 +108,8 @@ export function diagramsIn({ paragraphs, layout, print, offset, body, isVertical
     const whole = { x0: 0, y0: 0, x1: size.width, y1: size.height };
     const here = (box: Box): Box => clipped(shifted(box, -printed.left, -printed.top), whole);
     const isThere = (box: Box): boolean => box.x1 >= box.x0 && box.y1 >= box.y0 && box.x1 - box.x0 + box.y1 - box.y0 > 1 && areaOf(box) < GROUND * areaOf(whole);
-    const lines = [...(pictures.drawings ?? []), ...(pictures.rules ?? [])].map((one) => here(fromPdf(one, printed.view)));
+    const [drawings, rules] = [pictures.drawings, pictures.rules].map((all = []) => all.map((one) => here(fromPdf(one, printed.view)))) as [Box[], Box[]];
+    const lines = [...drawings, ...rules];
     const images = shownImages({ layout, print, offset }, printed.number, pictures.images).map(here);
     const shapes = joinedBy([...lines, ...images].filter(isThere).map((box) => ({ box })), (a, b) => ({ box: around(a.box, b.box) }));
     const taken = new Set<Name>();
@@ -136,7 +138,7 @@ export function diagramsIn({ paragraphs, layout, print, offset, body, isVertical
       const hasFrames = own.some((index) => !mine.has(index) && !paragraphs[index]!.place && textOf(paragraphs[index]!).trim() && layout.frames.some((one) => one.page === page && one.story === paragraphs[index]!.story && overlap(one.box, box) > 0));
       if (hasOthers || hasFrames) continue;
       for (const one of [...on, ...(caption ? [caption] : [])]) taken.add(one);
-      out.push({ page, box, words, caption: caption?.indexes ?? [], isTable: !!gridOf(drawn, (pictures.rules ?? []).map((one) => here(fromPdf(one, printed.view))).filter((one) => overlap(grown(one, 1), drawn) > 0), spots.map(({ x0, y0, x1, y1 }) => ({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 }))) });
+      out.push({ page, box, words, caption: caption?.indexes ?? [], isTable: !!gridOf(drawn, rules.filter((one) => overlap(grown(one, 1), drawn) > 0), spots.map(({ x0, y0, x1, y1 }) => ({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 }))) });
     }
   }
   return out;
@@ -157,12 +159,12 @@ export function diagramsIn({ paragraphs, layout, print, offset, body, isVertical
       return x.slice(at, at + Math.max(1, reachIn(print, para.place, para))).map((left, i) => letterBox(left, y[at + i]!, para.size ?? body, isVertical)).reduce(around);
     };
     const stories = new Map<string, number[]>();
-    const tables = new Map<unknown, number[]>();
+    const tables = new Map<number, number[]>();
     for (const index of own) {
       const para = paragraphs[index]!;
       if (para.isPicture || !textOf(para).trim()) continue;
-      const [groups, key] = para.table !== null ? [tables, para.table] : [stories, para.story];
-      (groups as Map<unknown, number[]>).set(key, [...((groups as Map<unknown, number[]>).get(key) ?? []), index]);
+      if (para.table !== null) append(tables, para.table, index);
+      else append(stories, para.story, index);
     }
     const names: Name[] = [];
     for (const [story, indexes] of stories) {
@@ -184,7 +186,7 @@ export function diagramsIn({ paragraphs, layout, print, offset, body, isVertical
   }
 }
 
-/** Cuts them out of the PDF as they are printed, numbered on from `count`, but for those a page that goes in whole has. */
+/** Cuts them out of the PDF as they are printed, numbered on from `count`, but for the tables, which are cut out as such. */
 export async function cutDiagrams(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, count: number): Promise<Plate[]> {
   const cut = cutter(book, pdf, processor);
   const plates: Plate[] = [];

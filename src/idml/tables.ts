@@ -307,7 +307,7 @@ async function griddedOn(book: IdmlBook, pdf: PdfSource, on: number, indexes: nu
   const { paragraphs, print, match, layout, isVertical } = book;
   const at = on + match.offset;
   const [page, size] = [print[at], layout.pages[on]];
-  if (!page || !size) return [];
+  if (!page || !size || !book.ruled.has(page.number)) return [];
   // What has curves is no line of a table, whatever box it is in.
   const shapes = ((await picturesOn(book, pdf, page.number))?.rules ?? []).map((one) => onTrimmed(one, page)).filter((one) => areaOf(one) < GROUND * size.width * size.height);
   const out: { words: number[]; box: Box; cells: string[][] }[] = [];

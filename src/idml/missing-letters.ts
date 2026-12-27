@@ -2,7 +2,7 @@ import type { PdfSource, Raster } from "../tables/pdf.js";
 import { unspaced } from "../text/letters.js";
 import type { ReportItem } from "../types.js";
 import { lineOf, readPage, type Glyph, type Page } from "./blank-signs.js";
-import { cropped } from "./capture.js";
+import { cropped, scaled } from "./capture.js";
 import { middleOf, pagesOf } from "./lists.js";
 import type { PrintedPage } from "./print.js";
 import type { BookPara } from "./read.js";
@@ -102,13 +102,10 @@ const shown = (text: string): string => text.replace(/\s+/g, " ");
 /** Takes the letters out of the text that print has an empty box for, and tells of each. */
 export async function dropMissingLetters(paragraphs: BookPara[], pdf: PdfSource, { print, offset }: { print: PrintedPage[]; offset: number }, nameOf: (page: number) => string): Promise<{ leftOut: LeftOut[]; report: ReportItem[] }> {
   const pages = new Map<number, Page>();
-  const drawn: { number: number; all: Raster | null } = { number: 0, all: null };
-  const leftOut: LeftOut[] = [];
-  const told: { number: number; text: string }[] = [];
+  const odd: { para: BookPara; index: number; letter: string; text: string; spot: Found }[] = [];
   for (const para of paragraphs) {
     const text = textOf(para);
-    // From the last on, so that the places of the others hold.
-    for (const { index, 0: letter } of [...text.matchAll(ODD)].reverse()) {
+    for (const { index, 0: letter } of text.matchAll(ODD)) {
       const [before, after] = [unspaced(text.slice(0, index)).slice(-NEAR), unspaced(text.slice(index + 1)).slice(0, NEAR)];
       if (before.length + after.length < LEAST) continue;
       const at = para.place?.page ?? para.page + offset;
@@ -120,23 +117,27 @@ export async function dropMissingLetters(paragraphs: BookPara[], pdf: PdfSource,
         const spot = spotOf(page, before, after);
         if (spot) found.push(spot);
       }
-      const [spot] = found;
-      if (!spot || found.length > 1) continue;
-      if (drawn.number !== spot.number) {
-        // Let go of before the next is drawn, as they are large.
-        drawn.all = null;
-        drawn.all = await pdf.render(spot.number, SCALE);
-        drawn.number = spot.number;
-      }
-      const all = drawn.all!;
-      if (!stretchesOf(spot).some(({ em, ...box }) => {
-        const here = cropped(all, { x0: box.x0 * SCALE, y0: box.y0 * SCALE, x1: box.x1 * SCALE, y1: box.y1 * SCALE });
-        return here.width > 0 && here.height > 0 && isEmptyBox(here, em);
-      })) continue;
-      if (!without(para, index)) continue;
-      leftOut.push({ reason: "no-glyph", text: letter, page: nameOf(para.page) });
-      told.push({ number: spot.number, text: `PDF 第 ${spot.number} 頁：「${shown(text.slice(0, index)).slice(-NEAR)}〔${letter}〕${shown(text.slice(index + 1)).slice(0, NEAR)}」` });
+      if (found.length === 1) odd.push({ para, index, letter, text, spot: found[0]! });
     }
+  }
+  // Each page is drawn once, and let go of before the next, as they are large.
+  const empty = new Set<(typeof odd)[number]>();
+  for (const number of pagesOf(odd.map(({ spot }) => spot.number))) {
+    const all = await pdf.render(number, SCALE);
+    for (const one of odd.filter(({ spot }) => spot.number === number)) {
+      if (stretchesOf(one.spot).some(({ em, ...box }) => {
+        const here = cropped(all, scaled(box, SCALE));
+        return here.width > 0 && here.height > 0 && isEmptyBox(here, em);
+      })) empty.add(one);
+    }
+  }
+  const leftOut: LeftOut[] = [];
+  const told: { number: number; text: string }[] = [];
+  // From the last on, so that the places of the others hold.
+  for (const { para, index, letter, text, spot: { number } } of odd.filter((one) => empty.has(one)).reverse()) {
+    if (!without(para, index)) continue;
+    leftOut.unshift({ reason: "no-glyph", text: letter, page: nameOf(para.page) });
+    told.unshift({ number, text: `PDF 第 ${number} 頁：「${shown(text.slice(0, index)).slice(-NEAR)}〔${letter}〕${shown(text.slice(index + 1)).slice(0, NEAR)}」` });
   }
   if (!told.length) return { leftOut, report: [] };
   told.sort((a, b) => a.number - b.number);

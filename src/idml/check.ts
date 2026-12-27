@@ -266,9 +266,10 @@ export async function checkIdml(idml: Uint8Array, built: Uint8Array, omitted: Le
     if (isThere(plain)) return false;
     // The arrows of a line may stand between the steps they lead to.
     if (ARROWS.test(plain) && [...plain.replace(/\s/g, "")].every(isThere)) return false;
+    const waysOf = (n: string): string[] => [n, ...without(n, hidden)].flatMap((way) => [way, ...typedIn.changed.flatMap(([from, to]) => (way.includes(from) ? [way.replace(from, () => to)] : []))]);
     const own = text.split("\u2028").map(normalOf).filter(Boolean);
-    if (own.length > 1 && own.every((line) => apart.has(line) && isThere(line))) return false;
-    const ways = [plain, ...without(plain, hidden)].flatMap((way) => [way, ...typedIn.changed.flatMap(([from, to]) => (way.includes(from) ? [way.replace(from, () => to)] : []))]);
+    if (own.length > 1 && own.every((line) => waysOf(line).some((way) => apart.has(way) && isThere(way)))) return false;
+    const ways = waysOf(plain);
     return !ways.some(isThere) && !(source.heads.has(at) && ways.some(isNoteThere));
   });
   if (ledger.deleted || ledger.added || lost.length) {

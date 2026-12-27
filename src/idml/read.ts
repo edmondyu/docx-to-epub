@@ -137,6 +137,8 @@ export interface IdmlBook {
   isVertical: boolean;
   /** The pictures with names on them that go in as one. */
   diagrams: Diagram[];
+  /** The pages of the PDF with as many straight lines as a table has. */
+  ruled: ReadonlySet<number>;
   /** The stories whose lines are upright. */
   upright: ReadonlySet<string>;
   /** The colours its text is set in, as a screen shows them. */
@@ -367,7 +369,8 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const { sections, unsure: unsureSections } = settleSectionNumbers(infos, paragraphs, { listed: onList, isOut });
   const possible = possibleTitles(infos, paragraphs, isOut, plain);
   writeCharges([...paragraphs.flatMap((para) => [para, ...(para.cells ?? [])]), ...[...stories.notes.values()].flat()]);
-  const book = { paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical, upright: stories.vertical, diagrams, colours, grounds, framed, cleared, running: runningLines(drawn), usual: usualOf(paragraphs, { print, layout, match, isVertical }) };
+  const ruled = new Set(found.flatMap(({ rules }, i) => ((rules?.length ?? 0) >= RULES_LEAST ? [i + 1] : [])));
+  const book = { ruled, paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical, upright: stories.vertical, diagrams, colours, grounds, framed, cleared, running: runningLines(drawn), usual: usualOf(paragraphs, { print, layout, match, isVertical }) };
   const named = namedIn(book);
   for (const at of bookTitlesIn({ paragraphs, contents }, infos.map(({ headingLevel }) => headingLevel), named)) infos[at]!.headingLevel = 0;
   const only = await strayPictures({ layout, print, offset: match.offset, paragraphs, found, split: byLook(pdf) });
@@ -408,6 +411,9 @@ function commonSize(stories: { paragraphs: StoryPara[] }[]): number {
 const LEAVES = 4;
 /** What a head says without the number of its page at either end. */
 const withoutName = (text: string, name: string): string => (!name || text === name ? text : text.startsWith(name) ? text.slice(name.length) : text.endsWith(name) ? text.slice(0, -name.length) : text);
+
+/** A table has a line around it, and one within each way. */
+const RULES_LEAST = 3;
 
 /** What parts a title from what is said under it. */
 const PARTED = /[：:\u3000\n]|[—–―─]+/g;
@@ -481,7 +487,7 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
   // What stands in one place within the text on leaf after leaf is a head if it is a title, or the first part of one, or else may be the name of what each of them has.
   const unsure: { text: string; pages: number[] }[] = [];
   for (const [key, same] of within) {
-    const pages = [...new Set(same.map(({ page }) => page))].sort((a, b) => a - b);
+    const pages = pagesOf(same.map(({ page }) => page));
     if (pages.length < RUNNING_HEAD_PAGES || !pages.slice(1).every((page, i) => page - pages[i]! <= LEAVES)) continue;
     const [words, size] = key.split("|") as [string, string];
     if (words.length > 1 && (titles.get(words) ?? 0) > Number(size)) for (const { id } of same) heads.add(id);
