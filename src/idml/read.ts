@@ -395,6 +395,9 @@ const LEAVES = 4;
 /** What a head says without the number of its page at either end. */
 const withoutName = (text: string, name: string): string => (!name || text === name ? text : text.startsWith(name) ? text.slice(name.length) : text.endsWith(name) ? text.slice(0, -name.length) : text);
 
+/** What parts a title from what is said under it. */
+const PARTED = /[：:\u3000\n]|[—–―─]+/g;
+
 /** Short stories at a page's edge that say the same on several pages, or only its number. */
 function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextFrame[] }[], all: Map<string, StoryPara[]>, layout: Layout, print: PrintedPage[], offset: number): { heads: Set<string>; unsure: { text: string; pages: number[] }[] } {
   const body = commonSize(stories);
@@ -405,6 +408,14 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
       const text = lettersOf(textOf(para));
       const size = layout.unprinted.get(id) === "master" ? Infinity : (para.size ?? 0);
       if (text.length > 1) said.set(text, Math.max(said.get(text) ?? 0, size));
+    }
+  }
+  /** Each title there is, and what it says before a sign that parts it. */
+  const titles = new Map<string, number>();
+  for (const paragraphs of all.values()) {
+    for (const para of paragraphs) {
+      const text = textOf(para).trim();
+      if ((para.size ?? 0) >= body * LARGER) for (const end of [text.length, ...[...text.matchAll(PARTED)].map(({ index }) => index)]) titles.set(lettersOf(text.slice(0, end)), Math.max(titles.get(lettersOf(text.slice(0, end))) ?? 0, para.size!));
     }
   }
   const areas = typeAreas(stories, layout);
@@ -453,13 +464,13 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
     const alike = small.filter((one) => one.size === size && Math.abs(one.box.y0 - box.y0) <= TOUCH && Math.abs(one.box.y1 - box.y1) <= TOUCH);
     if (isMaster || isTwice || new Set(alike.map(({ page }) => page)).size >= RUNNING_HEAD_PAGES) heads.add(id);
   }
-  // What stands in one place within the text on leaf after leaf is a head if it is how a title begins, or else may be the name of what each of them has.
+  // What stands in one place within the text on leaf after leaf is a head if it is a title, or the first part of one, or else may be the name of what each of them has.
   const unsure: { text: string; pages: number[] }[] = [];
   for (const [key, same] of within) {
     const pages = [...new Set(same.map(({ page }) => page))].sort((a, b) => a - b);
     if (pages.length < RUNNING_HEAD_PAGES || !pages.slice(1).every((page, i) => page - pages[i]! <= LEAVES)) continue;
     const [words, size] = key.split("|") as [string, string];
-    if (words.length > 1 && [...said].some(([title, largest]) => title.startsWith(words) && largest > Number(size) && largest >= body * LARGER)) for (const { id } of same) heads.add(id);
+    if (words.length > 1 && (titles.get(words) ?? 0) > Number(size)) for (const { id } of same) heads.add(id);
     else unsure.push({ text: textOf(stories.find(({ id }) => id === same[0]!.id)!.paragraphs[0]!).trim(), pages });
   }
   for (const same of found.values()) {

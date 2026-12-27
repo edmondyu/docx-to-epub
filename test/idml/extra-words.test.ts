@@ -84,6 +84,13 @@ describe("a running head in a frame of its own on each page", () => {
     expect(texts).toContain("山谷故事：木橋");
   });
 
+  it("is of the text where a title only begins with the same letters", async () => {
+    const { texts, codes } = await read(() => "材料", WITHIN, { title: "材料與工具", size: 8 });
+    expect(texts.filter((text) => text === "材料")).toHaveLength(8);
+    expect(codes).toContain("heads-kept");
+    for (const title of ["材料：木與石", "材料　木與石", "材料——木與石"]) expect((await read(() => "材料", WITHIN, { title, size: 8 })).texts).not.toContain("材料");
+  });
+
   it.each([["every leaf", [0, 2, 4, 6]], ["three of them", [1, 3, 5]]])("is the name of what each page has where it stands within the text on %s, and is told of", async (_, on) => {
     const { texts, codes, detail } = await read(() => "今日默想", WITHIN, { on });
     expect(texts.filter((text) => text === "今日默想")).toHaveLength(on.length);
