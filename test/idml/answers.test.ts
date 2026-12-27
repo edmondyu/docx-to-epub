@@ -27,4 +27,9 @@ describe("the room for an answer", () => {
     const settings = settingsOf([own], USUAL);
     for (const para of own.slice(1)) expect(settings.get(para)!.classes.filter((name) => /^m-(?:top|bottom)/.test(name))).toEqual([ANSWER_SPACE]);
   });
+
+  it("is no other than what is between all paragraphs of the book", () => {
+    const own = run(["1. 你見過羊群嗎？", 0], ["2. 在哪裏？", 1]);
+    expect(settingsOf([own], { ...USUAL, gap: 1.7 }).get(own[1]!)!.classes).toEqual([]);
+  });
 });

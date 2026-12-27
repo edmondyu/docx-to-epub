@@ -261,12 +261,12 @@ export function settingsOf(runs: BookPara[][], usual: Usual, designed = new Set<
       const before = run[at - 1];
       if (!before || before.story !== para.story) return;
       const last = settings.get(before)!;
-      if (afterAnswers.has(para)) {
+      const gap = gapBetween(before, para, usual);
+      if (Math.abs(gap - usual.gap) < SAME_GAP) return;
+      if (gap > usual.gap && afterAnswers.has(para)) {
         own.classes.push(ANSWER_SPACE);
         return;
       }
-      const gap = gapBetween(before, para, usual);
-      if (Math.abs(gap - usual.gap) < SAME_GAP) return;
       // The larger of the two margins is what a reader shows.
       // Items of a list have no room of their own above them.
       if (gap > usual.gap && para.look.mark && !before.look.mark) last.classes.push(`m-bottom-${lengthName(inSteps(gap, 0.25, 0.25, 2))}`);
