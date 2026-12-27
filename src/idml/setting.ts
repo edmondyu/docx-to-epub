@@ -122,8 +122,10 @@ export function usualOf(paragraphs: BookPara[], { print, layout, match, isVertic
     if (!para.place || !para.size || !(para.setInHere !== undefined || para.look.first >= FAR_IN * para.size)) continue;
     const [first, second] = linesOf(para, print[para.place.page]!, isVertical);
     if (!second) {
+      // One of a line hangs as the others do that are like it.
+      if (para.setInHere?.trim()) hangs.set(para, wideOf(para.setInHere));
       // The rest may be on the next page.
-      if (nearestPage(print, lettersOf(textOf(para)), para.place.page) === para.place.page) alone.add(para);
+      else if (nearestPage(print, lettersOf(textOf(para)), para.place.page) === para.place.page) alone.add(para);
     }
     else if (para.setInHere !== undefined && second.start - first!.start >= HALF * para.size) hangs.set(para, (second.start - first!.start) / para.size);
   }

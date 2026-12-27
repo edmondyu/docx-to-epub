@@ -85,6 +85,27 @@ export function findImprint(paragraphs: BookPara[], isTaken: (index: number) => 
 /** The paragraphs of a book's imprint, none when that is not certain. */
 export const imprintOf = ({ paragraphs }: { paragraphs: BookPara[] }): Set<number> => findImprint(paragraphs).own ?? new Set();
 
+/** What an imprint calls the book and whoever wrote it, by the words before each on its line. */
+export interface Named {
+  title?: string;
+  author?: string;
+}
+const NAMES: Record<keyof Named, RegExp> = {
+  title: /^\s*書\s*名\s*(?:[：:｜|／/]|—+|\s)\s*(\S.*)$/,
+  author: /^\s*(?:原\s*)?(?:作\s*者|著\s*者)\s*(?:[：:｜|／/]|—+|\s)\s*(\S.*)$/,
+};
+
+/** The title and the author of a book as its imprint labels them, none of what it does not say or says in two ways. */
+export function namedIn(book: { paragraphs: BookPara[] }): Named {
+  const lines = [...imprintOf(book)].flatMap((index) => textOf(book.paragraphs[index]!).split("\n"));
+  const said = (sign: RegExp): string | undefined => {
+    const [one, ...others] = new Set(lines.flatMap((line) => sign.exec(line)?.[1]?.trim() ?? []));
+    return others.length ? undefined : one;
+  };
+  const [title, author] = [said(NAMES.title), said(NAMES.author)];
+  return { ...(title && { title }), ...(author && { author }) };
+}
+
 /** What the chapter is called in the contents, as print seldom gives the page a title. */
 export function imprintTitle(language = "zh"): string {
   if (/^zh\b/i.test(language)) return /hans|cn|sg/i.test(language) ? "版权页" : "版權頁";

@@ -176,7 +176,7 @@ const entriesIn = (line: string): string[] => line.split(/(?<=[）)])\s+(?=[^\s�
 const BULLET = /^[•·‧●○◆◇■□▪▶►※*＊-]/;
 
 /** The paragraphs that may be titles, for someone to look over: a title set in two is one, and the printed contents go. */
-export function titleInfos({ infos, contents, joined, gaps }: Titles & { infos: ParaInfo[] }): ParaInfo[] {
+export function titleInfos({ infos, contents, joined, gaps }: Pick<Titles, "contents" | "joined" | "gaps"> & { infos: ParaInfo[] }): ParaInfo[] {
   const seconds = new Set(joined.values());
   return infos.flatMap((info) => {
     if (contents.has(info.index) || seconds.has(info.index)) return [];

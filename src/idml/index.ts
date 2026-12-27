@@ -17,7 +17,7 @@ export { readIdml } from "./read.js";
 export type { BookPara, IdmlBook, ReadInput } from "./read.js";
 export type { IdmlBuildInput, IdmlBuildResult } from "./build.js";
 export type { IdmlOptions } from "./chapters.js";
-export { imprintOf } from "./imprint.js";
+export { imprintOf, type Named } from "./imprint.js";
 export { hasChapterSequence, titleInfos } from "./headings.js";
 export type { IdmlLabel, Level } from "./headings.js";
 export type { BookPart, TitleGroup } from "./title-groups.js";
