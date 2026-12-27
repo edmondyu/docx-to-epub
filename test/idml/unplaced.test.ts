@@ -69,7 +69,7 @@ describe("a picture in a box that is not in the book", () => {
       { story: para(LINES[3]), print: [plain(LINES[3])] },
     ], {
       isThread: true,
-      stories: { ...Object.fromEntries(NAMES.map(([text], i) => [`n${i}`, para(text, { size: 7 })])), name: para(NAME[0], { size: 9 }) },
+      stories: { ...Object.fromEntries(NAMES.map(([text], i) => [`n${i}`, para(text, { size: i ? 7 : 14 })])), name: para(NAME[0], { size: 9 }) },
       items: [...NAMES.map(([, x, y], i): ItemSpec => ({ page: 0, story: `n${i}`, box: [x, y - 8, x + 40, y + 4] })), { page: 0, story: "name", box: [140, 450, 260, 465] }],
       images: { 1: [{ box: [100, 300, 300, 440], size: [800, 600] }] } as never,
     });

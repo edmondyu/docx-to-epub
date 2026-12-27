@@ -1,0 +1,156 @@
+import type { PdfPictures, PdfSource } from "../tables/pdf.js";
+import type { ImageProcessor } from "../types.js";
+import { cutter, pictureFile } from "./capture.js";
+import { areaOf, around, clipped, fromPdf, grown, joinedBy, overlap, shifted, type Layout } from "./layout.js";
+import { shownImages } from "./pictures.js";
+import type { Plate } from "./plates.js";
+import { letterBox, lettersOf, ownersOf, reachIn, type PrintedPage } from "./print.js";
+import type { BookPara, IdmlBook } from "./read.js";
+import { textOf } from "./stories.js";
+import type { Box } from "./types.js";
+
+/** A picture and the names set on it or right beside it, each in a frame or a cell of its own, which mean nothing apart. */
+export interface Diagram {
+  page: number;
+  /** All it takes up, from the top left of its page. */
+  box: Box;
+  /** Its words, by their positions. */
+  words: number[];
+  /** What is said under or over it, likewise. */
+  caption: number[];
+}
+
+/** A drawing that takes this much of the page is its ground, and one that takes less than that is a mark. */
+const GROUND = 0.6;
+const LEAST = 0.02;
+/** Its names stand no further from it than this, in points. */
+const BESIDE = 12;
+/** So many names at the least, each no longer than this and not much larger than the text. */
+const NAMES = 3;
+const NAME_LETTERS = 20;
+const LARGER = 1.2;
+const SENTENCE = /[。！？!?；;]\s*$|[。！？].*[。！？]/s;
+/** A line that numbers a picture or tells where it is from is said under it. */
+const SAID = /^\s*[〈《【（(▲△▼]?\s*(?:[附]?[圖图図表]\s*[\d一二三四五六七八九十]|(?:資料|资料|圖片|图片)?(?:來源|来源|出處|出处)|攝影|摄影|Fig|Table|Source)/i;
+
+interface Name {
+  indexes: number[];
+  box: Box;
+  /** What it is in: a frame, or a cell. */
+  frames: number;
+  isCaption: boolean;
+}
+
+/** Finds the drawings and images that have names on and around them, on pages where nothing else stands among those. */
+export function diagramsIn({ paragraphs, layout, print, offset, body, isVertical, isOther }: {
+  paragraphs: BookPara[]; layout: Layout; print: PrintedPage[]; offset: number; body: number; isVertical: boolean;
+  /** What is known as something else, such as a title that is in the printed contents. */
+  isOther: (index: number) => boolean;
+}, found: PdfPictures[]): Diagram[] {
+  const out: Diagram[] = [];
+  const owners = ownersOf(paragraphs, print);
+  const byPage = new Map<number, number[]>();
+  paragraphs.forEach(({ page }, index) => byPage.set(page, [...(byPage.get(page) ?? []), index]));
+  const pagesOf = new Map<string, Set<number>>();
+  for (const para of paragraphs) {
+    const text = lettersOf(textOf(para));
+    if (text.length > 1) pagesOf.set(text, (pagesOf.get(text) ?? new Set()).add(para.page));
+  }
+  const isElsewhere = (index: number): boolean => (pagesOf.get(lettersOf(textOf(paragraphs[index]!)))?.size ?? 0) > 1;
+  for (const [page, own] of byPage) {
+    const [size, printed] = [layout.pages[page], print[page + offset]];
+    if (!size || !printed) continue;
+    const pictures = found[printed.number - 1];
+    if (!pictures) continue;
+    const names = namesOn(page);
+    // What is said again on other pages is a list of what is there.
+    if (names.filter(({ indexes }) => indexes.some((index) => isElsewhere(index))).length > 1) continue;
+    if (names.reduce((sum, { frames }) => sum + frames, 0) < NAMES) continue;
+    const whole = { x0: 0, y0: 0, x1: size.width, y1: size.height };
+    const here = (box: Box): Box => clipped(shifted(box, -printed.left, -printed.top), whole);
+    const isThere = (box: Box): boolean => box.x1 >= box.x0 && box.y1 >= box.y0 && box.x1 - box.x0 + box.y1 - box.y0 > 1 && areaOf(box) < GROUND * areaOf(whole);
+    const lines = [...(pictures.drawings ?? []), ...(pictures.rules ?? [])].map((one) => here(fromPdf(one, printed.view)));
+    const images = shownImages({ layout, print, offset }, printed.number, pictures.images).map(here);
+    const shapes = joinedBy([...lines, ...images].filter(isThere).map((box) => ({ box })), (a, b) => ({ box: around(a.box, b.box) }));
+    const taken = new Set<Name>();
+    for (const { box: drawn } of shapes.sort((a, b) => areaOf(b.box) - areaOf(a.box))) {
+      if (areaOf(drawn) < LEAST * areaOf(whole)) continue;
+      const near = names.filter((one) => !taken.has(one) && overlap(one.box, grown(drawn, BESIDE)) > 0);
+      // A caption stands clear of what it is of.
+      const on = near.filter(({ box, isCaption }) => !isCaption || overlap(box, drawn) > 0.5 * areaOf(box));
+      if (on.reduce((sum, { frames }) => sum + frames, 0) < NAMES || !on.some(({ box }) => overlap(box, drawn) > 0)) continue;
+      // Where all the others are on it, the one line right under or over it that is set another way is its caption.
+      const outside = on.filter((one) => overlap(one.box, drawn) <= 0.5 * areaOf(one.box));
+      const [line] = outside;
+      const caption = line && outside.length === 1 && !on.some((one) => one !== line && lookOf(one) === lookOf(line)) && (line.box.y0 >= drawn.y1 - BESIDE / 2 || line.box.y1 <= drawn.y0 + BESIDE / 2) ? line : undefined;
+      if (caption) on.splice(on.indexOf(caption), 1);
+      if (on.reduce((sum, { frames }) => sum + frames, 0) < NAMES) continue;
+      const box = clipped(on.map((one) => one.box).reduce(around, drawn), whole);
+      const words = on.flatMap(({ indexes }) => indexes).sort((a, b) => a - b);
+      const mine = new Set([...words, ...(caption?.indexes ?? [])]);
+      const letters = owners.get(page + offset);
+      const isAmong = (i: number): boolean => printed.x[i]! > box.x0 && printed.x[i]! < box.x1 && printed.y[i]! > box.y0 && printed.y[i]! < box.y1;
+      const hasOthers = printed.x.some((_, i) => { const owner = letters?.get(i); return isAmong(i) && owner !== undefined && !mine.has(owner); });
+      // Words printed as outlines are known by their frame alone.
+      const hasFrames = own.some((index) => !mine.has(index) && !paragraphs[index]!.place && textOf(paragraphs[index]!).trim() && layout.frames.some((one) => one.page === page && one.story === paragraphs[index]!.story && overlap(one.box, box) > 0));
+      if (hasOthers || hasFrames) continue;
+      for (const one of [...on, ...(caption ? [caption] : [])]) taken.add(one);
+      out.push({ page, box, words, caption: caption?.indexes ?? [] });
+    }
+  }
+  return out;
+
+  /** How its first words are set. */
+  function lookOf({ indexes: [first] }: Name): string {
+    const { styleName, size, bold } = paragraphs[first!]!;
+    return [styleName, size, bold].join("|");
+  }
+
+  function namesOn(page: number): Name[] {
+    const own = byPage.get(page)!;
+    const isName = (text: string): boolean => { const { length } = lettersOf(text); return length > 0 && length <= NAME_LETTERS && !SENTENCE.test(text); };
+    const spot = (para: Pick<BookPara, "place" | "inlines" | "size">): Box | null => {
+      if (!para.place || para.place.page !== page + offset) return null;
+      const { at } = para.place;
+      const { x, y } = print[page + offset]!;
+      return x.slice(at, at + Math.max(1, reachIn(print, para.place, para))).map((left, i) => letterBox(left, y[at + i]!, para.size ?? body, isVertical)).reduce(around);
+    };
+    const stories = new Map<string, number[]>();
+    const tables = new Map<unknown, number[]>();
+    for (const index of own) {
+      const para = paragraphs[index]!;
+      if (para.isPicture || !textOf(para).trim()) continue;
+      const [groups, key] = para.table !== null ? [tables, para.table] : [stories, para.story];
+      (groups as Map<unknown, number[]>).set(key, [...((groups as Map<unknown, number[]>).get(key) ?? []), index]);
+    }
+    const names: Name[] = [];
+    for (const [story, indexes] of stories) {
+      const paras = indexes.map((index) => paragraphs[index]!);
+      const text = paras.map(textOf).join("");
+      if (!isName(text) || SAID.test(text) || !paras.every((para, i) => para.isPlaced && (para.size ?? 0) <= LARGER * body && !isOther(indexes[i]!))) continue;
+      const frame = layout.frames.find((one) => one.page === page && one.story === story)?.box;
+      const spots = paras.flatMap((para) => spot(para) ?? []);
+      const box = spots.length ? spots.reduce(around) : frame;
+      if (box) names.push({ indexes, box, frames: 1, isCaption: paras.some(({ isCaption }) => isCaption) });
+    }
+    for (const indexes of tables.values()) {
+      const cells = indexes.flatMap((index) => paragraphs[index]!.cells ?? []).filter((cell) => textOf(cell).trim());
+      if (!cells.length || !cells.every((cell) => isName(textOf(cell))) || indexes.some(isOther)) continue;
+      const spots = cells.flatMap((cell) => spot(cell) ?? []);
+      if (spots.length) names.push({ indexes, box: spots.reduce(around), frames: cells.length, isCaption: false });
+    }
+    return names;
+  }
+}
+
+/** Cuts them out of the PDF as they are printed, numbered on from `count`, but for those a page that goes in whole has. */
+export async function cutDiagrams(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, count: number): Promise<Plate[]> {
+  const cut = cutter(book, pdf, processor);
+  const plates: Plate[] = [];
+  for (const { page, box, words, caption } of book.diagrams) {
+    const { number, left, top } = book.print[page + book.match.offset]!;
+    const { data } = await cut(number, shifted(box, left, top), undefined, "labelled");
+    if (data) plates.push({ image: { ...pictureFile(count + plates.length + 1, data), hasWords: true }, page, box, isFull: false, isImageOnly: false, caption, words });
+  }
+  return plates;
+}

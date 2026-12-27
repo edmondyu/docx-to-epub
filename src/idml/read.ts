@@ -10,6 +10,7 @@ import { boxesOf } from "./boxes.js";
 import { printedBoxes, type PrintedBox } from "./print-boxes.js";
 import { boxedAmong, partsOf, settleLooseTitles, titleGroups, type BookPart, type TitleGroup } from "./title-groups.js";
 import { LARGER, PROSE, TITLE_CHARS, authorAt, bodyLook, isEntry, isNumber, isTitleStyle, printedContents, suggestTitles, type Entry, type Titles } from "./headings.js";
+import { diagramsIn, type Diagram } from "./diagrams.js";
 import { settlePictures } from "./picture-places.js";
 import { pagedContents, type PagedContents } from "./toc.js";
 import { breakAtTabs, joinFullLines, widenDashes } from "./typeset.js";
@@ -122,6 +123,8 @@ export interface IdmlBook {
   print: PrintedPage[];
   match: PageMatch;
   isVertical: boolean;
+  /** The pictures with names on them that go in as one. */
+  diagrams: Diagram[];
   /** The stories whose lines are upright. */
   upright: ReadonlySet<string>;
   /** The colours its text is set in, as a screen shows them. */
@@ -312,7 +315,10 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const signed = signedIn(paragraphs, body);
   const paged = pagedContents(infos, paragraphs, print, layout.pages.map(folioOf), { body, isVertical });
   for (const at of paged.labels) paragraphs[at]!.isLabel = true;
-  const { contents, joined, gaps, loose, contentsLevel, listed: onList, moved } = suggestTitles(infos, pagesNow(), paged, new Set(paragraphs.flatMap((para, at) => (para.isByline || para.isUnderTitle || signed.has(para) ? [at] : []))), paragraphs.map(({ charStyle, isCaption }) => (isCaption ? undefined : charStyle)));
+  // Names on a picture are read there, and are no titles.
+  const matchedAt = new Set(paged.titles.flatMap(({ own }) => own));
+  const diagrams = diagramsIn({ paragraphs, layout, print, offset: match.offset, body: body ?? 10, isVertical, isOther: (at) => paged.paragraphs.has(at) || paged.labels.has(at) || matchedAt.has(at) }, found);
+  const { contents, joined, gaps, loose, contentsLevel, listed: onList, moved } = suggestTitles(infos, pagesNow(), paged, new Set(paragraphs.flatMap((para, at) => (para.isByline || para.isUnderTitle || signed.has(para) ? [at] : [])).concat(diagrams.flatMap(({ words, caption }) => [...words, ...caption]))), paragraphs.map(({ charStyle, isCaption }) => (isCaption ? undefined : charStyle)));
   const framed = isVertical ? [] : printedBoxes({ layout, print, offset: match.offset, size: body }, (page) => foundOn(page)?.rules ?? []);
   // A small title within a box is of that, not of the book.
   const boxed = boxedAmong(paragraphs, infos, (runs, isTitle) => boxesOf({ paragraphs, layout, print, grounds, framed, isVertical }, runs, isTitle).made, loose);
@@ -342,7 +348,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const inJoined = new Set([...joined].flat());
   const possible = possibleTitles(infos, paragraphs, (at) => contents.has(at) || imprint.has(at) || inJoined.has(at) || inBoxes().has(paragraphs[at]!));
   writeCharges([...paragraphs.flatMap((para) => [para, ...(para.cells ?? [])]), ...[...stories.notes.values()].flat()]);
-  const book = { paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical, upright: stories.vertical, colours, grounds, framed, cleared, running: runningLines(drawn), usual: usualOf(paragraphs, { print, layout, match, isVertical }) };
+  const book = { paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical, upright: stories.vertical, diagrams, colours, grounds, framed, cleared, running: runningLines(drawn), usual: usualOf(paragraphs, { print, layout, match, isVertical }) };
   const named = namedIn(book);
   for (const at of bookTitlesIn({ paragraphs, contents }, infos.map(({ headingLevel }) => headingLevel), named)) infos[at]!.headingLevel = 0;
   const only = await strayPictures({ layout, print, offset: match.offset, paragraphs, found, split: byLook(pdf) });
