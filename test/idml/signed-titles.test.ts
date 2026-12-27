@@ -23,11 +23,11 @@ describe("the title of a signed piece in a chapter", () => {
       const { read, pdf } = await make(around("鐘聲現象：一本書如何傳遍山谷", by, LINES[2]!));
       expect(titles(read)).toEqual(["1 山谷的燈", "2 鐘聲現象：一本書如何傳遍山谷", "1 渡口與漁網", "1 石塔之夜"]);
       expect(read.report.find(({ code }) => code === "titles-signed")).toMatchObject({ level: "yellow", pages: [2] });
-      const listed = async (navLevel?: 1 | 2): Promise<{ title: string; file: string }[]> => (await buildIdmlWith({ book: read, pdf, meta: { title: "書", author: "甲" } as never, options: { splitLevels: [1, 2], navLevel } }, await nodeImageProcessor())).contents;
+      const listed = async (navLevel?: 1 | 2, isSignedInNav = false): Promise<{ title: string; file: string }[]> => (await buildIdmlWith({ book: read, pdf, meta: { title: "書", author: "甲" } as never, options: { splitLevels: [1, 2], navLevel, isSignedInNav } }, await nodeImageProcessor())).contents;
       const contents = await listed();
-      for (const own of [contents, await listed(1)]) expect(own.map(({ title }) => title)).toEqual(["山谷的燈", "渡口與漁網", "石塔之夜"]);
+      for (const own of [contents, await listed(2)]) expect(own.map(({ title }) => title)).toEqual(["山谷的燈", "渡口與漁網", "石塔之夜"]);
       // Whoever wants a deeper one has it there.
-      expect((await listed(2)).map(({ title }) => title)).toEqual(["山谷的燈", "鐘聲現象：一本書如何傳遍山谷", "渡口與漁網", "石塔之夜"]);
+      expect((await listed(2, true)).map(({ title }) => title)).toEqual(["山谷的燈", "鐘聲現象：一本書如何傳遍山谷", "渡口與漁網", "石塔之夜"]);
       expect(new Set(contents.map(({ file }) => file)).size).toBe(3);
     }
   });

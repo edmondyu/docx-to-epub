@@ -4,7 +4,7 @@ import { append, mainOf, middleOf } from "./lists.js";
 import { hanOf, lettersOf, type PrintedPage } from "./print.js";
 import type { BookPara } from "./read.js";
 import { textOf } from "./stories.js";
-import { DEEPEST, ENOUGH, FIRST, PASSAGE, WITH, fontOf } from "./title-groups.js";
+import { DAY, DEEPEST, PASSAGE, VERSE, chapterOrder, fontOf } from "./title-groups.js";
 
 /** The longest line that is taken for a title only by how it is set. */
 const MOST = 25;
@@ -29,11 +29,6 @@ const [KNOWN, ONE_LEVEL] = [3, 0.8];
 const ENDS = /[。，、；：,;:.…⋯]$/;
 /** What begins a line of a list, or tells who is quoted. */
 const STARTS = /^(?:[—–―─]|[•·●○▪■◆◎※*＊✧])/;
-const DIGITS = "[\\d０-９〇零○一二三四五六七八九十廿卅百]";
-/** A day without its year, or one of a week. */
-const DAY = new RegExp(`^(?:${DIGITS}{1,4}\\s*年)?\\s*(?:${DIGITS}{1,3}\\s*月)?\\s*(?:${DIGITS}{1,3}\\s*[日號])?\\s*[（(]?(?:(?:星期|週|周|禮拜)[一二三四五六日天])?[）)]?$`);
-/** Where in the Bible a passage is, its numbers in Chinese, as 約翰福音三章一節. */
-const VERSE = new RegExp(`^\\p{Script=Han}{1,8}?${DIGITS}{1,4}\\s*[章篇]\\s*(?:${DIGITS}+(?:[\\s~～\\-–—,，、至到]*${DIGITS}+)*\\s*節?\\s*[上下]?)?$`, "u");
 /** Fewer of the lines of a group than this say what no other does where they are the names of who speaks. */
 const DISTINCT = 0.5;
 const PAIRS = ["「」", "『』", "（）", "()", "《》", "〈〉", "“”", "【】"];
@@ -61,12 +56,13 @@ function mainStyle(own: number[], paragraphs: BookPara[]): string {
 
 /** Where the lines of the text stand: how far apart they are, and how far a line is from the end of the paragraph over it, null where that is not on its page. */
 function spacing(paragraphs: BookPara[], print: Pick<PrintedPage, "letters" | "x" | "y">[], isVertical: boolean, body: number): { pitch: number; over: (at: number, before: number) => number | null } {
-  const acrossOf = (page: number): number[] => (isVertical ? print[page]!.x.map((x) => -x) : print[page]!.y);
+  /** How far down the page, or across a page set down, a letter is from the one before it. */
+  const stepTo = (page: number, i: number): number => (isVertical ? print[page]!.x[i - 1]! - print[page]!.x[i]! : print[page]!.y[i]! - print[page]!.y[i - 1]!);
   const pitches = paragraphs.flatMap((para) => {
     if (!para.place || para.size !== body || para.isPicture || para.isCaption || para.table !== null) return [];
-    const across = acrossOf(para.place.page);
-    const end = Math.min(across.length, para.place.at + lettersOf(textOf(para)).length);
-    for (let i = para.place.at + 1; i < end; i += 1) if (across[i]! - across[i - 1]! > NEXT_LINE * body) return [across[i]! - across[i - 1]!];
+    const { page, at } = para.place;
+    const end = Math.min(print[page]!.letters.length, at + lettersOf(textOf(para)).length);
+    for (let i = at + 1; i < end; i += 1) if (stepTo(page, i) > NEXT_LINE * body) return [stepTo(page, i)];
     return [];
   });
   return {
@@ -75,8 +71,7 @@ function spacing(paragraphs: BookPara[], print: Pick<PrintedPage, "letters" | "x
       const { place } = paragraphs[at]!;
       const tail = lettersOf(textOf(paragraphs[before]!)).slice(-TAIL);
       if (!place || !tail || !print[place.page]!.letters.slice(0, place.at).endsWith(tail)) return null;
-      const across = acrossOf(place.page);
-      const gap = across[place.at]! - across[place.at - 1]!;
+      const gap = stepTo(place.page, place.at);
       return gap > 0 ? gap : null;
     },
   };
@@ -174,13 +169,11 @@ export function settleRepeatedTitles(infos: ParaInfo[], paragraphs: BookPara[], 
     const starts = infos.flatMap(({ index }) => (levelAt(index) && levelAt(index) <= level && !sections.has(index) ? [index] : []));
     const firsts = (own: number[]): Map<number, number> => new Map([...own].reverse().map((at) => [starts.filter((start) => start <= at).at(-1) ?? -1, at]));
     const [a, b] = [firsts(one), firsts(other)];
-    const both = [...a.keys()].filter((chapter) => b.has(chapter));
+    const { order, isShared, before } = chapterOrder(a, b);
     const [sizeA, sizeB] = [one, other].map((own) => middleOf(own.map(sizeOf))) as [number, number];
     // Where few chapters have both, a smaller one is under the other all the same.
-    if (both.length < WITH * Math.min(a.size, b.size)) return sizeA - sizeB > SAME_SIZE ? "over" : "apart";
-    const before = both.filter((chapter) => a.get(chapter)! < b.get(chapter)!).length / both.length;
-    if (both.length >= ENOUGH && before >= FIRST) return "over";
-    if (both.length >= ENOUGH && before <= 1 - FIRST) return "under";
+    if (!isShared) return sizeA - sizeB > SAME_SIZE ? "over" : "apart";
+    if (order) return order;
     if (Math.abs(sizeA - sizeB) > SAME_SIZE) return sizeA > sizeB ? "over" : "under";
     return before === 1 ? "over" : before === 0 ? "under" : "unsure";
   };

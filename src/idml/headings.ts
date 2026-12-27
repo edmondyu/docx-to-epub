@@ -306,7 +306,8 @@ export function printedContents(given: ParaInfo[], pages: string[]): { paragraph
     for (const at of end < 0 ? tail : tail.slice(0, end)) paragraphs.add(at);
   }
   const listed = lines.filter((line, at) => !CONTENTS.test(line.text.trim()) && !isSaid(line, at));
-  return { paragraphs, entries: entriesOf(inParts(withSecondLines(listed, infos.filter(({ index, inTable, text }) => !paragraphs.has(index) && !inTable && lettersOf(text)), pages), infos.filter(({ index, text }) => !paragraphs.has(index) && lettersOf(text)), pages)) };
+  const others = infos.filter(({ index, text }) => !paragraphs.has(index) && lettersOf(text));
+  return { paragraphs, entries: entriesOf(inParts(withSecondLines(listed, others.filter(({ inTable }) => !inTable), pages), others, pages)) };
 }
 
 /** Whoever wrote a preface, as the list names them after its title. */
