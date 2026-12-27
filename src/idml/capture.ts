@@ -239,9 +239,13 @@ const lightAt = (data: Raster["data"], i: number): number => 0.3 * data[i * 4]! 
 export function isPale(page: Raster, box: Box): boolean {
   const { data, width, height } = cropped(page, box);
   const count = width * height;
-  let dark = 0;
-  for (let i = 0; i < count; i += 1) if (lightAt(data, i) < LIGHT * 255) dark += 1;
-  return count > 0 && dark <= DARKEST * count;
+  let [dark, seen] = [0, 0];
+  for (let i = 0; i < count; i += 1) {
+    const light = lightAt(data, i);
+    if (light < LIGHT * 255) dark += 1;
+    if (light < BLANK * 255) seen += 1;
+  }
+  return seen > DARKEST * count && dark <= DARKEST * count;
 }
 
 /** A photograph has at least so many tones besides that of its ground, each in so much of the rest, and most of the rest passes from one into the next. */
