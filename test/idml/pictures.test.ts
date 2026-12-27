@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import { buildIdmlWith, type IdmlBuildResult } from "../../src/idml/build.js";
 import { pageCandidates, pagesToJudge, type Candidate, type PageCandidates } from "../../src/idml/candidates.js";
 import { judgeItems, largerOf, partOf, settle } from "../../src/idml/judge.js";
+import { areaOf } from "../../src/idml/layout.js";
+import { lappedIn, photographIn } from "../../src/idml/lapped.js";
 import { judgedScale, numberedPage } from "../../src/idml/numbered.js";
 import { cutPlates, placeOf, type JudgedPage, type Plates } from "../../src/idml/plates.js";
 import { originsOf, type Origin } from "../../src/idml/origins.js";
@@ -256,6 +258,57 @@ const idOf = ({ candidates }: PageCandidates, text: string): string => candidate
 
 /** One picture with the text that is of it. */
 const labelled = (kind: string, ...texts: string[]) => (page: PageCandidates) => saying(page.candidates.filter((one) => one.kind !== "text").map(({ id }) => ({ parts: [id], kind, words: texts.map((text) => idOf(page, text)) })));
+
+describe("photographs that print lays over each other", () => {
+  const CORNER = [[107, 120, 277, 390], [247, 326, 388, 531]];
+  const OVER = [[217, 160, 390, 270], [112, 222, 377, 480]];
+  /** Offers each photograph by itself, as where the file has a frame for each. */
+  const photosOn = (page: PageCandidates, boxes: number[][]): string[] => {
+    const [first] = page.candidates.filter(({ kind }) => kind === "picture");
+    const area = areaOf(page.trim);
+    const own = boxes.map(([x0, y0, x1, y1], i) => ({ ...first!, id: `P${i + 1}`, box: { x0: x0!, y0: y0!, x1: x1!, y1: y1! }, share: areaOf({ x0: x0!, y0: y0!, x1: x1!, y1: y1! }) / area }));
+    page.candidates = [...own, ...page.candidates.filter(({ kind }) => kind !== "picture")];
+    return own.map(({ id }) => id);
+  };
+  const parted = (page: PageCandidates, pictures: Parameters<typeof saying>[0]): unknown => saying(pictures, page.candidates.filter(({ id, kind }) => kind !== "text" && !pictures.some(({ parts }) => parts.includes(id))).map(({ id }) => id));
+  const each = (boxes: number[][]) => (page: PageCandidates): unknown => parted(page, photosOn(page, boxes).map((id) => ({ parts: [id], kind: "photo" })));
+  const withCaptions = (...names: string[]) => (page: PageCandidates): unknown => parted(page, photosOn(page, OVER).map((id, i) => ({ parts: [id], kind: "photo", caption: names[i] ? [idOf(page, names[i]!)] : [] })));
+  const NOTE = { stories: { note: para("圖一　木橋") }, items: [{ page: 1, box: [112, 162, 200, 182], story: "note" }] as ItemSpec[], texts: [[114, 174, "圖一　木橋"]] as [number, number, string][] };
+
+  it("are one picture though a model parts them, with the one caption beside them as text", async () => {
+    const { built, html } = await make({ ...NOTE, images: OVER, reply: withCaptions("木橋") });
+    expect(built.counts.pictures).toBe(1);
+    expect(html.split("圖一\u3000木橋</p>")).toHaveLength(2);
+    expect(find(built, "pictures-lapped")).toBeUndefined();
+    expect(find(built, "conservation-failed")).toBeUndefined();
+  });
+
+  it("stay apart where only their corners meet, or one is within another", async () => {
+    expect((await make({ images: CORNER, reply: each(CORNER) })).built.counts.pictures).toBe(2);
+    expect(lappedIn([[107, 120, 277, 390], [120, 130, 200, 200]].map(([x0, y0, x1, y1]) => ({ kind: "photo", parts: [], box: { x0: x0!, y0: y0!, x1: x1!, y1: y1! }, caption: [], words: [] })), ({ box: own }) => own)).toEqual([]);
+  });
+
+  it("stay apart, and are told of, where each has a caption or the text runs between them", async () => {
+    const two = await make({ stories: { ...NOTE.stories, more: para("圖二　鐘樓") }, items: [...NOTE.items, { page: 1, box: [112, 484, 300, 498], story: "more" }], texts: [...NOTE.texts, [114, 494, "圖二　鐘樓"]], images: OVER, reply: withCaptions("木橋", "鐘樓") });
+    expect(two.built.counts.pictures).toBe(2);
+    expect(find(two.built, "pictures-lapped")).toMatchObject({ level: "yellow", pages: [2] });
+    const between = await make({ stories: { more: para("山谷裡的人都記得這一天。") }, items: [{ page: 1, box: [60, 162, 200, 200], story: "more" }], texts: [[114, 174, "山谷裡的人都記得這一天。"]], images: OVER, reply: each(OVER) });
+    expect(between.built.counts.pictures).toBe(2);
+    expect(find(between.built, "pictures-lapped")).toBeDefined();
+    expect(between.html).toContain("山谷裡的人都記得這一天。");
+  });
+
+  it("are counted as a whole where one leads to the next, without the ground of the page", async () => {
+    const chain = [[40, 160, 200, 260], [150, 180, 300, 320], [250, 200, 380, 330]];
+    expect((await make({ images: chain, reply: each(chain) })).built.counts.pictures).toBe(1);
+    const photo = (x0: number, y0: number, x1: number, y1: number) => ({ kind: "photo" as const, parts: [], box: { x0, y0, x1, y1 }, caption: [], words: [] });
+    expect(lappedIn([photo(0, 0, 100, 100), photo(200, 0, 300, 100), photo(80, 0, 220, 100)], ({ box: own }) => own).map((group) => group.length)).toEqual([3]);
+  });
+
+  it("are as large as their images, without the paper around them", () => {
+    expect(photographIn({ x0: 0, y0: 0, x1: 100, y1: 100 }, [{ x0: 10, y0: 10, x1: 90, y1: 50 }, { x0: 10, y0: 50, x1: 90, y1: 90 }, { x0: 80, y0: 80, x1: 300, y1: 300 }])).toEqual({ x0: 10, y0: 10, x1: 90, y1: 90 });
+  });
+});
 
 describe("the pictures a model chose", () => {
   it("stand after the title of their page, cut from under its text, which stays", async () => {
