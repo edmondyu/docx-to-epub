@@ -1,12 +1,13 @@
 import type { PdfSource } from "../tables/pdf.js";
 import type { ReportItem } from "../types.js";
-import { pageCandidates, type Candidate, type PageCandidates } from "./candidates.js";
+import { candidatesOn } from "./alike.js";
+import type { Candidate, PageCandidates } from "./candidates.js";
 import { NUMBERED } from "./figures.js";
 import { imprintOf } from "./imprint.js";
 import { areaOf, overlap } from "./layout.js";
 import { CAPTION_GAP } from "./pictures.js";
 import type { BookPara, IdmlBook } from "./read.js";
-import { textOf } from "./stories.js";
+import { excerpt, textOf } from "./stories.js";
 import { told } from "./structure.js";
 import type { Box } from "./types.js";
 import { isWithin, type Mark } from "./untold.js";
@@ -79,13 +80,14 @@ export function unplacedOn({ number, candidates }: PageCandidates, paragraphs: B
 /** The same for some pages of the PDF. */
 export async function unplacedWords(book: IdmlBook, pdf: PdfSource, numbers: number[], inBook: Mark[], titles: ReadonlySet<number>, taken: ReadonlySet<number>): Promise<Unplaced[]> {
   const out: Unplaced[] = [];
-  for (const number of numbers) out.push(...unplacedOn(await pageCandidates(book, pdf, number), book.paragraphs, inBook, titles, new Set([...taken, ...imprintOf(book)]), book.usual.size));
+  const others = new Set([...taken, ...imprintOf(book)]);
+  for (const number of numbers) out.push(...unplacedOn(await candidatesOn(book, pdf, number), book.paragraphs, inBook, titles, others, book.usual.size));
   return out;
 }
 
 /** Tells which words of pictures are in the text without them. */
 export function unplacedItems({ paragraphs }: Pick<IdmlBook, "paragraphs">, all: Unplaced[]): ReportItem[] {
   return told("picture-words-left", `有 ${all.length} 幅圖沒有放入，圖內文字或圖說留在正文，請核對`, all.map(({ number, labels, caption }) => ({
-    number, said: `：${[...(labels.length ? [`圖內 ${labels.length} 段文字`] : []), ...(caption.length ? [`圖說「${caption.map((index) => textOf(paragraphs[index]!).trim()).join(" ")}」`] : [])].join("，")}`,
+    number, said: `：${[...(labels.length ? [`圖內 ${labels.length} 段文字`] : []), ...(caption.length ? [`圖說${excerpt(caption.map((index) => textOf(paragraphs[index]!).trim()).join(" "))}`] : [])].join("，")}`,
   })));
 }
