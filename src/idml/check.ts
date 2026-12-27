@@ -1,6 +1,6 @@
 import JSZip from "jszip";
 import { charLedger } from "../conservation/compare.js";
-import { epubBlocks, norm, normalOf, type Block } from "../conservation/blocks.js";
+import { epubBlocks, norm as normOf, normalOf as normalOfBlock, type Block } from "../conservation/blocks.js";
 import { stripTags, unescapeHtml } from "../text/html.js";
 import type { ReportItem } from "../types.js";
 import { AUTO } from "./inline.js";
@@ -15,6 +15,11 @@ import { UNSEEN } from "./unseen.js";
 // Reads the IDML by its tags alone, never through the reader the build uses,
 // so that a mistake there cannot hide itself. Layers and frames are not known here:
 // all text of the file is counted, and what the build left out must be named by it, word for word.
+
+/** A minus sign is as the low line that some type for the charge of an ion, which the build writes as one. */
+const folded = (text: string): string => text.replaceAll("\u2212", "_");
+const norm = (text: string): string => folded(normOf(text));
+const normalOf = (text: string): string => folded(normalOfBlock(text));
 
 interface NoteUse {
   /** The letters before the reference in its paragraph. */
@@ -241,7 +246,7 @@ export async function checkIdml(idml: Uint8Array, built: Uint8Array, omitted: Le
   const epub = await readable(built);
   const leftOut = omitted.map((one) => ({ ...one, text: kept(one.text) }));
   const [source, book, uses] = await Promise.all([readSource(idml), epubBlocks(epub), readNotes(epub)]);
-  const written = [...book.body, ...book.notes];
+  const written = [...book.body, ...book.notes].map((one) => ({ ...one, n: folded(one.n) }));
   // A run of marks beside a title is not the scene break it would be by itself.
   const out = leftOut.map(({ reason, text }) => (reason === "title-ornament" ? { ...asBlock(text), n: norm(text) } : asBlock(text)));
   const ledger = charLedger(source.blocks.map(asBlock), [...written, ...out]);

@@ -19,7 +19,7 @@ import { PLAIN_LOOK } from "./looks.js";
 import { TOUCH, betweenArrows, inReadingOrder, joinedByLines, printedBox, type Placed } from "./order.js";
 import { originsOf } from "./origins.js";
 import { oversetFrom } from "./overset.js";
-import { markCells, typed as typedRuns, unmarked, writeNumbers } from "./marks.js";
+import { markCells, typed as typedRuns, unmarked, writeCharges, writeNumbers } from "./marks.js";
 import { possibleTitles, type PossibleTitles } from "./possible.js";
 import { settleColours } from "./voices.js";
 import { printFontItems } from "./print-font.js";
@@ -327,6 +327,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const fontItems = await printFontItems(pdf, drawn, text, body, numberOf);
   const inJoined = new Set([...joined].flat());
   const possible = possibleTitles(infos, paragraphs, (at) => contents.has(at) || imprint.has(at) || inJoined.has(at) || inBoxes().has(paragraphs[at]!));
+  writeCharges([...paragraphs.flatMap((para) => [para, ...(para.cells ?? [])]), ...[...stories.notes.values()].flat()]);
   const book = { paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical, colours, grounds, framed, cleared, running: runningLines(drawn), usual: usualOf(paragraphs, { print, layout, match, isVertical }) };
   const only = await strayPictures({ layout, print, offset: match.offset, paragraphs, found, split: byLook(pdf) });
   const matched = new Set(paged.titles.flatMap(({ own }) => own));
