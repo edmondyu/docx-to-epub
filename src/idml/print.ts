@@ -444,14 +444,14 @@ const excerpt = (text: string): string => `「${text.slice(0, EXCERPT).replaceAl
 export const repeatedWords = (leftOut: Pick<IdmlBook["leftOut"][number], "reason" | "text">[]): Set<string> => new Set(leftOut.filter(({ reason }) => reason === "running-head" || reason === "master").map(({ text }) => lettersOf(text)));
 
 /** What the file and the PDF say differently, `there` being the lines of the printed imprint. */
-export function compareWithPrint({ paragraphs, notes, leftOut, layout, print, match }: Pick<IdmlBook, "paragraphs" | "notes" | "leftOut" | "layout" | "print" | "match">, there: string[] = []): ReportItem[] {
+export function compareWithPrint({ paragraphs, notes, leftOut, layout, print, match, noteTitles = new Map() }: Pick<IdmlBook, "paragraphs" | "notes" | "leftOut" | "layout" | "print" | "match"> & Partial<Pick<IdmlBook, "noteTitles">>, there: string[] = []): ReportItem[] {
   const items: ReportItem[] = [];
   const printedOf = (page: number): number => print[page + match.offset]?.number ?? 0;
   const pageOf = (page: number): string => (printedOf(page) ? `PDF 第 ${printedOf(page)} 頁` : `INDD 第 ${layout.pages[page]?.label ?? "?"} 頁`);
   // What is kept apart in one paragraph is printed apart.
   const own = paragraphs.flatMap((para) => (para.cells ?? [para]).map((one) => ({ para, letters: lettersOf(textOf(one)) })));
   const bodies = [...notes.values()].flat().map((para) => lettersOf(textOf(para)));
-  const texts = [...own.map(({ letters }) => letters), ...bodies, ...leftOut.map(({ text }) => lettersOf(text))];
+  const texts = [...own.map(({ letters }) => letters), ...bodies, ...[...leftOut, ...new Set(noteTitles.values())].map(({ text }) => lettersOf(text))];
   const words = texts.join("");
   const printed = namedBy(print.map(({ letters, marked }) => marked ?? letters), words);
   // Text may run on over a page, with a folio in between.

@@ -175,6 +175,8 @@ export function joinCutSentences(paragraphs: BookPara[], { print, layout, match,
   }
 }
 
+/** A line is no further from the one before it than this many times the size of its letters. */
+const LINE_STEP = 2.5;
 const LINE_END = /(?<=\p{Script=Han}) {2,}(?=\p{Script=Han})/gu;
 
 /** Takes out the spaces typed between two words of Chinese only to send the second to the next line. */
@@ -193,7 +195,9 @@ export function closeLineEnds(paragraphs: BookPara[], print: PrintedPage[]): voi
         if (!end) return spaces;
         const { letters, x, y } = print[end.page]!;
         const isFound = letters[end.at + 1] === one.text[at + spaces.length];
-        return isFound && Math.min(Math.abs(x[end.at + 1]! - x[end.at]!), Math.abs(y[end.at + 1]! - y[end.at]!)) >= size ? "" : spaces;
+        // Those in the next line are near, and those of another label may be anywhere.
+        const step = Math.min(Math.abs(x[end.at + 1]! - x[end.at]!), Math.abs(y[end.at + 1]! - y[end.at]!));
+        return isFound && step >= size && step <= LINE_STEP * size ? "" : spaces;
       }) };
     });
   }

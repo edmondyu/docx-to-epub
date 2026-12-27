@@ -310,5 +310,7 @@ describe("a sentence that is cut by hand where its line is full", () => {
   it("has no spaces that were typed only to fill the line, and keeps those within one", async () => {
     const line = "孩子圍坐   在樹下聽故事。";
     expect((await read(para(`${LINES[0]}   ${line}`), [LINES[0]!, line]))[0]).toBe(LINES[0] + line);
+    // Two labels in one frame stand far apart.
+    expect((await read(para(`${LINES[0]}   ${line}`), [LINES[0]!, "", "", line]))[0]).toBe(`${LINES[0]}   ${line}`);
   });
 });
