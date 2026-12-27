@@ -53,14 +53,14 @@ const fewWords = (alt: string): boolean => (alt.match(/[\p{L}\p{N}]/gu)?.length 
 /** A code to scan is one by itself, whatever else its page has. */
 const CODE = /QR[\s_-]?code|(?<![a-z])QR(?![a-z])|二維碼|二维码/i;
 
-/** The width most of the running text is set in, in points, and the frame of a page it is in. */
-function columnsOf({ layout, paragraphs }: IdmlBook): { usual: number; on: (page: number) => Box | null } {
+/** The width most of the running text takes up, in points, and the frame of a page it is in. Upright, the columns of a frame are one under another. */
+function columnsOf({ layout, paragraphs, isVertical }: IdmlBook): { usual: number; on: (page: number) => Box | null } {
   const lengths = new Map<string, number>();
   for (const { story, inlines } of paragraphs) lengths.set(story, (lengths.get(story) ?? 0) + inlines.reduce((sum, one) => sum + (one.kind === "text" ? one.text.length : 0), 0));
   const widths = new Map<number, number>();
   const widest = new Map<number, Box>();
   for (const { story, page, box, columns = 1 } of layout.frames) {
-    const width = Math.round((box.x1 - box.x0) / columns);
+    const width = Math.round((box.x1 - box.x0) / (isVertical ? 1 : columns));
     widths.set(width, (widths.get(width) ?? 0) + (lengths.get(story) ?? 0));
     const known = widest.get(page);
     if (columns === 1 && (!known || box.x1 - box.x0 > known.x1 - known.x0)) widest.set(page, box);
@@ -79,15 +79,15 @@ export function smallPictures(book: IdmlBook, images: ReadonlyMap<string, ImageR
   const { size } = bodyLook(book.infos);
   const { usual, on } = columnsOf(book);
   const out = new Map<string, Shown>();
-  // Down the page, the text of an upright book is as wide as its lines are long.
-  if (!size || !usual || book.isVertical) return out;
+  if (!size || !usual) return out;
   const look = (href: string, page: number, box: Box, isFigure?: true): void => {
     const width = box.x1 - box.x0;
     // As wide as the screen, the numbers of a scale would be far larger than the text.
     if (isFigure) return void out.set(href, { width: Math.round((width / size) * 2) / 2, side: null, isFigure });
     if (width >= usual * SMALL) return;
     const column = on(page);
-    const isWide = column && column.x1 - column.x0 >= usual * 0.9;
+    // The lines of an upright book begin at no side.
+    const isWide = !book.isVertical && column && column.x1 - column.x0 >= usual * 0.9;
     const [left, right] = isWide ? [(box.x0 - column.x0) / usual, (column.x1 - box.x1) / usual] : [0, 0];
     out.set(href, { width: Math.max(1, Math.round((width / size) * 2) / 2), side: left <= NEAR && right >= FAR ? "left" : right <= NEAR && left >= FAR ? "right" : null });
   };

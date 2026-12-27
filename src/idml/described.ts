@@ -55,7 +55,7 @@ const OTHERS = /資助|资助|贊助|赞助|藝術發展局|艺术发展局|基�
 /** What a model calls a mark. */
 const MARK_SAID = /標[誌志識]|标[志识]|徽|商標|商标|ロゴ|\blogo\b|\bmark\b|emblem/iu;
 
-const markName = (language = "zh"): string => inLanguage(language, { hant: "出版社標誌", hans: "出版社标志", ja: "出版社のロゴ", other: "Publisher’s logo" });
+const markName = (language = "zh"): string => inLanguage(language, { hant: "出版社或書系標誌", hans: "出版社或书系标志", ja: "出版社またはシリーズのロゴ", other: "Logo of the publisher or series" });
 
 /**
  * The small picture that is the mark of the publisher, by its file: the only one on an imprint, or on a page with the title of the book,
@@ -85,5 +85,5 @@ export function publisherMarks(book: Book, placed: PlacedImage[], described: Rea
 /** Tells which pictures were taken for that mark. */
 export function markItems(book: Book, placed: PlacedImage[], marks: ReadonlyMap<string, string>): ReportItem[] {
   const pages = pagesOf(placed.flatMap((one) => (marks.has(one.image.href) ? [printedAt(book, one).number] : [])));
-  return pages.length ? [{ level: "green", code: "publisher-marks", message: `有 ${marks.size} 幅書名頁或版權頁的小圖當作出版社標誌，圖片說明寫「${[...marks.values()][0]}」；如不是，請更改`, detail: `PDF 第 ${pages.join("、")} 頁`, pages }] : [];
+  return pages.length ? [{ level: "green", code: "publisher-marks", message: `有 ${marks.size} 幅書名頁或版權頁的小圖當作出版社或書系標誌，圖片說明已照此寫；如不是，請更改`, detail: `PDF 第 ${pages.join("、")} 頁`, pages }] : [];
 }

@@ -72,11 +72,11 @@ describe("the mark of a publisher", () => {
   const page = "山谷\n晨霧出版社";
   const marks = (book: Book, own: PlacedImage[], said?: string) => [...publisherMarks(book, own, new Map(said ? [[own[0]!.image.href, said]] : []), { title: "山谷：晨霧的故事", first: 1, width: 300, language: "zh-Hant" }).values()];
   it.each([page, "山谷\n出　版 —— 晨霧工作室", "山谷\n晨霧出版有限公司", "山谷\nMorning Mist Press Ltd."])("is the one small picture of a title page that names a publisher: %s", (text) => {
-    expect(marks(bookOf(text, "正文"), [placed(0, small)])).toEqual(["出版社標誌"]);
+    expect(marks(bookOf(text, "正文"), [placed(0, small)])).toEqual(["出版社或書系標誌"]);
   });
 
   it("goes by a model that calls it a mark, but not by one that sees something else", () => {
-    expect(marks(bookOf(page, "正文"), [placed(0, small)], "燈泡形的標誌")).toEqual(["出版社標誌"]);
+    expect(marks(bookOf(page, "正文"), [placed(0, small)], "燈泡形的標誌")).toEqual(["出版社或書系標誌"]);
     expect(marks(bookOf(page, "正文"), [placed(0, small)], "戴眼鏡的女子微笑")).toEqual([]);
   });
 
@@ -94,7 +94,7 @@ describe("the mark of a publisher", () => {
 
   it("is told of by its page", () => {
     const own = [placed(0, small)];
-    expect(markItems(bookOf(page), own, new Map([[own[0]!.image.href, "出版社標誌"]]))).toMatchObject([{ level: "green", code: "publisher-marks", pages: [2] }]);
+    expect(markItems(bookOf(page), own, new Map([[own[0]!.image.href, "出版社或書系標誌"]]))).toMatchObject([{ level: "green", code: "publisher-marks", pages: [2] }]);
     expect(markItems(bookOf(page), own, new Map())).toEqual([]);
   });
 });
