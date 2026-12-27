@@ -148,9 +148,12 @@ export async function pdfTrims(data: Uint8Array): Promise<Map<number, number[]>>
     const before = latin1(data.subarray(Math.max(0, at - REACH), at));
     const opened = openedIn(before);
     if (!opened) continue;
-    const own = ownWords(before.slice(opened.start) + latin1(data.subarray(at, at + REACH)).split("endobj")[0]!);
+    // Its strings and comments go first, as they may have the word that closes an object.
+    const all = ownWords(before.slice(opened.start) + latin1(data.subarray(at, at + REACH)));
+    const closed = all.indexOf("endobj");
+    const own = closed < 0 ? all : all.slice(0, closed);
     // A page that is written anew may no longer say, or only where else to look.
-    if (/\/Type\s*\/Page(?![A-Za-z])/.test(own) && !own.includes("endobj")) tell(opened.number, at, trimIn(own));
+    if (/\/Type\s*\/Page(?![A-Za-z])/.test(own) && (closed < 0 || closed > before.length - opened.start)) tell(opened.number, at, trimIn(own));
   }
   return new Map([...found].flatMap(([number, { trim }]) => (trim ? [[number, trim] as const] : [])));
 }

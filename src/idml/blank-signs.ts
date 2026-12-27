@@ -1,0 +1,382 @@
+import JSZip from "jszip";
+import type { Element } from "@xmldom/xmldom";
+import { parseXml } from "../docx/xml.js";
+import type { PdfSource, Raster } from "../tables/pdf.js";
+import type { ReportItem } from "../types.js";
+import { child, propertiesOf, type IdmlPackage } from "./package.js";
+import { runOf, type PrintedPage, type Run } from "./print.js";
+import type { BookPara } from "./read.js";
+import { codeName, isSignFont, signOf } from "./signs.js";
+import { hiddenConditions, isUnder, textOf } from "./stories.js";
+import { paragraphStyle, wholeOf, type IdmlStyles } from "./styles.js";
+import type { StoryPara } from "./types.js";
+
+// A no-break space and a soft hyphen have the codes that signs have in a font of signs, and InDesign may write either.
+// Print tells which it is. Those that are signs get the private code of theirs, before anything else reads the file.
+
+const [SPACE, HYPHEN] = ["\u00a0", "\u00ad"];
+const EITHER = /&#(?:x0*a0|0*160|x0*ad|0*173);|[\u00a0\u00ad]/gi;
+/** Where the file has words, in the order `getElementsByTagName` gives them. */
+const WORDS = /(<Content(?:\s[^>]*)?(?<!\/)>)([^]*?)(<\/Content>)|(\bResultText=")([^"]*)(")/g;
+
+/** One letter of a paragraph, as far as it matters here. */
+interface Unit {
+  letter: string;
+  /** The font of signs it is in, null where it is in one of letters. */
+  font: string | null;
+  doubt: Doubt | null;
+}
+
+interface Doubt {
+  story: string;
+  /** Which of its story's letters of the two codes it is. */
+  at: number;
+  letter: string;
+  font: string;
+  /** The words right before and after it, none where it begins or ends its paragraph or stands beside a sign. */
+  before: string;
+  after: string;
+  /** Whether nothing but room stands between it and those words, or the end of the paragraph. */
+  isClear: boolean;
+  /** Whether a tab does, which may set it further off. */
+  hasTab: boolean;
+  /** Whether it is right beside a letter of its font that is a sign. */
+  isBeside: boolean;
+  /** Whether another of its kind stands in the same gap. */
+  isShared: boolean;
+  /** Whether room stands on neither side of it, as in a word that may break there. */
+  isWithin: boolean;
+  isSign: boolean;
+  isTold: boolean;
+}
+
+export interface Settled {
+  pkg: IdmlPackage;
+  idml: Uint8Array;
+  /** Those that print does not show to be one or the other. */
+  unsure: Doubt[];
+}
+
+/** So many letters on either side find it in print, or fewer where that finds none. */
+const NEAR = [16, 6];
+const LEAST = 4;
+/** Print may have a letter or two for the sign itself. */
+const NAMED = 2;
+
+/** Tells the signs among such letters from what they are in other fonts. Without any, the file is as it was. */
+export async function settleBlankSigns(pkg: IdmlPackage, idml: Uint8Array, styles: IdmlStyles, pdf: PdfSource, print: PrintedPage[]): Promise<Settled> {
+  const written = [...pkg.stories].filter(([, xml]) => xml.search(EITHER) >= 0);
+  if (!written.length) return { pkg, idml, unsure: [] };
+  const conditions = hiddenConditions(parseXml(pkg.designmap).documentElement!);
+  const doubts = written.flatMap(([id, xml]) => doubtsIn(id, xml, styles, conditions));
+  if (!doubts.length) return { pkg, idml, unsure: [] };
+  const seen = await inPrint(doubts, pdf, print);
+  const keyOf = ({ font, letter }: Doubt): string => `${font}|${letter}`;
+  const known = new Map<string, boolean>();
+  for (const [doubt, isSign] of seen) known.set(keyOf(doubt), isSign && known.get(keyOf(doubt)) !== false);
+  for (const doubt of doubts) {
+    const isSign = seen.get(doubt);
+    doubt.isTold = isSign === undefined;
+    doubt.isSign = isSign ?? (known.get(keyOf(doubt)) === true || (doubt.letter === HYPHEN && doubt.isBeside));
+  }
+  const signs = new Map<string, Set<number>>();
+  for (const { story, at, isSign } of doubts) if (isSign) signs.set(story, (signs.get(story) ?? new Set()).add(at));
+  const unsure = doubts.filter(({ isTold }) => isTold);
+  if (!signs.size) return { pkg, idml, unsure };
+  const zip = await JSZip.loadAsync(idml);
+  for (const [id, own] of signs) {
+    const path = `Stories/Story_${id}.xml`;
+    zip.file(path, withPrivate(await zip.file(path)!.async("string"), own));
+  }
+  return {
+    pkg: { ...pkg, stories: new Map([...pkg.stories].map(([id, xml]) => [id, signs.has(id) ? withPrivate(xml, signs.get(id)!) : xml])) },
+    idml: await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" }),
+    unsure,
+  };
+}
+
+/** A story with some of its letters of the two codes by the private ones of their signs. */
+function withPrivate(xml: string, signs: ReadonlySet<number>): string {
+  let at = 0;
+  const own = (words: string): string => words.replace(EITHER, (one) => (signs.has(at++) ? (/a0|160|\u00a0/i.test(one) ? "\uf0a0" : "\uf0ad") : one));
+  return xml.replace(WORDS, (_, open?: string, words?: string, close?: string, name?: string, value?: string, end?: string) => (open === undefined ? name! + own(value!) + end! : open + own(words!) + close!));
+}
+
+function doubtsIn(story: string, xml: string, styles: IdmlStyles, hidden: ReadonlySet<string>): Doubt[] {
+  const root = child(parseXml(xml).documentElement!, "Story");
+  if (!root) return [];
+  const paragraphs: Unit[][] = [];
+  const open = new Map<Element, Unit[]>();
+  let count = 0;
+  for (const node of Array.from(root.getElementsByTagName("*"))) {
+    const name = node.localName;
+    if (name === "Br") {
+      const { range } = around(node, hidden);
+      if (range) open.delete(range);
+    }
+    if (name !== "Content" && name !== "TextVariableInstance") continue;
+    const { range, run, isIgnored } = around(node, hidden);
+    const words = (name === "Content" ? node.textContent : node.getAttribute("ResultText")) ?? "";
+    if (!range || isIgnored) {
+      count += words.match(EITHER)?.length ?? 0;
+      continue;
+    }
+    const units = open.get(range) ?? [];
+    if (!open.has(range)) paragraphs.push(units);
+    open.set(range, units);
+    const own = run ? propertiesOf(run) : new Map<string, string>();
+    const font = wholeOf(new Map([...styles.of(paragraphStyle(range)), ...propertiesOf(range)]), styles.of(own.get("AppliedCharacterStyle") ?? ""), own).get("AppliedFont") ?? "";
+    const signs = isSignFont(font) ? font : null;
+    for (const letter of words) {
+      const isEither = letter === SPACE || letter === HYPHEN;
+      const at = isEither ? count++ : 0;
+      units.push({ letter, font: signs, doubt: isEither && signs ? { story, at, letter, font: signs, before: "", after: "", isClear: false, hasTab: false, isBeside: false, isShared: false, isWithin: false, isSign: false, isTold: false } : null });
+    }
+  }
+  return paragraphs.flatMap((units) => units.flatMap(({ doubt }, at) => (doubt ? [placed(doubt, units, at)] : [])));
+}
+
+/** The ranges a piece of text is in, and whether it is no text that shows. */
+function around(node: Element, hidden: ReadonlySet<string>): { range: Element | null; run: Element | null; isIgnored: boolean } {
+  let run: Element | null = null;
+  let isIgnored = false;
+  for (let at = node.parentNode as Element | null; at?.nodeType === 1; at = at.parentNode as Element | null) {
+    if (at.localName === "ParagraphStyleRange") return { range: at, run, isIgnored };
+    if (at.localName === "CharacterStyleRange") run ??= at;
+    isIgnored ||= at.localName === "Note" || at.localName === "HiddenText" || isUnder(at, hidden) || (at.localName === "Change" && at.getAttribute("ChangeType") === "DeletedText");
+  }
+  return { range: null, run, isIgnored };
+}
+
+const plain = (text: string): string => text.normalize("NFKC").replace(/\s/g, "");
+
+/** A doubt with what stands around it. */
+function placed(doubt: Doubt, units: Unit[], at: number): Doubt {
+  const side = (step: 1 | -1): { words: string; isClear: boolean; hasTab: boolean; isShared: boolean } => {
+    let [words, isClear, hasTab, isShared] = ["", true, false, false];
+    for (let i = at + step; units[i]; i += step) {
+      const { letter, font, doubt: other } = units[i]!;
+      if (!words && other) isShared = true;
+      if (!words && letter === "\t") hasTab = true;
+      if (other || !plain(letter) || letter === HYPHEN) continue;
+      if (font !== null) {
+        if (words) break;
+        // The words past a sign still tell where it is.
+        isClear = false;
+        continue;
+      }
+      words = step > 0 ? words + plain(letter) : plain(letter) + words;
+      if (words.length >= NEAR[0]!) break;
+    }
+    return { words, isClear, hasTab, isShared };
+  };
+  const [before, after] = [side(-1), side(1)];
+  const isBeside = [units[at - 1], units[at + 1]].some((one) => one && one.font === doubt.font && !one.doubt && plain(one.letter) !== "" && signOf(one.letter, one.font) !== "");
+  const isWithin = [units[at - 1], units[at + 1]].every((one) => one && !one.doubt && plain(one.letter) !== "");
+  return Object.assign(doubt, { before: before.words, after: after.words, isClear: before.isClear && after.isClear, hasTab: before.hasTab || after.hasTab, isShared: before.isShared || after.isShared, isBeside, isWithin });
+}
+
+/** A letter of the PDF with its run and the share of that it takes. */
+interface Glyph {
+  run: Run;
+  from: number;
+  to: number;
+}
+interface Page {
+  number: number;
+  text: string;
+  glyphs: Glyph[];
+}
+
+/** Letters of the West are about this wide beside the others. */
+const NARROW = 0.55;
+
+async function readPage(pdf: PdfSource, number: number): Promise<Page> {
+  const { view, items } = await pdf.page(number);
+  const page: Page = { number, text: "", glyphs: [] };
+  for (const item of items) {
+    const run = runOf(item, item.transform[4]! - view[0]!, view[3]! - item.transform[5]!);
+    const letters = [...item.str];
+    const widths = letters.map((letter) => (letter > "\u2e7f" ? 1 : NARROW));
+    const all = widths.reduce((sum, width) => sum + width, 0);
+    let at = 0;
+    letters.forEach((letter, i) => {
+      const [from, to] = [at / all, (at + widths[i]!) / all];
+      at += widths[i]!;
+      for (const unit of plain(letter).split("")) {
+        page.text += unit;
+        page.glyphs.push({ run, from, to });
+      }
+    });
+  }
+  return page;
+}
+
+/** Whether each is a sign, for those that print has where that can be seen. */
+async function inPrint(doubts: Doubt[], pdf: PdfSource, print: PrintedPage[]): Promise<Map<Doubt, boolean>> {
+  const seen = new Map<Doubt, boolean>();
+  const open = doubts.filter(({ before, after, isClear }) => isClear && before.length + after.length >= LEAST);
+  if (!open.length) return seen;
+  const places = new Map<Doubt, { page: number; near: number; spot: [Glyph | null, Glyph | null] }[]>();
+  const numbers = [...new Set(print.map(({ number }) => number))];
+  for (const number of numbers) {
+    const page = await readPage(pdf, number);
+    for (const doubt of open) for (const [near, count] of NEAR.entries()) {
+      const spots = spotsOf(page, doubt, count);
+      places.set(doubt, [...(places.get(doubt) ?? []), ...spots.map((spot) => ({ page: number, near, spot }))]);
+      if (spots.length) break;
+    }
+  }
+  const drawn = inkOf(pdf);
+  const told = new Map<Doubt, Set<boolean | null>>();
+  // Page by page, as few pages are held at a time.
+  for (const number of numbers) for (const doubt of open) {
+    const all = places.get(doubt)!;
+    const best = Math.min(...all.map(({ near }) => near));
+    for (const { spot } of all.filter((one) => one.page === number && one.near === best)) told.set(doubt, (told.get(doubt) ?? new Set()).add(await isSignAt(drawn, number, doubt, spot)));
+  }
+  // Where the same words are printed twice, both must say the same.
+  for (const [doubt, [first, ...others]] of told) if (typeof first === "boolean" && !others.length) seen.set(doubt, first);
+  return seen;
+}
+
+/** Where the words around it stand on a page, the letter before the gap and the one after it. */
+function spotsOf({ text, glyphs }: Page, { before, after }: Doubt, near: number): [Glyph | null, Glyph | null][] {
+  const [head, tail] = [before.slice(-near), after.slice(0, near)];
+  const spots: [Glyph | null, Glyph | null][] = [];
+  const first = head || tail;
+  for (let at = text.indexOf(first); at >= 0; at = text.indexOf(first, at + 1)) {
+    if (!head) spots.push([null, glyphs[at]!]);
+    else {
+      const end = at + head.length;
+      const next = tail ? text.slice(end, end + NAMED + tail.length).indexOf(tail) : 0;
+      if (next >= 0) spots.push([glyphs[end - 1]!, tail ? glyphs[end + next]! : null]);
+    }
+  }
+  return spots;
+}
+
+type Ink = "none" | "some" | "dash" | "unsure";
+/** A stretch of a line, in points from the top left of its page. */
+interface Stretch {
+  from: number;
+  to: number;
+  middle: number;
+  height: number;
+  isDown: boolean;
+}
+type InkOf = (page: number, stretch: Stretch) => Promise<Ink>;
+
+/** How far off the words a sign may stand at the end of a line, in letters, and with a tab between. */
+const REACH = 1.5;
+const TABBED = 4;
+
+/** Whether print has a sign in a gap, null where it does not tell. */
+async function isSignAt(inkAt: InkOf, page: number, { letter, hasTab, isShared, isWithin }: Doubt, [before, after]: [Glyph | null, Glyph | null]): Promise<boolean | null> {
+  // All of one run is of one font, where the sign is not told from the letters.
+  if (before && after && before.run === after.run) return null;
+  const lineOf = ({ run }: Glyph): { start: number; middle: number } => (run.isDown ? { start: run.y, middle: run.x } : { start: run.x, middle: run.y });
+  const end = before && lineOf(before).start + before.run.length * before.to;
+  const start = after && lineOf(after).start + after.run.length * after.from;
+  const stretch = (one: Glyph, from: number, to: number): Stretch => ({ from, to, middle: lineOf(one).middle, height: one.run.height, isDown: one.run.isDown });
+  const isOneLine = before && after && before.run.isDown === after.run.isDown && Math.abs(lineOf(before).middle - lineOf(after).middle) < Math.max(before.run.height, after.run.height) / 2 && start! > end! - before.run.height / 2;
+  const reach = hasTab ? TABBED : REACH;
+  const inks = isOneLine
+    ? [await inkAt(page, stretch(before, end!, start!))]
+    : [before ? await inkAt(page, stretch(before, end!, end! + reach * before.run.height)) : "none", after ? await inkAt(page, stretch(after, start! - reach * after.run.height, start!)) : "none"];
+  if (inks.includes("unsure")) return null;
+  // The hyphen of a word that goes on in the next line.
+  if (letter === HYPHEN && isWithin && before && after && !isOneLine && inks[0] === "dash" && inks[1] === "none") return false;
+  const isInked = inks.some((ink) => ink !== "none");
+  return isInked && isShared ? null : isInked;
+}
+
+/** Pixels to the point. */
+const SCALE = 3;
+/** A pixel so far from another in any colour is not of it. */
+const APART = 48;
+/** So much of a stretch is a mark, and not the edge of a letter beside it. */
+const MARK = 0.004;
+/** Room left out beside the letters, to their height. */
+const EDGE = 0.1;
+/** Lines so full are of a rule or a frame. */
+const FULL = 0.9;
+/** With more than this off the colour of the paper, the ground is a picture. */
+const GROUND = 0.8;
+/** A hyphen is no higher and no longer than this, to the height of its letters. */
+const DASH = { across: 0.7, high: 0.2 };
+
+/** Tells what is drawn on a stretch of a line, whatever is under the text and beside it. */
+function inkOf(pdf: PdfSource): InkOf {
+  let last: { page: number; view: number[]; all: Raster; bare: Raster | null } | null = null;
+  return async (page, { from, to, middle, height, isDown }) => {
+    if (to - from <= 3 * EDGE * height) return "none";
+    if (last?.page !== page) last = { page, view: (await pdf.page(page)).view, all: await pdf.render(page, SCALE), bare: (await pdf.renderWithout?.(page, SCALE, "text")) ?? null };
+    const { all, bare } = last;
+    const [a, b] = [from + EDGE * height, to - EDGE * height].map((value) => Math.round(value * SCALE)) as [number, number];
+    const [c, d] = [middle - height / 2, middle + height / 2].map((value) => Math.round(value * SCALE)) as [number, number];
+    const [x0, x1] = (isDown ? [c, d] : [a, b]).map((x) => Math.min(all.width, Math.max(0, x))) as [number, number];
+    const [y0, y1] = (isDown ? [a, b] : [c, d]).map((y) => Math.min(all.height, Math.max(0, y))) as [number, number];
+    const [width, rows] = [x1 - x0, y1 - y0];
+    if (width <= 0 || rows <= 0) return "unsure";
+    const size = width * rows;
+    const pixel = (raster: Raster, i: number): number[] => {
+      const at = ((y0 + Math.floor(i / width)) * raster.width + x0 + (i % width)) * 4;
+      return [raster.data[at]!, raster.data[at + 1]!, raster.data[at + 2]!];
+    };
+    const marks = (isMark: (own: number[], i: number) => boolean): number[] => Array.from({ length: size }, (_, i) => i).filter((i) => isMark(pixel(all, i), i));
+    const isApart = (one: number[], other: number[]): boolean => one.some((value, i) => Math.abs(value - other[i]!) > APART);
+    const least = Math.max(4, MARK * size);
+    const sized = (own: number[]): Ink => {
+      const span = (values: number[]): number => Math.max(...values) - Math.min(...values) + 1;
+      const [across, down] = [span(own.map((i) => i % width)), span(own.map((i) => Math.floor(i / width)))];
+      const em = height * SCALE;
+      return (isDown ? down : across) <= DASH.across * em && (isDown ? across : down) <= DASH.high * em ? "dash" : "some";
+    };
+    if (bare && bare.width === all.width && bare.height === all.height) {
+      const own = marks((one, i) => isApart(one, pixel(bare, i)));
+      if (own.length >= least) return sized(own);
+    }
+    // What is no text there may be a sign made into a shape, a line, or a picture under it all.
+    const isAtEdge = (i: number): boolean => i < width || i >= size - width || i % width === 0 || i % width === width - 1;
+    const edge = Array.from({ length: size }, (_, i) => i).filter(isAtEdge).map((i) => pixel(all, i));
+    const paper = [0, 1, 2].map((k) => edge.map((one) => one[k]!).sort((p, q) => p - q)[edge.length >> 1]!);
+    const own = marks((one) => isApart(one, paper));
+    if (own.length < least) return "none";
+    const [inRow, inColumn] = [new Array<number>(rows).fill(0), new Array<number>(width).fill(0)];
+    for (const i of own) {
+      inRow[Math.floor(i / width)]! += 1;
+      inColumn[i % width]! += 1;
+    }
+    const rest = own.filter((i) => inRow[Math.floor(i / width)]! < FULL * width && inColumn[i % width]! < FULL * rows);
+    if (rest.length < least) return "none";
+    return own.length > GROUND * size || rest.some(isAtEdge) ? "unsure" : sized(rest);
+  };
+}
+
+const TOLD = 6;
+
+/** Tells of those that print did not settle, each by its page and the words beside it, but for those of text the book has not. */
+export function unsureSignItems(unsure: Doubt[], paragraphs: BookPara[], notes: StoryPara[], numberOf: (page: number) => number | null): ReportItem[] {
+  const rows = unsure.flatMap(({ story, letter, font, before, after, isSign }) => {
+    const [head, tail] = [before.slice(-TOLD), after.slice(0, TOLD)];
+    const isOwn = (para: StoryPara): boolean => {
+      const text = plain(textOf(para));
+      return para.story === story && (head || tail ? text.includes(head) && text.includes(tail) : !/[\p{L}\p{N}]/u.test(text));
+    };
+    const own = paragraphs.find(isOwn);
+    const isNote = !own && notes.some(isOwn);
+    if (!own && !isNote && (head || tail)) return [];
+    const page = own ? numberOf(own.page) : null;
+    const sign = signOf(String.fromCodePoint(0xf000 + letter.codePointAt(0)!), font);
+    const name = `${sign ? ` ${sign}` : ""}（${font} ${codeName(letter)}）`;
+    const where = head ? `「${head}」後面` : tail ? `「${tail}」前面` : "只有符號的一行";
+    return [{ page, text: `${isNote ? "註釋" : `PDF 第 ${page ?? "?"} 頁`}：${where}${isSign ? `的符號${name}是按同類符號補上` : `可能欠一個符號${name}`}` }];
+  });
+  if (!rows.length) return [];
+  return [{
+    level: "yellow", code: "signs-unsure", message: `有 ${rows.length} 個符號字型的字元未能在 PDF 確認是符號還是空格，請對照 PDF`,
+    detail: rows.map(({ text }) => text).join("\n"),
+    pages: [...new Set(rows.flatMap(({ page }) => page ?? []))].sort((a, b) => a - b),
+  }];
+}

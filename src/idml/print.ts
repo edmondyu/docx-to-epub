@@ -112,7 +112,7 @@ const SPREAD_LABEL = /(?<=(?:^|\t)\p{Script=Han}(?:\t\p{Script=Han})*)\t(?=\p{Sc
 const LOOSE = /(?<=[\p{Script=Han}\p{P}]) (?=[\p{Script=Han}\p{P}])/gu;
 
 /** A run of text, by the middle of where it begins. */
-interface Run {
+export interface Run {
   text: string;
   x: number;
   y: number;
@@ -122,7 +122,7 @@ interface Run {
   isDown: boolean;
 }
 
-function runOf(item: PdfText, x: number, y: number): Run {
+export function runOf(item: PdfText, x: number, y: number): Run {
   const [, , c, d] = item.transform as [number, number, number, number];
   const [across, down] = lengthOf(item);
   const isDown = Math.abs(down) > Math.abs(across);
@@ -419,7 +419,6 @@ export function uncovered(letters: string, grams: { has: (gram: string) => boole
 const listed = (lines: string[]): string => [...lines.slice(0, LISTED), ...(lines.length > LISTED ? [`⋯⋯另有 ${lines.length - LISTED} 處`] : [])].join("\n");
 const excerpt = (text: string): string => `「${text.slice(0, EXCERPT).replaceAll(UNNAMED, "□")}${text.length > EXCERPT ? "⋯⋯" : ""}」`;
 
-/** What the two files disagree on, which only a person can settle: the text is always taken from InDesign. */
 /** What the file and the PDF say differently, `there` being the lines of the printed imprint. */
 export function compareWithPrint({ paragraphs, notes, leftOut, layout, print, match }: Pick<IdmlBook, "paragraphs" | "notes" | "leftOut" | "layout" | "print" | "match">, there: string[] = []): ReportItem[] {
   const items: ReportItem[] = [];
@@ -436,7 +435,8 @@ export function compareWithPrint({ paragraphs, notes, leftOut, layout, print, ma
 
   // An imprint is often changed in one file and not in the other, and there it matters which.
   const imprintParas = [...imprintOf({ paragraphs })].map((index) => paragraphs[index]!);
-  const imprint = new Set(imprintParas.map(({ page }) => printedOf(page)).filter(Boolean));
+  // By the pages of the book, as one of the PDF may be a spread with another beside it.
+  const imprint = new Set(imprintParas.flatMap(({ page }) => (printedOf(page) ? [page + match.offset] : [])));
   const unproved: string[] = [];
   const unprovedPages = new Set<number>();
   let missing = 0;
@@ -449,7 +449,7 @@ export function compareWithPrint({ paragraphs, notes, leftOut, layout, print, ma
     const gaps = isShort ? ([near, near.replaceAll(UNNAMED, "")].some((one) => one.includes(letters)) ? [] : [letters]) : uncovered(letters, all);
     for (const gap of gaps.filter(Boolean)) {
       missing += gap.length;
-      if (imprint.has(printedOf(para.page))) continue;
+      if (imprint.has(para.page + match.offset)) continue;
       unprovedPages.add(printedOf(para.page));
       unproved.push(`${pageOf(para.page)}${excerpt(gap)}`);
     }
@@ -475,19 +475,18 @@ export function compareWithPrint({ paragraphs, notes, leftOut, layout, print, ma
     for (const text of short) rest = rest.replaceAll(text, "\n");
     return rest.split(/[\p{N}\n]+/u).every((piece) => words.includes(piece));
   };
-  const extra = print.flatMap(({ number }, at) => uncovered(printed[at]!, written).filter((gap) => !isWritten(gap)).map((gap) => ({ gap, key: gap.replace(/\p{N}/gu, ""), number })));
+  const extra = print.flatMap(({ number }, at) => uncovered(printed[at]!, written).filter((gap) => !isWritten(gap)).map((gap) => ({ gap, key: gap.replace(/\p{N}/gu, ""), number, at })));
   // Numbers aside, running heads are alike on every page.
   const repeats = new Map<string, number>();
   for (const { key } of extra) repeats.set(key, (repeats.get(key) ?? 0) + 1);
   // Rows of letters that are all not named may be the dots that lead to a page number, so they are told of as one.
   const isNamed = (key: string): boolean => key.replaceAll(UNNAMED, "") !== "";
   const differing = extra.filter(({ key }) => isNamed(key) && repeats.get(key)! < 3);
-  const only = differing.filter(({ number }) => !imprint.has(number));
+  const only = differing.filter(({ at }) => !imprint.has(at));
   if (imprint.size) {
     const heads = new Set(leftOut.filter(({ reason }) => reason === "running-head" || reason === "master").map(({ text }) => lettersOf(text)));
-    // A folio or a running head is none of it.
-    const rows = imprintRows(imprintParas.flatMap((para) => textOf(para).split("\n")), there, (line) => /^\P{L}{1,6}$/u.test(line) || heads.has(lettersOf(line)));
-    const pages = [...imprint].sort((a, b) => a - b);
+    const rows = imprintRows(imprintParas.flatMap((para) => textOf(para).split("\n")), there, heads);
+    const pages = [...new Set([...imprint].map((at) => print[at]!.number))].sort((a, b) => a - b);
     if (rows === null) {
       items.push({ level: "yellow", code: "imprint-unread", message: "PDF 的版權頁沒有可讀的文字（多數是轉了外框），未能和 INDD 對照；EPUB 用 INDD 的文字，請對照 PDF 核對", pages });
     } else if (rows.length) {

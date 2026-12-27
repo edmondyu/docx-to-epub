@@ -382,13 +382,14 @@ class Builder {
 
   /** The paragraphs of the imprint, unless someone made a title of one of them. */
   private imprint(): Set<number> {
-    const { own, unsure } = findImprint(this.book.paragraphs);
+    const { own, unsure, beside } = findImprint(this.book.paragraphs);
     if (unsure.length) {
       const pages = this.numbersOf(unsure);
       this.report.push({ level: "yellow", code: "imprint-unsure", message: "找不到可以肯定的版權頁，沒有獨立成章，請核對", detail: pages.map((number) => `PDF 第 ${number} 頁可能是版權頁`).join("\n"), pages });
     }
     if (!own || [...own].some((index) => this.levels[index] || this.book.contents.has(index))) return new Set();
     this.report.push({ level: "green", code: "imprint-chapter", message: "版權頁已獨立成章，並列入目錄", pages: this.printedPages([...own].map((index) => this.book.paragraphs[index]!)) });
+    if (beside.length) this.report.push({ level: "yellow", code: "imprint-beside", message: "版權頁旁邊的一頁可能是它的續頁，未能確定，留在原位，請核對", pages: this.numbersOf(beside) });
     return own;
   }
 

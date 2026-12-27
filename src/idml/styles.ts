@@ -91,8 +91,13 @@ export const printFont = (name: string): PrintFont => knownFont(name) ?? "m";
 export const wholeOf = (paragraph: Properties, run: Properties, own: Properties): Properties => new Map([...paragraph, ...(run.get("Name")?.startsWith("$ID/") ? EMPTY : run), ...own]);
 
 /** Whether letters are drawn with neither a fill nor a line, as those that only hold others in their place are. */
-export const isUnpainted = (whole: Properties): boolean => whole.get("FillColor") === NO_COLOUR && (whole.get("StrokeColor") ?? NO_COLOUR) === NO_COLOUR;
+export const isUnpainted = (whole: Properties): boolean =>
+  whole.get("FillColor") === NO_COLOUR && (whole.get("StrokeColor") ?? NO_COLOUR) === NO_COLOUR && !((whole.get("KentenKind") ?? "None") !== "None" && hasColour(whole, "KentenFillColor"));
 const NO_COLOUR = "Swatch/None";
+/** Whether something drawn with letters has a colour of its own, as it has theirs otherwise. */
+const hasColour = (whole: Properties, name: string): boolean => !["n", "Text Color", NO_COLOUR].includes(whole.get(name) ?? "n");
+/** Whether a line is drawn with letters that are not, as where someone is to write. */
+export const isLined = (whole: Properties): boolean => (whole.get("Underline") === "true" && hasColour(whole, "UnderlineColor")) || (whole.get("StrikeThru") === "true" && hasColour(whole, "StrikeThroughColor"));
 
 /** The size of text that nothing gives one. */
 const SIZE = 12;

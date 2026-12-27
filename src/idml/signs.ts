@@ -86,7 +86,7 @@ export function withSigns(text: string, properties: Properties, isVertical: bool
   const isTurned = isVertical && properties.get("Tatechuyoko") !== "true" && properties.get("RotateSingleByteCharacters") !== "true";
   const unknown: string[] = [];
   const out = [...text].map((letter) => {
-    if (/\s/.test(letter)) return letter;
+    if (/\s/.test(letter) || letter === UNCODED) return letter;
     const sign = signOf(letter, font);
     if (!sign) unknown.push(letter);
     return (isTurned && TURNED.get(sign)) || sign;
