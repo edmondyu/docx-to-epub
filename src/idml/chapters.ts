@@ -13,7 +13,7 @@ import type { BlankLines, Chapter, FontClass, ImageRef, NavPlace, PanguOptions, 
 import { titleSizes, type TitleSizes } from "./sizes.js";
 import { NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, closedUp, isNextTitle, isNumber, gapAfter, joinedTitle, levelsOf, titleWords, type IdmlLabel, type Level } from "./headings.js";
 import { describedItems, markItems, publisherMarks, usableDescription } from "./described.js";
-import { finishPictures, keptCss, keptWithNext, pictureName, smallPictures, textWidth, widthsCss } from "./figures.js";
+import { finishPictures, keptCss, keptWithNext, notePictureCss, pictureName, smallPictures, textWidth, widthsCss } from "./figures.js";
 import { codeNames, type PlacedImage } from "./codes.js";
 import { findImprint, imprintTitle } from "./imprint.js";
 import { wordPicture, wordsCss } from "./word-pictures.js";
@@ -461,6 +461,7 @@ class Builder {
       boxCss([...this.boxKinds.values()]),
       widthsCss(small.values(), html),
       wordsCss(html),
+      notePictureCss(html),
       keptCss(html),
       this.titleSizes.css,
       ...this.titleColours.map((colour, i) => `.title-colour-${i + 1} { color: ${colour}; }\n`),
