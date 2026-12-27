@@ -26,6 +26,8 @@ export interface TitleGroup {
   align: BookPara["align"];
   /** Their positions in `IdmlBook.infos`. */
   own: number[];
+  /** Whether they are the numbers of sections, which are not in the contents. */
+  isSection?: true;
 }
 
 /** One item of a numbered list, as 1. 山谷 or （2） 山谷. */
@@ -38,7 +40,8 @@ const CHAPTER = String.raw`(?:(?:廿|卅|${DIGITS}){1,5}\s*(?:[章篇]|[:：])|[
 /** Where in the Bible a passage is, alone on a line, as 路加福音廿二章 24~27 節 or 王上八 23-53. */
 const PASSAGE = new RegExp(String.raw`^\s*(?:\d{1,2}[.．、]\s*)?\p{Script=Han}{1,8}?\s*${CHAPTER}\s*(?!\d{4})[\d\s~～\-–—,，、至上下]+節?\s*$`, "u");
 
-const fontOf = ({ inlines }: BookPara): string => {
+/** The font that most of a paragraph is in. */
+export const fontOf = ({ inlines }: BookPara): string => {
   const counts = new Map<string, number>();
   for (const one of inlines) if (one.kind === "text") counts.set(one.marks.font ?? "", (counts.get(one.marks.font ?? "") ?? 0) + one.text.trim().length);
   return mainOf(counts) ?? "";
@@ -157,14 +160,14 @@ function looseGroups(paragraphs: BookPara[], titles: number[], ratio: (at: numbe
 }
 
 /** The titles of a book by how they are set and their level, as they come. */
-export function titleGroups(infos: ParaInfo[], paragraphs: BookPara[], joined: ReadonlyMap<number, number>): TitleGroup[] {
+export function titleGroups(infos: ParaInfo[], paragraphs: BookPara[], joined: ReadonlyMap<number, number>, sections: ReadonlySet<number> = new Set()): TitleGroup[] {
   const { size: body } = bodyLook(infos);
   const seconds = new Set(joined.values());
   const ratio = (at: number): number => Math.round(((infos[at]!.fontSizePt ?? body) / (body || 1)) * 100) / 100;
-  const byLevel = new Map<number, number[]>();
-  for (const { index, headingLevel } of infos) if (headingLevel && !seconds.has(index) && textOf(paragraphs[index]!).trim()) append(byLevel, headingLevel, index);
-  return [...byLevel].flatMap(([level, titles]) => looseGroups(paragraphs, titles, ratio).map((own): TitleGroup => ({
-    id: own[0]!, level: level as Level, size: ratio(own[0]!), align: paragraphs[own[0]!]!.align, own,
+  const byLevel = new Map<string, number[]>();
+  for (const { index, headingLevel } of infos) if (headingLevel && !seconds.has(index) && textOf(paragraphs[index]!).trim()) append(byLevel, `${headingLevel}${sections.has(index) ? "s" : ""}`, index);
+  return [...byLevel.values()].flatMap((titles) => (sections.has(titles[0]!) ? [titles] : looseGroups(paragraphs, titles, ratio)).map((own): TitleGroup => ({
+    id: own[0]!, level: infos[own[0]!]!.headingLevel as Level, size: ratio(own[0]!), align: paragraphs[own[0]!]!.align, own, ...(sections.has(own[0]!) && { isSection: true }),
   }))).sort((a, b) => a.level - b.level || a.id - b.id);
 }
 
@@ -179,11 +182,11 @@ const ASIDE = /^(?:[推薦荐自代總总原新]{0,3}序[一二三四五六七�
 const isAside = ({ text }: ParaInfo): boolean => ASIDE.test(text.trim().replace(SPREAD, "$1$2").split(/[\s：:·・—─―–|｜／/]/)[0]!);
 
 /** The titles at the top that hold chapters: those under them open pages of their own, as sections of a chapter do not. */
-export function partsOf(infos: ParaInfo[], joined: ReadonlyMap<number, number>): BookPart[] {
+export function partsOf(infos: ParaInfo[], joined: ReadonlyMap<number, number>, sections: ReadonlySet<number> = new Set()): BookPart[] {
   const seconds = new Set(joined.values());
   const parts: BookPart[] = [];
   for (const { index, headingLevel } of infos) {
-    if (seconds.has(index)) continue;
+    if (seconds.has(index) || sections.has(index)) continue;
     if (headingLevel === 1) parts.push({ own: index, chapters: [] });
     else if (headingLevel === 2) parts.at(-1)?.chapters.push(index);
   }

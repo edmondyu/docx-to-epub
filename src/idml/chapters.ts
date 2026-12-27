@@ -608,7 +608,7 @@ class Builder {
    */
   private openersOf(order: number[][]): Set<number> {
     const { paragraphs } = this.book;
-    const isHeading = ([index]: number[]): boolean => this.levels[index!]! > 0 && titleOf(paragraphs[index!]!) !== "";
+    const isHeading = ([index]: number[]): boolean => this.levels[index!]! > 0 && titleOf(paragraphs[index!]!) !== "" && !this.isSection(index!);
     const headings = order.flatMap((one, at) => (isHeading(one) ? [{ at, index: one[0]!, level: this.levels[one[0]!]! as Level }] : []));
     const out = new Set<number>();
     for (const [i, { index, level }] of [...headings.entries()].reverse()) {
@@ -645,9 +645,9 @@ class Builder {
   /** Settles the numbers of the notes, and which titles start a file for them to begin again in. */
   private numberNotes(order: number[][]): void {
     const { paragraphs, typedNumbers, print, match } = this.book;
-    const { shown, opens, report } = numberNotes(noteMarks(order, paragraphs, typedNumbers, print, match.offset, (at) => [1, 2].includes(this.levels[order[at]![0]!]!)), {
+    const { shown, opens, report } = numberNotes(noteMarks(order, paragraphs, typedNumbers, print, match.offset, (at) => [1, 2].includes(this.levels[order[at]![0]!]!) && !this.isSection(order[at]![0]!)), {
       opensFile: (at) => this.openers.has(order[at]![0]!),
-      canOpen: (at) => { const index = order[at]![0]!; return this.levels[index] === 2 && paragraphs[index]!.opensPage && titleOf(paragraphs[index]!) !== ""; },
+      canOpen: (at) => { const index = order[at]![0]!; return this.levels[index] === 2 && !this.isSection(index) && paragraphs[index]!.opensPage && titleOf(paragraphs[index]!) !== ""; },
       numbersOf: (own) => this.printedPages(own), paragraphs,
     });
     for (const [id, n] of shown) this.shownNumbers.set(id, n);
@@ -705,6 +705,11 @@ class Builder {
     return this.opts.pangu ? panguSpace(text, this.opts.pangu) : text;
   }
 
+  /** Whether a title is the number of a section, which is neither in the contents nor starts a page, unless someone put it at the top. */
+  private isSection(index: number): boolean {
+    return this.book.sections.has(index) && this.levels[index]! > 1;
+  }
+
   private heading(all: BookPara[], level: Level, isOpener: boolean): void {
     // A sign on a line of its own only parts the others, as the space between them does.
     const paragraphs = all.filter(titleOf);
@@ -722,7 +727,7 @@ class Builder {
     } else {
       this.anchors += 1;
       id = ` id="nav${this.anchors}"`;
-      if (level <= this.navLevel) this.page().subnav.push({ id: id.slice(5, -1), title, level });
+      if (level <= this.navLevel && !this.isSection(at[0]!)) this.page().subnav.push({ id: id.slice(5, -1), title, level });
     }
     // A number may be on such a page and its name on the next, and one page may have two titles, but goes in once.
     const own = paragraphs.map((para) => this.designs.get(para));
