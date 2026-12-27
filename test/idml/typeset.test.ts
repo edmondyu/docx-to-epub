@@ -305,11 +305,18 @@ describe("a sentence that is cut by hand where its line is full", () => {
   it("ends there where the next is set in, or its last line has room", async () => {
     expect(await read(para(LINES[0]! + LINES[1]!) + para(`　　${LINES[2]}`), [LINES[0]!, LINES[1]!, `　　${LINES[2]}`])).toHaveLength(3);
     expect(await read(para(`${LINES[0]}孩子圍坐，`) + para(LINES[2]!), [LINES[0]!, "孩子圍坐，", LINES[2]!])).toHaveLength(3);
+    // Or is a block set in as a whole.
+    expect(await read(para(LINES[0]! + LINES[1]!) + para(LINES[2]!).replace("<ParagraphStyleRange ", '<ParagraphStyleRange LeftIndent="20" '), LINES)).toHaveLength(3);
   });
 
   it("has no spaces that were typed only to fill the line, and keeps those within one", async () => {
-    const line = "孩子圍坐   在樹下聽故事。";
+    const line = "孩子圍坐在樹下聽故事。";
     expect((await read(para(`${LINES[0]}   ${line}`), [LINES[0]!, line]))[0]).toBe(LINES[0] + line);
+    const within = "孩子圍坐   在樹下聽故事。";
+    expect((await read(para(LINES[0]! + within), [LINES[0]!, within]))[0]).toBe(LINES[0] + within);
+    // Names in a list stay apart, whichever line they are in.
+    const names = ["　　陳大文   李小明   王小華   張美玉", "林溪   周山"];
+    expect((await read(para(names.join("   ")), names))[0]).toBe(names.join("   "));
     // Two labels in one frame stand far apart.
     expect((await read(para(`${LINES[0]}   ${line}`), [LINES[0]!, "", "", line]))[0]).toBe(`${LINES[0]}   ${line}`);
   });

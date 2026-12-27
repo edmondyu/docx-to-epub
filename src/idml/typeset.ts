@@ -130,7 +130,7 @@ const CLOSED = /^[^（()）。！？!?]{0,80}[)）]/;
 const isPlain = ({ align, table, isPicture, cells, isCaption }: BookPara): boolean => !align && table === null && !isPicture && !cells && !isCaption;
 
 /** Whether two paragraphs may be one that was parted. */
-const mayJoin = (para: BookPara, next: BookPara): boolean => isPlain(para) && isPlain(next) && para.story === next.story && para.size === next.size && !next.opensPage;
+const mayJoin = (para: BookPara, next: BookPara): boolean => isPlain(para) && isPlain(next) && para.story === next.story && para.size === next.size && !next.opensPage && next.tab === undefined && !next.columnsAt;
 
 /** Two paragraphs as the one that they were before they were parted. */
 function joinedTo(para: BookPara, next: BookPara): BookPara {
@@ -139,7 +139,9 @@ function joinedTo(para: BookPara, next: BookPara): BookPara {
   const last = head.at(-1)!;
   if (isRun(last)) head[head.length - 1] = { ...last, text: last.text.trimEnd() + (isBetweenWords(textOf(para).trimEnd(), textOf(next).trimStart()) ? " " : "") };
   const rest = next.inlines.map((one, i) => (i === 0 && isRun(one) ? { ...one, text: one.text.trimStart() } : one));
-  return { ...para, inlines: [...head, ...rest], lineSizes: undefined };
+  // What is told of either is of both.
+  const told = (["unpainted", "unseen", "unknownSigns"] as const).flatMap((name) => (next[name] ? [[name, [...(para[name] ?? []), ...next[name]]]] : []));
+  return { ...para, ...(next.isRestored && { isRestored: true }), ...Object.fromEntries(told), inlines: [...head, ...rest], lineSizes: undefined };
 }
 
 /** Joins what was parted by hand within brackets, as where the rest of a sentence was sent to the next page by a new paragraph. */
@@ -160,7 +162,7 @@ const isSetIn = (para: BookPara): boolean => /^\s{2}/.test(textOf(para)) || (par
 export function joinCutSentences(paragraphs: BookPara[], { print, layout, match, upright }: Omit<Print, "body">): void {
   for (let index = paragraphs.length - 2; index >= 0; index -= 1) {
     const [para, next] = [paragraphs[index]!, paragraphs[index + 1]!];
-    if (!mayJoin(para, next) || para.styleName !== next.styleName || next.blanks || !isSetIn(para) || isSetIn(next)) continue;
+    if (!mayJoin(para, next) || para.styleName !== next.styleName || next.blanks || !isSetIn(para) || isSetIn(next) || para.look.left !== next.look.left || para.look.right !== next.look.right) continue;
     const { place, size } = para;
     const text = textOf(para).trimEnd();
     if (!/[，、]$/.test(text) || !place || !next.place || !size || next.place.page !== place.page) continue;
@@ -177,13 +179,18 @@ export function joinCutSentences(paragraphs: BookPara[], { print, layout, match,
 
 /** A line is no further from the one before it than this many times the size of its letters. */
 const LINE_STEP = 2.5;
+/** What a sentence has, and a title or a list of names has not. */
+const STOPPED = /[，。！？；]/;
 const LINE_END = /(?<=\p{Script=Han}) {2,}(?=\p{Script=Han})/gu;
 
 /** Takes out the spaces typed between two words of Chinese only to send the second to the next line. */
 export function closeLineEnds(paragraphs: BookPara[], print: PrintedPage[]): void {
   for (const para of paragraphs) {
     const { place, size, tab, columnsAt } = para;
-    if (!place || !size || tab !== undefined || columnsAt || !isPlain(para) || !textOf(para).includes("  ")) continue;
+    if (!place || !size || tab !== undefined || columnsAt || !isPlain(para)) continue;
+    // Several such gaps part the items of a list, whichever line they are in.
+    const text = textOf(para);
+    if (text.match(LINE_END)?.length !== 1 || !STOPPED.test(text)) continue;
     const reach = reachIn(print, place, para);
     let before = "";
     para.inlines = para.inlines.map((one) => {

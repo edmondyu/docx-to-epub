@@ -189,7 +189,7 @@ class StoryReader {
       const root = this.roots.get(id);
       if (root && !this.found.paragraphs.has(id)) this.found.hidden.push(...this.story(id, root).map(({ inlines }) => textOf({ inlines: typed(inlines) })));
     }
-    settleWeights([...this.found.paragraphs.values(), ...this.found.notes.values()].flat());
+    settleWeights([...this.found.paragraphs.values(), ...this.found.notes.values(), this.found.outsideNotes].flat());
     return this.found;
   }
 
@@ -659,7 +659,7 @@ const ENDS = /^(\s*)(\S{1,3})\s+(\S{1,3})\s*$/;
 function underLine(para: StoryPara, above: StoryPara | undefined): StoryPara {
   const [, line] = LINE_ALONE.exec(above ? textOf(above) : "") ?? [];
   const [, before, first, last] = ENDS.exec(textOf(para)) ?? [];
-  const [own, ...others] = para.inlines;
+  const [own, ...others] = joined(para.inlines.map((one) => (isRun(one) ? { ...one, marks: { ...one.marks, weight: undefined } } : one)));
   if (!line || !first || own?.kind !== "text" || others.length) return para;
   const { tab: _, columnsAt: __, ...rest } = para;
   return { ...rest, inlines: [{ ...own, text: `${before}${first}${"\u3000".repeat(Math.max(1, line.length - first.length - last!.length))}${last}` }] };
