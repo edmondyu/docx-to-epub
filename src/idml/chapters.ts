@@ -22,6 +22,7 @@ import { append, pagesOf } from "./lists.js";
 import { brokenAddresses } from "./addresses.js";
 import { titleAligns } from "./title-aligns.js";
 import { navNames, oneGap } from "./nav-names.js";
+import { endPages } from "./end-pages.js";
 import { pageIn, tailItems, told, unmatchedItems } from "./structure.js";
 import { DEEPEST } from "./title-groups.js";
 import { titleColour, unkeptItems } from "./unkept.js";
@@ -308,6 +309,7 @@ class Builder {
     let lastPage = -1;
     let before: BookPara | null = null;
     const imprintPages = new Set([...imprint].map((index) => paragraphs[index]!.page));
+    const ends = endPages(paragraphs, this.book.usual.size, { isOpener: (index) => this.openers.has(index), isTitle: (index) => this.levels[index]! > 0, isOther: (index) => imprint.has(index) || contents.has(index) });
     /** Sets the pictures that stand there, and tells where those of a page begin. */
     const plate = (at: number, on?: number): number | null => {
       let from: number | null = null;
@@ -319,6 +321,7 @@ class Builder {
           this.closeImprint();
         }
         if (isFront && !isImprint && page !== lastPage) this.endPage();
+        if (ends.delete(page)) this.endPage();
         if (page === on && from === null) {
           this.closeOpen();
           from = this.cur?.parts.length ?? 0;
@@ -342,6 +345,7 @@ class Builder {
       if (index === begins) for (const one of reading.splice(0)) this.jacketChapter(one);
       if (this.box !== (this.boxed.get(para) ?? null)) this.closeBox();
       const from = plate(at, para.page);
+      if (!imprint.has(index!) && ends.delete(para.page)) this.endPage();
       const level = this.levels[index!]!;
       if (imprint.has(index!) !== isImprint) {
         isImprint = !isImprint;
