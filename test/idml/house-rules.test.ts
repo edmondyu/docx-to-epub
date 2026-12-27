@@ -85,6 +85,10 @@ describe("a picture without words", () => {
     expect(altOf(await pictured("", PICTURE, "en"))).toBe("Picture");
   });
 
+  it("is told of where nothing describes it", async () => {
+    expect((await pictured("")).report.find(({ code }) => code === "pictures-unnamed")).toMatchObject({ level: "green", pages: [1] });
+  });
+
   it("is described at the head of a new page too", () => {
     const page = { parts: ['<p class="align-center nextpage"><img class="fit" src="../Images/image_001.jpg" alt=""/></p>'] } as Parameters<typeof finishPictures>[0];
     finishPictures(page, new Map(), "圖片");

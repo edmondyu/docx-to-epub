@@ -196,6 +196,8 @@ export interface ImageRef {
   relId?: string;
   /** Whether it has words in it, which must stay legible. */
   hasWords?: boolean;
+  /** Whether it is a QR code. */
+  isCode?: boolean;
   /** A table's picture, drawn at the size wanted, which is stored as it is. */
   isTable?: boolean;
 }

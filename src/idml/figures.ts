@@ -82,11 +82,11 @@ export function smallPictures(book: IdmlBook, images: ReadonlyMap<string, ImageR
   const counts = new Map<number, number>();
   for (const page of pages) counts.set(page, (counts.get(page) ?? 0) + 1);
   const isAlone = (page: number): boolean => counts.get(page) === 1;
-  for (const [id, { href, alt }] of images) {
+  for (const [id, { href, alt, isCode }] of images) {
     const graphic = book.pictures.get(id);
-    if (graphic && fewWords(alt) && graphic.pages.length === 1 && (graphic.isInText || CODE.test(graphic.file) || isAlone(graphic.page))) look(href, graphic.page, graphic.box, graphic.isFigure);
+    if (graphic && fewWords(alt) && graphic.pages.length === 1 && (graphic.isInText || isCode || CODE.test(graphic.file) || isAlone(graphic.page))) look(href, graphic.page, graphic.box, graphic.isFigure);
   }
-  for (const { image, page, box, isFull } of own) if (!isFull && fewWords(image.alt) && (CODE.test(image.alt) || isAlone(page))) look(image.href, page, box);
+  for (const { image, page, box, isFull } of own) if (!isFull && fewWords(image.alt) && (image.isCode || CODE.test(image.alt) || isAlone(page))) look(image.href, page, box);
   return out;
 }
 
@@ -96,8 +96,9 @@ const className = (width: number): string => `wide-${lengthName(width)}`;
 export const widthsCss = (small: Iterable<Shown>, html: string): string =>
   [...new Set([...small].map(({ width }) => width))].filter((width) => html.includes(`${className(width)}"`)).sort((a, b) => a - b).map((width) => `img.fit.${className(width)} { width: ${width}em; height: auto; }\n`).join("");
 
-/** Gives the pictures of a page their size and side in print, and those that say nothing what their caption calls them. */
-export function finishPictures({ parts }: Page, small: ReadonlyMap<string, Shown>, unnamed: string): void {
+/** Gives the pictures of a page their size and side in print, and those that say nothing what `named` or their caption calls them. The files that nothing does are returned. */
+export function finishPictures({ parts }: Page, small: ReadonlyMap<string, Shown>, unnamed: string, named: ReadonlyMap<string, string> = new Map()): string[] {
+  const nameless: string[] = [];
   let from = -1;
   const finish = (first: number, end: number, isFigure: boolean): void => {
     const numbers = parts.slice(first, end).filter((part) => CAPTION.test(part.trim())).flatMap((part) => NUMBERED.exec(stripTags(part))?.[1] ?? []);
@@ -106,7 +107,9 @@ export function finishPictures({ parts }: Page, small: ReadonlyMap<string, Shown
       parts[at] = parts[at]!.replace(/<p class="(align-center|word-wrap-break-word)( [^"]*)?">(<a href="#back_note_[^>]*>[^<]*<\/a> )?<img class="([^"]*)" src="\.\.\/([^"]+)" alt="([^"]*)"\/><\/p>/g, (_, place: string, others: string | undefined, back: string | undefined, classes: string, href: string, alt: string) => {
         // One with a caption is something to look at.
         const shown = isFigure ? undefined : small.get(href);
-        const name = alt || escapeHtml(numbers[Math.min(seen, numbers.length - 1)] ?? unnamed);
+        const known = alt || escapeHtml(named.get(href) ?? numbers[Math.min(seen, numbers.length - 1)] ?? "");
+        if (!known) nameless.push(href);
+        const name = known || unnamed;
         seen += 1;
         if (shown?.isFigure && at > 0) parts[at - 1] = keptWithNext(parts[at - 1]!);
         // One of a note stands with its words.
@@ -123,4 +126,5 @@ export function finishPictures({ parts }: Page, small: ReadonlyMap<string, Shown
       from = -1;
     }
   }
+  return nameless;
 }

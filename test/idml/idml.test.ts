@@ -424,7 +424,7 @@ describe("a book from InDesign", () => {
     const made = await make(book({ items: [{ page: 0, box: [100, 200, 300, 400], file: "a.jpg", id: "one" }] }), turned, undefined, { hasTextOpeners: true });
     expect(made.read.paragraphs.map(({ page }) => page)).toEqual([0, 0, 0, 0, 1, 1, 2, 2]);
     expect(made.built.counts).toMatchObject({ pictures: 1, skipped: 0 });
-    expect(made.codes).toEqual(["cover-missing"]);
+    expect(made.codes).toEqual(["pictures-unnamed", "cover-missing"]);
   });
 
   it("finds the same words again where they are printed again", async () => {

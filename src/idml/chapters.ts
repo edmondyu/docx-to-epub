@@ -12,6 +12,7 @@ import type { BlankLines, Chapter, FontClass, ImageRef, NavPlace, PanguOptions, 
 import { titleSizes, type TitleSizes } from "./sizes.js";
 import { NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, closedUp, isNextTitle, isNumber, gapAfter, joinedTitle, levelsOf, titleWords, type IdmlLabel, type Level } from "./headings.js";
 import { finishPictures, keptCss, pictureName, smallPictures, widthsCss } from "./figures.js";
+import { codeName } from "./codes.js";
 import { findImprint, imprintTitle } from "./imprint.js";
 import { wordPicture, wordsCss } from "./word-pictures.js";
 import { AUTO, inlinesHtml, UNDERLINE, type InlineContext } from "./inline.js";
@@ -374,7 +375,13 @@ class Builder {
     classifyPages(this.pages, this.bookTitle);
     groupFigures(this.pages);
     const small = smallPictures(this.book, this.images, plates);
-    for (const page of this.pages) finishPictures(page, small, pictureName(this.opts.language));
+    const pageOf = new Map<string, number>([...[...this.images].flatMap(([id, { href }]): [string, number][] => { const one = this.book.pictures.get(id); return one ? [[href, one.page]] : []; }), ...plates.map(({ image, page }): [string, number] => [image.href, page])]);
+    const codes = new Map([...this.images.values(), ...plates.map(({ image }) => image)].filter(({ isCode }) => isCode).map(({ href }) => [href, codeName(this.opts.language, paragraphs.filter(({ page }) => page === pageOf.get(href)))]));
+    const nameless = this.pages.flatMap((page) => finishPictures(page, small, pictureName(this.opts.language), codes));
+    if (nameless.length) {
+      const pages = nameless.flatMap((href) => this.book.print[(pageOf.get(href) ?? NaN) + this.book.match.offset]?.number ?? []);
+      this.report.push({ level: "green", code: "pictures-unnamed", message: `有 ${nameless.length} 幅圖沒有說明，圖片說明只寫「${pictureName(this.opts.language)}」；如需要，請自行補上`, detail: `PDF 第 ${pagesOf(pages).join("、")} 頁`, pages: pagesOf(pages) });
+    }
     // Those in the contents have the apostrophes of the text.
     const chapters = this.pages.map(({ untitled: _untitled, parts, title, subnav, ...page }) => ({ ...page, nav: page.nav && page.level <= this.navLevel, title: fixText(title).text, subnav: subnav.map((one) => ({ ...one, title: fixText(one.title).text })), html: parts.join("\n") }));
     const html = chapters.map((one) => one.html).join("");

@@ -12,7 +12,7 @@ const image = (x: number, y: number, width: number, height: number) => ({ box: [
 const NOTE = "見木橋的網頁。";
 const read = (own: string, images: ReturnType<typeof image>[], ...more: string[]) =>
   make([{ story: para("山谷", { style: "title", size: 20 }) + noted(own) + more.join("") + para(LINES[2]), print: [[40, 80, "山谷"], plain(LINES[1]), plain(LINES[2], 1), [40, 480, NOTE]] }], { images: { 1: images } });
-const withoutPictures = (report: { code: string }[]): string[] => report.map(({ code }) => code).filter((code) => /picture/.test(code));
+const withoutPictures = (report: { code: string }[]): string[] => report.map(({ code }) => code).filter((code) => /picture/.test(code) && code !== "pictures-unnamed");
 
 describe("a picture that stands in a note", () => {
   it("comes after the words of its note, as small as in print, and is told of nowhere as missing", async () => {
@@ -70,6 +70,13 @@ describe("a scale to mark, which is as low as an ornament", () => {
   const printed = (y: number): [number, number, string][] => [[40, y + 20, asked]];
   const story = para("山谷", { style: "title", size: 20 }) + scale("one") + para(placed("two", 170, 27, "scale.pdf")) + para(placed("three", 170, 27, "scale.pdf"));
   const print: [number, number, string][] = [[40, 80, "山谷"], plain(LINES[1]), ...printed(110)];
+
+  it("has the name it had before where nothing near it says how to mark it", async () => {
+    const far = Array.from({ length: 14 }, (_, i) => `第${i + 1}天，${LINES[i % 4]!}`);
+    const later = { story: far.map((line) => para(line)).join("") + para(placed("late", 170, 27, "scale.pdf")), print: far.map((line, i): [number, number, string] => [40, 80 + 20 * i, line]) };
+    const { html } = await make([{ story, print }, later], { images: { 1: [180, 260, 340].map((y) => image(60, y, 170, 26)), 2: [image(60, 400, 170, 26)] } });
+    expect(html.match(/alt="0 至 10 量尺"/g)).toHaveLength(4);
+  });
 
   it("is a picture with a name each time, and parts no scenes", async () => {
     // Drawn from one side to the other, with room above alone.
