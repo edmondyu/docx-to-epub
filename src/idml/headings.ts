@@ -109,7 +109,7 @@ function openingNumber(text: string): ChapterNumber | null {
 
 /** What follows the number that a line opens with, as 山谷 in 第三章 山谷 or 3 山谷, "" where it has none or is no more than that; a section under a chapter, as 1.2, has none, nor a part. */
 export function nameAfterNumber(text: string): string {
-  const [, rest] = /^\s*(?:第\s*)?[\d〇零一二三四五六七八九十百]{1,5}\s*(?:[章課回話幕]|(?=[\s、.．:：]))[\s、.．:：]*(\S.*)$/.exec(withoutMarks(text)) ?? [];
+  const [, rest] = /^\s*(?:第\s*)?[\d０-９〇零一二三四五六七八九十百]{1,5}\s*(?:[章課回話幕]|(?=[\s、.．:：]))[\s、.．:：]*(\S.*)$/.exec(withoutMarks(text)) ?? [];
   return rest !== undefined && openingNumber(text) !== null ? rest : "";
 }
 

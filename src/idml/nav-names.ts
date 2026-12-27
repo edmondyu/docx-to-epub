@@ -1,5 +1,6 @@
 import type { ReportItem } from "../types.js";
 import { CONTENTS, DASH, SPREAD, closedUp, isMatter, nameAfterNumber, withoutMarks } from "./headings.js";
+import { plainDigits } from "../text/letters.js";
 import { append } from "./lists.js";
 import { hanOf, lettersOf } from "./print.js";
 import type { IdmlBook } from "./read.js";
@@ -21,8 +22,8 @@ interface Title {
   folio: string | null;
 }
 
-/** The number at the end of a line, after whatever leads to it; a Roman one only where a wide gap parts it. */
-const FOLIO = /[\s.．·…⋯｜|]*(?<!\d)(\d{1,3})\s*$|(?:\s{2,}|[\t\u3000…⋯])\s*([ivxl]{1,7})\s*$/i;
+/** The number at the end of a line, after whatever leads to it; a Roman one only where a wide gap parts it, or in small letters after Chinese ones. */
+const FOLIO = /[\s.．·…⋯｜|]*(?:(?<=[\s.．…⋯])[pP]{1,2}\.\s*)?(?<![\d０-９])([\d０-９]{1,3})\s*$|(?:(?:\s{2,}|[\t\u3000…⋯])\s*([ivxlIVXL]{1,7})|(?<=[\p{Script=Han}）)」』》〉？！])\s([ivxl]{1,7}))\s*$/u;
 /** A name after a title, as of whoever wrote it, begins with one of these. */
 const APART = /^[\s／/・·◎|｜:：—－-]/;
 /** A preface by the name of who wrote it, as 林序. */
@@ -34,14 +35,14 @@ const PIECES = 2;
 /** The most letters such a name has. */
 const NAME = 14;
 
-const folioKey = (text: string | null | undefined): string | null => (text ? (/^\d+$/.test(text) ? String(Number(text)) : text.toLowerCase()) : null);
+const folioKey = (text: string | null | undefined): string | null => (text ? (/^\d+$/.test(plainDigits(text)) ? String(Number(plainDigits(text))) : text.toLowerCase()) : null);
 
 /** The entry on a line of the list; `titles` are the letters of those of the book, whose own numbers at their ends are of no page. */
 function entryOf(at: number, line: string, titles: ReadonlySet<string>): Entry[] {
-  if (/\d\s*$/.test(line) && titles.has(lettersOf(line))) return [{ at, name: line.trim(), folio: null }];
-  const [all = "", arabic, roman] = FOLIO.exec(line) ?? [];
+  if (/[\d０-９ivxlIVXL]\s*$/.test(line) && titles.has(lettersOf(line))) return [{ at, name: line.trim(), folio: null }];
+  const [all = "", arabic, ...roman] = FOLIO.exec(line) ?? [];
   const name = line.slice(0, line.length - all.length).trim();
-  return lettersOf(name).length > 1 && !CONTENTS.test(name) ? [{ at, name, folio: folioKey(arabic ?? roman) }] : [];
+  return lettersOf(name).length > 1 && !CONTENTS.test(name) ? [{ at, name, folio: folioKey(arabic ?? roman.find(Boolean)) }] : [];
 }
 
 /** Its words without the number it opens with. */
@@ -81,8 +82,13 @@ export function navName(text: string): string {
   const own = oneGap(withoutSigns(withoutMarks(text)).trim().replace(SPREAD, "$1$2").replace(/\s*[︱︳]\s*/g, DASH)).replace(/^[－–—-]\s*/, "").replace(AFTER_PREFACE, "$1\u3000").replace(/\s+[－–-](?=\S)/g, "\u3000");
   const name = nameAfterNumber(own);
   const numbered = name && !/^[／/]/.test(name) && own.endsWith(name) ? own.slice(0, -name.length).replace(/\s+$/, "\u3000") + name : own;
-  return closedUp(numbered.replace(/(?<=[\p{Script=Han}》」）】]) (?=\p{Script=Han})/gu, "\u3000")).replace(/(?<=[：，、；！？])\u3000/g, "").replace(/\s+(?=[／/]\S)/g, "");
+  return numberApart(closedUp(numbered.replace(/(?<=[\p{Script=Han}》」）】]) (?=\p{Script=Han})/gu, "\u3000")).replace(/(?<=[：，、；！？])\u3000/g, "").replace(/\s+(?=[／/]\S)/g, ""));
 }
+
+/** The number of a chapter that its name follows with nothing between them, as 第一章山谷, but for words that only begin as one does, as 第一課堂. */
+const CLOSE_NUMBER = /^(\s*第\s*[\d０-９〇零一二三四五六七八九十百]{1,5}\s*(?:章|課(?!堂|題|程)|回(?!合|應|憶)|話(?!題)|幕(?!間|後)))(?=[\p{L}\p{N}「『《〈“])/u;
+/** A title with a wide space between its number and its name. */
+export const numberApart = (title: string): string => title.replace(CLOSE_NUMBER, "$1\u3000");
 
 /** Names of so many letters or more may be told to be the same by how many of them they share. */
 const LIKE = { letters: 4, share: 0.9 };
@@ -227,6 +233,10 @@ export function navNames(book: IdmlBook, titles: { own: number[]; text: string }
     else if (isAlone && hanOf(name) === hanOf(title.text) && withoutHan(name) === withoutHan(title.text)) continue;
     else if (isAlone) tellOf(title);
     else missed.push({ number: pageIn(book, at), said: `「${navName(name)}」` });
+  }
+  for (const { own: [first], text } of all) {
+    const name = names.get(first!) ?? text;
+    if (numberApart(name) !== name) names.set(first!, numberApart(name));
   }
   return { names, report: [
     ...told("contents-wording", `印刷目次有 ${differ.length} 項的字眼和正文標題不同，EPUB 目錄用正文的寫法，請核對`, differ),

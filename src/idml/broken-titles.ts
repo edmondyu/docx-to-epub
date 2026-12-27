@@ -36,7 +36,9 @@ function lineOf(book: Book, at: number): { page: number; across: number; share: 
 /** The line right after a title, and all that is joined to it, which may be more of it; null where none may be. */
 export function lineAfterTitle({ infos, paragraphs, joined, contents }: Pick<IdmlBook, "infos" | "paragraphs" | "joined" | "contents">, first: number): number | null {
   const last = chainFrom(joined, first).at(-1)!;
-  const next = infos.find(({ index, text }) => index > last && text.trim() !== "");
+  let at = last + 1;
+  while (infos[at] && !infos[at]!.text.trim()) at += 1;
+  const next = infos[at];
   if (!next || contents.has(next.index) || next.inTable || next.text.trim().length > TITLE_CHARS || isNumber(next.text)) return null;
   return paragraphs[next.index]!.page - paragraphs[first]!.page <= 1 ? next.index : null;
 }
