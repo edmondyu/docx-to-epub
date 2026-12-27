@@ -27,6 +27,7 @@ import { settleBlankSigns, unsureSignItems } from "./blank-signs.js";
 import { FLOW_FRAMES, matchVersions, versionItems } from "./align.js";
 import { EDGE, GRAM, compareWithPrint, findPlace, gramsOf, nearestPage, hiddenIn, PROBE_MIN, lettersOf, ownersOf, pageAt, printedLines, readPrint, uncovered, usualSize, type PageMatch, type Place, type PrintedPage } from "./print.js";
 import { excerptOn, isRun, readStories, notesOf, textOf } from "./stories.js";
+import { titleHeads, type EdgeText } from "./title-heads.js";
 import { uprightPdf } from "./upright.js";
 import { SMALL, usualOf, type Usual } from "./setting.js";
 import { PRIVATE, RARE, codeName } from "./signs.js";
@@ -172,7 +173,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
     else leave(layout.unprinted.get(id) ?? "no-frame", paragraphs, null);
   }
   const isPrinted = (page: number): boolean => page + match.offset >= 0 && page + match.offset < print.length;
-  const heads = runningHeads(printed, stories.paragraphs, layout);
+  const heads = runningHeads(printed, stories.paragraphs, layout, print, match.offset);
   for (const id of repeatedTitle(printed, (page) => print[page + match.offset]?.letters.length ?? Infinity)) heads.add(id);
 
   const flows: BookPara[][] = [];
@@ -338,7 +339,7 @@ function commonSize(stories: { paragraphs: StoryPara[] }[]): number {
 }
 
 /** Short stories at a page's edge that say the same on several pages, or only its number. */
-function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextFrame[] }[], all: Map<string, StoryPara[]>, layout: Layout): Set<string> {
+function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextFrame[] }[], all: Map<string, StoryPara[]>, layout: Layout, print: PrintedPage[], offset: number): Set<string> {
   const body = commonSize(stories);
   // What is printed larger elsewhere, such as the chapter's title.
   const said = new Map<string, number>();
@@ -363,6 +364,7 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
   };
   const found = new Map<string, { id: string; page: number }[]>();
   const small: { id: string; text: string; page: number; box: Box; size: number; isMaster: boolean }[] = [];
+  const edges: EdgeText[] = [];
   const heads = new Set<string>();
   for (const { id, paragraphs, own } of stories) {
     const text = letters.get(id)!;
@@ -380,6 +382,7 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
     if (heads.has(id) || (!isOfTitle && isInside(page, box))) continue;
     if (text !== "" && size < body * SMALL_PRINT && largest > size) small.push({ id, text, page, box, size, isMaster: said.get(text) === Infinity });
     append(found, text, { id, page });
+    edges.push({ id, text, page, box, size });
   }
   // Once in the book it may as well be the title on the imprint page, unless others stand where it does.
   for (const { id, text, box, size, isMaster } of small) {
@@ -390,6 +393,8 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
   for (const same of found.values()) {
     if (new Set(same.map(({ page }) => page)).size >= RUNNING_HEAD_PAGES) for (const { id } of same) heads.add(id);
   }
+  const known = [...all].filter(([id]) => heads.has(id) || layout.unprinted.get(id) === "master").map(([, paragraphs]) => paragraphs);
+  for (const id of titleHeads(edges.filter(({ id }) => !heads.has(id)), { all, heads: known, body, print, offset })) heads.add(id);
   return heads;
 }
 
