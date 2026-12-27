@@ -73,8 +73,8 @@ describe("the source of a quotation", () => {
   };
 
   it("stays on the page of its words, where it is on a line of its own at the side", async () => {
-    expect(await kept("——林溪《山谷集》")).toBe(true);
-    for (const own of [kept("——窗外下着雨。"), kept("林溪"), kept("——林溪", "LeftAlign")]) expect(await own).toBe(false);
+    for (const line of ["——林溪《山谷集》", "——《山谷集》", "――「山谷來信」", "–林溪", "——《誰在點燈？》", "——《誰在點燈？一個山谷的故事》", "——［法］林溪", "——〔唐〕林溪〈夜渡〉"]) expect([line, await kept(line)]).toEqual([line, true]);
+    for (const own of [kept("——窗外下着雨。"), kept("——「窗外下着雨。」"), kept("——誰在點燈？"), kept("——"), kept("林溪"), kept("——林溪", "LeftAlign")]) expect(await own).toBe(false);
   });
 
   it("stays with them beside the line of a quotation", async () => {
