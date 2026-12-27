@@ -329,8 +329,9 @@ describe("the pictures a model chose", () => {
     expect(html).toContain(`alt="圖中文字：${steps.map((text, i) => `${i + 1} ${text}`).join("；")}"`);
     expect(html).not.toContain("<p>1 點燈");
     expect(find(built, "conservation-failed")).toBeUndefined();
-    // Lines one under another are a list, whatever a model says, and those of a longer text stay with it.
-    for (const other of [await stepped(() => 110), await stepped((i) => 230 - 24 * i, undefined, para("村民在橋邊等他回來，直到天亮。"))]) expect(other.html).toContain("<p>1 點燈");
+    // Lines one under another are a list, whatever a model says.
+    expect((await stepped(() => 110)).html).toContain("<p>1 點燈");
+    expect((await stepped((i) => 230 - 24 * i, undefined, para("村民在橋邊等他回來，直到天亮。"))).html).toContain("<p>村民在橋邊等他回來，直到天亮。</p>");
   });
 
   it("are not there where they are but a pale ground of a page with nothing to read", async () => {

@@ -169,8 +169,8 @@ const LINE_LONG = 6;
 /** Those of `placed` with words that are drawn as shapes, which no one can read out of them. */
 export function letteredAmong<T extends { page: number; box: Box }>(book: Pick<IdmlBook, "print" | "match" | "lettering">, placed: T[]): T[] {
   return placed.filter((one) => {
-    const { number, box } = printedAt(book, one);
-    return book.lettering.filter(({ number: on, box: line }) => on === number && overlap(line, box) > 0.5 * areaOf(line) && line.x1 - line.x0 >= LINE_LONG * (line.y1 - line.y0)).length >= LINES_MIN;
+    const at = [printedAt(book, one)];
+    return book.lettering.filter((line) => line.box.x1 - line.box.x0 >= LINE_LONG * (line.box.y1 - line.box.y0) && isWithin(line, at)).length >= LINES_MIN;
   });
 }
 

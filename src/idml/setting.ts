@@ -6,7 +6,7 @@ import { lettersOf, nearestPage, type PrintedPage } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { labelsIn, wideOf, type Label } from "./rows.js";
 import { textOf } from "./stories.js";
-import type { TextFrame } from "./types.js";
+import type { PrintFont, StoryPara, TextFrame } from "./types.js";
 
 /** How the running text of a book is set in print, which other paragraphs are told apart from. Widths are in letters of its size. */
 export interface Usual {
@@ -161,8 +161,8 @@ export function usualOf(paragraphs: BookPara[], { print, layout, match, isVertic
 }
 
 /** The font of most of some paragraphs' letters. */
-function fontOfAll(paragraphs: BookPara[]): string | undefined {
-  const counts = new Map<string, number>();
+export function fontOfAll(paragraphs: Pick<StoryPara, "inlines">[]): PrintFont | undefined {
+  const counts = new Map<PrintFont, number>();
   for (const { inlines } of paragraphs) for (const one of inlines) if (one.kind === "text") counts.set(one.marks.font, (counts.get(one.marks.font) ?? 0) + one.text.length);
   return mainOf(counts);
 }
@@ -216,20 +216,21 @@ function settingOf(para: BookPara, usual: Usual): Setting {
   const letter = size || usual.size;
   const classes: string[] = align ? [align] : [];
   // The first line of a paragraph of one is all of it.
-  const isWhole = usual.verses?.has(para) || (usual.alone.has(para) && look.first >= FAR_IN * letter && look.first - usual.first * usual.size >= SET_IN * usual.size);
+  const isVerse = !!usual.verses?.has(para);
+  const isWhole = isVerse || (usual.alone.has(para) && look.first >= FAR_IN * letter && look.first - usual.first * usual.size >= SET_IN * usual.size);
   const own = isWhole ? 0 : firstOf(para, usual.extra);
   const here = usual.hangs.get(para);
   const isHanging = here !== undefined || (look.first <= -HALF * letter && look.left >= HALF * letter);
   const hanging = here ?? -look.first / letter;
   // What a line is set in by spaces counts once, and the spaces go.
-  const isVerseLine = isWhole && !!usual.verses?.has(para) && Math.abs(look.left - usual.left) < HALF * usual.size;
+  const isVerseLine = isVerse && Math.abs(look.left - usual.left) < HALF * usual.size;
   const inset = isVerseLine ? 0 : (look.left + (here === undefined && (isHanging || isWhole) ? look.first : 0) - usual.left) / usual.size;
   const isSetIn = !align && inset >= SET_IN;
   if (isVerseLine) classes.push(`m-left-${inSteps(look.first / letter, 1, 1, 4)}em`);
   if (isSetIn) {
     const left = inset + (look.first === 0 ? spacesOf(para) : 0);
-    const isVerse = textOf(para).split("\n").every((line) => line.trim().length <= VERSE_CHARS);
-    classes.push(`m-left-${threeDigits(inSteps(left * PER_LETTER, PER_LETTER, PER_LETTER, isVerse ? VERSE_MOST : QUOTE_MOST))}per`);
+    const hasShortLines = textOf(para).split("\n").every((line) => line.trim().length <= VERSE_CHARS);
+    classes.push(`m-left-${threeDigits(inSteps(left * PER_LETTER, PER_LETTER, PER_LETTER, hasShortLines ? VERSE_MOST : QUOTE_MOST))}per`);
     const right = (look.right - usual.right) / usual.size;
     if (right >= SET_IN) classes.push(`m-right-${threeDigits(inSteps(right * PER_LETTER, PER_LETTER, PER_LETTER, QUOTE_MOST))}per`);
   }

@@ -61,16 +61,19 @@ function notesAt({ paragraphs, notes, print, match }: Pick<IdmlBook, "paragraphs
 export function notesOfPictures<T extends NotePicture>(book: Pick<IdmlBook, "paragraphs" | "notes" | "print" | "match" | "isVertical">, pictures: T[]): { notes: Map<T, string>; unsure: T[] } {
   const out = new Map<T, string>();
   const unsure: T[] = [];
-  if (book.isVertical) return { notes: out, unsure };
+  if (book.isVertical || !book.notes.size) return { notes: out, unsure };
+  const byPage = new Map<number, NoteAt[]>();
   for (const one of pictures) {
     const { page, box, address } = one;
-    const notes = notesAt(book, page);
+    const notes = byPage.get(page) ?? notesAt(book, page);
+    byPage.set(page, notes);
     if (!notes.length || (box.y0 + box.y1) / 2 < notes[0]!.y0) continue;
     const named = address ? notes.filter(({ text }) => hasAddress(text, address)) : [];
     const shared = notes.map((note) => ({ note, by: Math.min(box.y1, note.y1) - Math.max(box.y0, note.y0) })).filter(({ by }) => by > 0).sort((a, b) => b.by - a.by);
-    const isSure = named.length === 1 || (shared.length > 0 && (shared[1]?.by ?? 0) < ALIKE * shared[0]!.by);
-    if (!isSure) unsure.push(one);
-    out.set(one, (named.length === 1 ? named[0]! : isSure ? shared[0]!.note : notes.at(-1)!).id);
+    const isClear = shared.length > 0 && (shared[1]?.by ?? 0) < ALIKE * shared[0]!.by;
+    const note = named.length === 1 ? named[0] : isClear ? shared[0]!.note : undefined;
+    if (!note) unsure.push(one);
+    out.set(one, (note ?? notes.at(-1)!).id);
   }
   return { notes: out, unsure };
 }

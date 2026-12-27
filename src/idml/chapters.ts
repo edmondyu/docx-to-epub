@@ -38,11 +38,11 @@ import { lettersOf, pageAt } from "./print.js";
 import { letteredAmong } from "./untold.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { withLabel } from "./rows.js";
-import { SPACE, setInBox, isSource, settingsOf, usualCss, type Setting } from "./setting.js";
+import { fontOfAll, SPACE, setInBox, isSource, settingsOf, usualCss, type Setting } from "./setting.js";
 import { excerpt, excerptOn, notesOf, replaced, runsOf, textOf, unbroken } from "./stories.js";
 import { OFTEN, lookPages } from "./candidates.js";
 import { setTitlePages } from "./title-page.js";
-import type { Inline, LeftOut, PrintFont, StoryPara } from "./types.js";
+import type { Inline, LeftOut, StoryPara } from "./types.js";
 import { addressIn, jacketChapters, jacketItems, isPreface, namesIn, withoutJacket, type JacketChapter, type JacketKind } from "./jacket.js";
 import { namelessPictures, plateId, type NamelessPicture, type PictureDescription } from "./nameless.js";
 import { notePictureItems, notesOfPictures } from "./note-pictures.js";
@@ -134,6 +134,8 @@ class Builder {
   private readonly pages: Page[] = [];
   private cur: Page | null = null;
   private readonly leftOut: LeftOut[];
+  /** The texts of the jacket that were asked for. */
+  private readonly ofJacket: IdmlBook["jacket"];
   private readonly report: ReportItem[] = [];
   private readonly levels: (Level | 0)[];
   private titleSizes: TitleSizes = { classOf: () => "", css: "" };
@@ -194,7 +196,8 @@ class Builder {
     private readonly opts: IdmlOptions,
   ) {
     this.splitLevels = new Set((opts.splitLevels ?? [1]).filter((level) => level <= 2));
-    this.leftOut = withoutJacket(book.leftOut, book.jacket.filter(({ id }) => opts.jacket?.[id]));
+    this.ofJacket = book.jacket.filter(({ id }) => opts.jacket?.[id]);
+    this.leftOut = withoutJacket(book.leftOut, this.ofJacket);
     this.levels = levelsOf(book, labels);
     const depths = (own: Iterable<number>): number[] => [...own].map((index) => this.levels[index]!).filter(Boolean);
     const listed = depths(book.listed);
@@ -203,10 +206,7 @@ class Builder {
     this.designs = new Map((opts.designs ?? []).flatMap((one) => one.titles.map((index) => [book.paragraphs[index]!, one])));
     this.heads = this.largerLines();
     this.looks = lookPages(book.paragraphs);
-    const usual = usualFont(book.paragraphs);
-    this.isFangsongUsual = usual === "f";
-    this.dominantFont = usual === "f" ? "m" : usual;
-    this.isBoldUsual = isMostlyBold(book.paragraphs);
+    ({ dominantFont: this.dominantFont, isFangsongUsual: this.isFangsongUsual, isBoldUsual: this.isBoldUsual } = usualLook(book.paragraphs));
     this.picturesToNotes();
     // The notes of a list of contents that goes are not numbered.
     const gone = new Set([...book.contents].flatMap((index) => notesOf(book.paragraphs[index]!)));
@@ -329,8 +329,7 @@ class Builder {
       }
       return from;
     };
-    const ofJacket = this.book.jacket.filter(({ id }) => this.opts.jacket?.[id]);
-    const jacket = jacketChapters(ofJacket, this.opts.jacket ?? {}, this.opts.language);
+    const jacket = jacketChapters(this.ofJacket, this.opts.jacket ?? {}, this.opts.language);
     const reading = jacket.filter(({ kind }) => kind === "reading");
     // How to read the book is said before its first chapter, after the prefaces.
     const begins = order.find(([index]) => this.openers.has(index!) && !imprint.has(index!) && !isPreface(titleOf(paragraphs[index!]!)))?.[0];
@@ -378,7 +377,7 @@ class Builder {
     if (isImprint) this.closeImprint();
     this.endPage();
     for (const one of [...jacket.filter(({ kind }) => kind !== "reading"), ...reading]) this.jacketChapter(one);
-    this.report.push(...jacketItems(jacket, ofJacket));
+    this.report.push(...jacketItems(jacket, this.ofJacket));
 
     const blankLines = unusualBlankLines(spacings);
     if (!this.opts.sceneBreaks) {
@@ -448,17 +447,18 @@ class Builder {
     const known = new Map([...marks, ...codeNames(this.book, shown, language)]);
     const unnamed = pictureName(language);
     const untold = new Set(this.pages.flatMap((page) => finishPictures(page, small, unnamed, known, described)));
-    const lettered = new Set(letteredAmong(this.book, shown.filter(({ image, page }) => page >= first && !image.alt && !image.hasWords)).map(({ image }) => image.href));
-    if (lettered.size) {
-      const pages = this.numbersOf(shown.filter(({ image }) => lettered.has(image.href)).map(({ page }) => page));
-      this.report.push({ level: "yellow", code: "pictures-lettered", message: `有 ${lettered.size} 幅圖內有文字，未能讀出，圖片說明沒有這些字，請自行補上`, detail: `PDF 第 ${pages.join("、")} 頁`, pages });
-    }
+    /** Tells of some pictures by their pages. */
+    const tell = (level: ReportItem["level"], code: string, hrefs: Set<string>, message: string): void => {
+      const pages = this.numbersOf(shown.filter(({ image }) => hrefs.has(image.href)).map(({ page }) => page));
+      if (hrefs.size) this.report.push({ level, code, message: `有 ${hrefs.size} 幅圖${message}`, detail: `PDF 第 ${pages.join("、")} 頁`, pages });
+    };
+    // Those outside the text are told of where they are cut out.
+    const last = this.book.paragraphs.reduce((most, para) => (textOf(para).trim() ? Math.max(most, para.page) : most), first);
+    const lettered = new Set(letteredAmong(this.book, shown.filter(({ image, page }) => page >= first && page <= last && !image.alt && !image.hasWords && !byUser.has(image.href))).map(({ image }) => image.href));
+    tell("yellow", "pictures-lettered", lettered, "內有文字，未能讀出，圖片說明沒有這些字，請自行補上");
     const nameless = new Set([...untold].filter((href) => !described.has(href) && !lettered.has(href)));
     this.report.push(...describedItems(this.book, shown.filter(({ image }) => untold.has(image.href) && !byUser.has(image.href)), described), ...markItems(this.book, shown, marks));
-    if (nameless.size) {
-      const pages = this.numbersOf(shown.filter(({ image }) => nameless.has(image.href)).map(({ page }) => page));
-      this.report.push({ level: "green", code: "pictures-unnamed", message: `有 ${nameless.size} 幅圖沒有說明，圖片說明只寫「${unnamed}」；如需要，請自行補上`, detail: `PDF 第 ${pages.join("、")} 頁`, pages });
-    }
+    tell("green", "pictures-unnamed", nameless, `沒有說明，圖片說明只寫「${unnamed}」；如需要，請自行補上`);
     // Those in the contents have the apostrophes of the text.
     const chapters = this.pages.map(({ untitled: _untitled, parts, title, subnav, ...page }) => ({ ...page, nav: page.nav && page.level <= this.navLevel, title: fixText(title).text, subnav: subnav.map((one) => ({ ...one, title: fixText(one.title).text })), html: parts.join("\n") }));
     const html = chapters.map((one) => one.html).join("");
@@ -525,12 +525,11 @@ class Builder {
     this.push(isUntitled ? `<h1 class="displaynone" data-source="name">${title}</h1>` : `<h1>${isPrinted ? title : `<span class="${AUTO}">${title}</span>`}</h1>`);
     // Small letters on a jacket are often all bold, which then marks none of them.
     for (const [at, own] of parts.entries()) {
-      const usual = usualFont(own);
-      const ctx: InlineContext = { ...this.context(), isBoldUsual: isMostlyBold(own), dominantFont: usual === "f" ? "m" : usual, isFangsongUsual: usual === "f", note: () => "" };
+      const ctx: InlineContext = { ...this.context(), ...usualLook(own), note: () => "" };
       const names = kind === "author" || kind === "translator" ? namesIn(own) : 0;
       own.forEach((para, i) => {
         const { inlines, align } = para;
-        const address = addressIn(para);
+        const address = ctx.isUnlinked ? null : addressIn(para);
         const classes = [...(align ? [align] : []), ...(align || i < names ? ["indent-0"] : []), ...(at && !i ? ["m-top-2em"] : []), ...(align && i < own.length - 1 ? ["m-bottom-0"] : [])];
         this.push(`<p${classes.length ? ` class="${classes.join(" ")}"` : ""}>${address ? `<a href="${escapeHtml(address)}">${escapeHtml(textOf(para).trim())}</a>` : inlinesHtml(inlines.filter((one) => one.kind !== "graphic"), ctx)}</p>`);
       });
@@ -873,9 +872,14 @@ class Builder {
       this.push(`<p class="star">${isSceneBreak(text) && !para.inlines.some(({ kind }) => kind === "note") ? SCENE_BREAK : inlinesHtml(para.inlines, this.context())}</p>`);
       return;
     }
-    const label = this.settings.get(para)?.label;
-    const html = (inlines: Inline[]): string => inlinesHtml(label && label.kind !== "name" ? withLabel(inlines, label) : withoutSpaces(withTab({ ...para, inlines: label ? withLabel(inlines, label) : inlines }), this.settings.get(para)?.spaces ?? 0), { ...this.context(), isAllBold: this.heads.has(para) });
     const setting = this.settings.get(para);
+    const label = setting?.label;
+    const html = (inlines: Inline[]): string => {
+      const labelled = label ? withLabel(inlines, label) : inlines;
+      // Another label than a name has its tab and its spaces seen to.
+      const said = label && label.kind !== "name" ? labelled : withoutSpaces(withTab({ ...para, inlines: labelled }), setting?.spaces ?? 0);
+      return inlinesHtml(said, { ...this.context(), isAllBold: this.heads.has(para) });
+    };
     if (own && this.open?.list) {
       const size = setting?.classes.find((name) => name.startsWith("font-"));
       this.page().parts.push(this.open.list.push(para, (inlines): string => (size ? `<span class="${size}">${html(inlines)}</span>` : html(inlines)) + inItem));
@@ -1107,11 +1111,8 @@ function isMostlyBold(paragraphs: StoryPara[]): boolean {
   return bold > 0;
 }
 
-/** The font most of the text is set in. */
-function usualFont(paragraphs: StoryPara[]): PrintFont {
-  const chars = new Map<PrintFont, number>();
-  for (const { inlines } of paragraphs) {
-    for (const one of inlines) if (one.kind === "text") chars.set(one.marks.font, (chars.get(one.marks.font) ?? 0) + one.text.length);
-  }
-  return [...chars].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "m";
+/** What of the look of some text is that of most of it, and so is not told of its parts. */
+function usualLook(paragraphs: StoryPara[]): Pick<InlineContext, "isFangsongUsual" | "isBoldUsual"> & { dominantFont: FontClass } {
+  const usual = fontOfAll(paragraphs) ?? "m";
+  return { dominantFont: usual === "f" ? "m" : usual, isFangsongUsual: usual === "f", isBoldUsual: isMostlyBold(paragraphs) };
 }

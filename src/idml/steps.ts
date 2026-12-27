@@ -1,4 +1,5 @@
 import type { BookPara, IdmlBook } from "./read.js";
+import { IN_PICTURE, saidInRows } from "./said.js";
 import { textOf } from "./stories.js";
 import type { Place } from "./print.js";
 
@@ -7,7 +8,7 @@ const STEPS_MIN = 5;
 /** Each starts this much further along, to the size of its letters. */
 const STEP = 0.5;
 const LINE_MAX = 40;
-const NUMBER = /^\s*(\d{1,2})(?!\d)[.、．）)]?\s*/;
+const NUMBER = /^\s*(\d{1,2})(?!\d)/;
 
 const at = ({ print }: Pick<IdmlBook, "print">, { page, at: letter }: Place): { x: number; y: number } => ({ x: print[page]!.x[letter]!, y: print[page]!.y[letter]! });
 
@@ -23,8 +24,7 @@ export function isStepped(book: Pick<IdmlBook, "print" | "isVertical">, lines: B
 
 /** The words of such lines, from the first step on where they are numbered up the page. */
 export function saidInSteps(lines: BookPara[]): string {
-  const said = lines.map((para) => textOf(para).replace(/\s+/g, " ").trim());
-  const numbers = said.map((text) => Number(NUMBER.exec(text)?.[1] ?? NaN));
-  const isUpward = numbers.every((number, i) => number === numbers.length - i);
-  return `圖中文字：${(isUpward ? said.reverse() : said).join("；")}`;
+  const said = lines.map((para) => textOf(para));
+  const isUpward = said.every((text, i) => Number(NUMBER.exec(text)?.[1]) === said.length - i);
+  return `${IN_PICTURE}${saidInRows((isUpward ? said.reverse() : said).map((text) => [text]))}`;
 }

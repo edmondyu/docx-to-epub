@@ -1,6 +1,6 @@
 import { typed } from "./marks.js";
 import type { BookPara } from "./read.js";
-import { textOf } from "./stories.js";
+import { splitAt, textOf } from "./stories.js";
 import type { Inline } from "./types.js";
 
 /** What a paragraph begins with that is apart from the rest of it. */
@@ -112,27 +112,6 @@ export function labelsIn(runs: BookPara[][]): Map<BookPara, Label> {
   return labels;
 }
 
-/** Some runs cut where so many letters are before, leaving out what InDesign draws. */
-function cut(inlines: Inline[], end: number): [Inline[], Inline[]] {
-  const parts: [Inline[], Inline[]] = [[], []];
-  let start = 0;
-  for (const one of inlines) {
-    if (one.kind === "text" && one.isAuto) {
-      parts[start < end || !parts[1].length ? 0 : 1].push(one);
-      continue;
-    }
-    const { length } = textOf({ inlines: [one] });
-    const at = end - start;
-    start += length;
-    if (one.kind !== "text" || at >= length || at <= 0) parts[at > 0 ? 0 : 1].push(one);
-    else {
-      parts[0].push({ ...one, text: one.text.slice(0, at) });
-      parts[1].push({ ...one, text: one.text.slice(at) });
-    }
-  }
-  return parts;
-}
-
 /** Some runs without the spaces at one side of them. */
 function trimmed(inlines: Inline[], side: "start" | "end"): Inline[] {
   const own = [...inlines];
@@ -163,7 +142,7 @@ function afterColon(rest: Inline[]): Inline[] {
 
 /** The runs of a paragraph with its label as an EPUB has it: a name in bold, or the rest a space or a line apart. */
 export function withLabel(inlines: Inline[], { kind, end }: Label): Inline[] {
-  const [label, rest] = cut(inlines, end);
+  const [label, rest] = splitAt(inlines, end, (one) => textOf({ inlines: typed([one]) }).length);
   if (kind === "name" && label.every((one) => one.kind !== "text" || one.marks.bold)) return /^\s*[：:]\s/.test(textOf({ inlines: rest })) ? [...label, ...afterColon(rest)] : inlines;
   if (kind === "name") return [...label.map((one): Inline => (one.kind === "text" ? { ...one, marks: { ...one.marks, bold: true } } : one)), ...afterColon(rest)];
   const said = trimmed(rest, "start");

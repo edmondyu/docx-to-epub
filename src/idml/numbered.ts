@@ -1,6 +1,10 @@
-import type { Raster } from "../tables/pdf.js";
+import type { PictureItem } from "../rules/pictures.js";
+import type { PdfSource, Raster } from "../tables/pdf.js";
+import { encodePng } from "../tables/png.js";
+import type { ImageProcessor } from "../types.js";
 import type { PageCandidates } from "./candidates.js";
 import { cropped } from "./capture.js";
+import { judgeItems } from "./judge.js";
 import type { Box } from "./types.js";
 
 /** Five rows of three for each character of a number, a bit a pixel. */
@@ -54,4 +58,11 @@ export function numberedPage(drawn: Raster, { trim, candidates }: PageCandidates
     }));
   }
   return { data, width, height };
+}
+
+/** What a model is shown of a page: what is on it, and the page with a number on each, as a JPEG. */
+export async function shownToModel(pdf: PdfSource, page: PageCandidates, images: ImageProcessor): Promise<{ items: PictureItem[]; image: Uint8Array }> {
+  const scale = judgedScale(page);
+  const { data } = await images.toSrgbJpeg(await encodePng(numberedPage(await pdf.render(page.number, scale), page, scale)));
+  return { items: judgeItems(page), image: data };
 }
