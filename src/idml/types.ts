@@ -28,6 +28,8 @@ export interface Marks {
   link: string | null;
   /** The colour it is set in, only while a book is read and where that is no grey. */
   fill?: string;
+  /** The font and how heavy its letters are, only while a book is read. */
+  weight?: string;
 }
 
 export type Inline =
@@ -92,6 +94,8 @@ export interface StoryPara {
   table: number | null;
   /** Of such a row with cells that have nothing in them, whether each cell has. */
   cellsAmong?: boolean[];
+  /** How a row of but one paragraph is aligned in its cell. */
+  cellAlign?: StoryPara["align"];
 }
 
 /** Text of the file that is not in the EPUB, and why. */

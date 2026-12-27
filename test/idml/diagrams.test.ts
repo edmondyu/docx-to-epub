@@ -138,6 +138,17 @@ describe("a picture of the text in a table with its caption", () => {
     expect(text(said.html)).toContain("村裡的人都到橋上來了。");
   });
 
+  it("keeps with it what is said over it in the same table, set as it is there", async () => {
+    const over = cell(0, "<Content>安靜的山谷</Content>").replace("<ParagraphStyleRange ", '<ParagraphStyleRange Justification="CenterAlign" ').replace("<CharacterStyleRange>", '<CharacterStyleRange FontStyle="Bold">');
+    const made = await make([{
+      story: para("山谷", { style: "title", size: 20 }) + para(LINES[0]) + para(`<Table>${over}${cell(1, placed("one"))}${cell(2, "<Content>圖一</Content>")}</Table>`) + para(LINES[1]),
+      print: [[40, 70, "山谷"], [40, 90, LINES[0]], [140, 112, "安靜的山谷"], [120, 236, "圖一"], [40, 500, LINES[1]]],
+    }], { isThread: true, styles: '<ParagraphStyle Self="ParagraphStyle/title" Name="title" PointSize="20"/>', images: { 1: [{ box: [80, 120, 260, 220], size: [900, 500] }] } });
+    expect(made.html).toMatch(/<p class="align-center[^"]*with-next"><span class="bold">安靜的山谷<\/span><\/p><div class="figure">/);
+    expect(made.html).toMatch(/<p class="caption">圖一</);
+    expect(made.html).not.toMatch(/<h\d[^>]*>安靜的山谷/);
+  });
+
   it("is told from others of its size by its caption, and found where print shows a little less of it", async () => {
     const [a, b] = [["three", "圖三", 120], ["four", "圖四", 300]] as Page["figures"];
     const made = await pages([pairs[0]!, { figures: [a!, b!], names: [] }]);

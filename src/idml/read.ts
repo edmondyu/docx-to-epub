@@ -64,6 +64,8 @@ export interface BookPara extends StoryPara {
   isCaption: boolean;
   /** Whether it is the name of a part, printed small over a piece of it that is not the first. */
   isLabel?: true;
+  /** For what is said right over a picture and was in one table with it. */
+  isOverPicture?: true;
   /** Whether it is the author's name, set apart from the title it was one paragraph with. */
   isByline?: boolean;
   /** Whether it is what was set smaller under a title in one paragraph with it. */
@@ -851,7 +853,11 @@ function unboxFigures(paragraphs: BookPara[]): void {
   const isPicture = (para: BookPara): boolean => !lettersOf(textOf(para)) && para.inlines.some(({ kind }) => kind === "graphic");
   for (const own of rows.values()) {
     if (own.some((para) => para.cells) || !own.some((para, at) => isPicture(para) && SAID.test(textOf(own[at + 1] ?? para))) || !isShort({ paragraphs: own })) continue;
-    for (const [at, para] of own.entries()) Object.assign(para, { table: null, isCaption: at > 0 && isPicture(own[at - 1]!) && !isPicture(para) });
+    const first = own.findIndex(isPicture);
+    for (const [at, para] of own.entries()) {
+      Object.assign(para, { table: null, isCaption: at > 0 && isPicture(own[at - 1]!) && !isPicture(para) });
+      if (at < first) Object.assign(para, { align: para.cellAlign ?? null, isOverPicture: true });
+    }
   }
 }
 

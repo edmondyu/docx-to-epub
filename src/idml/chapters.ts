@@ -1017,6 +1017,7 @@ class Builder {
     }
     // It is under the end of the piece before.
     for (const para of paragraphs) if (para.isLabel) this.settings.get(para)?.classes.push("m-top-2em", KEPT);
+    for (const para of paragraphs) if (para.isOverPicture) this.settings.get(para)?.classes.push(KEPT);
     this.boxKinds = boxes.kinds;
     // A picture and its caption are in the box that goes on after them.
     let last: BookPara[] | null = null;
