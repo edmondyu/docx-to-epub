@@ -1,7 +1,7 @@
 import type { PdfSource } from "../tables/pdf.js";
 import type { ImageProcessor } from "../types.js";
 import { cutter, pictureFile, picturesOn } from "./capture.js";
-import { findImprint } from "./imprint.js";
+import { imprintPagesOf } from "./imprint.js";
 import { areaOf, clipped, holds, likeness, onTrimmed, overlap, shifted } from "./layout.js";
 import { pagesOf } from "./lists.js";
 import { CUT, onOneLine, wordsOn, type TitlePages } from "./openers.js";
@@ -71,7 +71,7 @@ function pagesApart({ paragraphs, layout, contents }: IdmlBook, titles: Readonly
   const out = new Map<number, number[]>();
   if (!titles.size) return out;
   const last = Math.max(...[...titles].map((index) => paragraphs[index]!.page));
-  const imprint = new Set([...(findImprint(paragraphs).own ?? [])].map((index) => paragraphs[index]!.page));
+  const imprint = imprintPagesOf({ paragraphs });
   const pagesOfStory = new Map<string, Set<number>>();
   for (const { story, page } of [...layout.frames, ...paragraphs]) pagesOfStory.set(story, (pagesOfStory.get(story) ?? new Set()).add(page));
   for (const page of new Set(paragraphs.map((para) => para.page))) {

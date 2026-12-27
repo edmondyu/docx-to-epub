@@ -6,6 +6,7 @@ import { pageToJudge } from "../../src/idml/index.js";
 import type { JudgedPage } from "../../src/idml/plates.js";
 import { readIdml, type IdmlBook } from "../../src/idml/read.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
+import type { PictureJudgement } from "../../src/rules/index.js";
 import type { PdfSource } from "../../src/tables/pdf.js";
 import { fakePdf, makeIdml, para, type ItemSpec } from "../helpers/make-idml.js";
 
@@ -101,6 +102,18 @@ describe("a picture shown on several pages", () => {
     };
     const { differing } = await agreed(pdf, [page(1, true), page(3, false), page(5, false)], [page(7, true)], () => false);
     expect(differing.map(({ isKept }) => isKept)).toEqual([false]);
+  });
+
+  it("is not described by what a reply says of a part of it", async () => {
+    const { pdf } = await make();
+    const box = { x0: 50, y0: 100, x1: 350, y1: 300 };
+    const page = (number: number, parts: string[], description: string): JudgedPage => {
+      const own = { number, trim: { x0: 0, y0: 0, x1: 400, y1: 600 }, candidates: [box, { ...box, x1: 110 }].map((one, i) => ({ id: `P${i + 1}`, kind: "picture", box: one, share: i ? 0.03 : 0.25, repeats: 0, text: "", paragraphs: [], isTaken: false })) } as unknown as PageCandidates;
+      return { page: own, reply: { pictures: [{ parts, kind: "plate", description }], decoration: ["P1", "P2"].filter((id) => !parts.includes(id)), unsure: [] } };
+    };
+    const { judged } = await agreed(pdf, [page(1, ["P1"], "樹下的孩子和小鳥"), page(3, ["P2"], "一隻小鳥")], [], () => true);
+    const said = judged.map(({ reply }) => (reply as PictureJudgement).pictures.map(({ parts, description }) => [parts, description]));
+    expect(said).toEqual([[[["P1"], "樹下的孩子和小鳥"]], [[["P1"], undefined]]]);
   });
 
   it("is another where a part of it differs", async () => {

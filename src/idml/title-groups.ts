@@ -1,5 +1,5 @@
 import type { ParaInfo } from "../types.js";
-import { DATE, SECTION, bodyLook, type Level } from "./headings.js";
+import { DATE, SECTION, SPREAD, bodyLook, type Level } from "./headings.js";
 import { append, mainOf } from "./lists.js";
 import type { BookPara } from "./read.js";
 import { textOf } from "./stories.js";
@@ -174,6 +174,10 @@ export interface BookPart {
   chapters: number[];
 }
 
+/** What prefaces and afterwords are called, whose sections are no chapters, unlike those of 序章, 尾聲 and 附錄. */
+const ASIDE = /^(?:[推薦荐自代總总原新]{0,3}序[一二三四五六七八九十]?|導[言讀]|导[言读]|引言)$|(?:序言|前言|[後后][記记語语]|致[謝谢]|[鳴鸣][謝谢]|跋)$/;
+const isAside = ({ text }: ParaInfo): boolean => ASIDE.test(text.trim().replace(SPREAD, "$1$2").split(/[\s：:·・—─―–|｜／/]/)[0]!);
+
 /** The titles at the top that hold chapters: those under them open pages of their own, as sections of a chapter do not. */
 export function partsOf(infos: ParaInfo[], joined: ReadonlyMap<number, number>): BookPart[] {
   const seconds = new Set(joined.values());
@@ -183,6 +187,5 @@ export function partsOf(infos: ParaInfo[], joined: ReadonlyMap<number, number>):
     if (headingLevel === 1) parts.push({ own: index, chapters: [] });
     else if (headingLevel === 2) parts.at(-1)?.chapters.push(index);
   }
-  const chapters = parts.flatMap((part) => part.chapters);
-  return chapters.filter((at) => infos[at]!.pageBreakBefore).length * 2 > chapters.length ? parts.filter((part) => part.chapters.length) : [];
+  return parts.filter(({ own, chapters }) => !isAside(infos[own]!) && chapters.filter((at) => infos[at]!.pageBreakBefore).length * 2 > chapters.length);
 }

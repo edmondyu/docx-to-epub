@@ -1,6 +1,6 @@
 import { shifted } from "./layout.js";
 import { append } from "./lists.js";
-import { EDGE, PROBE_MIN, lettersOf } from "./print.js";
+import { EDGE, PROBE_MIN, lettersOf, repeatedWords } from "./print.js";
 import { OUT } from "./pictures.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { notesOf, textOf } from "./stories.js";
@@ -31,7 +31,7 @@ export function originsOf({ paragraphs, notes, leftOut, layout, print, match }: 
 
   const isAtEdge = (i: number): boolean => Math.min(x[i]! / page.width, 1 - x[i]! / page.width, y[i]! / page.height, 1 - y[i]! / page.height) < EDGE;
   // Its number may be a folio, which the file does not know, or one of its own, as in Chapter 1.
-  const said = leftOut.filter(({ reason }) => reason === "running-head" || reason === "master").map(({ text }) => lettersOf(text));
+  const said = [...repeatedWords(leftOut)];
   const heads = [...new Set(said.flatMap((text) => (/\D/.test(text) ? [text, text.replace(/\d/g, "")] : [])))].filter((head) => letters.includes(head)).sort((a, b) => b.length - a.length);
   // Print may set the folios of both pages of a spread one after the other.
   const [before, own, after] = [on - 1, on, on + 1].map((one) => (layout.pages[one] ? lettersOf(folioOf(layout.pages[one])) : ""));

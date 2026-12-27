@@ -13,6 +13,8 @@ export interface Judged {
   caption: string[];
   /** The texts printed in it that are of it. */
   words: string[];
+  /** What the model says it shows. */
+  description?: string;
 }
 
 export interface PageJudgement {
@@ -69,13 +71,13 @@ export function settle({ candidates }: PageCandidates, reply: unknown, isRefused
   const unsure: PageJudgement["unsure"] = apart(found.unsure.filter(isLeft).map((id) => byId.get(id)!)).map((ids) => ({ ids, reason: "unsure" }));
   const refused: PageJudgement["refused"] = [];
   const taken = candidates.filter(({ isTaken }) => isTaken);
-  for (const { parts: named, kind, caption = [], words = [] } of found.pictures) {
+  for (const { parts: named, kind, caption = [], words = [], description } of found.pictures) {
     const own = named.map((id) => byId.get(id)!).filter(({ isTaken }) => !isTaken);
     // The book has it already.
     if (!own.length) continue;
     const parts = own.map(({ id }) => id);
     const box = own.map((one) => one.box).reduce(around);
-    const one = { kind, parts, box, caption, words };
+    const one = { kind, parts, box, caption, words, ...(description && { description }) };
     if (own.every(({ share, repeats }) => share < SMALL && repeats >= ORNAMENT_PAGES)) decoration.push(...parts);
     else if (kind === "table") unsure.push({ ids: parts, reason: "table" });
     else if (own.some(({ isCut }) => isCut)) refused.push({ one, reason: "cut" });
@@ -84,6 +86,17 @@ export function settle({ candidates }: PageCandidates, reply: unknown, isRefused
     else judged.push(one);
   }
   return { judged, decoration, unsure, refused };
+}
+
+/** What the model says is shown by the pictures that the book has already, by their ids. */
+export function describedIn(candidates: PageCandidates["candidates"], reply: unknown): [string, string][] {
+  const byId = new Map(candidates.map((one) => [one.id, one]));
+  return (parsePictureResponse(reply, candidates)?.pictures ?? []).flatMap(({ parts, description }): [string, string][] => {
+    const own = parts.map((id) => byId.get(id)!);
+    const ids = new Set(own.flatMap(({ graphics = [] }) => graphics));
+    // Of several, it may be of the others, and of one that goes on over the page, only of what is here.
+    return description && ids.size === 1 && own.every(({ isTaken, isCut, graphics }) => isTaken && !isCut && graphics) ? [[[...ids][0]!, description]] : [];
+  });
 }
 
 /** Whether two boxes share so much that they show the same. */

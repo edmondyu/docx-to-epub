@@ -26,6 +26,8 @@ export interface Marks {
   ruby: string | null;
   /** The address it links to. */
   link: string | null;
+  /** The colour it is set in, only while a book is read and where that is no grey. */
+  fill?: string;
 }
 
 export type Inline =
@@ -74,6 +76,8 @@ export interface StoryPara {
   colours?: string[];
   /** The fonts of its Chinese text that are of no class the book can show, as handwriting is, by how many letters are in each. */
   oddFonts?: Map<string, number>;
+  /** How many Chinese letters are in fonts whose names tell no kind, which are taken for those of a text. */
+  untoldLetters?: number;
   /** The plain lines and shapes drawn in it, or alone between it and another, alike for the same one: they are no part of its words, but told of. */
   drawn?: string[];
   /** The number InDesign draws before it, with the signs around it. */
@@ -97,6 +101,8 @@ export interface LeftOut {
   text: string;
   /** The page it is on as InDesign names it, null when on none. */
   page: string | null;
+  /** The largest of its letters, in points, where known. */
+  size?: number;
 }
 
 /** A note typed at the foot of a page or the end of a chapter, as the file has it, which became one of the book: what the check works out the rest from. */

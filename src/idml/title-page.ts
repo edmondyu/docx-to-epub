@@ -6,7 +6,7 @@ import { textOf } from "./stories.js";
 type Book = Pick<IdmlBook, "print" | "match" | "layout" | "usual" | "isVertical">;
 
 /** A page with more letters than this is no title page. */
-const TITLE_PAGE_LETTERS = 200;
+export const TITLE_PAGE_LETTERS = 200;
 /** What is no larger to the text than this is as large as it. */
 const LARGER = 1.15;
 /** The least and the most that the title is to the text, as a title of the first level, and what else is large there, as one of the second. */

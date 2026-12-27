@@ -7,8 +7,8 @@ import { excerpt, textOf } from "./stories.js";
 
 type Book = Pick<IdmlBook, "paragraphs" | "infos" | "contents" | "gaps" | "print" | "match">;
 
-const pageIn = ({ paragraphs, print, match }: Book, index: number): number | null => print[paragraphs[index]!.page + match.offset]?.number ?? null;
-const told = (code: string, message: string, own: { number: number | null; said: string }[]): ReportItem[] => (own.length ? [{
+export const pageIn = ({ paragraphs, print, match }: Pick<IdmlBook, "paragraphs" | "print" | "match">, index: number): number | null => print[paragraphs[index]!.page + match.offset]?.number ?? null;
+export const told = (code: string, message: string, own: { number: number | null; said: string }[]): ReportItem[] => (own.length ? [{
   level: "yellow", code, message, detail: own.map(({ number, said }) => `PDF 第 ${number ?? "?"} 頁${said}`).join("\n"), pages: pagesOf(own.flatMap(({ number }) => number ?? [])),
 }] : []);
 

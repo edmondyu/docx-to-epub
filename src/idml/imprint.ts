@@ -1,4 +1,5 @@
 import { HAS_LETTERS, lettersOf, unspaced } from "../text/letters.js";
+import { inLanguage } from "../text/language.js";
 import { append } from "./lists.js";
 import type { BookPara } from "./read.js";
 import { textOf } from "./stories.js";
@@ -85,6 +86,9 @@ export function findImprint(paragraphs: BookPara[], isTaken: (index: number) => 
 /** The paragraphs of a book's imprint, none when that is not certain. */
 export const imprintOf = ({ paragraphs }: { paragraphs: BookPara[] }): Set<number> => findImprint(paragraphs).own ?? new Set();
 
+/** The pages it is on. */
+export const imprintPagesOf = (book: { paragraphs: BookPara[] }): Set<number> => new Set([...imprintOf(book)].map((index) => book.paragraphs[index]!.page));
+
 /** What an imprint calls the book and whoever wrote it, by the words before each on its line. */
 export interface Named {
   title?: string;
@@ -107,10 +111,7 @@ export function namedIn(book: { paragraphs: BookPara[] }): Named {
 }
 
 /** What the chapter is called in the contents, as print seldom gives the page a title. */
-export function imprintTitle(language = "zh"): string {
-  if (/^zh\b/i.test(language)) return /hans|cn|sg/i.test(language) ? "版权页" : "版權頁";
-  return /^ja\b/i.test(language) ? "奥付" : "Copyright";
-}
+export const imprintTitle = (language = "zh"): string => inLanguage(language, { hant: "版權頁", hans: "版权页", ja: "奥付", other: "Copyright" });
 
 /** What a line says it is about, as 編輯 before a colon. */
 const labelOf = (line: string): string => lettersOf(/^([^：:]{1,20})[：:]/.exec(line)?.[1] ?? "");

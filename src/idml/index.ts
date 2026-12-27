@@ -21,6 +21,7 @@ export { imprintOf, type Named } from "./imprint.js";
 export { hasChapterSequence, titleInfos } from "./headings.js";
 export type { IdmlLabel, Level } from "./headings.js";
 export type { BookPart, TitleGroup } from "./title-groups.js";
+export type { PossibleTitles } from "./possible.js";
 export { pagesToJudge } from "./candidates.js";
 export type { PageCandidates } from "./candidates.js";
 export type { JudgedPage } from "./plates.js";

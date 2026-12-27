@@ -66,6 +66,27 @@ describe("the table of contents", () => {
   });
 });
 
+describe("the source of a quotation", () => {
+  const kept = async (line: string, align = "RightAlign"): Promise<boolean> => {
+    const lines = [LINES[0], LINES[1], line, LINES[2], LINES[3]];
+    const { html } = await make([{ story: lines.map((one, i) => (i === 2 ? para(one).replace("<ParagraphStyleRange ", `<ParagraphStyleRange Justification="${align}" `) : para(one))).join(""), print: lines.map(plain) }]);
+    return new RegExp(`<p class="[^"]*with-next[^"]*">${LINES[1]}`).test(html);
+  };
+
+  it("stays on the page of its words, where it is on a line of its own at the side", async () => {
+    expect(await kept("——林溪《山谷集》")).toBe(true);
+    for (const own of [kept("——窗外下着雨。"), kept("林溪"), kept("——林溪", "LeftAlign")]) expect(await own).toBe(false);
+  });
+
+  it("stays with them beside the line of a quotation", async () => {
+    const [ruled, right] = ['<ParagraphStyleRange ParagraphBorderOn="true" ParagraphBorderLeftLineWeight="2" LeftIndent="10" ', 'Justification="RightAlign" '];
+    const quoted = [LINES[1], "——林溪《山谷集》"].map((one, i) => para(one).replace("<ParagraphStyleRange ", ruled + (i ? right : ""))).join("");
+    const lines = [LINES[0], LINES[1], "——林溪《山谷集》", LINES[2]];
+    const { html } = await make([{ story: para(LINES[0]) + quoted + para(LINES[2]), print: lines.map(plain) }]);
+    expect(html).toMatch(new RegExp(`<div class="quote[^>]*>\\s*<p class="[^"]*with-next[^"]*">${LINES[1]}`));
+  });
+});
+
 describe("a picture without words", () => {
   const PICTURE: [number, number, number, number] = [60, 200, 340, 400];
   const pictured = (caption: string, box = PICTURE, language = "zh-TW"): ReturnType<typeof make> => make(
@@ -83,6 +104,10 @@ describe("a picture without words", () => {
   it("is described by the number its caption has, or else as a picture", async () => {
     expect(altOf(await pictured(""))).toBe("圖片");
     expect(altOf(await pictured("", PICTURE, "en"))).toBe("Picture");
+  });
+
+  it("is told of where nothing describes it", async () => {
+    expect((await pictured("")).report.find(({ code }) => code === "pictures-unnamed")).toMatchObject({ level: "green", pages: [1] });
   });
 
   it("is described at the head of a new page too", () => {

@@ -1,11 +1,12 @@
 import type { Element, Node } from "@xmldom/xmldom";
+import { hasHue, type readColours } from "./colours.js";
 import { childElements, parseXml } from "../docx/xml.js";
 import { FRAMES, SAME, drawnAs, isHidden, isItem, matrixWithin, placedFile, shapeOf, sourceOf, sizeOfItem, type Layout, type Matrix } from "./layout.js";
 import { append, mainOf } from "./lists.js";
 import { lookOf } from "./looks.js";
 import { Counter, runningLists, withMark, typed, unmarked } from "./marks.js";
 import { child, childrenOf, propertiesOf, runsDown, type IdmlPackage } from "./package.js";
-import { alignOf, isBold, isLined, isOddFont, isUnpainted, marksOf, opensPage, paragraphStyle, setOn, sizeOf, wholeOf, type IdmlStyles } from "./styles.js";
+import { alignOf, isBold, isLined, isOddFont, knownFont, isUnpainted, marksOf, opensPage, paragraphStyle, setOn, sizeOf, wholeOf, type IdmlStyles } from "./styles.js";
 import { drawnArrow } from "./arrows.js";
 import { HAS_LETTERS } from "../text/letters.js";
 import { codeName, GLYPH, signWithoutCode, UNCODED, withSigns } from "./signs.js";
@@ -77,8 +78,8 @@ export const hiddenConditions = (map: Element): Set<string> => new Set(childrenO
 export const isUnder = (range: Element, conditions: ReadonlySet<string>): boolean => (range.getAttribute("AppliedConditions") ?? "").split(" ").some((id) => conditions.has(id));
 
 /** Reads the text of all stories. */
-export function readStories(pkg: IdmlPackage, styles: IdmlStyles, layout: Layout): Stories {
-  return new StoryReader(pkg, styles, layout).read();
+export function readStories(pkg: IdmlPackage, styles: IdmlStyles, layout: Layout, colours: ReturnType<typeof readColours>): Stories {
+  return new StoryReader(pkg, styles, layout, colours).read();
 }
 
 /** A paragraph being read. */
@@ -143,6 +144,7 @@ class StoryReader {
     pkg: IdmlPackage,
     private readonly styles: IdmlStyles,
     private readonly layout: Layout,
+    private readonly colours: ReturnType<typeof readColours>,
   ) {
     const map = parseXml(pkg.designmap).documentElement!;
     const addresses = new Map(
@@ -396,6 +398,8 @@ class StoryReader {
     if (draft.tab === undefined && raw.includes("\t")) draft.tab = textOf(draft).length + cleaned(before(raw.indexOf("\t"))).length;
     const charStyle = run.get("AppliedCharacterStyle") ?? "";
     const { marks, whole } = marksOf(draft.properties, this.styles.of(charStyle), run, link, (name) => this.styles.fontOf(name));
+    const fill = whole.get("FillColor");
+    if (hasHue(this.colours.get(fill ?? ""))) marks.fill = fill;
     const signs = withSigns(text, whole, this.found.vertical.has(cursor.story));
     if (signs.unknown.length) {
       const unknown = signs.unknown.map((letter) => `${whole.get("AppliedFont")} ${codeName(letter)}`);
@@ -403,7 +407,7 @@ class StoryReader {
       (draft.unknownSigns ??= []).push(...unknown);
     }
     const font = this.styles.fontOf(whole.get("AppliedFont") ?? "");
-    const isOdd = isOddFont(font);
+    const [isOdd, isUntold] = [isOddFont(font), !knownFont(font)];
     const isUnseen = isUnpainted(whole);
     signs.text.split(/[\u2028\n]/).forEach((line, i) => {
       if (i) {
@@ -422,8 +426,9 @@ class StoryReader {
         if (size !== null && Number(whole.get("BaselineShift")) > 0 && /^\s*\d+\s*$/.test(line)) draft.lifted.push({ inline, size });
         draft.chars += chars;
         if (chars) draft.fills.add(whole.get("FillColor") ?? "");
-        const chinese = isOdd ? (line.match(/\p{Script=Han}/gu)?.length ?? 0) : 0;
-        if (chinese) draft.oddFonts.set(font, (draft.oddFonts.get(font) ?? 0) + chinese);
+        const chinese = isUntold ? (line.match(/\p{Script=Han}/gu)?.length ?? 0) : 0;
+        if (chinese) draft.untoldLetters = (draft.untoldLetters ?? 0) + chinese;
+        if (chinese && isOdd) draft.oddFonts.set(font, (draft.oddFonts.get(font) ?? 0) + chinese);
         if (chars) draft.charStyles.add(charStyle.includes("$ID/") ? "" : charStyle);
         if (isBold(whole)) draft.boldChars += chars;
         if (size !== null) for (const sizes of [draft.sizes, own]) sizes.set(size, (sizes.get(size) ?? 0) + chars);
@@ -616,7 +621,7 @@ function namedIn(piece: Element, range: Element): string {
   return own.replaceAll(UNCODED, (_, i: number) => signWithoutCode(before + own.slice(0, i), own.slice(i + 1) + after) ?? "");
 }
 
-const sameMarks = (a: Marks, b: Marks): boolean => (Object.keys(a) as (keyof Marks)[]).every((key) => a[key] === b[key]);
+const sameMarks = (a: Marks, b: Marks): boolean => a.fill === b.fill && (Object.keys(a) as (keyof Marks)[]).every((key) => a[key] === b[key]);
 
 /** Joins neighbouring text set alike, as InDesign splits runs for reasons that do not show. */
 export function joined(inlines: Inline[]): Inline[] {

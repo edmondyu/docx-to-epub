@@ -11,13 +11,18 @@ import { ADDED_BREAK, SCENE_BREAK, isOrnament, isSceneBreak } from "../text/sepa
 import type { BlankLines, Chapter, FontClass, ImageRef, NavPlace, PanguOptions, ReportItem } from "../types.js";
 import { titleSizes, type TitleSizes } from "./sizes.js";
 import { NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, closedUp, isNextTitle, isNumber, gapAfter, joinedTitle, levelsOf, titleWords, type IdmlLabel, type Level } from "./headings.js";
-import { finishPictures, keptCss, pictureName, smallPictures, widthsCss } from "./figures.js";
+import { describedItems, markItems, publisherMarks, usableDescription } from "./described.js";
+import { finishPictures, keptCss, keptWithNext, pictureName, smallPictures, textWidth, widthsCss } from "./figures.js";
+import { codeNames, type PlacedImage } from "./codes.js";
 import { findImprint, imprintTitle } from "./imprint.js";
 import { wordPicture, wordsCss } from "./word-pictures.js";
 import { AUTO, inlinesHtml, UNDERLINE, type InlineContext } from "./inline.js";
 import { TYPED } from "./foot.js";
 import { append, pagesOf } from "./lists.js";
-import { tailItems, unmatchedItems } from "./structure.js";
+import { brokenAddresses } from "./addresses.js";
+import { titleAligns } from "./title-aligns.js";
+import { navNames, oneGap } from "./nav-names.js";
+import { pageIn, tailItems, told, unmatchedItems } from "./structure.js";
 import { DEEPEST } from "./title-groups.js";
 import { titleColour, unkeptItems } from "./unkept.js";
 import { groundItems } from "./grounds.js";
@@ -30,13 +35,15 @@ import { byReading } from "./order.js";
 import { noteMarks, numberNotes } from "./note-numbers.js";
 import { lettersOf, pageAt } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
-import { SPACE, setInBox, settingsOf, usualCss, type Setting } from "./setting.js";
+import { SPACE, setInBox, isSource, settingsOf, usualCss, type Setting } from "./setting.js";
 import { excerpt, excerptOn, notesOf, replaced, runsOf, textOf, unbroken } from "./stories.js";
 import { OFTEN, lookPages } from "./candidates.js";
 import { setTitlePages } from "./title-page.js";
 import type { Inline, LeftOut, PrintFont, StoryPara } from "./types.js";
 
 export interface IdmlOptions {
+  /** Whether addresses in the text become links; on unless false. */
+  autolink?: boolean;
   /** The levels of the headings that start a page, 1 alone unless given. None below the second does. */
   splitLevels?: Level[];
   /** The deepest level in the table of contents, that of the printed one unless given, or 2 where there is none. */
@@ -50,6 +57,8 @@ export interface IdmlOptions {
   plates?: Plate[];
   /** The pages that go in as pictures of themselves. */
   designs?: Opener[];
+  /** What a model says is shown by the pictures the book has, by their ids. */
+  described?: ReadonlyMap<string, string>;
 }
 
 export interface IdmlChapters {
@@ -137,6 +146,8 @@ class Builder {
   /** The box of print a paragraph is in. */
   private readonly boxed = new Map<BookPara, BookPara[]>();
   private boxKinds: BookBoxes["kinds"] = new Map();
+  private navNames: ReadonlyMap<number, string> = new Map();
+  private titleAligns: ReturnType<typeof titleAligns>["aligns"] = new Map();
   /** The boxes with a picture among their text. */
   private readonly pictured = new Set<BookPara[]>();
   /** The box that is open, which may have lists in it. */
@@ -205,6 +216,10 @@ class Builder {
     this.notesToEnd(order, imprint);
     let imprintFrom = this.imprintToEnd(order, imprint);
     const isTitle = ([index]: number[]): boolean => this.levels[index!]! > 0 && titleOf(paragraphs[index!]!) !== "";
+    const named = navNames(this.book, order.filter(isTitle).map((own) => ({ own, text: joinedTitle(own.map((index) => ({ text: titleOf(paragraphs[index]!), gap: this.book.gaps.get(index) }))) })));
+    this.navNames = named.names;
+    const aligned = titleAligns(this.book, order.filter(isTitle));
+    this.titleAligns = aligned.aligns;
     const boxes = this.setting(order.filter(([index]) => !tables.has(index!)), imprint, isTitle);
     const inOrder = new Set(order.filter((group) => !isTitle(group) && !imprint.has(group[0]!)).map(([index]) => paragraphs[index!]!));
     const ofTables = notesOfTables(this.book, [...tables.values()]);
@@ -245,6 +260,12 @@ class Builder {
     }
     this.report.push(
       ...unmatchedItems(this.book, order.filter(isTitle)),
+      ...named.report,
+      ...aligned.report,
+      ...told("address-broken", "有些網址在印刷分成兩行，未能確定是否完整，所以沒有加連結，請核對", this.opts.autolink === false ? [] : [
+        ...order.flatMap((group) => (isTitle(group) ? [] : group)).map((index) => ({ number: pageIn(this.book, index), inlines: paragraphs[index]!.inlines })),
+        ...[...this.book.notes.values()].flat().map(({ inlines }) => ({ number: null, inlines })),
+      ].flatMap(({ number, inlines }) => brokenAddresses(inlines).map((said) => ({ number, said: `「${said}」` })))),
       ...tailItems(this.book, order, { title: isTitle, opener: (index) => this.openers.has(index), imprint, followed: (at) => placed.has(at) }),
     );
     this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint, boxes, moved), ...groundItems({ count: boxes.grounded.length, pages: this.printedPages(boxes.grounded.map(({ own }) => own[0]!)), notes: notesUnder.length, notePages: this.printedPages(notesUnder) }, boxes.isGroundDesign), ...this.titleSigns(order.filter(isTitle).flat()));
@@ -369,7 +390,26 @@ class Builder {
     classifyPages(this.pages, this.bookTitle);
     groupFigures(this.pages);
     const small = smallPictures(this.book, this.images, plates);
-    for (const page of this.pages) finishPictures(page, small, pictureName(this.opts.language));
+    const shown: PlacedImage[] = [...plates];
+    for (const [id, image] of this.images) {
+      const one = this.book.pictures.get(id);
+      if (one) shown.push({ image, page: one.page, box: one.box });
+    }
+    const { language } = this.opts;
+    const first = this.book.paragraphs.find((_, index) => this.levels[index]! > 0)?.page ?? 0;
+    const described = new Map([
+      ...plates.map(({ image, description }) => [image.href, description] as const), ...[...this.images].map(([id, image]) => [image.href, this.opts.described?.get(id)] as const),
+    ].flatMap(([href, text]) => { const said = usableDescription(text, language); return said ? [[href, said] as const] : []; }));
+    const marks = publisherMarks(this.book, shown, described, { title: this.bookTitle, first, width: textWidth(this.book), language });
+    const known = new Map([...marks, ...codeNames(this.book, shown, language)]);
+    const unnamed = pictureName(language);
+    const untold = new Set(this.pages.flatMap((page) => finishPictures(page, small, unnamed, known, described)));
+    const nameless = new Set([...untold].filter((href) => !described.has(href)));
+    this.report.push(...describedItems(this.book, shown.filter(({ image }) => untold.has(image.href)), described), ...markItems(this.book, shown, marks));
+    if (nameless.size) {
+      const pages = this.numbersOf(shown.filter(({ image }) => nameless.has(image.href)).map(({ page }) => page));
+      this.report.push({ level: "green", code: "pictures-unnamed", message: `有 ${nameless.size} 幅圖沒有說明，圖片說明只寫「${unnamed}」；如需要，請自行補上`, detail: `PDF 第 ${pages.join("、")} 頁`, pages });
+    }
     // Those in the contents have the apostrophes of the text.
     const chapters = this.pages.map(({ untitled: _untitled, parts, title, subnav, ...page }) => ({ ...page, nav: page.nav && page.level <= this.navLevel, title: fixText(title).text, subnav: subnav.map((one) => ({ ...one, title: fixText(one.title).text })), html: parts.join("\n") }));
     const html = chapters.map((one) => one.html).join("");
@@ -562,7 +602,7 @@ class Builder {
   }
 
   private context(isHeading = false): InlineContext {
-    return { dominantFont: this.dominantFont, isFangsongUsual: this.isFangsongUsual, isBoldUsual: this.isBoldUsual, pangu: this.opts.pangu, note: (id) => this.footnotes.ref(id), picture: ({ id, inLine }) => (inLine && this.images.has(id) ? wordPicture(this.images.get(id)!.href, pictureName(this.opts.language), inLine) : ""), isHeading };
+    return { dominantFont: this.dominantFont, isFangsongUsual: this.isFangsongUsual, isBoldUsual: this.isBoldUsual, isUnlinked: this.opts.autolink === false, pangu: this.opts.pangu, note: (id) => this.footnotes.ref(id), picture: ({ id, inLine }) => (inLine && this.images.has(id) ? wordPicture(this.images.get(id)!.href, pictureName(this.opts.language), inLine) : ""), isHeading };
   }
 
   /** The paragraphs of a note, without the number it was typed with unless that is gone already. */
@@ -600,7 +640,7 @@ class Builder {
     const at = paragraphs.map((para) => this.book.paragraphs.indexOf(para));
     const gaps = at.map((index) => this.book.gaps.get(index));
     for (const para of all) if (!titleOf(para)) this.leftOut.push({ reason: "title-ornament", text: textOf(para), page: this.book.layout.pages[para.page]!.label });
-    const title = this.spaced(joinedTitle(paragraphs.map((para, i) => ({ text: titleOf(para), gap: gaps[i] }))));
+    const title = this.spaced(this.navNames.get(this.book.paragraphs.indexOf(all[0]!)) ?? oneGap(joinedTitle(paragraphs.map((para, i) => ({ text: titleOf(para), gap: gaps[i] })))));
     let id = "";
     if (isOpener) {
       this.closeBox();
@@ -622,7 +662,7 @@ class Builder {
       this.enter(paragraphs[0]!);
       for (const para of paragraphs) this.noteSigns(para, true);
     }
-    const align = paragraphs[0]!.align;
+    const align = this.titleAligns.has(at[0]!) ? this.titleAligns.get(at[0]!)! : paragraphs[0]!.align;
     // A number and its name may each have a colour of its own.
     const colours = paragraphs.map((para) => this.colourClass(para));
     const isOne = colours.every((name) => name === colours[0]);
@@ -643,7 +683,8 @@ class Builder {
 
   /** Sets the picture of a page under its title, which it says with all else that is written there. */
   private picture({ image, words, pages, loose }: Opener, title: string, id: string): void {
-    const said = [title, ...words.map((index) => this.spaced(textOf(this.book.paragraphs[index]!).replace(/\s+/g, " ").trim())), loose].filter(Boolean);
+    const isInTitle = (text: string): boolean => lettersOf(title).includes(lettersOf(text));
+    const said = [title, ...words.map((index) => this.spaced(textOf(this.book.paragraphs[index]!).replace(/\s+/g, " ").trim())).filter((text) => !isInTitle(text)), loose].filter(Boolean);
     this.push(`<div class="figure"${id}>`);
     this.push(imageHtml(image, [], said.join("｜")));
     this.push("</div>");
@@ -753,8 +794,11 @@ class Builder {
     }
     const classes = para.isCaption ? ["caption"] : own ? inBox(setting!.classes, para === own[0], para === own.at(-1)) : (setting?.classes ?? (para.align ? [para.align] : []));
     const line = classes.length ? `<p class="${classes.join(" ")}">${html(withMark(para))}</p>` : `<p>${html(withMark(para))}</p>`;
-    if (own) this.page().parts.push(line);
-    else this.push(line);
+    if (!own) this.closeOpen();
+    const { parts } = this.page();
+    // Where words or a picture are from stays on the page of these.
+    if (setting && parts.length && isSource(para, setting)) parts.push(keptWithNext(parts.pop()!));
+    parts.push(line);
   }
 
   /** Moves notes right after a paragraph, and gives where that is. */
@@ -817,7 +861,7 @@ class Builder {
         run.push(para);
       }
     }
-    this.settings = settingsOf(runs, usual);
+    this.settings = settingsOf(runs, usual, new Set((this.opts.designs ?? []).flatMap(({ pages }) => pages)));
     const first = order.findIndex(isTitle);
     setTitlePages(this.book, order.slice(0, Math.max(0, first)).flatMap(([index]) => (imprint.has(index!) ? [] : [paragraphs[index!]!])), this.bookTitle, this.settings);
     // Titles within a chapter may be in a box, and pictures do not part one.

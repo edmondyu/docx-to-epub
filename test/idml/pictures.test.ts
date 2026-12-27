@@ -285,6 +285,19 @@ describe("the pictures a model chose", () => {
     expect(find(built, "conservation-failed")).toBeUndefined();
   });
 
+  it("are described as the model says where nothing in the book does, which is told of", async () => {
+    const described = (description: string) => make({ images: [LARGE], reply: ({ candidates }) => saying(candidates.filter(({ kind }) => kind !== "text").map(({ id }) => ({ parts: [id], kind: "plate", description }))) });
+    const { built, html } = await described("牧人趕着羊羣走過木橋");
+    expect(html).toContain('alt="牧人趕着羊羣走過木橋"');
+    expect(find(built, "pictures-described")).toMatchObject({ level: "yellow", pages: [2] });
+    expect(find(built, "pictures-unnamed")).toBeUndefined();
+    const plain = await described("A shepherd on a bridge");
+    expect(plain.html).toContain('alt="圖片"');
+    expect(plain.built.counts).toEqual(built.counts);
+    expect(find(plain.built, "pictures-described")).toBeUndefined();
+    expect(find(plain.built, "pictures-unnamed")).toMatchObject({ pages: [2] });
+  });
+
   it("take the words in a diagram out of the text and into their description", async () => {
     const { built, html } = await make({
       stories: { label: para("起點") }, items: [{ page: 1, box: [180, 290, 220, 310], story: "label" }], texts: [[190, 300, "起點"]], images: [[100, 200, 300, 400]], reply: labelled("diagram", "起點"),

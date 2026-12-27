@@ -155,6 +155,79 @@ describe("a page that opens a chapter", () => {
   });
 });
 
+describe("a title that print has as shapes", () => {
+  const names = ["一　山谷", "二　海邊的家", "三　鐘樓", "四　雪山"];
+  const GRID: [number, number, number, number] = [60, 80, 340, 380];
+  /** A chapter for each name, on a grid of its own over a saying, then its text. `em` is how far apart its letters are. */
+  const chapters = async ({ em = 22, saying = "出發以前，誰也不知道路有多遠。", sayings = {} as Record<number, string>, top = 420, only = 4, grids = names.length, band = false } = {}): ReturnType<typeof build> => {
+    const used = names.slice(0, only);
+    const pdf = printed([...used.flatMap((): Line[][] => [[], [[40, 80, BODY], [40, 110, NEXT]]]), []], {});
+    pdf.pictures = async (number) => {
+      const at = (number - 1) / 2;
+      if (!Number.isInteger(at) || !used[at]) return { images: [], drawings: [], rules: [] };
+      const flat = ([x0, y0, x1, y1]: number[]): number[] => [x0!, PAGE.height - y1!, x1!, PAGE.height - y0!];
+      return { images: at < grids ? [flat(GRID)] : [], drawings: [flat([190, 101, 209, 101 + em * used[at].length]), flat([62, top + 2, 300, top + 18])], rules: [] };
+    };
+    const paint = (raster: Awaited<ReturnType<PdfSource["render"]>>, number: number, scale: number): typeof raster => {
+      if (number % 2 === 0 || !used[(number - 1) / 2]) return raster;
+      const [x0, y0, x1, y1] = (number - 1) / 2 < grids ? GRID : [190, 101, 209, 180];
+      for (let y = y0 * scale; y < y1 * scale; y += 1) for (let x = x0 * scale; x < x1 * scale; x += 1) if (x % (20 * scale) < 3 * scale) raster.data.set([120, 120, 120, 255], (y * raster.width + x) * 4);
+      // As a gradient is, which the PDF does not tell of.
+      if (band) for (let y = 540 * scale; y < 560 * scale; y += 1) for (let x = 60 * scale; x < 340 * scale; x += 1) raster.data.set([90, 90, 90, 255], (y * raster.width + x) * 4);
+      return raster;
+    };
+    const [render, without] = [pdf.render, pdf.renderWithout!];
+    pdf.render = async (number, scale) => paint(await render(number, scale), number, scale);
+    pdf.renderWithout = async (number, scale, ...more) => paint(await without(number, scale, ...more), number, scale);
+    return build({
+      pages: used.length * 2 + 1, styles,
+      stories: Object.fromEntries(used.flatMap((name, i) => [[`t${i}`, para(name, { style: "title", size: 20 })], [`s${i}`, para(sayings[i] ?? saying)], [`b${i}`, para(BODY) + para(NEXT)]])),
+      items: used.flatMap((_, i): ItemSpec[] => [{ page: i * 2, story: `t${i}`, box: [189, 100, 211, 370] }, { page: i * 2, story: `s${i}`, box: [60, top, 340, top + 80] }, { page: i * 2 + 1, story: `b${i}`, box: [40, 60, 360, 540] }]),
+    }, pdf, Object.fromEntries(used.map((name) => [name, "h1" as const])));
+  };
+
+  it("goes in with the pattern it is in, what is outside that staying text", async () => {
+    const { built, html, sizeOf } = await chapters();
+    expect(html[0]).toMatch(/<h1 class="displaynone">一　山谷<\/h1>[^]*alt="一　山谷"[^]*<p[^>]*>出發以前/);
+    const { width, height } = await sizeOf(/Images\/([^"]+)"/.exec(html[0]!)![1]!);
+    expect(width! / height!).toBeCloseTo(284 / 304, 1);
+    expect(built.counts.openers).toBe(4);
+    expect(find(built, "opener-drawn")).toMatchObject({ level: "yellow", pages: [1, 3, 5, 7] });
+  });
+
+  it("has room between the last of what is outside and the text of the next page", async () => {
+    const { html } = await chapters({ sayings: { 1: "他說。\n她說。" } });
+    for (const page of html.slice(0, 4)) {
+      expect(page.match(/m-bottom-2em/g)).toHaveLength(1);
+    }
+    expect(html[0]).toMatch(/m-bottom-2em[^"]*">出發以前/);
+  });
+
+  it("stays text where its shapes are not as long as its words", async () => {
+    const { built, html } = await chapters({ em: 40 });
+    expect(html.join("")).not.toContain("displaynone");
+    expect(find(built, "opener-unsure")!.detail).toContain("未能在印刷頁確認標題的位置");
+  });
+
+  it("is not cut from its page where something else is drawn there, though the PDF does not tell of it", async () => {
+    const { built, html } = await chapters({ band: true });
+    expect(html.join("")).not.toContain("displaynone");
+    expect(find(built, "opener-unsure")).toBeDefined();
+  });
+
+  it("has more beside it only where the others of its level are kept", async () => {
+    const more = "他說。她說。他們都說。海也說。";
+    expect((await chapters({ sayings: { 3: more } })).built.counts.openers).toBe(4);
+    expect((await chapters({ sayings: { 1: more }, only: 2 })).built.counts.openers).toBe(1);
+  });
+
+  it("is kept on all pages of its level or on none, by whether most can be", async () => {
+    const { built, html } = await chapters({ grids: 3 });
+    expect(html.join("")).not.toContain("displaynone");
+    expect(find(built, "opener-unsure")!.detail).toContain("多數不能保留整頁設計");
+  });
+});
+
 /** A book of four pages with one story to each, its titles as told by `roles`. */
 async function pagesOf(stories: string[], lines: Line[][], images: Record<number, Shape[]>, roles: Record<string, "h1" | "h2">, items: ItemSpec[] = []): ReturnType<typeof build> {
   return build({
@@ -207,7 +280,7 @@ describe("what a designed page has beside a title of one line", () => {
   it("is text where most of its level have but their titles", async () => {
     const { built, html } = await pagesOf(["一號山谷", "二號海邊", "三號城市"].map((text) => big(text)).concat(para(BODY)), [[[150, 100, "一號山谷"]], [[150, 100, "二號海邊"]], [[150, 100, "三號城市"]], [[40, 80, BODY]]], { 1: picture }, { 一號山谷: "h1", 二號海邊: "h1", 三號城市: "h1" });
     expect(html.join("")).not.toContain("displaynone");
-    expect(find(built, "opener-unsure")!.detail).toContain("沒有整頁設計");
+    expect(find(built, "opener-unsure")!.detail).toContain("多數不能保留整頁設計");
   });
 
   it("is where the contents lead to if its title starts no file", async () => {
@@ -296,11 +369,100 @@ describe("a title page", () => {
     expect(html.join("")).toContain("獻給山谷裡的牧人</p>");
   });
 
+  /** Pages before the text with lettering drawn this high, or with this printed. */
+  const lettered = async (pages: (number | [size: number, text: string])[], own: Partial<typeof meta> = {}): ReturnType<typeof build> => {
+    const letters = (high: number): Shape[] => [100, 180, 260].map((x, i): Shape => drawing(x, 100, x + 56 + i, 100 + high - i));
+    const last = pages.length;
+    const typed = pages.flatMap((one, page) => (typeof one === "number" ? [] : [{ page, size: one[0], text: one[1] }]));
+    const pdf = printed([...pages.map((one): [number, number, string][] => (typeof one === "number" ? [] : [[60, 80, one[1]]])), [[40, 80, title], [40, 110, BODY], [40, 140, NEXT]], []], Object.fromEntries(pages.flatMap((one, i) => (typeof one === "number" ? [[i + 1, letters(one)]] : []))));
+    const known = pdf.pictures!;
+    pdf.pictures = async (number) => { const found = await known(number); return { images: [], drawings: found.images, rules: [], parts: found.images.map(() => 1) }; };
+    return build({
+      pages: last + 2, styles,
+      stories: { body: [para(title, { style: "title", size: 20 }), para(BODY), para(NEXT)].join(""), ...Object.fromEntries(typed.map(({ page, size, text }) => [`front${page}`, para(text, { size })])) },
+      items: [...typed.map(({ page }) => ({ page, story: `front${page}`, box: [60, 60, 340, 540] as [number, number, number, number] })), { page: last, story: "body", box: [40, 60, 360, 540] }],
+    }, pdf, title, { meta: { ...meta, ...own } });
+  };
+
+  it("is known by its lettering where all of it is drawn, but not by the small lettering of an imprint", async () => {
+    const large = await lettered([33]);
+    expect(large.html[0]).toContain('alt="山谷來信｜林晚晴 著"');
+    expect(find(large.built, "title-pages")).toMatchObject({ level: "yellow", pages: [1] });
+    expect(find((await lettered([9])).built, "title-pages")).toBeUndefined();
+  });
+
+  it("is not the cover before it, nor a drawn page where the title is set in type", async () => {
+    expect(find((await lettered([60, 33])).built, "title-pages")).toMatchObject({ pages: [2] });
+    const set = await lettered([33, [24, `山谷來信${"晨霧與牧人的故事".repeat(12)}`]]);
+    expect(find(set.built, "title-pages")).toBeUndefined();
+  });
+
+  it("is told of where it lacks its title, though another page is kept as it", async () => {
+    const { built } = await lettered([33, [12, "林晚晴著"]]);
+    expect(find(built, "title-pages")).toMatchObject({ pages: [1] });
+    expect(find(built, "title-page-lacks")).toMatchObject({ level: "yellow", pages: [2] });
+  });
+
+  it("is told of where print has neither the title nor the author typed in", async () => {
+    const page = (own: typeof meta): ReturnType<typeof front> => front([[60, 100, "山谷來信"], [60, 500, "林晚晴著"]], { title: para("山谷來信"), name: para("林晚晴著") }, [], own);
+    const wrong = await page({ title: "海邊的燈塔", author: "周遠" });
+    expect(find(wrong.built, "title-page-unfound")).toMatchObject({ level: "yellow", message: "找不到書名頁：書內的文字沒有你輸入的書名「海邊的燈塔」和作者「周遠」，可能是資料填錯，也可能是圖形字，請核對" });
+    for (const own of [meta, { ...meta, title: "海邊的燈塔" }, { ...meta, author: "周遠" }]) expect(find((await page(own)).built, "title-page-unfound")).toBeUndefined();
+  });
+
+  it("says who wrote it as they are credited", async () => {
+    const said = async (author: string): Promise<string | undefined> => /alt="([^"]*)"/.exec((await lettered([33], { author })).html[0]!)?.[1];
+    expect(await said("林晚晴 主编")).toBe("山谷來信｜林晚晴 主编");
+    expect(await said("林晚晴 文")).toBe("山谷來信｜林晚晴 文");
+    expect(await said("林小文")).toBe("山谷來信｜林小文 著");
+    const two = await front([[60, 80, "山谷來"], [60, 500, "林晚晴著"], [60, 520, "周遠譯"]], { title: para(letter), name: para("林晚晴著") + para("周遠譯") }, [drawing(100, 70, 104, 74)], { ...meta, author: "林晚晴、周遠" });
+    expect(two.html[0]).toContain('alt="山谷來信｜林晚晴著｜周遠譯"');
+  });
+
   it("is text where it has nothing but that, and is told of where that lacks the title", async () => {
     const whole = await front([[60, 100, "山谷來信"], [60, 500, "林晚晴著"]], { title: para("山谷來信"), name: para("林晚晴著") }, [], meta);
     expect(whole.html.join("")).not.toContain("<img");
     expect(find(whole.built, "title-page-lacks")).toBeUndefined();
     const part = await front([[60, 500, "林晚晴著"]], { name: para("林晚晴著") }, [], meta);
     expect(find(part.built, "title-page-lacks")).toMatchObject({ level: "yellow" });
+  });
+});
+
+describe("the title of the book over that of a part", () => {
+  const PARTS = ["人間", "山河", "歸途"];
+  /** Parts of a white page each, on which the master has `shown`, each letter taking the room of `wide` of the text. */
+  const parted = (shown: string, { size = 30, wide = 3, y = 200, meta = "晨霧：山谷紀事", at = [80, 80, 80] } = {}): ReturnType<typeof build> => {
+    const lines = PARTS.flatMap((name, i): Line[][] => [[[at[i]!, y, shown, shown.length * wide] as unknown as Line, [200, 300, name]], [[40, 80, `${i}${BODY}`]]]);
+    return build({
+      pages: 6, styles, masterStories: ["m"],
+      stories: { m: para(shown, { size }), body: PARTS.map((_, i) => para(`${i}${BODY}`)).join(""), ...Object.fromEntries(PARTS.map((name, i) => [`t${i}`, para(name, { style: "title", size: 24 })])) },
+      items: PARTS.flatMap((_, i): ItemSpec[] => [
+        { page: 2 * i, story: `t${i}`, box: [190, 280, 300, 310] },
+        { page: 2 * i + 1, id: `f${i}`, previous: i ? `f${i - 1}` : "n", next: i < 2 ? `f${i + 1}` : "n", story: "body", box: [40, 60, 360, 540] },
+      ]),
+    }, printed(lines, {}), Object.fromEntries(PARTS.map((name) => [name, "h1"])), { meta: { title: meta } });
+  };
+
+  it("is one design with it, though all is text on white paper", async () => {
+    const { built, html } = await parted("晨霧");
+    expect(find(built, "opener-pages")).toMatchObject({ pages: [1, 3, 5] });
+    expect(html.join("")).toMatch(/<h1 class="displaynone">山河<\/h1>[^]*?alt="山河[^"]*晨霧"/);
+  });
+
+  it("is so near the edge of the page, with more under it, and in Latin letters too", async () => {
+    for (const { built } of [await parted("晨霧", { y: 60 }), await parted("晨霧筆記", { meta: "晨霧" }), await parted("Mist", { wide: 1.5, meta: "Morning Mist" })]) {
+      expect(find(built, "opener-pages")).toMatchObject({ pages: [1, 3, 5] });
+    }
+  });
+
+  it("is told of where the words are not of the title", async () => {
+    const { built } = await parted("鐘聲");
+    expect(find(built, "opener-pages")).toBeUndefined();
+    expect(find(built, "opener-unsure")).toMatchObject({ level: "yellow", pages: [1, 3, 5] });
+  });
+
+  it("is no design where it is as small as a running head, or is elsewhere on each page", async () => {
+    // Set wide apart, small letters are small still.
+    for (const { built } of [await parted("晨霧", { size: 9 }), await parted("晨霧", { size: 9, wide: 1 }), await parted("晨霧", { at: [80, 120, 160] })]) for (const code of ["opener-pages", "opener-unsure"]) expect(find(built, code)).toBeUndefined();
   });
 });

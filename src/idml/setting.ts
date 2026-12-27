@@ -198,11 +198,66 @@ function settingOf(para: BookPara, usual: Usual): Setting {
   return { classes, first: align || isWhole || isHanging ? 0 : own, spaces: isSetIn && look.first === 0 ? spacesOf(para) : 0, isRuled: look.rules.left, isApart: isSetIn || look.rules.left || align !== null };
 }
 
+const LEFT = /^m-left-(\d+)per$/;
+/** The class of what stays on the page of what is under it. */
+export const KEPT = "with-next";
+/** A line set in this far, as a share of the page, is as one at its end beside another there. */
+const FAR_LEFT = 30;
+/** So few letters are a name with what its bearer does, or a date. */
+const SIGNED_CHARS = 30;
+/** Where a quotation is from. */
+const SOURCE = /^\s*[—–―─]/;
+
+/** So many letters signed at the end of their line have the others that are set alike signed there. */
+const SIGNED = 2;
+interface Signed {
+  own: BookPara[];
+  /** What stands above them. */
+  before: BookPara;
+  /** Whether any is surely at the end of its line. */
+  isSure: boolean;
+}
+/** The names and dates that end a run, if any do. */
+function signedIn(run: BookPara[], settings: Map<BookPara, Setting>): Signed | null {
+  const isShort = (para: BookPara): boolean => para.look.mark === null && textOf(para).trim().length <= SIGNED_CHARS && !PROSE.test(textOf(para));
+  const isFarIn = ({ classes }: Setting): boolean => classes.some((name) => Number(LEFT.exec(name)?.[1] ?? 0) >= FAR_LEFT);
+  let from = run.length;
+  while (from > 0 && isShort(run[from - 1]!) && (isRight(settings.get(run[from - 1]!)!) || isFarIn(settings.get(run[from - 1]!)!))) from -= 1;
+  const own = run.slice(from);
+  const isSure = own.some((para) => isRight(settings.get(para)!));
+  // Lines of a poem are set far in too, with whoever wrote it under them.
+  const isPoem = own.filter((para) => !isRight(settings.get(para)!)).length > (isSure ? 1 : 2);
+  const before = run[from - 1];
+  return !own.length || !before || isPoem || SOURCE.test(textOf(own.at(-1)!)) ? null : { own, before, isSure };
+}
+
+/** Sets the names and dates that end a run alike, as one block apart from the text above it. */
+function settleSigned({ own, before }: Signed, settings: Map<BookPara, Setting>): void {
+  for (const [i, para] of own.entries()) {
+    const one = settings.get(para)!;
+    if (!isRight(one)) one.classes = ["align-right", ...one.classes.filter((name) => !LEFT.test(name) && !name.includes("indent-"))];
+    if (i < own.length - 1) one.classes.push(KEPT);
+  }
+  // The file tells how far it is only from what is in the same story. What is on another page may go with the title under it.
+  const [first] = own;
+  if (before.story !== first!.story && before.page === first!.page && !settings.get(before)!.classes.some((name) => name.startsWith("m-bottom"))) settings.get(first!)!.classes.push("m-top-1em50");
+}
+
+/** Who said what stands before it, on a line of its own at the end of a verse or a quotation. */
+const SAID_BY = /^\s*(?:——|──|――|—)\s*\p{L}[^。！？]*$/u;
+const SAID_BY_MAX = 60;
+/** Whether a line tells where what stands before it is from. */
+export const isSource = (para: BookPara, own: Setting): boolean => {
+  if (!isRight(own)) return false;
+  const said = textOf(para);
+  return said.length <= SAID_BY_MAX && SAID_BY.test(said);
+};
+
 /**
  * How the paragraphs of the text are set apart from the usual, `runs` being those that follow each other
- * with nothing between them.
+ * with nothing between them, and `designed` the pages kept as pictures.
  */
-export function settingsOf(runs: BookPara[][], usual: Usual): Map<BookPara, Setting> {
+export function settingsOf(runs: BookPara[][], usual: Usual, designed = new Set<number>()): Map<BookPara, Setting> {
   const settings = new Map<BookPara, Setting>();
   for (const run of runs) {
     run.forEach((para, at) => {
@@ -219,21 +274,36 @@ export function settingsOf(runs: BookPara[][], usual: Usual): Map<BookPara, Sett
       else if (gap > usual.gap) own.classes.push(gap >= 2.5 ? "m-top-3em" : `m-top-${lengthName(inSteps(gap, 0.25, 0.25, 2))}`);
       else last.classes.push(gap < SAME_GAP ? "m-bottom-0" : `m-bottom-${lengthName(inSteps(gap, 0.25, 0.25, 2))}`);
     });
+  }
+  const signed = runs.flatMap((run) => signedIn(run, settings) ?? []);
+  const lookOf = (para: BookPara): string => `${para.styleName}|${para.size}`;
+  const sure = signed.filter(({ isSure }) => isSure).map(({ own }) => lookOf(own.at(-1)!));
+  // What its bearer does, or a date, in letters smaller than the name as in the others tells the two from lines of a poem.
+  const isAsOthers = ({ own, before }: Signed): boolean => {
+    const last = own.at(-1)!;
+    return (last.size ?? 0) < Math.min(own[0]!.size ?? 0, before.size ?? 0) && sure.filter((look) => look === lookOf(last)).length >= SIGNED;
+  };
+  for (const one of signed) if (one.isSure || isAsOthers(one)) settleSigned(one, settings);
+  for (const run of runs) {
     // A name or a date at the end of a letter would stick to the text after it where nothing else parts paragraphs.
     if (usual.gap < SAME_GAP) run.forEach((para, at) => {
       const own = settings.get(para)!;
       const next = run[at + 1];
       if (isRight(own) && next && !next.align && !isRight(settings.get(next)!) && !next.look.mark && ![...own.classes, ...settings.get(next)!.classes].some((name) => SPACE.test(name))) own.classes.push("m-bottom-1em");
     });
+    run.forEach((para, at) => {
+      const next = run[at + 1];
+      if (!next) return;
+      const own = settings.get(para)!;
+      // Under the picture of its page, an epigraph would else read as the first of the text, which print has on the next.
+      if (designed.has(para.page) && !designed.has(next.page)) own.classes = [...own.classes.filter((name) => !name.startsWith("m-bottom-")), "m-bottom-2em"];
+    });
   }
   return settings;
 }
 
-/** The class of what stays on the page of what is under it. */
-export const KEPT = "with-next";
 /** The first lines in a box, which the sheet has begin where the others do, set in as in print. */
 const boxFirst = (em: number): string => `box-first-${em}em`;
-const LEFT = /^m-left-(\d+)per$/;
 
 /** Sets the paragraphs of a box within it: as far in as they are from each other, and each small title with what is under it. */
 export function setInBox(own: BookPara[], settings: Map<BookPara, Setting>, isTitle: (para: BookPara) => boolean): void {

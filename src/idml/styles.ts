@@ -72,7 +72,14 @@ const ITALIC = /italic|oblique/i;
 const BOLD_FAMILY = /bold|heavy|black/i;
 
 
-export const isBold = (properties: Properties): boolean => BOLD.test(properties.get("FontStyle") ?? "") || BOLD_FAMILY.test(properties.get("AppliedFont") ?? "");
+/** A line around letters in their own colour, this thick to their size or more, makes them bold. */
+const THICKENED = 0.015;
+const isThickened = (properties: Properties): boolean => {
+  const [fill, stroke] = [properties.get("FillColor"), properties.get("StrokeColor")];
+  return !!stroke && fill !== NO_COLOUR && (stroke === fill || stroke === "Text Color") && Number(properties.get("StrokeWeight") ?? 1) >= THICKENED * (sizeOf(properties) ?? SIZE);
+};
+
+export const isBold = (properties: Properties): boolean => isThickened(properties) || BOLD.test(properties.get("FontStyle") ?? "") || BOLD_FAMILY.test(properties.get("AppliedFont") ?? "");
 const isItalic = (properties: Properties): boolean => ITALIC.test(properties.get("FontStyle") ?? "") || Number(properties.get("Skew") ?? 0) !== 0;
 
 export const sizeOf = (properties: Properties): number | null => Number(properties.get("PointSize")) || null;
@@ -84,7 +91,8 @@ const FANGSONG = /fang[\s_-]*song|[仿倣]\s*宋/i;
 const KAISEI = /^kaisei/i;
 /** Other families by names that do not tell. */
 const OTHERS: [RegExp, PrintFont][] = [[FANGSONG, "f"], [KAISEI, "m"], [/simsun|ryumin|sung/i, "m"], [/ping\s*fang|[蘋苹]方/i, "g"]];
-const knownFont = (name: string): PrintFont | null => OTHERS.find(([pattern]) => pattern.test(name))?.[1] ?? knownFamilyClass(name);
+/** The class of a font whose name tells it, null for any other. */
+export const knownFont = (name: string): PrintFont | null => OTHERS.find(([pattern]) => pattern.test(name))?.[1] ?? knownFamilyClass(name);
 /** Whether a font has a look of its own, which the book cannot show. */
 export const isOddFont = (name: string): boolean => !!name && !WEIGHT.test(name) && !knownFont(name);
 /** All that some fonts put together by hand are called, which tells of no look. */

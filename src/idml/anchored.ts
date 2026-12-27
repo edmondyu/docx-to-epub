@@ -125,6 +125,12 @@ export function anchoredPictures(paragraphs: Pick<BookPara, "inlines" | "page" |
     else alike.push({ size: sizeOf(one.one), own: [one] });
   }
   for (const { size, own } of alike) {
+    // A scale is the same wherever its file is placed, though only the first may be told how to mark.
+    for (const one of own) {
+      const { placed: { file, source }, isFigure } = one.one;
+      const alt = one.alt || !isFigure || !file ? undefined : own.find((other) => other.alt && other.one.placed.file === file && other.one.placed.source === source)?.alt;
+      if (alt) one.alt = alt;
+    }
     let left = own;
     // Looked for once on each page, until some are taken there.
     const seen = new Map<number, Box[]>();
