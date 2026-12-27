@@ -53,10 +53,10 @@ describe("the names in the contents of an EPUB", () => {
   });
   it("have the writer after each on its line, where the writers are in columns", () => {
     const rows: [text: string, story: string, x: number, y: number][] = [
-      ["山谷", "t", 50, 10], ["石塔", "t", 50, 30], ["後記", "t", 50, 50], ["橋上的燈", "t", 260, 10],
-      ["林溪", "w", 200, 10], ["許舟", "w", 200, 30], ["120", "w", 200, 50], ["周岸", "w", 410, 10],
+      ["山谷", "t", 50, 10], ["石塔", "t", 50, 30], ["後記", "t", 50, 50], ["橋上的燈", "t", 260, 10], ["渡口", "t", 50, 70], ["渡口要等一百年：", "t", 100, 62], ["岸上的人", "t", 100, 78],
+      ["林溪", "w", 200, 10], ["許舟", "w", 200, 30], ["120", "w", 200, 50], ["周岸", "w", 410, 10], ["顧川", "w", 300, 70],
     ];
-    const titles = ["山谷", "橋上的燈", "石塔　許舟", "後記"];
+    const titles = ["山谷", "橋上的燈", "石塔　許舟", "後記", "渡口", "渡口要等一百年：岸上的人"];
     const texts = [...rows.map(([text]) => text), ...titles];
     const book = {
       infos: texts.map((text, index) => ({ index, text })), contents: new Set(rows.keys()),
@@ -64,7 +64,7 @@ describe("the names in the contents of an EPUB", () => {
       layout: { pages: texts.map(() => ({ name: "" })) }, print: [{ number: 1, x: rows.map(([, , x]) => x), y: rows.map(([, , , y]) => y) }], match: { offset: 0 },
     } as unknown as IdmlBook;
     const { names } = navNames(book, titles.map((text, i) => ({ own: [rows.length + i], text })));
-    expect(titles.map((text, i) => names.get(rows.length + i) ?? text)).toEqual(["山谷　林溪", "橋上的燈　周岸", "石塔　許舟", "後記"]);
+    expect(titles.map((text, i) => names.get(rows.length + i) ?? text)).toEqual(["山谷　林溪", "橋上的燈　周岸", "石塔　許舟", "後記", "渡口", "渡口要等一百年：岸上的人"]);
   });
   it("tell of the same letters in another order", () => {
     const { titles, told } = named(["岸上貴族 3"], [["貴族岸上", "3"]]);

@@ -99,6 +99,8 @@ function isLike(one: string, other: string): boolean {
 }
 /** Lines this near, in letters, are beside each other. */
 const SAME_LINE = 0.7;
+/** So near are both lines of a title to what is beside the middle of it. */
+const NEAR_LINE = 1.1;
 
 /** What a text says in other scripts than Han. */
 const withoutHan = (text: string): string => lettersOf(text).replace(/\p{Script=Han}/gu, "");
@@ -177,9 +179,9 @@ export function navNames(book: IdmlBook, titles: { own: number[]; text: string }
     const [x, y] = [print[place.page]!.x[place.at]!, print[place.page]!.y[place.at]!];
     return { page: place.page, line: book.isVertical ? x : y, along: book.isVertical ? y : x };
   };
-  const isBeside = (at: number, other: number): boolean => {
+  const isBeside = (at: number, other: number, within = SAME_LINE): boolean => {
     const [one, two] = [lineOf(at), lineOf(other)];
-    return one !== null && two !== null && one.page === two.page && Math.abs(one.line - two.line) < SAME_LINE * (paragraphs[other]!.size ?? 0);
+    return one !== null && two !== null && one.page === two.page && Math.abs(one.line - two.line) < within * (paragraphs[other]!.size ?? 0);
   };
   /** The columns of writers, by those whose titles have their names too. */
   const columns = new Set(entries.flatMap((entry) => choices.get(entry)!.flatMap((title) => {
@@ -192,7 +194,7 @@ export function navNames(book: IdmlBook, titles: { own: number[]; text: string }
   const writerOf = (entry: Entry): number | undefined => (isWriter(entry.at) ? undefined : lines.find((at) => {
     if (!isWriter(at) || !/\p{L}/u.test(infos[at]!.text) || !isBeside(entry.at, at)) return false;
     const [from, to] = [lineOf(entry.at)!.along, lineOf(at)!.along];
-    return from < to && !written.some((one) => isBeside(one, at) && lineOf(one)!.along > from && lineOf(one)!.along < to);
+    return from < to && !written.some((one) => isBeside(one, at, NEAR_LINE) && lineOf(one)!.along > from && lineOf(one)!.along < to);
   }));
   const left = entries.filter((entry) => {
     const own = choices.get(entry)!;
