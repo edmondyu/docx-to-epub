@@ -195,6 +195,14 @@ describe("a title that print has as shapes", () => {
     expect(find(built, "opener-drawn")).toMatchObject({ level: "yellow", pages: [1, 3, 5, 7] });
   });
 
+  it("has room between the last of what is outside and the text of the next page", async () => {
+    const { html } = await chapters({ sayings: { 1: "他說。\n她說。" } });
+    for (const page of html.slice(0, 4)) {
+      expect(page.match(/m-bottom-2em/g)).toHaveLength(1);
+    }
+    expect(html[0]).toMatch(/m-bottom-2em[^"]*">出發以前/);
+  });
+
   it("stays text where its shapes are not as long as its words", async () => {
     const { built, html } = await chapters({ em: 40 });
     expect(html.join("")).not.toContain("displaynone");

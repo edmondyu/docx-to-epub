@@ -841,6 +841,14 @@ class Builder {
       }
     }
     this.settings = settingsOf(runs, usual);
+    // Under the picture of its page, an epigraph would else read as the first of the text, which print has on the next.
+    const designed = new Set((this.opts.designs ?? []).flatMap(({ pages }) => pages));
+    for (const own of runs) own.forEach((para, at) => {
+      const next = own[at + 1];
+      if (!next || !designed.has(para.page) || designed.has(next.page)) return;
+      const setting = this.settings.get(para)!;
+      setting.classes = [...setting.classes.filter((name) => !name.startsWith("m-bottom-")), "m-bottom-2em"];
+    });
     const first = order.findIndex(isTitle);
     setTitlePages(this.book, order.slice(0, Math.max(0, first)).flatMap(([index]) => (imprint.has(index!) ? [] : [paragraphs[index!]!])), this.bookTitle, this.settings);
     // Titles within a chapter may be in a box, and pictures do not part one.
