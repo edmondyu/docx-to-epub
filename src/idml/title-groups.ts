@@ -28,9 +28,9 @@ export interface TitleGroup {
   own: number[];
 }
 
-/** One item of a numbered list, as 1. 山谷 or （2） 山谷, by its number. */
-const LISTED = /^\s*[（(]?(\d{1,2})[)）.．、]\s*\S/;
-const listNumber = (text: string): number | null => (SECTION.test(text) ? null : Number(LISTED.exec(text)?.[1]) || null);
+/** One item of a numbered list, as 1. 山谷 or （2） 山谷. */
+const LISTED = /^\s*[（(]?(?!0+[)）.．、])\d{1,2}[)）.．、]\s*\S/;
+const isListed = (text: string): boolean => !SECTION.test(text) && LISTED.test(text);
 
 const DIGITS = String.raw`[\d〇零一二三四五六七八九十百]`;
 /** Where in the Bible a passage is, alone on a line, as 路加福音廿二章 24~27 節 or 王上八 23-53. */
@@ -56,13 +56,12 @@ export function boxedAmong(paragraphs: BookPara[], infos: ParaInfo[], boxesIn: (
     if (infos[at]!.headingLevel && !loose.has(at)) runs.push({ title: para, own: [] });
     else if (!para.isPicture && !para.isCaption) runs.at(-1)!.own.push(para);
   });
-  const at = new Map(paragraphs.map((para, index) => [para, index]));
   const lengthOf = (own: BookPara[]): number => own.reduce((sum, para) => sum + (titles.has(para) ? 0 : textOf(para).trim().length), 0);
   const boxes = boxesIn(runs, (para) => titles.has(para)).filter((own) => lengthOf(own) >= BOX_TEXT && own.some((para) => titles.has(para)));
   // What has most of the text of its chapters, as letters do that are set on a ground, is no aside.
   const inBoxes = new Set(boxes.flat());
   const around = runs.filter(({ own }) => own.some((para) => inBoxes.has(para))).flatMap(({ own }) => own);
-  return lengthOf([...inBoxes]) * 2 > lengthOf(around) ? new Set() : new Set([...inBoxes].map((para) => at.get(para)!));
+  return lengthOf([...inBoxes]) * 2 > lengthOf(around) ? new Set() : new Set(paragraphs.flatMap((para, at) => (inBoxes.has(para) ? [at] : [])));
 }
 
 /**
@@ -84,7 +83,7 @@ export function settleLooseTitles(infos: ParaInfo[], paragraphs: BookPara[], loo
   for (const { index: at, headingLevel, text } of infos) {
     if (!headingLevel) continue;
     if (!loose.has(at)) isUnder = false;
-    else if (listNumber(text) === null || ratio(at) >= LIST_SIZE) isUnder = true;
+    else if (!isListed(text) || ratio(at) >= LIST_SIZE) isUnder = true;
     else if (isUnder) drop(at);
   }
 
@@ -108,11 +107,13 @@ export function settleLooseTitles(infos: ParaInfo[], paragraphs: BookPara[], loo
     if (both.length >= ENOUGH && before <= (1 - FIRST) * both.length) return false;
     return (sizeA > sizeB && before * 2 >= both.length) || (sizeA === sizeB && groups.indexOf(a) < groups.indexOf(b));
   };
+  const over = new Map(groups.map((own) => [own, groups.filter((one) => one !== own && isOver(one, own))]));
   const levels = new Map<number[], number>();
   const levelOf = (own: number[], under: number[][] = []): number => {
     const known = levels.get(own);
     if (known !== undefined) return known;
-    const above = groups.filter((one) => one !== own && !under.includes(one) && isOver(one, own)).map((one) => levelOf(one, [...under, own]) + 1);
+    // What has so many under it is too deep whatever is over it.
+    const above = under.length >= DEEPEST ? [] : over.get(own)!.filter((one) => !under.includes(one)).map((one) => levelOf(one, [...under, own]) + 1);
     const level = Math.max(...own.map((at) => loose.get(at)!), ...above);
     if (!under.length) levels.set(own, level);
     return level;
@@ -142,8 +143,14 @@ function looseGroups(paragraphs: BookPara[], titles: number[], ratio: (at: numbe
   // So is one that a hand set otherwise than the others of its style.
   const styles = new Map<string, number[]>();
   for (const own of groups) if (own.length > FEW) for (const at of own) styles.set(paragraphs[at]!.styleName, own);
-  const alone = groups.filter((own) => own.length <= FEW && own.every((at) => paragraphs[at]!.styleName && styles.get(paragraphs[at]!.styleName) === styles.get(paragraphs[own[0]!]!.styleName)) && styles.has(paragraphs[own[0]!]!.styleName));
-  for (const own of alone) styles.get(paragraphs[own[0]!]!.styleName)!.push(...own);
+  const homeOf = (own: number[]): number[] | undefined => {
+    const names = new Set(own.map((at) => paragraphs[at]!.styleName));
+    const [name] = names;
+    const homes = new Set([...names].map((one) => styles.get(one)));
+    return own.length <= FEW && name && !names.has("") && homes.size === 1 ? styles.get(name) : undefined;
+  };
+  const alone = groups.filter(homeOf);
+  for (const own of alone) homeOf(own)!.push(...own);
   return groups.filter((own) => !alone.includes(own)).map((own) => own.sort((a, b) => a - b)).sort((a, b) => ratio(b[0]!) - ratio(a[0]!));
 }
 

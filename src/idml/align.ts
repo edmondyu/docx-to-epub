@@ -1,7 +1,7 @@
 import type { ReportItem } from "../types.js";
 import { fileOfPage, type BookFile } from "./files.js";
 import type { Layout } from "./layout.js";
-import { append, pagesOf } from "./lists.js";
+import { append, longestChain, pagesOf } from "./lists.js";
 import { VOTE_CHARS, lettersOf, matchPages, printedOnce, type PageMatch, type PrintedPage } from "./print.js";
 import { textOf } from "./stories.js";
 import type { LayoutPage, StoryPara, TextFrame } from "./types.js";
@@ -53,19 +53,7 @@ interface Step {
 }
 
 /** The longest run of stories, by their pages, each at least as far behind print as the one before. */
-function steady(all: Step[]): Step[] {
-  if (!all.length) return [];
-  const best = all.map(() => ({ length: 1, from: -1 }));
-  all.forEach(({ offset }, at) => {
-    for (let i = 0; i < at; i += 1) {
-      const rise = offset - all[i]!.offset;
-      if (rise >= 0 && rise <= LACK && best[i]!.length >= best[at]!.length) best[at] = { length: best[i]!.length + 1, from: i };
-    }
-  });
-  const chain: Step[] = [];
-  for (let at = best.reduce((most, one, i) => (one.length > best[most]!.length ? i : most), 0); at >= 0; at = best[at]!.from) if (at in all) chain.unshift(all[at]!);
-  return chain;
-}
+const steady = (all: Step[]): Step[] => longestChain(all, (before, after) => after.offset >= before.offset && after.offset - before.offset <= LACK);
 
 /** The page from which the offset of the later of two stories holds, by what is too short to tell a page of its own, such as the title of a part between them. */
 function partingOf(before: { page: number; offset: number }, after: { page: number; offset: number }, print: PrintedPage[], anchors: Anchor[], layout: Layout): number {

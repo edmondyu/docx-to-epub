@@ -1,4 +1,4 @@
-import { fromPdf, likeness, shifted, type Layout } from "./layout.js";
+import { likeness, onTrimmed, type Layout } from "./layout.js";
 import { append } from "./lists.js";
 import type { PrintedPage } from "./print.js";
 import type { Box } from "./types.js";
@@ -55,7 +55,7 @@ export function printedBoxes({ layout, print, offset, size }: { layout: Pick<Lay
     };
     if (linesIn(0, own.height, 0).length > LINES) textPages += 1;
     const seen = new Set<string>();
-    const drawn = drawnOn(at).map((one) => shifted(fromPdf(one, printed.view), -printed.left, -printed.top)).filter((box) => {
+    const drawn = drawnOn(at).map((one) => onTrimmed(one, printed)).filter((box) => {
       const key = [box.x0, box.y0, box.x1, box.y1].map(Math.round).join();
       const isWithin = box.x0 > -LINE && box.y0 > -LINE && box.x1 < own.width + LINE && box.y1 < own.height + LINE;
       return isWithin && !seen.has(key) && !!seen.add(key);

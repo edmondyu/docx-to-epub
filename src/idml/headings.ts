@@ -1,7 +1,7 @@
 import { opensPart } from "../rules/unnumbered-headings.js";
 import { chapterNumber, isNumberedTitle, parseChineseNumber, type ChapterNumber } from "../rules/chapter-numbers.js";
 import type { ParaInfo, StructureLabel } from "../types.js";
-import { append, mainOf } from "./lists.js";
+import { append, longestChain, mainOf } from "./lists.js";
 import { lettersOf } from "./print.js";
 import { withoutSigns } from "./signs.js";
 import type { PagedContents } from "./toc.js";
@@ -627,20 +627,8 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
 /** The fewest of some titles that have to go elsewhere for the others to be in the order they are listed in. */
 function outOfOrder(titles: { at: number; listed: number }[]): number[] {
   const sorted = [...titles].sort((a, b) => a.at - b.at);
-  /** The longest run in order that ends at each, by where the one before it is. */
-  const runs: { length: number; before: number }[] = [];
-  sorted.forEach(({ listed }, i) => {
-    let best = { length: 1, before: -1 };
-    for (let one = 0; one < i; one += 1) if (sorted[one]!.listed <= listed && runs[one]!.length >= best.length) best = { length: runs[one]!.length + 1, before: one };
-    runs.push(best);
-  });
-  const kept = new Set<number>();
-  let last = runs.findIndex(({ length }) => length === Math.max(...runs.map((one) => one.length)));
-  while (last >= 0) {
-    kept.add(last);
-    last = runs[last]!.before;
-  }
-  return sorted.flatMap(({ at }, i) => (kept.has(i) ? [] : [at]));
+  const kept = new Set(longestChain(sorted, (before, after) => before.listed <= after.listed));
+  return sorted.filter((one) => !kept.has(one)).map(({ at }) => at);
 }
 
 /** The other name of a title set on two lines, as ／德國 beside Germany. */

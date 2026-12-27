@@ -238,9 +238,9 @@ export function setInBox(own: BookPara[], settings: Map<BookPara, Setting>, isTi
   const all = own.flatMap((para) => settings.get(para) ?? []);
   const leftOf = ({ classes }: Setting): number => Math.max(0, ...classes.map((name) => Number(LEFT.exec(name)?.[1] ?? 0)));
   const least = Math.min(...all.filter((one) => !isRight(one) && !one.classes.includes("align-center")).map(leftOf));
-  for (const one of all) {
+  if (least > 0 && Number.isFinite(least)) for (const one of all) {
     const left = leftOf(one);
-    if (least > 0 && left && Number.isFinite(least)) one.classes = one.classes.flatMap((name) => (!LEFT.test(name) ? [name] : left > least ? [`m-left-${threeDigits(left - least)}per`] : []));
+    one.classes = one.classes.flatMap((name) => (!LEFT.test(name) ? [name] : left > least ? [`m-left-${threeDigits(left - least)}per`] : []));
   }
   own.forEach((para, at) => {
     const one = settings.get(para);

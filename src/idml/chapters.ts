@@ -11,7 +11,7 @@ import { ADDED_BREAK, SCENE_BREAK, isOrnament, isSceneBreak } from "../text/sepa
 import type { BlankLines, Chapter, FontClass, ImageRef, NavPlace, PanguOptions, ReportItem } from "../types.js";
 import { titleSizes, type TitleSizes } from "./sizes.js";
 import { NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, closedUp, isNextTitle, isNumber, gapAfter, joinedTitle, levelsOf, titleWords, type IdmlLabel, type Level } from "./headings.js";
-import { finishPictures, hasKept, KEPT_CSS, pictureName, smallPictures, widthsCss } from "./figures.js";
+import { finishPictures, keptCss, pictureName, smallPictures, widthsCss } from "./figures.js";
 import { findImprint, imprintTitle } from "./imprint.js";
 import { wordPicture, wordsCss } from "./word-pictures.js";
 import { AUTO, inlinesHtml, UNDERLINE, type InlineContext } from "./inline.js";
@@ -136,6 +136,8 @@ class Builder {
   /** The box of print a paragraph is in. */
   private readonly boxed = new Map<BookPara, BookPara[]>();
   private boxKinds: BookBoxes["kinds"] = new Map();
+  /** The boxes with a picture among their text. */
+  private readonly pictured = new Set<BookPara[]>();
   /** The box that is open, which may have lists in it. */
   private box: BookPara[] | null = null;
   private readonly titleColours: string[] = [];
@@ -349,20 +351,8 @@ class Builder {
         pages: [...new Set(among.map(({ page }) => page))],
       });
     }
-    if (this.wordSigns.length) {
-      this.report.push({
-        level: "yellow", code: "word-pictures", message: `有 ${this.wordSigns.length} 處文字中間的小圖代替了字或符號，已由 PDF 擷取放回原位，不能搜尋或朗讀；如知道是甚麼字，請自行改成文字`,
-        detail: this.wordSigns.map(({ page, text }) => `PDF 第 ${page} 頁${text}`).join("\n"),
-        pages: [...new Set(this.wordSigns.map(({ page }) => page))],
-      });
-    }
-    if (this.arrows.length) {
-      this.report.push({
-        level: "yellow", code: "drawn-arrows", message: `有 ${this.arrows.length} 處文字中間的箭咀在 INDD 是圖形，已寫成符號，請核對`,
-        detail: this.arrows.map(({ page, text }) => `PDF 第 ${page} 頁${text}`).join("\n"),
-        pages: pagesOf(this.arrows.map(({ page }) => page)),
-      });
-    }
+    this.tellSigns(this.wordSigns, "word-pictures", `有 ${this.wordSigns.length} 處文字中間的小圖代替了字或符號，已由 PDF 擷取放回原位，不能搜尋或朗讀；如知道是甚麼字，請自行改成文字`);
+    this.tellSigns(this.arrows, "drawn-arrows", `有 ${this.arrows.length} 處文字中間的箭咀在 INDD 是圖形，已寫成符號，請核對`);
     const unsure = this.unsureLines;
     if (unsure.length) {
       this.report.push({
@@ -378,7 +368,22 @@ class Builder {
     for (const page of this.pages) finishPictures(page, small, pictureName(this.opts.language));
     // Those in the contents have the apostrophes of the text.
     const chapters = this.pages.map(({ untitled: _untitled, parts, title, subnav, ...page }) => ({ ...page, nav: page.nav && page.level <= this.navLevel, title: fixText(title).text, subnav: subnav.map((one) => ({ ...one, title: fixText(one.title).text })), html: parts.join("\n") }));
-    return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image), ...designs.map(({ image }) => image)], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, nav: this.navPlace(), css: usualCss(this.book.usual, this.settings.values(), [...this.boxed.keys()].flatMap((para) => this.settings.get(para) ?? [])) + (chapters.some(({ html }) => html.includes(`<u class="${UNDERLINE}"`)) ? UNDERLINE_CSS : "") + boxCss([...this.boxKinds.values()]) + widthsCss(small.values(), chapters.map(({ html }) => html).join("")) + wordsCss(chapters.map(({ html }) => html).join("")) + (chapters.some(({ html }) => hasKept(html)) ? KEPT_CSS : "") + this.titleSizes.css + this.titleColours.map((colour, i) => `.title-colour-${i + 1} { color: ${colour}; }\n`).join(""), report: this.report };
+    const html = chapters.map((one) => one.html).join("");
+    const css = [
+      usualCss(this.book.usual, this.settings.values(), [...this.boxed.keys()].flatMap((para) => this.settings.get(para) ?? [])),
+      html.includes(`<u class="${UNDERLINE}"`) ? UNDERLINE_CSS : "",
+      boxCss([...this.boxKinds.values()]),
+      widthsCss(small.values(), html),
+      wordsCss(html),
+      keptCss(html),
+      this.titleSizes.css,
+      ...this.titleColours.map((colour, i) => `.title-colour-${i + 1} { color: ${colour}; }\n`),
+    ].join("");
+    return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image), ...designs.map(({ image }) => image)], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, nav: this.navPlace(), css, report: this.report };
+  }
+
+  private tellSigns(own: { page: number; text: string }[], code: string, message: string): void {
+    if (own.length) this.report.push({ level: "yellow", code, message, detail: own.map(({ page, text }) => `PDF 第 ${page} 頁${text}`).join("\n"), pages: pagesOf(own.map(({ page }) => page)) });
   }
 
   private begins(index: number): void {
@@ -823,6 +828,7 @@ class Builder {
     const boxes = boxesOf(this.book, inChapters, (para) => titles.has(para));
     for (const own of boxes.made) {
       for (const para of own) this.boxed.set(para, own);
+      if (own.some((para) => para.isPicture)) this.pictured.add(own);
       setInBox(own, this.settings, (para) => titles.has(para));
     }
     this.boxKinds = boxes.kinds;
@@ -837,7 +843,10 @@ class Builder {
         between.push(para);
         continue;
       }
-      if (own && own === last) for (const one of between) this.boxed.set(one, own);
+      if (own && own === last) for (const one of between) {
+        this.boxed.set(one, own);
+        if (one.isPicture) this.pictured.add(own);
+      }
       last = own ?? null;
       between = [];
     }
@@ -876,8 +885,8 @@ class Builder {
   private enter(para: BookPara): void {
     const own = this.boxed.get(para);
     if (!own || this.box === own) return;
-    const kind = this.boxKinds.get(own) ?? "ground";
-    this.push(`<div class="box${kind === "ground" ? "" : ` box-${kind}`}${isLongBox(own) || [...this.boxed].some(([one, box]) => box === own && one.isPicture) ? " long-box" : ""}">`);
+    const kind = this.boxKinds.get(own)!;
+    this.push(`<div class="box${kind === "ground" ? "" : ` box-${kind}`}${isLongBox(own) || this.pictured.has(own) ? " long-box" : ""}">`);
     this.box = own;
   }
 

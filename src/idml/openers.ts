@@ -7,7 +7,7 @@ import { append, middleOf, pagesOf } from "./lists.js";
 import { originsOf, type Origin } from "./origins.js";
 import type { Plate } from "./plates.js";
 import { letterBox, lettersOf, ownersOf, reachIn, type PrintedPage } from "./print.js";
-import type { IdmlBook } from "./read.js";
+import type { BookPara, IdmlBook } from "./read.js";
 import { remembered } from "./remember.js";
 import { notesOf, textOf } from "./stories.js";
 import { mainTitle } from "./title-page.js";
@@ -56,7 +56,12 @@ const MARGIN = 6;
 /** What comes this near to every edge takes the whole page, in points. */
 const BLEEDS = 4;
 /** Such a page is cut this much within its trim, where a crop mark or the end of its ground may show. */
-const CUT = 1.5;
+export const CUT = 1.5;
+
+/** The paragraphs with words on a page. */
+export const wordsOn = (paragraphs: BookPara[], page: number): number[] => paragraphs.flatMap((para, index) => (para.page === page && !para.isPicture && textOf(para).trim() ? [index] : []));
+/** What a paragraph says, as the caption of its page has it. */
+export const onOneLine = (para: BookPara): string => textOf(para).replace(/\s+/g, " ").trim();
 /** So far within the edge of a page, in pixels, its ground is told, which is of one colour when nearly all of it differs no more than this. */
 const EDGE = 4;
 const ALIKE = 12;
@@ -357,7 +362,7 @@ export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: I
     if (!printed || printed.letters.length > OTHER_LETTERS) continue;
     const { letters, number, left, top } = printed;
     // Two names or more are seldom in the order print has them.
-    const all = paragraphs.flatMap((para, index) => (para.page === page && !para.isPicture && textOf(para).trim() ? [index] : []));
+    const all = wordsOn(paragraphs, page);
     // It may be on lines of its own, but a word of a sentence is none.
     const lines = all.map((index) => lettersOf(textOf(paragraphs[index]!)));
     const isName = lines.some((_, from) => lines.some((__, to) => to >= from && lines.slice(from, to + 1).join("") === name));
@@ -384,7 +389,7 @@ export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: I
     }
     const isDrawn = !hasTitle || isPartDrawn;
     isTitleDrawn ||= isDrawn;
-    const said = [...(isDrawn ? [meta.title] : []), ...all.filter((index) => !isPartDrawn || !isBookTitlePart(index)).map((index) => textOf(paragraphs[index]!).replace(/\s+/g, " ").trim()), saidAt(printed, loose)].filter(Boolean);
+    const said = [...(isDrawn ? [meta.title] : []), ...all.filter((index) => !isPartDrawn || !isBookTitlePart(index)).map((index) => onOneLine(paragraphs[index]!)), saidAt(printed, loose)].filter(Boolean);
     out.plates.push({ image: pictureFile(count + out.plates.length + 1, data, said.join("｜")), page, box: shifted(seen.box, -left, -top), isFull: true, isImageOnly: false, caption: [], words: all });
     if (seen.isAlone) out.alone.push(number);
   }

@@ -173,6 +173,7 @@ export function boxesOf({ paragraphs, layout, print, grounds, framed }: Pick<Idm
   const onGround = new Map<number, Box[]>();
   for (const { page, box } of grounds) {
     append(onGround, page, box);
+    kinds.set(box, "ground");
     if (drawn.has(page)) drawn.set(page, drawn.get(page)!.filter((one) => likeness(one, box) <= COVERED));
   }
   const groundOf = groundsUnder({ paragraphs, layout, print }, onGround);
@@ -225,7 +226,7 @@ export function boxesOf({ paragraphs, layout, print, grounds, framed }: Pick<Idm
       }
       const box = found && adorning.includes(found) ? undefined : found;
       // One goes on in the box of the next page, unless a title begins another there, and a ground until there is text on none.
-      if (box && last && (box === last.box || (groundOf.has(para) && groundOf.has(last.para) && isUnbroken(last.para.page, para.page)) || (para.page === last.para.page + 1 && !isTitle(para) && (kinds.get(box) ?? "ground") === (kinds.get(last.box) ?? "ground") && (para.story === last.para.story || likeness(box, last.box) > COVERED)))) {
+      if (box && last && (box === last.box || (groundOf.has(para) && groundOf.has(last.para) && isUnbroken(last.para.page, para.page)) || (para.page === last.para.page + 1 && !isTitle(para) && kinds.get(box) === kinds.get(last.box) && (para.story === last.para.story || likeness(box, last.box) > COVERED)))) {
         made.at(-1)!.push(para);
         if (between.length) append(notes, made.at(-1)!, ...between);
       }
@@ -234,7 +235,7 @@ export function boxesOf({ paragraphs, layout, print, grounds, framed }: Pick<Idm
       between = [];
     }
   }
-  const kindOf = ([first]: BookPara[]): BoxKind => kinds.get(boxAt(first!)!) ?? "ground";
+  const kindOf = ([first]: BookPara[]): BoxKind => kinds.get(boxAt(first!)!)!;
   const isOnGround = ([first]: BookPara[]): boolean => groundOf.has(first!);
   // A few words on one, as on a title page, are a label.
   const boxes = made.filter((own) => !isOnGround(own) || charsOf(own) >= BOX_CHARS);

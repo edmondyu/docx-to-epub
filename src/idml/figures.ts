@@ -1,3 +1,4 @@
+import { withClass } from "../build/page-breaks.js";
 import { CAPTION, type Page } from "../build/pages.js";
 import { escapeHtml, stripTags } from "../text/html.js";
 import type { ImageRef } from "../types.js";
@@ -31,9 +32,8 @@ export interface Shown {
 }
 
 /** Keeps a question on the page of the scale to mark under it. */
-export const KEPT_CSS = `.${KEPT} { page-break-after: avoid; break-after: avoid; }\n.${KEPT} + p { page-break-inside: avoid; break-inside: avoid; }\n`;
-export const hasKept = (html: string): boolean => html.includes(KEPT);
-const keptWithNext = (part: string): string => (/^<p[ >]/.test(part) ? part.replace(/^<p(?: class="([^"]*)")?/, (_, own?: string) => `<p class="${own ? `${own} ` : ""}${KEPT}"`) : part);
+export const keptCss = (html: string): string => (html.includes(KEPT) ? `.${KEPT} { page-break-after: avoid; break-after: avoid; }\n.${KEPT} + p { page-break-inside: avoid; break-inside: avoid; }\n` : "");
+const keptWithNext = (part: string): string => (/^<p[ >]/.test(part) ? withClass(part, KEPT) : part);
 
 /** Words so few are those of a signature, a seal or a code, not of a diagram, which must stay legible. */
 const FEW_WORDS = 12;

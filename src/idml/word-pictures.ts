@@ -1,7 +1,7 @@
 import type { Element } from "@xmldom/xmldom";
 import type { PdfPictures } from "../tables/pdf.js";
 import type { ParaInfo, ReportItem } from "../types.js";
-import { areaOf, around, fromPdf, overlap, shifted, type Layout } from "./layout.js";
+import { areaOf, around, onTrimmed, overlap, type Layout } from "./layout.js";
 import { pagesOf } from "./lists.js";
 import { lettersOf, pageAt, type PageMatch, type PrintedPage } from "./print.js";
 import type { BookPara } from "./read.js";
@@ -76,12 +76,12 @@ function runsOf({ inlines }: Pick<BookPara, "inlines">): Run[] {
   return runs;
 }
 
-/** Where the letter right before some shapes is printed, or the one after them where none is, the likeliest first. */
-function placesOf(before: string, after: string, { letters }: PrintedPage, near: number): number[] {
+/** Where the letter right before some shapes is printed, or the one after them where none is, the nearest to where it should be. */
+function placeOf(before: string, after: string, { letters }: PrintedPage, near: number): number | undefined {
   const [said, by] = before ? [before.slice(-NEAR), Math.min(NEAR, before.length) - 1] : [after.slice(0, NEAR), 0];
   const out: number[] = [];
   for (let at = letters.indexOf(said); said && at >= 0; at = letters.indexOf(said, at + 1)) out.push(at + by);
-  return out.sort((a, b) => Math.abs(a - near) - Math.abs(b - near));
+  return out.sort((a, b) => Math.abs(a - near) - Math.abs(b - near))[0];
 }
 
 /** The shapes of a drawing as the page has them, one after another and each of its size, on the line of a letter or the next. A plain one may be among the boxes and lines of the page. */
@@ -136,13 +136,22 @@ export interface WordBook {
 export function settleWordPictures({ paragraphs, infos, contents, upright, layout, print, match, body }: WordBook, found: readonly (PdfPictures | undefined)[], numberOf: (page: number) => number | null): { pictures: Graphic[]; report: ReportItem[] } {
   const listed = [...contents].map((at) => lettersOf(textOf(paragraphs[at]!)));
   const pictures: Graphic[] = [];
+  const drawnOn = new Map<PrintedPage, { boxes: Box[]; plain: Box[] }>();
+  const shapesOf = (own: PrintedPage): { boxes: Box[]; plain: Box[] } => {
+    const { drawings = [], rules = [] } = found[own.number - 1] ?? {};
+    const known = drawnOn.get(own) ?? { boxes: drawings.map((one) => onTrimmed(one, own)), plain: rules.map((one) => onTrimmed(one, own)) };
+    drawnOn.set(own, known);
+    return known;
+  };
   const told = { titles: [] as { page: number; text: string }[], dots: [] as number[] };
   paragraphs.forEach((para, index) => {
-    if (para.isPicture || contents.has(index) || para.table !== null || !textOf(para).trim()) return;
+    if (para.isPicture || contents.has(index) || para.table !== null) return;
+    const runs = runsOf(para);
+    if (!runs.length || !textOf(para).trim()) return;
     const isTitle = infos[index]!.headingLevel > 0;
     const size = para.size ?? body;
     // From the last, so that those before it stay where they are.
-    for (const { from, shapes } of runsOf(para).reverse()) {
+    for (const { from, shapes } of runs.reverse()) {
       const end = from + shapes.length;
       const [head, tail] = [textOf({ inlines: para.inlines.slice(0, from) }), textOf({ inlines: para.inlines.slice(end) })];
       const [before, after] = [lettersOf(head), lettersOf(tail)];
@@ -167,14 +176,13 @@ export function settleWordPictures({ paragraphs, infos, contents, upright, layou
         const [page, own] = [at - match.offset, print[at]];
         if (!own || !layout.pages[page]) continue;
         const near = at === para.place?.page ? para.place.at + before.length : 0;
-        const { drawings = [], rules = [] } = found[own.number - 1] ?? {};
-        const [boxes, plain] = [drawings, rules].map((all) => all.map((one) => shifted(fromPdf(one, own.view), -own.left, -own.top))) as [Box[], Box[]];
-        const [letter] = placesOf(before, after, own, near);
+        const { boxes, plain } = shapesOf(own);
+        const letter = placeOf(before, after, own, near);
         const box = letter === undefined ? null : drawnBoxes(shapes, boxes, plain, own.y[letter]!, size);
         if (!box) continue;
         // The foot of the letters it stands among, which may be on the line after that of the letter before.
-        const level = own.letters.split("").flatMap((_, i) => (own.y[i]! > box.y0 && own.y[i]! < box.y1 + size / 2 ? [i] : []));
-        const nearest = level.sort((a, b) => Math.abs(own.x[a]! - box.x0) - Math.abs(own.x[b]! - box.x0))[0];
+        let nearest: number | undefined;
+        for (let i = 0; i < own.letters.length; i += 1) if (own.y[i]! > box.y0 && own.y[i]! < box.y1 + size / 2 && (nearest === undefined || Math.abs(own.x[i]! - box.x0) < Math.abs(own.x[nearest]! - box.x0))) nearest = i;
         const foot = nearest === undefined ? box.y1 : own.y[nearest]!;
         const [y0, y1] = [Math.min(box.y0 - EDGE, foot - ABOVE * size), Math.max(box.y1 + EDGE, foot + BELOW * size)];
         const { id } = first!;

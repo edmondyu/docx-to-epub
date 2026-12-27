@@ -148,6 +148,9 @@ export function joinedBy<T extends { box: Box }>(shapes: T[], join: (a: T, b: T)
 /** A box of a PDF, which counts from the bottom, from the top left of its page. */
 export const fromPdf = ([x0, y0, x1, y1]: number[], view: number[]): Box => ({ x0: x0! - view[0]!, y0: view[3]! - y1!, x1: x1! - view[0]!, y1: view[3]! - y0! });
 
+/** A box of a printed page by its trim, from its box in the PDF. */
+export const onTrimmed = (box: number[], { view, left, top }: { view: number[]; left: number; top: number }): Box => shifted(fromPdf(box, view), -left, -top);
+
 /** A picture that only bleeds over the fold, by about 3 mm, is not on the page there. */
 const FOLD_BLEED = 14;
 /** Nor is one that goes over the fold about as far as it does over the other side of its page. */

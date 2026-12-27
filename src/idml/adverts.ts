@@ -2,9 +2,9 @@ import type { PdfSource } from "../tables/pdf.js";
 import type { ImageProcessor } from "../types.js";
 import { cutter, pictureFile, picturesOn } from "./capture.js";
 import { findImprint } from "./imprint.js";
-import { areaOf, clipped, fromPdf, holds, likeness, overlap, shifted } from "./layout.js";
-import type { TitlePages } from "./openers.js";
+import { areaOf, clipped, holds, likeness, onTrimmed, overlap, shifted } from "./layout.js";
 import { pagesOf } from "./lists.js";
+import { CUT, onOneLine, wordsOn, type TitlePages } from "./openers.js";
 import { lettersOf } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { notesOf, textOf } from "./stories.js";
@@ -28,9 +28,6 @@ const PIECES_MAX = 6;
 const COLUMN = 0.8;
 /** What of the page is looked at, across and down. */
 const STEPS = 40;
-/** Cut this much within its trim, as other whole pages are. */
-const CUT = 1.5;
-
 /** The share of a page that any of some boxes take. */
 function shareOf(boxes: Box[], { x1, y1 }: Box): number {
   let seen = 0;
@@ -79,7 +76,7 @@ function pagesApart({ paragraphs, layout, contents }: IdmlBook, titles: Readonly
   for (const { story, page } of [...layout.frames, ...paragraphs]) pagesOfStory.set(story, (pagesOfStory.get(story) ?? new Set()).add(page));
   for (const page of new Set(paragraphs.map((para) => para.page))) {
     if (taken.has(page) || imprint.has(page) || !(page > last || imprint.has(page - 1) || imprint.has(page + 1))) continue;
-    const all = paragraphs.flatMap((para, index) => (para.page === page && !para.isPicture && textOf(para).trim() ? [index] : []));
+    const all = wordsOn(paragraphs, page);
     const isApart = (para: BookPara, index: number): boolean => !titles.has(index) && !contents.has(index) && para.table === null && !notesOf(para).length && pagesOfStory.get(para.story)!.size === 1;
     if (all.length && all.every((index) => isApart(paragraphs[index]!, index))) out.set(page, all);
   }
@@ -94,13 +91,13 @@ export async function cutAdverts(book: IdmlBook, pdf: PdfSource, processor: Imag
   const unsure: string[] = [];
   for (const [page, all] of pagesApart(book, titles, taken)) {
     const printed = print[page + match.offset];
-    const said = all.map((index) => textOf(paragraphs[index]!).replace(/\s+/g, " ").trim());
+    const said = all.map((index) => onOneLine(paragraphs[index]!));
     const frames = layout.frames.filter((one) => one.page === page && all.some((index) => paragraphs[index]!.story === one.story)).map(({ box }) => box);
     if (!printed || lettersOf(said.join("")).length > LETTERS || isInColumn(book, page, frames)) continue;
-    const { number, left, top, view } = printed;
+    const { number, left, top } = printed;
     const { width, height } = layout.pages[page]!;
     const trim = { x0: 0, y0: 0, x1: width, y1: height };
-    const images = ((await picturesOn(book, pdf, number))?.images ?? []).map((one) => clipped(shifted(fromPdf(one, view), -left, -top), trim)).filter((box) => areaOf(box) > 0);
+    const images = ((await picturesOn(book, pdf, number))?.images ?? []).map((one) => clipped(onTrimmed(one, printed), trim)).filter((box) => areaOf(box) > 0);
     if (!images.length) continue;
     const covers = images.filter((box) => {
       const [high, share] = [(box.y1 - box.y0) / (box.x1 - box.x0), areaOf(box) / areaOf(trim)];
