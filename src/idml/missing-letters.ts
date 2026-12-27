@@ -1,5 +1,5 @@
 import type { PdfSource, Raster } from "../tables/pdf.js";
-import { unspaced } from "../text/letters.js";
+import { HAS_LETTERS, unspaced } from "../text/letters.js";
 import type { ReportItem } from "../types.js";
 import { lineOf, readPage, type Glyph, type Page } from "./blank-signs.js";
 import { cropped, scaled } from "./capture.js";
@@ -14,6 +14,8 @@ import type { Box, LeftOut } from "./types.js";
 
 /** Such letters, alone: wide ones, and the signs of code. */
 const ODD = /(?<![\uff10-\uff5e\\^`{}|~])[\uff20-\uff3a\uff3c\uff3e-\uff5a\\^`](?![\uff10-\uff5e\\^`{}|~])/g;
+/** So few of them may be all of a paragraph. */
+const ALONE = /^[\uff20-\uff3a\uff3c\uff3e-\uff5a\\^`]{1,4}$/;
 /** So many letters on either side find it in print. */
 const NEAR = 8;
 const LEAST = 4;
@@ -49,6 +51,15 @@ function spotOf({ number, text, glyphs }: Page, before: string, after: string): 
   return spots.length === 1 ? spots[0]! : null;
 }
 
+/** The boxes of a line of its own that is as long and has no letter print can name, null where there is none or more than one. */
+function lineAlone(pages: Page[], length: number): { number: number; boxes: Stretch[] } | null {
+  const found = pages.flatMap(({ number, glyphs }) => [...new Set(glyphs.map(({ run }) => run))].filter(({ text, isDown }) => !isDown && [...unspaced(text)].length === length && !HAS_LETTERS.test(text) && /^[\ufffd\p{C}]+$/u.test(unspaced(text))).map((run) => ({ number, run })));
+  const [one, ...more] = found;
+  if (!one || more.length) return null;
+  const { run: { x, y, length: width, height: em } } = one;
+  return { number: one.number, boxes: Array.from({ length }, (_, i) => ({ x0: x + (i * width) / length, x1: x + ((i + 1) * width) / length, y0: y - 0.65 * em, y1: y + 0.65 * em, em })) };
+}
+
 type Stretch = Box & { em: number };
 /** The stretches of the line where it would be drawn, from the end of what is before it and up to the start of what is after it. */
 function stretchesOf({ before, after }: Found): Stretch[] {
@@ -63,8 +74,8 @@ function stretchesOf({ before, after }: Found): Stretch[] {
   return [...(before ? [boxOn(before, end!, end! + 1.2 * before.run.height)] : []), ...(after ? [boxOn(after, start! - 1.2 * after.run.height, start!)] : [])];
 }
 
-/** Whether all that is drawn is one upright box with nothing in it, or crossed out. */
-function isEmptyBox({ data, width, height }: Raster, em: number): boolean {
+/** Whether all that is drawn is one upright box with nothing in it, or crossed out. One side may be under a picture beside it, where so much is allowed. */
+function isEmptyBox({ data, width, height }: Raster, em: number, hidden = 0): boolean {
   const shade = (i: number): number => data[i * 4]! + data[i * 4 + 1]! + data[i * 4 + 2]!;
   const paper = middleOf(Array.from({ length: width }, (_, x) => shade(x)));
   const isInk = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < width && y < height && Math.abs(shade(y * width + x) - paper) > APART;
@@ -75,10 +86,11 @@ function isEmptyBox({ data, width, height }: Raster, em: number): boolean {
   /** How much of a side has ink on it or right within it. */
   const side = (length: number, at: (i: number, inward: number) => boolean): number => Array.from({ length }, (_, i) => at(i, 0) || at(i, 1)).filter(Boolean).length / length;
   const sides = [side(across, (i, by) => isInk(x0 + i, y0 + by)), side(across, (i, by) => isInk(x0 + i, y1 - by)), side(down, (i, by) => isInk(x0 + by, y0 + i)), side(down, (i, by) => isInk(x1 - by, y0 + i))];
-  if (sides.some((one) => one < DRAWN)) return false;
+  if (sides.filter((one) => one < DRAWN).length > hidden) return false;
   // Within its sides, however thick these are, there is nothing, or a cross from corner to corner. Any other stroke is of a letter in a box.
-  const across1 = (y: number): number => Array.from({ length: across }, (_, i) => isInk(x0 + i, y)).filter(Boolean).length / across;
-  const down1 = (x: number): number => Array.from({ length: down }, (_, i) => isInk(x, y0 + i)).filter(Boolean).length / down;
+  const [left, top] = [x0, y0];
+  const across1 = (y: number): number => Array.from({ length: across }, (_, i) => isInk(left + i, y)).filter(Boolean).length / across;
+  const down1 = (x: number): number => Array.from({ length: down }, (_, i) => isInk(x, top + i)).filter(Boolean).length / down;
   while (y0 < y1 && across1(y0) >= DRAWN) y0 += 1;
   while (y1 > y0 && across1(y1) >= DRAWN) y1 -= 1;
   while (x0 < x1 && down1(x0) >= DRAWN) x0 += 1;
@@ -120,16 +132,34 @@ export async function dropMissingLetters(paragraphs: BookPara[], pdf: PdfSource,
       if (found.length === 1) odd.push({ para, index, letter, text, spot: found[0]! });
     }
   }
+  // The letters of a whole paragraph have none beside them to find them by.
+  const lines: { para: BookPara; text: string; number: number; boxes: Stretch[] }[] = [];
+  for (const para of paragraphs) {
+    const text = unspaced(textOf(para)) && textOf(para).replace(/\s/g, "");
+    if (para.place || !ALONE.test(text)) continue;
+    const at = para.page + offset;
+    const beside: Page[] = [];
+    for (const number of new Set([at, at + 1].flatMap((one) => print[one]?.number ?? []))) {
+      const page = pages.get(number) ?? await readPage(pdf, number);
+      pages.set(number, page);
+      beside.push(page);
+    }
+    const line = lineAlone(beside, [...text].length);
+    if (line) lines.push({ para, text, ...line });
+  }
   // Each page is drawn once, and let go of before the next, as they are large.
   const empty = new Set<(typeof odd)[number]>();
-  for (const number of pagesOf(odd.map(({ spot }) => spot.number))) {
+  const gone = new Set<(typeof lines)[number]>();
+  const isEmptyAt = (all: Raster, { em, ...box }: Stretch, hidden = 0): boolean => {
+    const here = cropped(all, scaled(box, SCALE));
+    return here.width > 0 && here.height > 0 && isEmptyBox(here, em, hidden);
+  };
+  for (const number of pagesOf([...odd.map(({ spot }) => spot.number), ...lines.map((one) => one.number)])) {
     const all = await pdf.render(number, SCALE);
     for (const one of odd.filter(({ spot }) => spot.number === number)) {
-      if (stretchesOf(one.spot).some(({ em, ...box }) => {
-        const here = cropped(all, scaled(box, SCALE));
-        return here.width > 0 && here.height > 0 && isEmptyBox(here, em);
-      })) empty.add(one);
+      if (stretchesOf(one.spot).some((box) => isEmptyAt(all, box))) empty.add(one);
     }
+    for (const one of lines) if (one.number === number && one.boxes.every((box) => isEmptyAt(all, box, 1))) gone.add(one);
   }
   const leftOut: LeftOut[] = [];
   const told: { number: number; text: string }[] = [];
@@ -138,6 +168,12 @@ export async function dropMissingLetters(paragraphs: BookPara[], pdf: PdfSource,
     if (!without(para, index)) continue;
     leftOut.unshift({ reason: "no-glyph", text: letter, page: nameOf(para.page) });
     told.unshift({ number, text: `PDF 第 ${number} 頁：「${shown(text.slice(0, index)).slice(-NEAR)}〔${letter}〕${shown(text.slice(index + 1)).slice(0, NEAR)}」` });
+  }
+  for (const { para, text, number } of gone) {
+    leftOut.push({ reason: "no-glyph", text, page: nameOf(para.page) });
+    told.push({ number, text: `PDF 第 ${number} 頁：〔${text}〕自成一行` });
+    para.inlines = para.inlines.filter(({ kind }) => kind !== "text");
+    if (para.inlines.every(({ kind }) => kind === "break")) para.inlines = [];
   }
   if (!told.length) return { leftOut, report: [] };
   told.sort((a, b) => a.number - b.number);

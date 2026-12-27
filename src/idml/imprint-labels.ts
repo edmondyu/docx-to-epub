@@ -1,0 +1,4 @@
+/** What an imprint calls whoever made the book, and what else it tells, before each on its line. */
+const IMPRINT_LABEL = /^(?:作者|著者|原著|編著|编著|譯者|译者|作|著|譯|译|繪|绘|撰文|文字|插[圖图畫画]|繪[圖畫]|攝影|摄影|照片|[責责]任?[編编][輯辑]|(?:執行|特約|美術|文字|行政|总|總|主|副)?[編编][輯辑]?|[編编]輯?|校[對对訂订]|(?:封面|書籍|书籍|美術|裝幀|装帧|內頁|内页|內文|版面|排版)*(?:設計|设计|插[圖图]|[裝装][幀帧]|排版|攝影|製作)|封面|統籌|策劃|策划|監製|发行人|發行人?|出版(?:者|社|人|發行|日期|地|統籌)?|總?經銷商?|總?代理|印[刷製制裝务務]+|承印|製作|地址|電話|电话|傳真|传真|電郵|电邮|電子郵件|網[址站]|网址|臉書|郵寄地址|聯絡|查詢|定價|定价|[售書]價|書號|书号|國際(?:標準)?書號|国际(?:标准)?书号|ISBN|版次|[初再一二三四五六七八九十]版(?:[一二三四五六七八九十]刷)?|日期|[圖图][書书]分[類类]|分類|法律顧問|authors?|translators?|editors?|design(?:er)?|publisher|published|printer|printed|address|tel(?:ephone)?|fax|e-?mail|website|price)$/i;
+/** Whether these words are what an imprint calls one of its lines. */
+export const isImprintLabel = (text: string): boolean => IMPRINT_LABEL.test(text.replace(/[\s：:｜|]+/g, ""));

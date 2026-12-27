@@ -508,6 +508,11 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
   }
   const known = [...all].filter(([id]) => heads.has(id) || layout.unprinted.get(id) === "master").map(([, paragraphs]) => paragraphs);
   for (const id of titleHeads(edges.filter(({ id }) => !heads.has(id)), { all, heads: known, body, print, offset })) heads.add(id);
+  // The name of a preface may be one letter, which is one too where it is in the frame that the heads of other pages have.
+  const frames = edges.filter(({ id }) => heads.has(id));
+  const isSame = (a: EdgeText, b: EdgeText): boolean => a.size === b.size && (["x0", "y0", "x1", "y1"] as const).every((side) => Math.abs(a.box[side] - b.box[side]) <= TOUCH);
+  const isTitle = ({ text, size }: EdgeText): boolean => [...all.values()].flat().some((para) => (para.size ?? 0) > size && lettersOf(textOf(para)) === text);
+  for (const one of edges) if (one.text.length === 1 && !heads.has(one.id) && isTitle(one) && new Set(frames.filter((other) => isSame(one, other)).map(({ page }) => page)).size >= RUNNING_HEAD_PAGES) heads.add(one.id);
   return { heads, unsure };
 }
 

@@ -53,6 +53,13 @@ describe("tables of an InDesign book", () => {
     for (const code of ["tables-as-text", "format-not-kept", "conservation-failed"]) expect(has(report, code)).toBe(false);
   });
 
+  it("are so where print draws some of the words twice in one place to make them bold", async () => {
+    const twice = [0, 2].map((i): Line => [40, 200 + i * 20, ROWS[i]![0]!]);
+    const { html, report } = await make({ body: para(LONG) + para(table(ROWS)) + para(LAST), more: twice });
+    expect(html).toContain(`alt="${ALT}"`);
+    expect(has(report, "tables-as-text")).toBe(false);
+  });
+
   it("may be set with tabs", async () => {
     const { html, report } = await make({ body: para(LONG) + ROWS.map((row) => para(row.join("\t"))).join("") + para(LAST) });
     expect(html).toContain(`alt="${ALT}"`);

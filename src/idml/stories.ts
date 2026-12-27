@@ -2,6 +2,7 @@ import type { Element, Node } from "@xmldom/xmldom";
 import { hasHue, type readColours } from "./colours.js";
 import { childElements, parseXml } from "../docx/xml.js";
 import { FRAMES, SAME, drawnAs, isHidden, isItem, matrixWithin, placedFile, shapeOf, sourceOf, sizeOfItem, type Layout, type Matrix } from "./layout.js";
+import { isImprintLabel } from "./imprint-labels.js";
 import { append, mainOf } from "./lists.js";
 import { lookOf } from "./looks.js";
 import { Counter, runningLists, withMark, typed, unmarked } from "./marks.js";
@@ -717,10 +718,13 @@ function labelsApart(paragraphs: StoryPara[]): StoryPara[] {
     // One whose lines all begin where its text does stands beside it as it is.
     else if (para.setInHere === undefined && label.length <= LABEL_CHARS && !LIST_MARK.test(label) && text.slice(para.tab).trim()) own.labelled.add(para);
   }
+  const named = new Map([...styles].map(([style, { labelled }]) => [style, [...labelled].filter((para) => isImprintLabel(textOf(para).slice(0, para.tab))).length]));
   return paragraphs.flatMap((para) => {
     const { labelled, under, folios } = styles.get(para.styleName)!;
     // Lines that end in page numbers are a list of contents.
     if (!labelled.has(para) || !under || folios * 2 > labelled.size + under) return [para];
+    // Each of an imprint is said with what it is of, and the lines under one have no more to them.
+    if (named.get(para.styleName)! * 2 > labelled.size) return [para];
     if (labelled.size < LABELS || under < Math.max(LABELS, labelled.size)) return [{ ...para, isLabelUnsure: !SECTION_NUMBER.test(textOf(para).slice(0, para.tab)) }];
     const [label, rest] = splitAt(para.inlines, para.tab!);
     // The tab after the label parts nothing now.
