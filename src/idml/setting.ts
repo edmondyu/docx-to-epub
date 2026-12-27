@@ -250,8 +250,10 @@ export const KEPT = "with-next";
 const FAR_LEFT = 30;
 /** So few letters are a name with what its bearer does, or a date. */
 const SIGNED_CHARS = 30;
-/** Where a quotation is from. */
-const SOURCE = /^\s*[—–―─]/;
+/** What begins with a dash is no signature, whether it tells of a source or is but a line. */
+const DASHED = /^\s*[—–―─]/;
+/** Where a quotation is from, or who said it: a dash with a name or a title after it, and no sentence but as the title has one. */
+const SOURCE = /^\s*[—–―─]+\s*(?=[\p{L}\p{N}\p{Ps}\p{Pi}＜])(?:[《〈「『“][^》〉」』”。]*[》〉」』”]|[^。！？《〈「『“])*$/u;
 
 /** So many letters signed at the end of their line have the others that are set alike signed there. */
 const SIGNED = 2;
@@ -273,7 +275,7 @@ function signedIn(run: BookPara[], settings: Map<BookPara, Setting>): Signed | n
   // Lines of a poem are set far in too, with whoever wrote it under them.
   const isPoem = own.filter((para) => !isRight(settings.get(para)!)).length > (isSure ? 1 : 2);
   const before = run[from - 1];
-  return !own.length || !before || isPoem || SOURCE.test(textOf(own.at(-1)!)) ? null : { own, before, isSure };
+  return !own.length || !before || isPoem || DASHED.test(textOf(own.at(-1)!)) ? null : { own, before, isSure };
 }
 
 /** Sets the names and dates that end a run alike, as one block apart from the text above it. */
@@ -288,14 +290,12 @@ function settleSigned({ own, before }: Signed, settings: Map<BookPara, Setting>)
   if (before.story !== first!.story && before.page === first!.page && !settings.get(before)!.classes.some((name) => name.startsWith("m-bottom"))) settings.get(first!)!.classes.push("m-top-1em50");
 }
 
-/** Who said what stands before it, on a line of its own at the end of a verse or a quotation. */
-const SAID_BY = /^\s*(?:——|──|――|—)\s*\p{L}[^。！？]*$/u;
-const SAID_BY_MAX = 60;
+const SOURCE_MAX = 60;
 /** Whether a line tells where what stands before it is from. */
 export const isSource = (para: BookPara, own: Setting): boolean => {
   if (!isRight(own)) return false;
   const said = textOf(para);
-  return said.length <= SAID_BY_MAX && SAID_BY.test(said);
+  return said.length <= SOURCE_MAX && SOURCE.test(said);
 };
 
 /**

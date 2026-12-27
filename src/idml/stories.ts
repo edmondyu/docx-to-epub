@@ -113,7 +113,7 @@ interface Draft extends StoryPara {
   /** How many letters each of its lines has of each size. */
   lines: Map<number, number>[];
   /** Its numbers that stand off the line, with the size of each. */
-  lifted: { inline: TextInline; size: number }[];
+  lifted: { inline: TextInline; size: number; isOnLine: boolean }[];
   /** The lines drawn level in it, by the empty text in the place of each. */
   blankLines: Map<TextInline, Blank>;
 }
@@ -247,7 +247,7 @@ class StoryReader {
     if (sizes.size > 1) para.largest = Math.max(...sizes.keys());
     if (lines.length > 1) para.lineSizes = lines.map(mainOf);
     para.bold = chars > 0 ? boldChars * 2 > chars : isBold(properties);
-    for (const { inline, size } of lifted) if (para.size !== null && size <= LIFTED * para.size) inline.isLifted = true;
+    for (const { inline, size, isOnLine } of lifted) if (para.size !== null && size <= LIFTED * para.size && !(isOnLine && inline.marks.position)) inline[isOnLine ? "isSmall" : "isLifted"] = true;
     const drawn = [...cursor.drawn, ...(para.drawn ?? []), ...fillBlanks(para, blankLines)];
     cursor.drawn = [];
     this.found.unpainted.push(...dropUnpainted(para));
@@ -423,7 +423,8 @@ class StoryReader {
         // The dots that lead to a page number are often of a size of their own.
         const chars = line.replace(/[\s.．·…⋯]/g, "").length;
         const size = sizeOf(whole);
-        if (size !== null && Number(whole.get("BaselineShift")) > 0 && /^\s*\d+\s*$/.test(line)) draft.lifted.push({ inline, size });
+        const shift = Number(whole.get("BaselineShift") ?? 0);
+        if (size !== null && ((shift > 0 && /^\s*\d+\s*$/.test(line)) || (shift === 0 && SMALL_NUMBER.test(line)))) draft.lifted.push({ inline, size: (size * (Number(whole.get("VerticalScale")) || 100)) / 100, isOnLine: shift === 0 });
         draft.chars += chars;
         if (chars) draft.fills.add(whole.get("FillColor") ?? "");
         const chinese = isUntold ? (line.match(/\p{Script=Han}/gu)?.length ?? 0) : 0;
@@ -555,6 +556,8 @@ const SILENT = new Set(["Properties", "HyperlinkTextDestination", "Note", "Parag
 
 /** The number of a note is no larger than this beside the text. */
 const LIFTED = 0.7;
+/** The number of a note by itself, with or without signs around it. */
+const SMALL_NUMBER = /^\s*[[［〔【（(]?\s*[註注]?\s*[0-9０-９]{1,3}\s*[\]］〕】）)]?\s*$/;
 
 const NO_CODE = "沒有字碼的字";
 
@@ -628,7 +631,7 @@ export function joined(inlines: Inline[]): Inline[] {
   const out: Inline[] = [];
   for (const one of inlines) {
     const last = out.at(-1);
-    if (one.kind === "text" && last?.kind === "text" && one.marks.ruby === null && one.isLifted === last.isLifted && one.isAuto === last.isAuto && one.isBlank === last.isBlank && !one.isArrow && !last.isArrow && sameMarks(one.marks, last.marks)) out[out.length - 1] = { ...last, text: last.text + one.text };
+    if (one.kind === "text" && last?.kind === "text" && one.marks.ruby === null && one.isLifted === last.isLifted && one.isSmall === last.isSmall && one.isAuto === last.isAuto && one.isBlank === last.isBlank && !one.isArrow && !last.isArrow && sameMarks(one.marks, last.marks)) out[out.length - 1] = { ...last, text: last.text + one.text };
     else out.push(one);
   }
   return out;

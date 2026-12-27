@@ -131,16 +131,15 @@ export const holds = ({ x0, y0, x1, y1 }: Box, x: number, y: number, out = 0): b
 
 /** Shapes nearer than this, in points, are of one picture. */
 const NEAR = 9;
-const isNear = (a: Box, b: Box): boolean => a.x0 - NEAR <= b.x1 && b.x0 - NEAR <= a.x1 && a.y0 - NEAR <= b.y1 && b.y0 - NEAR <= a.y1;
 
-/** Joins what touches or nearly does, until none is left to join. */
-export function joinedBy<T extends { box: Box }>(shapes: T[], join: (a: T, b: T) => T): T[] {
+/** Joins what is no further apart than `near`, until none is left to join. */
+export function joinedBy<T extends { box: Box }>(shapes: T[], join: (a: T, b: T) => T, near = NEAR): T[] {
   const out: T[] = [];
   for (const shape of shapes) {
     let own = shape;
     for (let i = out.length - 1; i >= 0; i -= 1) {
       const other = out[i]!;
-      if (!isNear(own.box, other.box)) continue;
+      if (!isBeside(own.box, other.box, near)) continue;
       own = join(own, other);
       out.splice(i, 1);
       i = out.length;
@@ -306,4 +305,75 @@ function inThreads(threads: Map<string, { frame: TextFrame; next: string; isFirs
 /** Where a graphic lies as seen from a page, which may be the other one of its spread. */
 export function boxOn({ pages }: Layout, { box, page: main }: Pick<Graphic, "box" | "page">, page: number): Box {
   return shifted(box, pages[main]!.left - pages[page]!.left, pages[main]!.top - pages[page]!.top);
+}
+
+/** Lines this near are one, and one reaches from a place to another when it takes this much of the way. */
+const ONE_LINE = 2.5;
+const ACROSS = 0.8;
+
+interface Edge {
+  /** Where it goes along its own way, and at what place it lies. */
+  from: number;
+  to: number;
+  at: number;
+}
+
+/** Whether lines at one place, in the order they begin, reach from a point to another. */
+function isDrawn(edges: Edge[], start: number, end: number): boolean {
+  let [reach, covered] = [start, 0];
+  for (const { from, to } of edges) {
+    covered += Math.max(0, Math.min(to, end) - Math.max(from, reach));
+    reach = Math.max(reach, Math.min(to, end));
+  }
+  return covered >= ACROSS * (end - start);
+}
+
+/** Those of some lines at a place, in the order they begin. */
+const edgesAt = (edges: Edge[], at: number): Edge[] => edges.filter((one) => Math.abs(one.at - at) <= ONE_LINE).sort((a, b) => a.from - b.from);
+
+/** The places of lines, given in their order, that reach all the way between two of some places that follow each other. A drawing may have thousands. */
+function linesAcross(edges: Edge[], places: number[]): number[] {
+  const out: number[] = [];
+  let [first, end, last] = [0, 0, -Infinity];
+  for (const { at } of edges) {
+    if (at === last || at - out.at(-1)! <= ONE_LINE) continue;
+    last = at;
+    while (at - edges[first]!.at > ONE_LINE) first += 1;
+    while (end < edges.length && edges[end]!.at - at <= ONE_LINE) end += 1;
+    const own = edges.slice(first, end).sort((a, b) => a.from - b.from);
+    if (places.slice(1).some((to, i) => isDrawn(own, places[i]!, to))) out.push(at);
+  }
+  return out;
+}
+
+/** The lines of a table: where those that part its rows are down the page, and those that part its columns across it. */
+export interface Grid {
+  down: number[];
+  across: number[];
+  /** Whether the line over a cell, or at its left, is drawn there; without it the cell is one with that before it. Both count from 1, as the lines do. */
+  isApart: (row: number, column: number, way: "over" | "left") => boolean;
+}
+
+/**
+ * The table that shapes draw in a box; null without its outer lines and one within each way, and where there is a gap between its cells, as between frames that
+ * each have a line of their own around them. `spots` are where its words are.
+ */
+export function gridOf(box: Box, shapes: Box[], spots: { x: number; y: number }[]): Grid | null {
+  const isIn = ([from, to]: [number, number]) => ({ at }: Edge): boolean => at > from - ONE_LINE && at < to + ONE_LINE;
+  const byPlace = (a: Edge, b: Edge): number => a.at - b.at;
+  const flat = shapes.flatMap(({ x0, y0, x1, y1 }) => [{ from: x0, to: x1, at: y0 }, { from: x0, to: x1, at: y1 }]).filter(isIn([box.y0, box.y1])).sort(byPlace);
+  const upright = shapes.flatMap(({ x0, y0, x1, y1 }) => [{ from: y0, to: y1, at: x0 }, { from: y0, to: y1, at: x1 }]).filter(isIn([box.x0, box.x1])).sort(byPlace);
+  const [long, high] = [linesAcross(flat, [box.x0, box.x1]), linesAcross(upright, [box.y0, box.y1])];
+  if (long.length < 2 || high.length < 2) return null;
+  // Where some cells are joined into one, a line is there only beside the others.
+  const [down, across] = [linesAcross(flat, high), linesAcross(upright, long)];
+  if (down.length < 3 || across.length < 3) return null;
+  /** Whether there is nothing between two lines, nor most of the lines that go the other way. */
+  const hasGap = (lines: number[], others: number[], edges: Edge[], places: number[]): boolean =>
+    lines.slice(1).some((to, i) => !places.some((one) => one > lines[i]! && one < to) && others.filter((at) => isDrawn(edgesAt(edges, at), lines[i]!, to)).length * 2 < others.length);
+  if (hasGap(down, across, upright, spots.map(({ y }) => y)) || hasGap(across, down, flat, spots.map(({ x }) => x))) return null;
+  return {
+    down, across,
+    isApart: (row, column, way) => (way === "over" ? isDrawn(edgesAt(flat, down[row - 1]!), across[column - 1]!, across[column]!) : isDrawn(edgesAt(upright, across[column - 1]!), down[row - 1]!, down[row]!)),
+  };
 }

@@ -142,6 +142,83 @@ describe("tables of an InDesign book", () => {
     expect((await make({ body: para(LONG) + para(own) + para(LAST) })).html).not.toContain("<img");
   });
 
+  describe("that only their lines tell", () => {
+    /** The lines around and between so many rows and columns of the words. */
+    const grid = (rows: number, columns: number, width = 100): number[][] => [
+      ...Array.from({ length: rows + 1 }, (_, i) => [34, 186 + i * 20, 34 + columns * width, 186.5 + i * 20]), ...Array.from({ length: columns + 1 }, (_, i) => [34 + i * width, 186, 34.5 + i * width, 186 + rows * 20]),
+    ];
+    const PAIRS = ROWS.map((row) => row.slice(0, 2));
+    const inFrames = (rows: string[][]): Pick<Parameters<typeof make>[0], "stories" | "items"> => ({
+      stories: Object.fromEntries(rows.flatMap((row, i) => row.map((one, j) => [`c${i}${j}`, para(one)]))),
+      items: rows.flatMap((row, i) => row.map((_, j): ItemSpec => ({ page: 0, story: `c${i}${j}`, box: [36 + j * 100, 188 + i * 20, 130 + j * 100, 204 + i * 20] }))),
+    });
+    const SAID = "表格：村口的木橋、三座；黃昏的鐘聲、四次；清晨的細雨、五場";
+
+    it("are cut out with two columns set with tabs", async () => {
+      const body = para(LONG) + PAIRS.map((row) => para(row.join("\t"))).join("") + para(LAST);
+      const { html, report } = await make({ body, rows: PAIRS, rules: grid(3, 2) });
+      expect(html).toContain(`alt="${SAID}"`);
+      expect(html.match(/三座/g)).toHaveLength(1);
+      expect(has(report, "conservation-failed")).toBe(false);
+      expect((await make({ body, rows: PAIRS })).html).not.toContain("alt=\"表格");
+    });
+
+    it("are cut out with each cell in a frame of its own", async () => {
+      for (const rows of [PAIRS, PAIRS.slice(0, 2), ROWS.slice(0, 2)]) {
+        const { html, report } = await make({ body: para(LONG) + para(LAST), rows, rules: grid(rows.length, rows[0]!.length), ...inFrames(rows) });
+        expect(html).toContain(`alt="表格：${rows.map((row) => row.join("、")).join("；")}"`);
+        expect(html).toMatch(new RegExp(`${LONG}</p>.*<img.*${LAST}`));
+        expect(html.match(/三座/g)).toHaveLength(1);
+        expect(has(report, "conservation-failed")).toBe(false);
+      }
+    });
+
+    it("say which cells are left blank", async () => {
+      const rows = [["星期一", "早上", "下雨天"], ["星期二", "", "大晴天"]];
+      const isIn = (rows: string[][]): Pick<Parameters<typeof make>[0], "stories" | "items"> => {
+        const { stories, items } = inFrames(rows);
+        return { stories: Object.fromEntries(Object.entries(stories!).filter(([, xml]) => xml !== para(""))), items: items!.filter(({ story }) => stories![story!] !== para("")) };
+      };
+      const said = async (all: string[][], rules = grid(all.length, 3)): Promise<string> => /alt="(表格[^"]*)"/.exec((await make({ body: para(LONG) + para(LAST), rows: all, rules, ...isIn(all) })).html)?.[1] ?? "";
+      expect(await said(rows)).toBe("表格：星期一、早上、下雨天；星期二、（空）、大晴天");
+      // One that goes on over the next has no line between them.
+      const header = [["星期一", "", "下雨天"], ["星期二", "早上", "大晴天"]];
+      const joined = grid(2, 3).flatMap(([x0, y0, x1, y1]) => (x0 === 134 && y1! - y0! > 1 ? [[x0, 206, x1!, y1!]] : [[x0!, y0!, x1!, y1!]]));
+      expect(await said(header, joined)).toBe("表格：星期一、下雨天；星期二、早上、大晴天");
+      // Nothing of a column or a row that has no words at all.
+      expect(await said(rows.map(([a, , c]) => [a!, "", c!]))).toBe("表格：星期一、下雨天；星期二、大晴天");
+      const tabs = await make({ body: para(LONG) + rows.map((row) => para(row.join("\t"))).join("") + para(LAST), rows, rules: grid(2, 3) });
+      expect(tabs.html).toContain('alt="表格：星期一、早上、下雨天；星期二、（空）、大晴天"');
+    });
+
+    it("read across a page that lies across in an upright book", async () => {
+      const { stories, items } = inFrames(PAIRS);
+      const book = await make({ body: para(LONG) + para(LAST), rows: PAIRS, rules: grid(3, 2), stories, items });
+      expect(book.html).toContain(`alt="${SAID}"`);
+      const upright = para(LONG).replace("<ParagraphStyleRange", '<StoryPreference StoryOrientation="Vertical"/><ParagraphStyleRange') + para(LAST);
+      expect((await make({ body: upright, rows: PAIRS, rules: grid(3, 2), stories, items })).html).toContain(`alt="${SAID}"`);
+    });
+
+    it.each([4, 8, 14])("are none where each cell has a frame of its own, %i points from the next", async (gap) => {
+      const rows = PAIRS.slice(0, 2);
+      const at = (i: number, j: number): number[] => [34 + j * (90 + gap), 186 + i * (18 + gap), 124 + j * (90 + gap), 204 + i * (18 + gap)];
+      const spots = rows.flatMap((row, i) => row.map((text, j) => ({ text, i, j, box: at(i, j) })));
+      const { html, report } = await make({
+        body: para(LONG) + para(LAST), rows: [], rules: spots.map(({ box }) => box), more: spots.map(({ text, box }): Line => [box[0]! + 4, box[1]! + 13, text]),
+        stories: Object.fromEntries(spots.map(({ text, i, j }) => [`c${i}${j}`, para(text)])), items: spots.map(({ i, j, box }): ItemSpec => ({ page: 0, story: `c${i}${j}`, box: box as [number, number, number, number] })),
+      });
+      for (const { text } of spots) expect(html.replace(/alt="[^"]*"/g, "")).toContain(text);
+      expect(html).not.toContain('alt="表格');
+      expect(has(report, "labels-pictured")).toBe(false);
+    });
+
+    it("stay text in a box without lines within, or with something else in it", async () => {
+      const box = [...grid(1, 1, 200).map(([x0, y0, x1, y1]) => [x0!, y0!, x1!, y1! > 200 ? 246 : y1!]), [34, 246, 234, 246.5]];
+      expect((await make({ body: para(LONG) + para(LAST), rows: PAIRS, rules: box, ...inFrames(PAIRS) })).html).not.toContain("alt=\"表格");
+      expect((await make({ body: para(LONG) + para(LAST), rows: PAIRS, rules: grid(3, 2), ...inFrames(PAIRS), more: [[100, 215, "不屬此表"]] })).html).not.toContain("alt=\"表格");
+    });
+  });
+
   it("stay text in one column or one row", async () => {
     for (const rows of [ROWS.map(([first]) => [first!]), [ROWS[0]!]]) {
       const { html } = await make({ body: para(LONG) + para(table(rows)) + para(LAST), rows });

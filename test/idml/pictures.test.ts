@@ -344,6 +344,34 @@ describe("the pictures a model chose", () => {
     for (const [light, own] of [[150, {}], [220, { dark: 3 }], [220, { text: "見上圖，牧人走過木橋。" }], [220, { words: ["溪"] }], [252, {}]] as const) expect((await cut(light, own as object))[1]).toBeUndefined();
   });
 
+  it("are cut out with their page where that is one tint with nothing else on it", async () => {
+    const PLACE = [180, 280, 220, 320];
+    const boxOf = async (light: number, { letters = "", spot = false, isFramed = false, isFilled = false } = {}): Promise<Box> => {
+      const made = await make({ images: [PLACE], reply: all("logo"), change: (pdf) => {
+        const drawn = [isFilled ? [179, 279, 221, 321] : [185, 285, 215, 315], ...(spot ? [[50, 50, 60, 60]] : [])];
+        // Of two tones, as what is of one is blank.
+        const levelAt = (x: number, y: number): number => (drawn.some(([x0, y0, x1, y1]) => x > x0! && x < x1! && y > y0! && y < y1!) ? (y < 300 ? 60 : 120) : light);
+        pdf.render = (number, scale) => paintedRender((x, y) => Array<number>(3).fill(levelAt(x / scale, y / scale)))(number, scale);
+        pdf.renderWithout = pdf.render;
+      } });
+      const paragraphs = made.book.paragraphs.map((para) => ({ ...para, page: para.page === 1 ? 0 : para.page }));
+      const print = made.book.print.map((one) => (one.number === 2 ? { ...one, letters, x: [...letters].map(() => 100), y: [...letters].map(() => 100) } : one));
+      const shown = made.judged[0]!.page;
+      const layout = { ...made.book.layout, frames: made.book.layout.frames.filter(({ page }) => isFramed || page !== 1) };
+      const { plates } = await cutPlates({ ...made.book, paragraphs, layout, print, lettering: [] }, made.pdf, await nodeImageProcessor(), [{ page: { ...shown, candidates: shown.candidates.filter(({ kind }) => isFramed || kind !== "text") }, reply: made.judged[0]!.reply }], new Set([0]), 0);
+      expect(plates).toHaveLength(1);
+      // What is in the file is as wide to its height as the box.
+      const { width, height } = await sharp(plates[0]!.image.data).metadata();
+      const { x0, y0, x1, y1 } = plates[0]!.box;
+      expect(Math.abs(width / height - (x1 - x0) / (y1 - y0))).toBeLessThan(0.02);
+      return plates[0]!.box;
+    };
+    const { x0, x1, y0, y1 } = await boxOf(230);
+    // But for the edge of the page, where a crop mark may show.
+    expect([x1 - x0, y1 - y0]).toEqual([397, 597]);
+    for (const own of [boxOf(255), boxOf(230, { spot: true }), boxOf(230, { letters: "溪" }), boxOf(230, { isFramed: true }), boxOf(230, { isFilled: true })]) expect((await own).x1 - (await own).x0).toBeLessThan(60);
+  });
+
   it("are cut out with the whole of a label at their edge, a column of which a PDF has by the middle of its letters", async () => {
     const column = [..."山谷來信"];
     const { judged } = await make({
@@ -485,6 +513,18 @@ describe("the pictures a model chose", () => {
     for (const { built } of left) {
       expect(built.counts.pictures).toBe(0);
       expect(find(built, "pictures-decoration")).toMatchObject({ pages: [2] });
+    }
+  });
+
+  it("tell of what is taken for decoration about a table, but not about a picture cut out with its names, whose ground it is", async () => {
+    const { book, pdf, judged } = await make({ images: [LARGE], reply: ({ candidates }) => saying([], candidates.filter(({ kind }) => kind !== "text").map(({ id }) => id)) });
+    const [x0, y0, x1, y1] = LARGE as [number, number, number, number];
+    const own = { image: { path: "own" }, page: 1, box: { x0: x0 + 40, y0: y0 + 40, x1: x1 - 40, y1: y1 - 40 }, isFull: false, isImageOnly: false, caption: [], words: [] } as unknown as Plates["plates"][number];
+    // It takes less than half of what is about it, or that would be known for the same.
+    own.box.x1 = x0 + 40 + (x1 - x0) * 0.4;
+    for (const isTable of [true, false]) {
+      const { report } = await cutPlates(book, pdf, await nodeImageProcessor(), judged, new Set(), 0, { tables: [{ ...own, isTable }] });
+      expect(report.some(({ code }) => code === "pictures-decoration")).toBe(isTable);
     }
   });
 

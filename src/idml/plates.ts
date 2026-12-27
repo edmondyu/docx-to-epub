@@ -10,13 +10,15 @@ import { imprintOf } from "./imprint.js";
 import { isLetteringAt } from "./lettering.js";
 import { originsOf, type Origin } from "./origins.js";
 import { PROBE_MIN, hiddenIn, lettersOf, ownersOf } from "./print.js";
-import { wordsOn } from "./openers.js";
+import { CUT, wordsOn } from "./openers.js";
 import { byReading } from "./order.js";
 import { shownImages } from "./pictures.js";
+import { slotOf } from "./picture-places.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { remembered } from "./remember.js";
 import { isStepped } from "./steps.js";
 import { textOf } from "./stories.js";
+import { isAloneOnTint } from "./tinted-page.js";
 import { isWithin, printedAt, type Mark } from "./untold.js";
 import type { Box } from "./types.js";
 
@@ -43,8 +45,10 @@ export interface Plate {
   caption: number[];
   /** The paragraphs drawn in it, which leave the running text for its alternative text. */
   words: number[];
-  /** Whether it is a table, which stands where its rows did. */
+  /** Whether it is a table, which stands where its rows did unless it `isLoose`. */
   isTable?: boolean;
+  /** Whether its cells are in frames that may be read apart, so that it goes where print has it. */
+  isLoose?: boolean;
 }
 
 export interface Plates {
@@ -120,13 +124,16 @@ const looked = new WeakMap<IdmlBook, Map<number, Promise<boolean>>>();
 const isPaper = (book: IdmlBook, pdf: PdfSource, number: number, trim: Box): Promise<boolean> =>
   remembered(looked, book, number, async () => isPlainPaper(await pdf.render(number, PAPER_SCALE), scaled(trim, PAPER_SCALE)));
 
+/** Which boxes of a page have all there is on its one tint. */
+const tinted = new WeakMap<IdmlBook, Map<string, Promise<boolean>>>();
+
 /** Which boxes of a page look like photographs. */
 const photographs = new WeakMap<IdmlBook, Map<string, Promise<boolean>>>();
 
 /** Which boxes of a page are pale all over. */
 const pales = new WeakMap<IdmlBook, Map<string, Promise<boolean>>>();
 
-/** Cuts out the pictures a model chose, numbered on from `count`, beside the tables, the whole pages and the pictures that are in the book already; `titles` are the paragraphs that stay in the text whatever it says. */
+/** Cuts out the pictures a model chose, numbered on from `count`, beside the tables and the pictures with names, the whole pages and the pictures that are in the book already; `titles` are the paragraphs that stay in the text whatever it says. */
 export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, judged: JudgedPage[], titles: Set<number>, count: number, known: { tables?: Plate[]; whole?: Mark[]; framed?: { page: number; box: Box }[] } = {}): Promise<Plates> {
   const { paragraphs, print, match, layout, contents } = book;
   const cut = cutter(book, pdf, processor);
@@ -186,6 +193,8 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
   for (const { page: offered, reply, isRefused } of same) {
     const { number } = offered;
     const shown = [...(known.tables ?? []).map((one) => printedAt(book, one)), ...(known.whole ?? [])].filter((one) => one.number === number);
+    // All that is drawn about a picture with names was joined to it, so what is larger is only its ground. A table may be within a picture.
+    const labelled = (known.tables ?? []).filter(({ isTable }) => !isTable).map((one) => printedAt(book, one)).filter((one) => one.number === number);
     const candidates = offered.candidates.map((one) => (isWithin({ number, box: one.box }, shown) ? { ...one, isTaken: true } : one));
     const page = { ...offered, candidates };
     const [told, small] = [plates.length + noted, decoration.small.length];
@@ -239,6 +248,22 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       result.refused = result.refused.filter(({ one }) => isLeft(one.parts));
       result.unsure = result.unsure.filter(({ ids }) => isLeft(ids));
       result.decoration = result.decoration.filter((id) => !grounds.has(id));
+    }
+    // Cut out by itself, a small drawing on a page of one tint would be a patch of that tint on white.
+    let drawn: Raster | undefined;
+    /** What is cut out with its page, and how coarse it is by itself. */
+    let onTint: { one: Judged; low: string | null } | undefined;
+    const [only, ...others] = result.judged;
+    const [half, ...rest] = halves;
+    if (only && !others.length && areaOf(only.box) < FULL * pageArea && half && !rest.length && !texts.length && !half.printed.letters.length
+      && isBarePage(half.at) && !layout.frames.some(({ page: on, story }) => on === half.at && flowing.has(story))) {
+      const isAlone = await remembered(tinted, book, [number, ...Object.values(only.box)].join(), async () => isAloneOnTint((drawn ??= await pdf.render(number, PHOTO_SCALE)), scaled(page.trim, PHOTO_SCALE), scaled(only.box, PHOTO_SCALE)));
+      // A code to scan is read, and shown as large as in print, only by itself.
+      const own = isAlone ? await cut(number, only.box) : null;
+      if (own && !own.isCode) {
+        onTint = { one: { ...only, box: grown(page.trim, -CUT) }, low: own.low };
+        result.judged = [onTint.one];
+      }
     }
     const isBare = halves.every(({ printed }) => printed.letters.length <= OPENER_LETTERS);
     const isIn = (line: Box, { box }: Judged): boolean => overlap(box, line) > 0.5 * areaOf(line);
@@ -322,9 +347,10 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       }
       const found = without && drawings;
       if (found && (without === "text" ? found.hasDrawnText : found.hasDrawnMask)) return "words";
-      const { data, low: size, isCode, code } = await cut(number, box, without, words.length ? "labelled" : "picture");
+      const { data, low: size, isCode, code } = await cut(number, box, without, one === onTint?.one ? "page" : words.length ? "labelled" : "picture");
       if (!data) return "blank";
-      if (size) low.push({ numbers: [number], text: size });
+      const coarse = one === onTint?.one ? onTint.low : size;
+      if (coarse) low.push({ numbers: [number], text: coarse });
       const under = caption.map((id) => byId.get(id)!).filter((one) => !inside.includes(one) && one.text.length <= CAPTION_MAX && one.paragraphs.every((index) => isFree(index))).flatMap((one) => one.paragraphs);
       for (const index of [...words, ...under]) taken.add(index);
       // Of a spread, the page most of it is on, or the first read when it takes both.
@@ -348,7 +374,6 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       if (reason) refused.push({ one, reason });
     }
     // What the reply leaves out may be there only within a picture that did not go in, and a photograph is not left out on the word of a model, which may say otherwise the next time.
-    let drawn: Raster | undefined;
     const isPhoto = (box: Box): Promise<boolean> => remembered(photographs, book, [number, ...Object.values(box)].join(), async () => isPhotograph((drawn ??= await pdf.render(number, PHOTO_SCALE)), scaled(box, PHOTO_SCALE)));
     const inBook = candidates.filter(({ isTaken }) => isTaken).map(({ box }) => box);
     const shownBoxesOf = (): Box[] => [...inBook, ...[...ready.keys()].map(({ box }) => box)];
@@ -413,8 +438,8 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     if (lost) wordy.push({ numbers: [number], text: `「${lost.length > WORDS_MAX ? `${lost.slice(0, WORDS_MAX)}⋯⋯` : lost}」` });
     for (const id of result.decoration) {
       const one = byId.get(id)!;
-      // A spread offered whole and by its pages is one thing.
-      if (result.judged.some(({ box }) => overlap(box, one.box) >= 0.9 * Math.min(areaOf(box), areaOf(one.box)))) continue;
+      // A spread offered whole and by its pages is one thing, and so is what was cut out with its names already.
+      if ([...result.judged, ...labelled].some(({ box }) => overlap(box, one.box) >= 0.9 * Math.min(areaOf(box), areaOf(one.box)))) continue;
       // Told of as lettering.
       if (!one.image && isLetteringAt(one.box, lines)) continue;
       if (one.share >= NOTICED) note(decoration.large, offered, [id], `約佔版面 ${Math.round(one.share * 100)}%`);
@@ -446,7 +471,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
 }
 
 /** Before which group of `order`, the paragraphs as they are read, a picture stands. */
-export function placeOf({ page, box, isFull }: Plate, order: number[][], { paragraphs, layout, pictures, print, match, isVertical }: IdmlBook, isTitle: (group: number[]) => boolean, imprint: Set<number>): number {
+export function placeOf({ page, box, isFull }: Plate, order: number[][], { paragraphs, layout, pictures, print, match, isVertical, upright }: IdmlBook, isTitle: (group: number[]) => boolean, imprint: Set<number>): number {
   const pageOf = (group: number[]): number => paragraphs[group[0]!]!.page;
   const numberOf = (at: number): number | undefined => print[at + match.offset]?.number;
   const same = order.findIndex((group) => pageOf(group) === page);
@@ -463,25 +488,22 @@ export function placeOf({ page, box, isFull }: Plate, order: number[][], { parag
   const afterTitle = title < 0 ? next : next + title + 1;
   if (isFull || isOpener) return afterTitle;
 
-  /** Whether running text starts before the picture, null where print does not show it. */
-  const startsBefore = ({ place }: BookPara): boolean | null => {
-    if (!place || place.page !== page + match.offset) return null;
-    const own = print[place.page]!;
-    return isVertical ? own.x[place.at]! > (box.x0 + box.x1) / 2 : own.y[place.at]! < (box.y0 + box.y1) / 2;
-  };
-  const boxOf = ({ story, place, size, inlines }: BookPara): Box | undefined => {
+  const all = order.map((group) => paragraphs[group[0]!]!);
+  const slot = slotOf(box, page, all, { layout, print, offset: match.offset, isVertical, upright });
+  /** Where a picture beside it is, or a frame none of whose words are found in print. */
+  const boxOf = ({ story, isPicture, inlines }: BookPara): Box | undefined => {
     const [first] = inlines;
     if (first?.kind === "graphic" && pictures.has(first.id)) return pictures.get(first.id)!.box;
-    const frame = layout.frames.find((one) => one.story === story && one.page === page)?.box;
-    return frame && place ? { ...frame, y0: Math.max(frame.y0, print[place.page]!.y[place.at]! - (size ?? 0)) } : frame;
+    return isPicture ? undefined : layout.frames.find((one) => one.story === story && one.page === page)?.box;
   };
-  const isShown = order.slice(next, end).some(([index]) => startsBefore(paragraphs[index!]!) !== null);
-  let at = isShown ? next : end;
-  for (let i = next; i < end; i += 1) {
-    const para = paragraphs[order[i]![0]!]!;
-    const own = para.isPlaced ? boxOf(para) : undefined;
-    if (para.isPlaced ? own && byReading(own, box, isVertical) < 0 : startsBefore(para)) at = i + 1;
-  }
+  const isBefore = (para: BookPara): boolean => {
+    const own = boxOf(para);
+    return !!own && byReading(own, box, isVertical) < 0;
+  };
+  let at = slot ?? next;
+  if (slot === null) for (let i = next; i < end; i += 1) if (!all[i]!.isPlaced || isBefore(all[i]!)) at = i + 1;
+  // Of several in one place, the first is read first.
+  while (at < end && all[at]!.isPicture && isBefore(all[at]!)) at += 1;
   // A picture before it keeps its caption.
   while (at > next && at < end && paragraphs[order[at]![0]!]!.isCaption) at += 1;
   // The mark of a publisher stays within the imprint, and what stands over a title that opens its page is of its chapter.

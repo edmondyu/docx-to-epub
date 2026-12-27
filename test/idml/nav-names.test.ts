@@ -1,3 +1,4 @@
+import { numberApart } from "../../src/idml/headings.js";
 import { describe, expect, it } from "vitest";
 import { navName, navNames, oneGap } from "../../src/idml/nav-names.js";
 import type { IdmlBook } from "../../src/idml/read.js";
@@ -18,6 +19,19 @@ describe("the names in the contents of an EPUB", () => {
   it("are those of the printed contents where it says who wrote it, numbers it, or says less", () => {
     expect(named(["目錄", "推薦序・林溪博士  vii", "一、渡口  3", "石塔  9"], [["推薦序", "vii"], ["渡口", "3"], ["石塔——岸上的人", "9"]]).titles).toEqual(["推薦序・林溪博士", "一、渡口", "石塔"]);
     expect(named(["序一 山谷的早晨 林溪\u3000iv"], [["序一　山谷的早晨", "iv"]]).titles).toEqual(["序一　山谷的早晨　林溪"]);
+  });
+  it("are so with wide digits, and have no number of a page, be it Roman or after p.", () => {
+    expect(named(["１ 山谷的燈　林溪 ２", "２ 渡口　周岸 p. 12", "推薦序 vii", "石塔 …… p.20", "River VI"], [["山谷的燈", "2"], ["渡口", "12"], ["推薦序", "vii"], ["石塔", "20"], ["River VI", "30"]]))
+      .toEqual({ titles: ["１　山谷的燈　林溪", "２　渡口　周岸", "推薦序", "石塔", "River VI"], told: {} });
+  });
+  it("find a title that the book says more of than the list, which has its author", () => {
+    expect(named(["２ 渡口　周岸 3"], [["渡口　與漁網", "3"], ["周岸", "4"]])).toEqual({ titles: ["２　渡口　周岸", "周岸"], told: {} });
+    expect(named(["The Storm 5"], [["The Lamp", "9"]]).titles).toEqual(["The Lamp"]);
+    expect(named(["渡口 之夜"], [["渡口 與漁網", "9"]]).titles).toEqual(["渡口 與漁網"]);
+  });
+  it("have a space between the number of a chapter and its name, be there a printed contents or not", () => {
+    expect(named([], [["第一章山谷的燈", "1"], ["第 2 章「渡口」", "2"], ["第三章：石塔", "3"], ["第一課堂", "4"], ["第四章", "5"]]).titles).toEqual(["第一章　山谷的燈", "第 2 章　「渡口」", "第三章：石塔", "第一課堂", "第四章"]);
+    expect(named(["第一章山谷的燈 3"], [["山谷的燈", "3"]]).titles).toEqual(["第一章　山谷的燈"]);
   });
   it("are the book's where only the spaces differ, or where two entries would be one title", () => {
     expect(named(["1 渡口  3", "自 序  1"], [["1　渡口", "3"], ["自序", "1"]]).titles).toEqual(["1　渡口", "自序"]);
@@ -87,5 +101,12 @@ describe("the names in the contents of an EPUB", () => {
     expect(navName("序 章：渡口︱石塔")).toBe("序章：渡口——石塔");
     expect(oneGap("推薦序     ◎林溪")).toBe("推薦序　◎林溪");
     expect(oneGap("School Island")).toBe("School Island");
+  });
+});
+
+describe("the number of a title", () => {
+  it("has a wide space after it, whatever it counts", () => {
+    expect(["第一章山谷", "第一節山谷", "第二篇山谷", "第三部山谷", "第四卷山谷"].map(numberApart)).toEqual(["第一章\u3000山谷", "第一節\u3000山谷", "第二篇\u3000山谷", "第三部\u3000山谷", "第四卷\u3000山谷"]);
+    for (const text of ["第一部分", "第一節課", "第一課堂", "第三回合", "第二篇文章", "第一章 山谷"]) expect(numberApart(text)).toBe(text);
   });
 });

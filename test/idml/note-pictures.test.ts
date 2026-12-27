@@ -78,10 +78,10 @@ describe("a picture the text runs around", () => {
     expect(await at(print, title + para(PARAS[0]!) + small + PARAS.slice(1).map((text) => para(text)).join(""))).toContain(`木橋${PARAS[1]}［圖］${PARAS[2]}`);
   });
 
-  it("stays at the end where it is in the next column, whose lines are not beside it", async () => {
+  it("goes by the lines beside it where it stands in the margin", async () => {
     const story = title + PARAS.map((text) => para(text)).join("");
     const { html } = await make([{ story, print: [[40, 80, "山谷"], ...whole] }, ...NEXT], { isThread: true, items: [{ page: 0, box: [365, 150, 398, 260], file: "a.jpg" }], images: { 1: [{ box: [365, 150, 398, 260], size: [900, 1200] }] } });
-    expect(html.replace(/<img[^>]*>/, "［圖］").replace(/<[^>]+>/g, "")).toContain(`${PARAS[3]}［圖］`);
+    expect(html.replace(/<img[^>]*>/, "［圖］").replace(/<[^>]+>/g, "")).toContain(`${PARAS[0]}［圖］${PARAS[1]}`);
   });
 
   it("stays at the end where no lines are beside it", async () => {

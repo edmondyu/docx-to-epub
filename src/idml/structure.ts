@@ -1,6 +1,6 @@
 import type { ReportItem } from "../types.js";
-import { isNumber, joinedTitle, nameAfterNumber, sortedLetters, withoutFolio } from "./headings.js";
-import { pagesOf } from "./lists.js";
+import { isNamedBeside, isNumber, joinedTitle, nameAfterNumber, sortedLetters, signedEntry, withoutFolio } from "./headings.js";
+import { append, pagesOf } from "./lists.js";
 import { lettersOf } from "./print.js";
 import type { IdmlBook } from "./read.js";
 import { excerpt, textOf } from "./stories.js";
@@ -26,6 +26,11 @@ export function unmatchedItems(book: Book, titles: number[][]): ReportItem[] {
     const name = lettersOf(nameAfterNumber(text));
     return { text, name, number: name && lettersOf(text).slice(0, -name.length) };
   };
+  /** The titles by their first words, which are all that the list may have of them. */
+  const firstWords = new Map<string, number[][]>();
+  texts.forEach((title, i) => {
+    for (const own of new Set([title, nameAfterNumber(title)])) append(firstWords, own.split(/\s/)[0]!, titles[i]!);
+  });
   const others = texts.map(numbered).filter(({ name }) => name);
   const missed = [...contents].sort((a, b) => a - b).flatMap((index) => infos[index]!.text.split("\n").flatMap((line) => {
     const entry = numbered(withoutFolio(line).trim());
@@ -33,6 +38,8 @@ export function unmatchedItems(book: Book, titles: number[][]): ReportItem[] {
     // Either may say more than the other, as who wrote it, and in another order.
     const isFound = entry.name.length < 2 || keys.has(sortedLetters(all)) || keys.has(sortedLetters(entry.name)) || names.some((title) => title.includes(entry.name) || (title.length > 1 && all.includes(title)));
     if (isFound) return [];
+    const signed = signedEntry(entry.text);
+    if (signed && firstWords.get(nameAfterNumber(signed.title) || signed.title)?.some((title) => isNamedBeside(book, title, signed.author))) return [];
     // One of its number that shares most of its letters is the same, written another way.
     const other = others.find(({ name, number }) => number === entry.number && [...entry.name].filter((letter) => name.includes(letter)).length * 2 >= entry.name.length);
     return [{ number: pageIn(book, index), said: other ? `${excerpt(entry.text)}，正文是${excerpt(other.text)}` : excerpt(withUnit(entry.text)), isLost: !other }];

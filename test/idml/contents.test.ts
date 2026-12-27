@@ -53,10 +53,31 @@ describe("a printed list of contents with its page numbers apart", () => {
     expect(read.report.map(({ code }) => code)).not.toContain("columns-unsure");
   });
 
+  /** Three parts, each of one piece, with their names in this size on the list. */
+  const singles = (size: number): Frame[][] => [
+    [["甲部", 40, 60, size], ["木橋", 40, 100], ["3", 200, 100], ["乙部", 40, 200, size], ["漁網", 40, 240], ["5", 200, 240], ["丙部", 40, 300, size], ["郵差", 40, 340], ["7", 200, 340]],
+    BOOK[1]!, BOOK[2]!, BOOK[4]!, BOOK[3]!, [["丙部", 100, 200, 20]], BOOK[6]!,
+  ];
+
   it("has all on one level where a part is only what one piece is called by", async () => {
-    const list: Frame[] = [["甲部", 40, 60, 14], ["木橋", 40, 100], ["3", 200, 100], ["乙部", 40, 200, 14], ["漁網", 40, 240], ["5", 200, 240], ["丙部", 40, 300, 14], ["郵差", 40, 340], ["7", 200, 340]];
-    const { read } = await make([list, BOOK[1]!, BOOK[2]!, BOOK[4]!, BOOK[3]!, [["丙部", 100, 200, 20]], BOOK[6]!]);
+    const { read } = await make(singles(10));
     expect(titles(read)).toEqual(["1 甲部", "1 木橋", "1 乙部", "1 漁網", "1 丙部", "1 郵差"]);
+  });
+
+  it("has a piece under its part, be it the only one, where the list sets the names of parts larger", async () => {
+    const { read } = await make(singles(14));
+    expect(titles(read)).toEqual(["1 甲部", "2 木橋", "1 乙部", "2 漁網", "1 丙部", "2 郵差"]);
+  });
+
+  it("has the name of a part that is printed over each of its pieces once, over the first", async () => {
+    const list: Frame[] = [["推薦序", 40, 60, 14], ["木橋|漁網", 40, 100], ["2|3", 200, 100], ["乙部", 40, 200, 14], ["麥田", 40, 240], ["5", 200, 240], ["後記", 40, 300, 14], ["郵差", 40, 340], ["6", 200, 340]];
+    const under = (name: string, [title, ...rest]: Frame[]): Frame[] => [[name, 40, 150, 8], [title![0], 40, 180, 12], [rest[0]![0], 40, 220]];
+    const { read, pdf } = await make([list, under("推薦序", BOOK[2]!), under("推薦序", BOOK[3]!), BOOK[4]!, BOOK[5]!, under("後記", BOOK[6]!)]);
+    expect(titles(read)).toEqual(["1 推薦序", "2 木橋", "2 漁網", "1 乙部", "2 麥田", "1 後記", "2 郵差"]);
+    const { epub } = await buildIdmlWith({ book: read, pdf, meta, processor: nodeImageProcessor } as Parameters<typeof buildIdmlWith>[0]);
+    const zip = await JSZip.loadAsync(epub);
+    const texts = await Promise.all(Object.keys(zip.files).filter((name) => /chapter_\d+\.xhtml$/.test(name)).map((name) => zip.file(name)!.async("string")));
+    expect(texts.find((text) => text.includes("<h1>推薦序</h1>"))).toContain("木橋</h2>");
   });
 
   it("finds a title that is set on two lines, or has its author after it", async () => {
@@ -195,6 +216,56 @@ describe("a printed list of contents with words under its entries", () => {
     const { read } = await make([...parts, [["甲部", 100, 200, 20]], piece("木橋", 1), piece("燈塔", 2), [["乙部", 100, 200, 20]], piece("麥田", 3), piece("郵差", 4)]);
     expect(titles(read).map((one) => one.slice(2))).toEqual(["甲部", "木橋", "燈塔", "乙部", "麥田", "郵差"]);
     expect(listed(read)).toContain("雪停之後……");
+  });
+});
+
+describe("a printed list of contents that names an author after each title", () => {
+  const [NAMES, AUTHORS, WIDE] = [["山谷的燈", "渡口", "霧中行走的人", "石塔"], ["林溪", "周岸", "陳舟山", "何遠"], [..."１２３４５"]];
+  const FOLIOS = [2, 3, 4, 5];
+  const column = (texts: (string | number)[], x: number): Frame => [texts.join("|"), x, 60];
+  const signed = (more: (i: number) => string): Frame => column(NAMES.map((name, i) => `${WIDE[i]} ${name}　${AUTHORS[i]}${more(i)}`), 40);
+  const book = (list: Frame[], size = 16): Frame[][] => [[["目錄", 40, 30, 14], ...list], ...NAMES.map((name, i): Frame[] => [[name, 40, 60, size], [AUTHORS[i]!, 40, 90, 9], [LINES[i]!, 40, 130], [LINES[i + 1]!, 40, 160]])];
+
+  it.each<[string, Frame[]]>([
+    ["on the line of its page", [signed((i) => ` ${FOLIOS[i]}`)]],
+    ["on the line of its page in wide digits", [signed((i) => `　${WIDE[i + 1]}`)]],
+    ["without any page", [signed(() => "")]],
+    ["beside a column of pages", [signed(() => ""), column(FOLIOS, 300)]],
+    ["beside a column of pages in wide digits", [signed(() => ""), column(WIDE.slice(1), 300)]],
+    ["in a column of its own", [column(NAMES.map((name, i) => `${WIDE[i]} ${name}`), 40), column(AUTHORS, 180), column(FOLIOS, 300)]],
+    ["where the numbers of the chapters have a column too", [column(WIDE.slice(0, 4), 20), column(NAMES, 60), column(AUTHORS, 180), column(FOLIOS, 300)]],
+  ])("has the titles alone, %s", async (_, list) => {
+    for (const size of [16, 10]) {
+      const { read } = await make(book(list, size));
+      expect(titles(read)).toEqual(NAMES.map((name) => `1 ${name}`));
+      expect(read.report.map(({ code }) => code)).not.toContain("contents-missed");
+    }
+  });
+
+  it("has the names under the numbers of chapters, which are no authors", async () => {
+    const list: Frame[] = [column(NAMES.map((name, i) => `第${"一二三四"[i]}章 ${name}`), 40), column(FOLIOS, 300)];
+    const { read } = await make([[["目錄", 40, 30, 14], ...list], ...NAMES.map((name, i): Frame[] => [[`第${"一二三四"[i]}章`, 40, 60, 20], [name.slice(0, 4), 40, 90, 14], [LINES[i]!, 40, 130], [LINES[i + 1]!, 40, 160]])].map((page) => page.map((frame): Frame => (frame[0].includes(NAMES[2]!) ? [frame[0].replaceAll(NAMES[2]!, NAMES[2]!.slice(0, 4)), ...(frame.slice(1) as [number, number, number?])] : frame))));
+    expect(titles(read)).toEqual(NAMES.map((name, i) => `1 第${"一二三四"[i]}章\u3000${name.slice(0, 4)}`));
+  });
+
+  it("has what follows the numbered entries where none has a page", async () => {
+    const list = column([...NAMES.map((name, i) => `${i + 1} ${name}`), "後記", "鳴謝"], 40);
+    const { read } = await make([...book([list]), ...["後記", "鳴謝"].map((name, i): Frame[] => [[name, 40, 60, 16], [LINES[i]!, 40, 130], [LINES[i + 1]!, 40, 160]])]);
+    expect(titles(read)).toEqual([...NAMES, "後記", "鳴謝"].map((name) => `1 ${name}`));
+    expect(read.contents.size).toBe(7);
+  });
+
+  it("leaves a preface that begins under the list, and takes a year for a title", async () => {
+    const list = column(NAMES.map((name, i) => `${i + 1} ${name}`), 40);
+    const pages = book([list]);
+    pages[0]!.push(["前言", 40, 400, 16], [LINES[0]!, 40, 440], [LINES[1]!, 40, 470]);
+    expect(titles((await make(pages)).read)).toContain("1 前言");
+  });
+
+  it("keeps a second name of a title that is no author", async () => {
+    const pages = book([column(NAMES.map((name, i) => `${name}　${LINES[i]!.slice(0, 6)} ${FOLIOS[i]}`), 40)]);
+    const { read } = await make(pages.map((frames, page) => frames.map((frame, i): Frame => (page && i === 1 ? [LINES[page - 1]!.slice(0, 6), 40, 90, 9] : frame))));
+    expect(titles(read)).toEqual(NAMES.map((name, i) => `1 ${name}　${LINES[i]!.slice(0, 6)}`));
   });
 });
 

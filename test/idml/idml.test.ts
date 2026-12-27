@@ -79,7 +79,7 @@ describe("a book from InDesign", () => {
     const line = `<Content>甲乙丙</Content>${note("１｜註文一")}${run("粗體", 'FontStyle="Bold"')}${run("斜體", 'FontStyle="Italic"')}${run("丁戊", "")}${note("註文二")}`;
     const made = await make(book({ body: para(line) + para(LINES[1]!) }), fakePdf([[[40, 80, "甲乙丙1粗體斜體丁戊2"], [40, 110, LINES[1]!]], [], []]));
     const html = made.html.join("");
-    expect(html).toMatch(/甲乙丙 <sup>.*?note_1.*?<span class="bold">粗體<\/span><span class="italic">斜體<\/span>丁戊 <sup>.*?note_2/s);
+    expect(html).toMatch(/甲乙丙 <sup>.*?note_1.*?<span class="bold">粗體<\/span><span class="kfont">斜體<\/span>丁戊 <sup>.*?note_2/s);
     expect(html).toMatch(/id="note_1">.*?<\/a> 註文一<\/p>/s);
     expect(item(made, "left-out-note-number")).toBeDefined();
     expect(made.codes).not.toContain("conservation-failed");
@@ -182,7 +182,7 @@ describe("a book from InDesign", () => {
     expect(part.built.outline.map(({ title: one }) => one)).toEqual(["第二部", "5 山谷"]);
     for (const own of [["第一章", "第二章\u3000鐘聲"], ["一", "二 鐘聲"], ["第一回", "第二回鐘聲響起"]]) {
       const { built } = await make(book({ body: [title(own[0]!), para(LINES[0]!), title(own[1]!), para(LINES[2]!), para(LINES[3]!)].join("") }), fakePdf(PRINT), [0, 2].map((index) => ({ index, role: "h1" })));
-      expect(built.outline.map(({ title: one }) => one)).toEqual(own);
+      expect(built.outline.map(({ title: one }) => one)).toEqual(own.map((one) => one.replace("第二回鐘", "第二回\u3000鐘")));
     }
   });
 
@@ -527,7 +527,7 @@ describe("a book from InDesign", () => {
   it("keeps bold and italic that come from a paragraph's style, unless all text is bold", async () => {
     const styles = `<ParagraphStyle Self="ParagraphStyle/quote" Name="quote" FontStyle="Italic"/><ParagraphStyle Self="ParagraphStyle/heavy" Name="heavy" FontStyle="Bold"/>`;
     const made = await make(book({ styles, body: para(LINES[0]!) + para(LINES[1]!) + para(LINES[2]!, { style: "quote" }) + para("重點一句話說完。", { style: "heavy" }) }), fakePdf(PRINT));
-    expect(made.html.join("")).toContain(`<p><span class="italic">${LINES[2]}</span></p>`);
+    expect(made.html.join("")).toContain(`<p><span class="kfont">${LINES[2]}</span></p>`);
     expect(made.html.join("")).toContain(`<p><span class="bold">重點一句話說完。</span></p>`);
     const all = await make(book({ styles, body: LINES.map((line) => para(line, { style: "heavy" })).join("") }), fakePdf(PRINT));
     expect(all.html.join("")).not.toContain("bold\"");

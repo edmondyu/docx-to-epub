@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nameAfterNumber, suggestTitles } from "../../src/idml/headings.js";
+import { isNamedBeside, nameAfterNumber, suggestTitles } from "../../src/idml/headings.js";
 import { LINES, chapter, make, plain, type Print } from "../helpers/make-book.js";
 import { para, type ItemSpec } from "../helpers/make-idml.js";
 
@@ -49,6 +49,17 @@ describe("what the list of contents says", () => {
     const { report } = await make(pages);
     expect(report[0]).toMatchObject({ level: "yellow", detail: "PDF 第 1 頁「第 2 章 鐘聲」", pages: [1] });
     expect(report.map(({ code }) => code)).not.toContain("contents-differs");
+  });
+
+  it("is found where the book says more of it, and the list has its author", async () => {
+    const signed = (title: string, author: string, line: string) => ({ story: para(title, { style: "title", size: 20 }) + para(author) + para(line), print: [title, author, line].map(plain) });
+    const { report } = await make([contents("1 山谷　林溪 2", "2 鐘聲　周岸 3", "3 細雨　何遠 4"), signed("1 山谷", "林溪", LINES[0]!), signed("2 鐘聲　與漁網", "周岸", LINES[1]!), signed("3 細雨", "何遠", LINES[2]!)]);
+    expect(report.filter(({ code, level }) => code.startsWith("contents-") && level !== "green")).toEqual([]);
+  });
+
+  it("is told of though another title begins with its first word", async () => {
+    const { report } = await make([contents("1 The Storm 2", "2 The Lamp 3", "3 The Bell 4"), { story: para(LINES[0]!), print: [plain(LINES[0]!)] }, chapter("2 The Lamp", LINES[1]!), chapter("3 The Bell", LINES[2]!)]);
+    expect(report.find(({ code }) => code === "contents-unmatched")?.detail).toContain("The Storm");
   });
 
   it("is told of where the book has the name another way", async () => {
@@ -233,6 +244,19 @@ describe("a title set as a preface is", () => {
 
   it("stays as it is where nothing tells where the front matter ends", () => {
     expect(levels([]).slice(1)).toEqual([2, 1, 2, 1, 1]);
+  });
+});
+
+describe("whoever wrote a piece", () => {
+  const isNamed = (...lines: [text: string, level?: number][]): boolean => isNamedBeside({ infos: lines.map(([text, headingLevel = 0], index) => ({ index, text, headingLevel })), contents: new Set() }, [0], "王小明");
+  const text = Array.from({ length: 6 }, (): [string] => [LINES[0]!]);
+  it("is found past a subtitle or the numbers of sections, up to the next piece", () => {
+    expect(isNamed(["山谷的燈", 1], ["燈下的人", 2], ["王小明"])).toBe(true);
+    expect(isNamed(["山谷的燈", 1], ["1", 2], ...text, ["2", 2], ...text, ["王小明 二〇二〇年三月"])).toBe(true);
+    expect(isNamed(["山谷的燈", 1], ...text, ["石塔", 1], ["王小明"])).toBe(false);
+  });
+  it("is not whoever the text speaks of", () => {
+    expect(isNamed(["山谷的燈", 1], ...text, ["他遇見了王小明。"])).toBe(false);
   });
 });
 

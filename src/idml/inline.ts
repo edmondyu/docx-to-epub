@@ -19,6 +19,8 @@ export interface InlineContext {
   picture?(one: Extract<Inline, { kind: "graphic" }>): string;
   /** Whether links are left out, as in a heading, which the table of contents repeats. */
   isHeading?: boolean;
+  /** Whether it is a caption, whose own style tells it from the text. */
+  isCaption?: boolean;
   /** Whether the addresses in the text have no links but those of the file. */
   isUnlinked?: boolean;
 }
@@ -49,6 +51,32 @@ function wrapped(html: string, marks: Marks, ctx: InlineContext): string {
   return out;
 }
 
+const HAN = String.raw`\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}`;
+const SIGNS = String.raw`\u2014\u2026\u3000-\u303f\uff00-\uffef`;
+/** Chinese, or a sign that only it has. */
+const CHINESE = new RegExp(String.raw`[${HAN}\u3000-\u303f\uff00-\uffef]`, "u");
+const LETTERS = String.raw`\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Hebrew}`;
+/** Words of another script, with the signs and the numbers among them. */
+const FOREIGN = new RegExp(String.raw`([^${HAN}${SIGNS}]*[${LETTERS}][^${HAN}${SIGNS}]*)`, "u");
+
+/** Chinese has no italics: what print slants is in 楷體, and only the foreign words among it stay slanted. */
+function upright(inlines: Inline[], ctx: InlineContext): Inline[] {
+  // A heading has no fonts, and in a book set in 楷體 that tells nothing.
+  if (ctx.isHeading || (ctx.dominantFont === "k" && !ctx.isCaption)) return inlines;
+  const isAll = ctx.isCaption && inlines.every((one) => one.kind !== "text" || !one.text.trim() || one.marks.italic) && inlines.some((one) => one.kind === "text" && CHINESE.test(one.text));
+  const isChinese = (one: Inline | undefined): boolean => one?.kind === "text" && one.marks.italic && CHINESE.test(one.text);
+  return inlines.flatMap((one, at): Inline[] => {
+    if (one.kind !== "text" || !one.marks.italic) return [one];
+    if (isAll) return [{ ...one, marks: { ...one.marks, italic: false } }];
+    // A number is of the words beside it.
+    if (!isChinese(one) && (FOREIGN.test(one.text) || ![inlines[at - 1], inlines[at + 1]].some(isChinese))) return [one];
+    const marks = { ...one.marks, italic: false, font: ctx.isCaption ? one.marks.font : ("k" as const) };
+    if (one.marks.ruby !== null) return [{ ...one, marks }];
+    // Every second piece is foreign.
+    return one.text.split(FOREIGN).flatMap((text, i): Inline[] => (text ? [{ ...one, text, marks: i % 2 ? one.marks : marks }] : []));
+  });
+}
+
 /** The inner XHTML of a paragraph, without the space around it. */
 export function inlinesHtml(inlines: Inline[], ctx: InlineContext): string {
   let html = "";
@@ -61,7 +89,7 @@ export function inlinesHtml(inlines: Inline[], ctx: InlineContext): string {
     if (target !== null) html += `<a href="${escapeHtml(target)}">`;
     link = target;
   };
-  for (const one of trimmed(ctx.isHeading || ctx.isUnlinked ? inlines : withAddresses(inlines))) {
+  for (const one of trimmed(upright(ctx.isHeading || ctx.isUnlinked ? inlines : withAddresses(inlines), ctx))) {
     if (one.kind !== "text") {
       linkTo(null);
       if (one.kind === "break") html += "<br/>";

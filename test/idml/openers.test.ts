@@ -86,6 +86,21 @@ describe("a page that opens a chapter", () => {
     expect(width! / height!).toBeCloseTo(212 / 319, 1);
   });
 
+  it("takes the number of its first section with it, which is no title of another level there", async () => {
+    const names = ["山谷", "鐘聲", "渡口"];
+    const stories = names.flatMap((name) => [para(name, { size: 20 }) + para("1", { style: "c" }), para(BODY) + para("2", { style: "c" }) + para(NEXT)]);
+    const lines = names.flatMap((name): Line[][] => [[[150, 100, name], [200, 130, "1"]], [[40, 80, BODY], [200, 110, "2"], [40, 140, NEXT]]]);
+    const pdf = printed(lines, { 1: BELOW[1], 3: BELOW[1], 5: BELOW[1] });
+    const book = await readIdml({ idml: await makeIdml({
+      pages: 6, styles: '<ParagraphStyle Self="ParagraphStyle/c" Name="c" Justification="CenterAlign"/>',
+      stories: Object.fromEntries(stories.map((story, i) => [`s${i}`, story])),
+      items: stories.map((_, page): ItemSpec => ({ page, story: `s${page}`, box: [40, 60, 360, 540] })),
+    }), pdf });
+    expect(book.sections.size).toBe(6);
+    const built = await buildIdmlWith({ book, pdf, meta: { title: "測試書", author: "某某人" } }, await nodeImageProcessor());
+    expect(find(built, "opener-pages")).toMatchObject({ level: "green", pages: [1, 3, 5] });
+  });
+
   it("takes a line or two with it into the picture", async () => {
     const { built, html } = await make({ images: BELOW, others: ["橋下的水流過去了。"], lines: [[150, 100, "第一章　山谷"], [150, 130, "橋下的水流過去了。"]] });
     expect(html[0]).toContain("alt=\"第一章　山谷　圖 1\"");
