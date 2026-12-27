@@ -1,0 +1,30 @@
+import { describe, expect, it } from "vitest";
+import { ANSWER_SPACE, answered } from "../../src/idml/answers.js";
+import type { BookPara } from "../../src/idml/read.js";
+import { settingsOf, type Usual } from "../../src/idml/setting.js";
+
+const USUAL: Usual = { size: 10, left: 0, right: 0, first: 0, gap: 0, pitch: 1.7, colour: "", extra: new Map(), ends: new Set(), hangs: new Map(), alone: new Set() };
+/** Paragraphs with how many blank lines are before each. */
+const run = (...own: [string, number][]): BookPara[] => own.map(([text, blanks]) => ({ inlines: [{ kind: "text", text }], blanks, story: "s", page: 0, size: 10, align: null, look: { before: 0, after: 0, mark: null, colour: "", rules: { left: false }, left: 0, right: 0, first: 0 } }) as unknown as BookPara);
+const after = (own: BookPara[]): number[] => own.flatMap((para, i) => (answered([own]).has(para) ? [i] : []));
+
+describe("the room for an answer", () => {
+  it("is after a question with a number, one that asks, and a line to fill in", () => {
+    expect(after(run(["1. 你見過羊群嗎？", 0], ["2. 請分享。", 3], ["（三）試舉一例。", 1], ["姓名：＿＿＿", 2], ["山谷的早晨。", 1]))).toEqual([1, 2, 3, 4]);
+  });
+
+  it("is after a question without one only where the book often has it", () => {
+    expect(after(run(["他去了哪裏？", 0], ["第二天。", 2], ["下雨了。", 0], ["雨停了。", 2]))).toEqual([]);
+    expect(after(run(["你見過羊群嗎？", 0], ["在哪裏？", 2], ["何時？", 1], ["跟誰？", 5], ["為甚麼？", 2], ["完。", 2]))).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("is none where no line is blank, or nothing is asked", () => {
+    expect(after(run(["1. 你見過羊群嗎？", 0], ["2. 在哪裏？", 0], ["3. 山谷。", 0], ["4. 木橋。", 2]))).toEqual([]);
+  });
+
+  it("is as high however many lines it has", () => {
+    const own = run(["1. 你見過羊群嗎？", 0], ["2. 在哪裏？", 1], ["3. 何時？", 5]);
+    const settings = settingsOf([own], USUAL);
+    for (const para of own.slice(1)) expect(settings.get(para)!.classes.filter((name) => /^m-(?:top|bottom)/.test(name))).toEqual([ANSWER_SPACE]);
+  });
+});

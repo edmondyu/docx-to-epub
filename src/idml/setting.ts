@@ -1,3 +1,4 @@
+import { ANSWER_SPACE, answered } from "./answers.js";
 import { PROSE, TITLE_CHARS } from "./headings.js";
 import { holds } from "./layout.js";
 import { append, middleOf } from "./lists.js";
@@ -252,6 +253,7 @@ export const isSource = (para: BookPara, own: Setting): boolean => {
  */
 export function settingsOf(runs: BookPara[][], usual: Usual, designed = new Set<number>()): Map<BookPara, Setting> {
   const settings = new Map<BookPara, Setting>();
+  const afterAnswers = answered(runs);
   for (const run of runs) {
     run.forEach((para, at) => {
       const own = settingOf(para, usual);
@@ -259,6 +261,10 @@ export function settingsOf(runs: BookPara[][], usual: Usual, designed = new Set<
       const before = run[at - 1];
       if (!before || before.story !== para.story) return;
       const last = settings.get(before)!;
+      if (afterAnswers.has(para)) {
+        own.classes.push(ANSWER_SPACE);
+        return;
+      }
       const gap = gapBetween(before, para, usual);
       if (Math.abs(gap - usual.gap) < SAME_GAP) return;
       // The larger of the two margins is what a reader shows.

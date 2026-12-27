@@ -9,6 +9,7 @@ import { panguSpace } from "../text/pangu.js";
 import { fixText } from "../text/typo.js";
 import { ADDED_BREAK, SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
 import type { BlankLines, Chapter, FontClass, ImageRef, NavPlace, PanguOptions, ReportItem } from "../types.js";
+import { ANSWER_SPACE } from "./answers.js";
 import { titleSizes, type TitleSizes } from "./sizes.js";
 import { NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, closedUp, isNextTitle, isNumber, gapAfter, joinedTitle, levelsOf, titleWords, type IdmlLabel, type Level } from "./headings.js";
 import { describedItems, markItems, publisherMarks, usableDescription } from "./described.js";
@@ -336,7 +337,7 @@ class Builder {
         // No scene ends in an imprint or a caption.
         // Nor where the space is of a quotation or a name set apart.
         const isApart = [before, para].some((one) => one && this.settings.get(one)?.isApart);
-        if (before && before.story === para.story && !isImprint && !para.isCaption && !isApart && !partsScenes(para) && !partsScenes(before)) {
+        if (before && before.story === para.story && !isImprint && !para.isCaption && !isApart && !this.settings.get(para)?.classes.includes(ANSWER_SPACE) && !partsScenes(para) && !partsScenes(before)) {
           const { blanks } = para;
           spacings.push({ paragraph: index!, blanks, at: excerpt(textOf(para).trim()), chapter: this.pages.length });
           if (blanks && this.opts.sceneBreaks?.includes(index!)) this.push(ADDED_BREAK);
