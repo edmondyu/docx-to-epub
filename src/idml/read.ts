@@ -320,7 +320,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   for (const at of adorning) contents.add(at);
   const imprint = imprintOf({ paragraphs });
   const text = paragraphs.filter((para, at) => !contents.has(at) && !imprint.has(at) && !infos[at]!.headingLevel && !para.isPicture && !para.isCaption && para.table === null);
-  const colourItems = settleColours(text, [...paragraphs, ...[...stories.notes.values()].flat().map((para) => para as BookPara)], body, (level, code, message, own) => paraItem(own, [], numberOf, { level, code, message }));
+  const colourItems = settleColours(text, [...paragraphs.flatMap((para) => [para, ...(para.cells ?? [])]), ...[...stories.notes.values()].flat().map((para) => para as BookPara)], body, (level, code, message, own) => paraItem(own, [], numberOf, { level, code, message }));
   let boxedText: Set<BookPara> | undefined;
   const inBoxes = (): Set<BookPara> => (boxedText ??= new Set(boxesOf({ paragraphs, layout, print, grounds, framed }, [{ title: null, own: text }], () => false).made.flat()));
   const inJoined = new Set([...joined].flat());
@@ -505,7 +505,8 @@ function placeFlow(paragraphs: StoryPara[], frames: TextFrame[], print: PrintedP
     const own = lettersOf(textOf(para));
     const isTitle = own.length <= TITLE_LETTERS && (para.size ?? 0) >= (next.size ?? 0);
     // One too short to be looked for is where print has it right before what follows.
-    const isOfBefore = own.length < PROBE_MIN && (endOfPage(para, own) ?? rightAfter(out[i - 1], own)) !== null;
+    // The number of a chapter may be the same as that of the page before it.
+    const isOfBefore = own.length < PROBE_MIN && (para.size ?? 0) <= (next.size ?? 0) && !isNumber(textOf(para)) && !/\d/.test(own) && (endOfPage(para, own) ?? rightAfter(out[i - 1], own)) !== null;
     if (rightBefore(next, own) || (isTitle && !isOfBefore)) para.page = next.page;
   }
   // Such a line is right after the one before it, or right before the one after.

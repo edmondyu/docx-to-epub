@@ -5,10 +5,16 @@ export const isAddress = (link: string): boolean => /^(?:https?:\/\/|mailto:)\S+
 
 const IN_URL = String.raw`[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]`;
 const EMAIL = String.raw`(?<![\w.+-])[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+`;
-const URL_LIKE = String.raw`(?<![\w@./-])(?:https?:\/\/${IN_URL}+|www\.[A-Za-z0-9-]+\.${IN_URL}+)`;
+const URL_LIKE = String.raw`(?:https?:\/\/${IN_URL}+|(?<![\w@./-])www\.[A-Za-z0-9-]+\.${IN_URL}+)`;
 /** A name of a site alone, by how such names end. */
 const SITE = String.raw`(?<![\w@./-])(?:[A-Za-z0-9-]{2,}\.)+(?:com|org|net|gov|edu|hk|tw)(?![\w-]|\.\w)(?:\/${IN_URL}*)?`;
 const ADDRESS = new RegExp(`${EMAIL}|${URL_LIKE}|${SITE}`, "gi");
+/** What some tools for writing programs are called, as ASP.NET. */
+const isTool = (name: string): boolean => /\.[A-Z]+$/.test(name) || /^(?:asp|vb|ado|ml)\.net$/i.test(name);
+/** A line that begins with an address of its own, or with what one after it is, as Email: or ISBN. */
+const STARTS_ANEW = new RegExp(`^(?:https?:|www\\.|ISBN|${EMAIL}|[A-Za-z][A-Za-z. -]*[:：])`, "i");
+/** A site with nothing after it, which may be whole. */
+const SITE_ALONE = /^(?:https?:\/\/)?[^/]+\/$/i;
 /** The name of a book, which may be that of a site. */
 const BOOK_NAME = /《[^《》]*》|〈[^〈〉]*〉/g;
 const BREAK = "\n";
@@ -38,8 +44,8 @@ function addressesIn(inlines: Inline[]): { found: Found[]; breaks: Set<number>; 
       const line = text.slice(text.lastIndexOf(BREAK, at - 1) + 1, at);
       const next = text.slice(at + 1).split(BREAK)[0]!;
       const last = [...line.matchAll(new RegExp(URL_LIKE, "gi"))].at(-1);
-      const isOpen = last !== undefined && last.index + last[0].length === line.length && new RegExp(`^${IN_URL}`).test(next) && !/^(?:https?:|www\.)/i.test(next);
-      if (isOpen && (GOES_ON.test(line) || GOES_ON_WITH.test(next))) {
+      const isOpen = last !== undefined && last.index + last[0].length === line.length && new RegExp(`^${IN_URL}`).test(next) && !STARTS_ANEW.test(next);
+      if (isOpen && ((GOES_ON.test(line) && !SITE_ALONE.test(last[0])) || GOES_ON_WITH.test(next))) {
         breaks.add(i);
         return;
       }
@@ -53,7 +59,7 @@ function addressesIn(inlines: Inline[]): { found: Found[]; breaks: Set<number>; 
     const own = trimUrl(one[0]);
     const isNamed = !/^(?:https?:|www\.)|@/i.test(own) && names.some(([from, to]) => one.index >= from! && one.index < to!);
     const isUnsure = unsure.some((part) => own === trimUrl(part)) && text[one.index + one[0].length] === BREAK;
-    return isNamed || isUnsure ? [] : [{ from: one.index, to: one.index + own.length, target: targetOf(own) }];
+    return isNamed || isUnsure || isTool(own) ? [] : [{ from: one.index, to: one.index + own.length, target: targetOf(own) }];
   });
   return { found, breaks, unsure };
 }

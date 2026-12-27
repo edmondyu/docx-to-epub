@@ -36,7 +36,9 @@ const NAME = 14;
 
 const folioKey = (text: string | null | undefined): string | null => (text ? (/^\d+$/.test(text) ? String(Number(text)) : text.toLowerCase()) : null);
 
-function entryOf(at: number, line: string): Entry[] {
+/** The entry on a line of the list; `titles` are the letters of those of the book, whose own numbers at their ends are of no page. */
+function entryOf(at: number, line: string, titles: ReadonlySet<string>): Entry[] {
+  if (/\d\s*$/.test(line) && titles.has(lettersOf(line))) return [{ at, name: line.trim(), folio: null }];
   const [all = "", arabic, roman] = FOLIO.exec(line) ?? [];
   const name = line.slice(0, line.length - all.length).trim();
   return lettersOf(name).length > 1 && !CONTENTS.test(name) ? [{ at, name, folio: folioKey(arabic ?? roman) }] : [];
@@ -68,8 +70,10 @@ function isOf(entry: string, title: string): boolean {
   return listed.length > 1 && own.startsWith(listed) && /^[\s／/・·◎|｜:：—－\-（(]/.test(after(said, listed.length));
 }
 
-/** Without more than one wide space in a row, as print has several to part its columns. */
-export const oneGap = (title: string): string => title.replace(/[^\S\n]{2,}|\t|\s*\n\s*/g, "\u3000");
+const LATIN_END = /[\p{Script=Latin},.;:!?'’&-]$/u;
+const LATIN_START = /^[\p{Script=Latin}&'‘]/u;
+/** Without more than one space in a row, a wide one but between words in Latin letters, as print has several to part its columns. */
+export const oneGap = (title: string): string => title.replace(/[^\S\n]{2,}|\t|\s*\n\s*/g, (_, at: number) => (LATIN_END.test(title.slice(0, at)) && LATIN_START.test(title.slice(at).trimStart()) ? " " : "\u3000"));
 /** A word of two letters set apart, as 自 序. */
 const SPREAD = /^(\p{Script=Han})\s+(\p{Script=Han})(?=$|[\s：:])/u;
 
@@ -105,11 +109,11 @@ export function navNames(book: IdmlBook, titles: { own: number[]; text: string }
     if (used.has(at)) return [];
     const { text } = infos[at]!;
     // A title may be set in several paragraphs there, as over two lines.
-    const [first] = entryOf(at, text);
+    const [first] = entryOf(at, text, keys);
     if (first && !keys.has(lettersOf(first.name))) {
       let [said, folio] = [first.name, first.folio];
       for (const next of lines.slice(i + 1, i + 1 + PIECES)) {
-        const [more] = entryOf(next, infos[next]!.text);
+        const [more] = entryOf(next, infos[next]!.text, keys);
         if (folio !== null || !more || ![...keys].some((key) => key.startsWith(lettersOf(said + more.name)))) break;
         used.add(next);
         [said, folio] = [`${said}\n${more.name}`, more.folio];
@@ -122,7 +126,7 @@ export function navNames(book: IdmlBook, titles: { own: number[]; text: string }
       if (part) return [{ at, name: part.text, folio: null }, { at, name: after(first.name, lettersOf(part.text).length).trim(), folio: first.folio }];
     }
     // Two entries may stand in one paragraph, each on its line.
-    const own = text.split("\n").flatMap((line) => entryOf(at, line));
+    const own = text.split("\n").flatMap((line) => entryOf(at, line, keys));
     return own.length > 1 && own.every(({ name }) => all.some((title) => isOf(name, title.text))) ? own : first ? [first] : [];
   });
   const isNear = (entry: Entry, title: Title): boolean => entry.folio !== null && entry.folio === title.folio;

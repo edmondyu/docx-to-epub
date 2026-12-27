@@ -33,6 +33,16 @@ describe("the addresses in the text", () => {
     expect(html("www.example.com\n電郵")).toBe('<a href="https://www.example.com">www.example.com</a><br/>電郵');
     expect(linked("www.example.com\nwww.example.org")).toHaveLength(2);
   });
+  it("are whole where what follows on the next line is something else", () => {
+    expect(linked("https://www.example.com/\nE-mail：info@example.com")).toEqual(["https://www.example.com/=https://www.example.com/", "mailto:info@example.com=info@example.com"]);
+    expect(linked("https://www.example.com/hills/\nISBN 978")).toEqual(["https://www.example.com/hills/=https://www.example.com/hills/"]);
+    expect(linked("www.example.com/\ninfo@example.com")).toHaveLength(2);
+    expect(linked("https://www.example.com/\nlamp")).toEqual([]);
+  });
+  it("are known by http whatever is before them, and are no tools for writing programs", () => {
+    expect(linked("網頁URLhttps://example.com/a")).toEqual(["https://example.com/a=https://example.com/a"]);
+    expect(linked("用 ASP.NET 和 vb.net 寫程式")).toEqual([]);
+  });
   it("have none where nothing tells whether the next line is of them", () => {
     expect(linked("https://example.com/hills\nlamp")).toEqual([]);
     expect(brokenAddresses(runs("https://example.com/hills\nlamp"))).toEqual(["https://example.com/hills"]);

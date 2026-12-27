@@ -205,6 +205,8 @@ export const KEPT = "with-next";
 const FAR_LEFT = 30;
 /** So few letters are a name with what its bearer does, or a date. */
 const SIGNED_CHARS = 30;
+/** Where a quotation is from. */
+const SOURCE = /^\s*[—–―─]/;
 
 /** Sets the names and dates that end a run alike, as one block apart from the text above it. */
 function settleSigned(run: BookPara[], settings: Map<BookPara, Setting>): void {
@@ -215,6 +217,8 @@ function settleSigned(run: BookPara[], settings: Map<BookPara, Setting>): void {
   const own = run.slice(from);
   const before = run[from - 1];
   if (!before || !own.some((para) => isRight(settings.get(para)!))) return;
+  // Lines of a poem are set far in too, with whoever wrote it under them.
+  if (own.filter((para) => !isRight(settings.get(para)!)).length > 1 || SOURCE.test(textOf(own.at(-1)!))) return;
   for (const [i, para] of own.entries()) {
     const one = settings.get(para)!;
     if (!isRight(one)) one.classes = ["align-right", ...one.classes.filter((name) => !LEFT.test(name) && !name.includes("indent-"))];

@@ -30,6 +30,13 @@ describe("the names in the contents of an EPUB", () => {
     expect(named(["推薦序", "林溪 (渡口書會) 004", "周岸 006"], [["推薦序", "4"], ["推薦序", "6"]])).toEqual({ titles: ["推薦序　林溪 (渡口書會)", "推薦序　周岸"], told: {} });
     expect(named(["Chapter 1", "渡口  3", "／周岸 5"], [["渡口", "3"]]).told).toEqual({});
   });
+  it("keep a number at their end that is of no page", () => {
+    expect(named(["山谷 COVID-19", "番外 2", "9", "20"], [["山谷 COVID-19", "9"], ["番外 2", "20"]])).toEqual({ titles: ["山谷 COVID-19", "番外 2"], told: {} });
+  });
+  it("have a plain space between Latin words", () => {
+    expect(oneGap("The River\nValley")).toBe("The River Valley");
+    expect(oneGap("渡口\tThe River")).toBe("渡口　The River");
+  });
   it("are whole where the list has them over two lines, after a part, or with whoever wrote them in another column", () => {
     expect(named(["渡口要等一百年：", "岸上的人", "「石塔」", "林溪", "周岸", "3", "9"], [["渡口要等一百年：岸上的人｜林溪", "3"], ["「石塔」｜周岸", "9"]]).titles).toEqual(["渡口要等一百年：岸上的人　林溪", "「石塔」　周岸"]);
     expect(named(["春之部 渡口 3"], [["春之部", "2"], ["渡口", "3"]])).toEqual({ titles: ["春之部", "渡口"], told: {} });

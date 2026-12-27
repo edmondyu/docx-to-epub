@@ -34,7 +34,7 @@ export function settleColours(text: BookPara[], all: BookPara[], body: number, t
     const colour = para.size === body && para.align === null && para.look.mark === null ? colourOf(para) : undefined;
     if (colour === undefined) continue;
     append(byColour, colour, para);
-    if (last !== undefined && last !== colour) for (const one of [last, colour]) if (one) turns.set(one, (turns.get(one) ?? 0) + 1);
+    if (last !== undefined && last !== colour) for (const one of [last, colour]) turns.set(one, (turns.get(one) ?? 0) + 1);
     last = colour;
   }
   const isSaid = (own: BookPara[]): boolean => own.filter((para) => SAID.test(textOf(para))).length * 2 > own.length;

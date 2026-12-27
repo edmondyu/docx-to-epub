@@ -21,6 +21,10 @@ describe("what print tells by colours", () => {
     expect(marks.map(([one]) => one!.font)).toEqual(["m", "k", "m", "k", "m", "k", "m"]);
     expect(marks.flat().some((one) => "fill" in one)).toBe(false);
   });
+  it("is that of whoever says less, though that one is in black", () => {
+    const text = Array.from({ length: 5 }, () => [run("甲說了很多。", { fill: RED }), run("甲再說。", { fill: RED }), run("乙答。")]).flat().map((one) => para(one));
+    expect(settled(text).marks.map(([one]) => one!.font)).toEqual(Array.from({ length: 5 }, () => ["m", "m", "k"]).flat());
+  });
   it("is in bold where the text is in 楷體", () => {
     expect(settled(talk(6, { font: "k" })).marks.map(([one]) => one!.bold)).toEqual([false, true, false, true, false, true, false]);
   });
