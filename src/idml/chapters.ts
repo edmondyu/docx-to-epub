@@ -40,6 +40,7 @@ import { excerpt, excerptOn, notesOf, replaced, runsOf, textOf, unbroken } from 
 import { OFTEN, lookPages } from "./candidates.js";
 import { setTitlePages } from "./title-page.js";
 import type { Inline, LeftOut, PrintFont, StoryPara } from "./types.js";
+import { jacketChapters, jacketItems, isPreface, withoutJacket, type JacketChapter, type JacketKind } from "./jacket.js";
 import type { Unplaced } from "./unplaced.js";
 
 export interface IdmlOptions {
@@ -60,6 +61,8 @@ export interface IdmlOptions {
   designs?: Opener[];
   /** What a model says is shown by the pictures the book has, by their ids. */
   described?: ReadonlyMap<string, string>;
+  /** What each text of the jacket that goes in is, by its id. */
+  jacket?: Readonly<Record<string, JacketKind>>;
   /** The words of the pictures that are not in the book. */
   unplaced?: Unplaced[];
 }
@@ -177,7 +180,7 @@ class Builder {
     private readonly opts: IdmlOptions,
   ) {
     this.splitLevels = new Set((opts.splitLevels ?? [1]).filter((level) => level <= 2));
-    this.leftOut = [...book.leftOut];
+    this.leftOut = withoutJacket(book.leftOut, book.jacket.filter(({ id }) => opts.jacket?.[id]));
     this.levels = levelsOf(book, labels);
     const depths = (own: Iterable<number>): number[] => [...own].map((index) => this.levels[index]!).filter(Boolean);
     const listed = depths(book.listed);
@@ -311,8 +314,13 @@ class Builder {
       }
       return from;
     };
+    const jacket = jacketChapters(this.book.jacket, this.opts.jacket ?? {}, this.opts.language);
+    const reading = jacket.filter(({ kind }) => kind === "reading");
+    // How to read the book is said before its first chapter, after the prefaces.
+    const begins = order.find(([index]) => this.openers.has(index!) && !imprint.has(index!) && !isPreface(titleOf(paragraphs[index!]!)))?.[0];
     order.forEach(([index, ...joined], at) => {
       const para = paragraphs[index!]!;
+      if (index === begins) for (const one of reading.splice(0)) this.jacketChapter(one);
       if (this.box !== (this.boxed.get(para) ?? null)) this.closeBox();
       const from = plate(at, para.page);
       const level = this.levels[index!]!;
@@ -353,6 +361,8 @@ class Builder {
     plate(order.length);
     if (isImprint) this.closeImprint();
     this.endPage();
+    for (const one of [...jacket.filter(({ kind }) => kind !== "reading"), ...reading]) this.jacketChapter(one);
+    this.report.push(...jacketItems(jacket));
 
     const blankLines = unusualBlankLines(spacings);
     if (!this.opts.sceneBreaks) {
@@ -475,6 +485,18 @@ class Builder {
     this.cur = { ...this.newPage(title, 1, true), hidden: true };
     this.push(`<h1 class="displaynone" data-source="name">${title}</h1>`);
     this.push("<div class=\"copyright\">");
+  }
+
+  /** A chapter of what the jacket says, whose title is print's or is added. */
+  private jacketChapter({ kind, title, isPrinted, paragraphs }: JacketChapter): void {
+    this.endPage();
+    const isUntitled = kind === "other" && !isPrinted;
+    this.cur = { ...this.newPage(title, 1, true), hidden: isUntitled };
+    this.push(isUntitled ? `<h1 class="displaynone" data-source="name">${title}</h1>` : `<h1>${isPrinted ? title : `<span class="${AUTO}">${title}</span>`}</h1>`);
+    // Small letters on a jacket are often all bold, which then marks none of them.
+    const isBoldUsual = isMostlyBold(paragraphs);
+    for (const { inlines } of paragraphs) this.push(`<p>${inlinesHtml(inlines.filter((one) => one.kind !== "graphic"), { ...this.context(), isBoldUsual, note: () => "" })}</p>`);
+    this.endPage();
   }
 
   private closeImprint(): void {
