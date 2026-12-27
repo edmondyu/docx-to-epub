@@ -7,6 +7,7 @@ import { buildIdmlWith, type IdmlBuildInput, type IdmlBuildResult } from "./buil
 import { candidatesOn, firstLike } from "./alike.js";
 import type { PageCandidates } from "./candidates.js";
 import { judgeItems } from "./judge.js";
+import { pageOfNameless, type NamelessPicture, type PageToDescribe } from "./nameless.js";
 import { judgedScale, numberedPage } from "./numbered.js";
 import type { IdmlBook } from "./read.js";
 
@@ -23,10 +24,12 @@ export { hasChapterSequence, titleInfos } from "./headings.js";
 export type { IdmlLabel, Level } from "./headings.js";
 export type { BookPart, TitleGroup } from "./title-groups.js";
 export type { PossibleTitles } from "./possible.js";
+export { descriptionsIn, type NamelessPicture, type PageToDescribe, type PictureDescription } from "./nameless.js";
 export { pagesToJudge } from "./candidates.js";
 export type { PageCandidates } from "./candidates.js";
 export type { JudgedPage } from "./plates.js";
 export type { PictureItem, PictureJudgement } from "../rules/pictures.js";
+export type { PictureDescriptions } from "../rules/descriptions.js";
 export { IdmlError } from "./package.js";
 export type { SkippedPicture } from "./pictures.js";
 export type { LeftOut } from "./types.js";
@@ -53,6 +56,10 @@ export async function pageToJudge({ book, pdf, number, images = browserImageProc
   const { data } = await images.toSrgbJpeg(await encodePng(numberedPage(await pdf.render(number, scale), page, scale)));
   return { page, items: judgeItems(page), image: data };
 }
+
+/** Makes ready a page for a model to say what those of `IdmlBuildResult.nameless` on it show; `descriptionsIn` reads the reply. */
+export const pageToDescribe = ({ images = browserImageProcessor, ...input }: { book: IdmlBook; pdf: PdfSource; number: number; pictures: Pick<NamelessPicture, "id" | "number" | "box">[]; images?: ImageProcessor }): Promise<PageToDescribe | null> =>
+  pageOfNameless({ ...input, images });
 
 /** Builds the EPUB of a book read by `readIdml`, with images processed on a canvas unless `images` is given. */
 export const buildIdml = (input: IdmlBuildInput & { images?: ImageProcessor }): Promise<IdmlBuildResult> =>

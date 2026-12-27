@@ -9,6 +9,7 @@ import { buildIdmlChapters, type IdmlOptions } from "./chapters.js";
 import { checkIdml } from "./check.js";
 import { levelsOf, type IdmlLabel } from "./headings.js";
 import { skippedItems, strayItems } from "./pictures.js";
+import type { NamelessPicture, PictureDescription } from "./nameless.js";
 import { cutOpeners, cutTitlePages } from "./openers.js";
 import { cutPlates, type JudgedPage } from "./plates.js";
 import { sideItems, type IdmlBook } from "./read.js";
@@ -30,7 +31,9 @@ export interface IdmlBuildInput {
   structure?: IdmlLabel[];
   /** Pages of `pageToJudge` with what a model replied; the pictures of pages not here are left out and listed. */
   judged?: JudgedPage[];
-  options?: Omit<IdmlOptions, "pangu" | "language" | "plates" | "designs" | "described"> & {
+  /** What pictures of `IdmlBuildResult.nameless` are to be described as, by their ids. */
+  descriptions?: ReadonlyMap<string, PictureDescription>;
+  options?: Omit<IdmlOptions, "pangu" | "language" | "plates" | "designs" | "described" | "descriptions"> & {
     /** Whether pages designed as a whole around their titles have the titles as text, their pictures beside, and not a picture of the page. */
     hasTextOpeners?: boolean;
     /** Spaces between Chinese and Latin text; on unless false. */
@@ -49,6 +52,8 @@ export interface IdmlBuildResult {
   blankLines: BlankLines[];
   /** The text of the file the EPUB lacks, and why. */
   leftOut: LeftOut[];
+  /** The pictures put in that nothing in the book tells of, be they described or not. */
+  nameless: NamelessPicture[];
   /** The pictures put in, those among them that are pages which open chapters, the pictures left out, and the notes. */
   counts: { pictures: number; openers: number; skipped: number; notes: number };
 }
@@ -136,7 +141,7 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   const inPlates = new Set(plates.flatMap(({ caption, words }) => [...caption, ...words]));
   const undecided = chosen.report.flatMap(({ code, pages }) => (code === "pictures-unsure" || code === "pictures-decoration" ? (pages ?? []) : []));
   const unplaced = await unplacedWords(book, pdf, pagesOf([...book.stray.filter(isOpen), ...skipped].flatMap(({ number }) => number ?? []).concat(undecided)), inBook, titles, inPlates);
-  const built = buildIdmlChapters(book, meta.title, structure, images, { ...options, plates, designs: design.openers, described: chosen.described, unplaced, pangu: options.pangu === false ? undefined : PANGU, language: meta.lang });
+  const built = buildIdmlChapters(book, meta.title, structure, images, { ...options, plates, designs: design.openers, described: chosen.described, descriptions: input.descriptions, unplaced, pangu: options.pangu === false ? undefined : PANGU, language: meta.lang });
   // The addresses have their links by now, but for those that may be broken.
   const { epub, report: finished } = await packageBook({
     meta, chapters: built.chapters, images: built.images, cover: input.cover, dominantFont: built.dominantFont, css: built.css, autolink: false, nav: built.nav, processor,
@@ -155,7 +160,7 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   // That a chapter may be missing comes before all else to look at.
   report.sort((a, b) => Number(b.code === "contents-unmatched") - Number(a.code === "contents-unmatched"));
   return {
-    epub, report, outline: outlineOf(built.chapters), contents: tocEntries(built.chapters).map(({ href, title, depth }) => ({ file: href, level: depth, title })), blankLines: built.blankLines, leftOut: built.leftOut,
+    epub, report, outline: outlineOf(built.chapters), contents: tocEntries(built.chapters).map(({ href, title, depth }) => ({ file: href, level: depth, title })), blankLines: built.blankLines, leftOut: built.leftOut, nameless: built.nameless,
     counts: { pictures: images.size + plates.length + design.openers.length, openers: design.openers.length, skipped: skipped.length + chosen.unsure + shown.pictures.size - images.size, notes: check.notes },
   };
 }

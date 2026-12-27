@@ -35,8 +35,12 @@ describe("a description", () => {
   ])("can be %s in %s", (text, language) => expect(usableDescription(text, language)).toBe(text));
 
   it.each([
+    ["圖中有兩個孩子坐在樹下。", "zh", "兩個孩子坐在樹下"], ["這是一幅手繪的山谷地圖", "zh", "手繪的山谷地圖"], ["A picture of a shepherd on a bridge.", "en", "a shepherd on a bridge"],
+  ])("goes without the words that only say it is a picture: %s", (text, language, said) => expect(usableDescription(text, language)).toBe(said));
+
+  it.each([
     ["in another language", "A shepherd crossing a bridge", "zh"], ["in the other script", "牧人赶着羊群走过木桥", "zh-Hant"], ["in the other script", "牧人趕着羊羣走過木橋", "zh-Hans"],
-    ["in Chinese for an English book", "牧人趕着羊羣", "en"], ["too long", "山".repeat(41), "zh"], ["blank", " ", "zh"], ["none", undefined, "zh"], ["too short", "山", "zh"], ["the plain name", "一幅圖片", "zh"],
+    ["in Chinese for an English book", "牧人趕着羊羣", "en"], ["too long", "山".repeat(41), "zh"], ["of too few words", "Wooden bridge", "en"], ["of too many", "so ".repeat(26), "en"], ["blank", " ", "zh"], ["none", undefined, "zh"], ["too short", "山", "zh"], ["the plain name", "一幅圖片", "zh"],
     ["of the boxes", "紅框內的山谷和羊羣", "zh"], ["of the numbers", "P1 是山谷和羊羣", "zh"], ["markup", "<b>山谷和羊羣</b>", "zh"],
   ])("is of no use %s", (_, text, language) => expect(usableDescription(text, language)).toBeNull());
 });

@@ -42,6 +42,7 @@ import { OFTEN, lookPages } from "./candidates.js";
 import { setTitlePages } from "./title-page.js";
 import type { Inline, LeftOut, PrintFont, StoryPara } from "./types.js";
 import { addressIn, jacketChapters, jacketItems, isPreface, namesIn, withoutJacket, type JacketChapter, type JacketKind } from "./jacket.js";
+import { namelessPictures, plateId, type NamelessPicture, type PictureDescription } from "./nameless.js";
 import { notePictureItems, notesOfPictures } from "./note-pictures.js";
 import type { Unplaced } from "./unplaced.js";
 
@@ -63,6 +64,8 @@ export interface IdmlOptions {
   designs?: Opener[];
   /** What a model says is shown by the pictures the book has, by their ids. */
   described?: ReadonlyMap<string, string>;
+  /** What pictures nothing in the book tells of are to be described as, over what `described` says, by their ids. */
+  descriptions?: ReadonlyMap<string, PictureDescription>;
   /** What each text of the jacket that goes in is, by its id. */
   jacket?: Readonly<Record<string, JacketKind>>;
   /** The words of the pictures that are not in the book. */
@@ -74,6 +77,7 @@ export interface IdmlChapters {
   images: ImageRef[];
   leftOut: LeftOut[];
   blankLines: BlankLines[];
+  nameless: NamelessPicture[];
   dominantFont: FontClass;
   nav: NavPlace;
   /** The CSS of how its text is set. */
@@ -420,22 +424,30 @@ class Builder {
     classifyPages(this.pages, this.bookTitle);
     groupFigures(this.pages);
     const small = smallPictures(this.book, this.images, plates);
-    const shown: PlacedImage[] = [...plates];
+    const shown: (PlacedImage & { id: string })[] = plates.map((plate) => ({ ...plate, id: plateId(plate) }));
     for (const [id, image] of this.images) {
       const one = this.book.pictures.get(id);
-      if (one) shown.push({ image, page: one.page, box: one.box });
+      if (one) shown.push({ id, image, page: one.page, box: one.box });
     }
     const { language } = this.opts;
     const first = this.book.paragraphs.find((_, index) => this.levels[index]! > 0)?.page ?? 0;
     const described = new Map([
       ...plates.map(({ image, description }) => [image.href, description] as const), ...[...this.images].map(([id, image]) => [image.href, this.opts.described?.get(id)] as const),
     ].flatMap(([href, text]) => { const said = usableDescription(text, language); return said ? [[href, said] as const] : []; }));
-    const marks = publisherMarks(this.book, shown, described, { title: this.bookTitle, first, width: textWidth(this.book), language });
+    const byUser = new Set<string>();
+    for (const { id, image: { href } } of shown) {
+      const one = this.opts.descriptions?.get(id);
+      const said = one?.isByUser ? one.text.replace(/\s+/g, " ").trim() : usableDescription(one?.text, language);
+      if (one?.isByUser) byUser.add(href);
+      if (said) described.set(href, said);
+      else if (one?.isByUser) described.delete(href);
+    }
+    const marks = publisherMarks(this.book, shown, new Map([...described].filter(([href]) => !byUser.has(href))), { title: this.bookTitle, first, width: textWidth(this.book), language });
     const known = new Map([...marks, ...codeNames(this.book, shown, language)]);
     const unnamed = pictureName(language);
     const untold = new Set(this.pages.flatMap((page) => finishPictures(page, small, unnamed, known, described)));
     const nameless = new Set([...untold].filter((href) => !described.has(href)));
-    this.report.push(...describedItems(this.book, shown.filter(({ image }) => untold.has(image.href)), described), ...markItems(this.book, shown, marks));
+    this.report.push(...describedItems(this.book, shown.filter(({ image }) => untold.has(image.href) && !byUser.has(image.href)), described), ...markItems(this.book, shown, marks));
     if (nameless.size) {
       const pages = this.numbersOf(shown.filter(({ image }) => nameless.has(image.href)).map(({ page }) => page));
       this.report.push({ level: "green", code: "pictures-unnamed", message: `有 ${nameless.size} 幅圖沒有說明，圖片說明只寫「${unnamed}」；如需要，請自行補上`, detail: `PDF 第 ${pages.join("、")} 頁`, pages });
@@ -453,7 +465,7 @@ class Builder {
       this.titleSizes.css,
       ...this.titleColours.map((colour, i) => `.title-colour-${i + 1} { color: ${colour}; }\n`),
     ].join("");
-    return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image), ...designs.map(({ image }) => image)], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, nav: this.navPlace(), css, report: this.report };
+    return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image), ...designs.map(({ image }) => image)], leftOut: this.leftOut, blankLines, nameless: namelessPictures(this.book, shown, untold, described), dominantFont: this.dominantFont, nav: this.navPlace(), css, report: this.report };
   }
 
   private tellSigns(own: { page: number; text: string }[], code: string, message: string): void {
