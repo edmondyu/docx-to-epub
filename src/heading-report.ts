@@ -51,7 +51,7 @@ export function headingReport(
   unsure: number[],
   labels: ReadonlyMap<number, StructureLabel["role"]>,
 ): { isConsistent: boolean; items: ReportItem[] } {
-  const known = paragraphs.flatMap(({ index, headingLevel, text }) => (headingLevel && text.trim() ? [{ index, level: headingLevel }] : []));
+  const known = paragraphs.flatMap(({ index, headingLevel, text }) => (headingLevel && text.trim() ? [{ index, level: headingLevel as HeadingLevel["level"] }] : []));
   // Several Heading 2s with no Heading 1 are chapters styled one level down, while a lone one says little.
   const hasChapters = known.some(({ level }) => level === 1) || known.filter(({ level }) => level === 2).length > 1;
   const suspects = unstyledTitles(paragraphs);

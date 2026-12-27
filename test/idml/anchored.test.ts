@@ -64,6 +64,30 @@ describe("a paragraph that is a picture alone", () => {
   });
 });
 
+describe("a scale to mark, which is as low as an ornament", () => {
+  const asked = "以 0 至 10 來評分，你的位置在哪裏？";
+  const scale = (id: string): string => para(LINES[id === "one" ? 1 : 2]!) + para(asked) + para(placed(id, 170, 27, "scale.pdf"));
+  const printed = (y: number): [number, number, string][] => [[40, y + 20, asked]];
+  const story = para("山谷", { style: "title", size: 20 }) + scale("one") + para(placed("two", 170, 27, "scale.pdf")) + para(placed("three", 170, 27, "scale.pdf"));
+  const print: [number, number, string][] = [[40, 80, "山谷"], plain(LINES[1]), ...printed(110)];
+
+  it("is a picture with a name each time, and parts no scenes", async () => {
+    // Drawn from one side to the other, with room above alone.
+    const { html, report, css } = await make([{ story, print }], { images: { 1: [180, 260, 340].map((y) => image(60, y, 170, 26)) } });
+    expect(html.match(/<img class="fit wide-17em" src="[^"]+" alt="0 至 10 量尺"/g)).toHaveLength(3);
+    expect(html).toContain(`<p class="with-next">${asked}</p>`);
+    expect(css).toMatch(/\.with-next \{[^}]*break-after: avoid/);
+    expect(html).not.toContain('class="star"');
+    expect(withoutPictures(report)).toEqual([]);
+  });
+
+  it("is told of by its page where print has none of its size, and no stars stand for it", async () => {
+    const { html, report } = await make([{ story, print }]);
+    expect(html).not.toMatch(/class="star"|<img /);
+    expect(report.find(({ code }) => code === "picture-between-text")).toMatchObject({ level: "yellow", pages: [1] });
+  });
+});
+
 describe("where a picture in the text goes", () => {
   const books = (pages: string[], images: Record<number, ReturnType<typeof image>[]>, structure?: { index: number; role: "h1" }[]) =>
     make(pages.map((story, i) => ({ story, print: [...(i ? [] : [[40, 80, "山谷"] as [number, number, string]]), plain(LINES[i + 1]!)] })), { images, structure });

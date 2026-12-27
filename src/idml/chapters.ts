@@ -8,34 +8,39 @@ import { chapterFile } from "../epub/chapter.js";
 import { panguSpace } from "../text/pangu.js";
 import { fixText } from "../text/typo.js";
 import { ADDED_BREAK, SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
-import type { BlankLines, Chapter, FontClass, ImageRef, NavPlace, PanguOptions, ReportItem, StructureLabel } from "../types.js";
+import type { BlankLines, Chapter, FontClass, ImageRef, NavPlace, PanguOptions, ReportItem } from "../types.js";
 import { titleSizes, type TitleSizes } from "./sizes.js";
-import { NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, closedUp, isNextTitle, isNumber, gapAfter, joinedTitle, levelsOf, titleWords } from "./headings.js";
-import { finishPictures, pictureName, smallPictures, widthsCss } from "./figures.js";
+import { NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, closedUp, isNextTitle, isNumber, gapAfter, joinedTitle, levelsOf, titleWords, type IdmlLabel, type Level } from "./headings.js";
+import { finishPictures, keptCss, pictureName, smallPictures, widthsCss } from "./figures.js";
 import { findImprint, imprintTitle } from "./imprint.js";
+import { wordPicture, wordsCss } from "./word-pictures.js";
 import { AUTO, inlinesHtml, UNDERLINE, type InlineContext } from "./inline.js";
 import { TYPED } from "./foot.js";
 import { append, pagesOf } from "./lists.js";
 import { tailItems, unmatchedItems } from "./structure.js";
+import { DEEPEST } from "./title-groups.js";
 import { titleColour, unkeptItems } from "./unkept.js";
 import { groundItems } from "./grounds.js";
-import { boxesOf, isLongBox, type BookBoxes } from "./boxes.js";
+import { boxCss, boxesOf, isLongBox, type BookBoxes } from "./boxes.js";
 import { MarkedList, withMark, typed } from "./marks.js";
 import { placeOf, type Plate } from "./plates.js";
 import { notesOfTables } from "./tables.js";
 import type { Opener } from "./openers.js";
 import { byReading } from "./order.js";
+import { noteMarks, numberNotes } from "./note-numbers.js";
 import { lettersOf, pageAt } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
-import { SPACE, settingsOf, usualCss, type Setting } from "./setting.js";
+import { SPACE, setInBox, settingsOf, usualCss, type Setting } from "./setting.js";
 import { excerpt, excerptOn, notesOf, replaced, runsOf, textOf, unbroken } from "./stories.js";
 import { OFTEN, lookPages } from "./candidates.js";
 import { setTitlePages } from "./title-page.js";
 import type { Inline, LeftOut, PrintFont, StoryPara } from "./types.js";
 
 export interface IdmlOptions {
-  /** The levels of the headings that start a page, 1 alone unless given; the table of contents has every heading, whichever these are. */
+  /** The levels of the headings that start a page, 1 alone unless given. None below the second does. */
   splitLevels?: Level[];
+  /** The deepest level in the table of contents, that of the printed one unless given, or 2 where there is none. */
+  navLevel?: Level;
   /** The paragraphs, by `BlankLines.paragraph`, whose blank lines before them become a scene break. */
   sceneBreaks?: number[];
   pangu?: PanguOptions;
@@ -46,8 +51,6 @@ export interface IdmlOptions {
   /** The pages that go in as pictures of themselves. */
   designs?: Opener[];
 }
-
-type Level = 1 | 2 | 3;
 
 export interface IdmlChapters {
   chapters: Chapter[];
@@ -97,7 +100,7 @@ const TYPED_NUMBER = /^\s*[\d０-９]{1,3}\s*(?:[｜|)）]|[.．、:：](?![\d�
 /** A drawing this common, alone on its line, parts scenes. */
 const ORNAMENT_USES = 3;
 
-export function buildIdmlChapters(book: IdmlBook, bookTitle: string, labels: StructureLabel[], images: Map<string, ImageRef>, opts: IdmlOptions): IdmlChapters {
+export function buildIdmlChapters(book: IdmlBook, bookTitle: string, labels: IdmlLabel[], images: Map<string, ImageRef>, opts: IdmlOptions): IdmlChapters {
   return new Builder(book, bookTitle, labels, images, opts).build();
 }
 
@@ -114,10 +117,13 @@ class Builder {
   private readonly placed = new Set<Opener>();
   private readonly heads: Set<BookPara>;
   private readonly footnotes: Footnotes;
+  /** The numbers the notes are shown by, where they are not counted through the book. */
+  private readonly shownNumbers = new Map<string, number>();
   private readonly dominantFont: FontClass;
   private readonly isFangsongUsual: boolean;
   private readonly isBoldUsual: boolean;
   private readonly splitLevels: ReadonlySet<Level>;
+  private readonly navLevel: Level;
   /** The first paragraph of each heading that starts a page. */
   private openers = new Set<number>();
   private anchors = 0;
@@ -130,6 +136,9 @@ class Builder {
   private readonly together = new Map<BookPara, BookPara[]>();
   /** The box of print a paragraph is in. */
   private readonly boxed = new Map<BookPara, BookPara[]>();
+  private boxKinds: BookBoxes["kinds"] = new Map();
+  /** The boxes with a picture among their text. */
+  private readonly pictured = new Set<BookPara[]>();
   /** The box that is open, which may have lists in it. */
   private box: BookPara[] | null = null;
   private readonly titleColours: string[] = [];
@@ -141,19 +150,25 @@ class Builder {
   private readonly signs: { page: number; text: string; isTitle: boolean }[] = [];
   /** Lines with an arrow that the file has as a drawing, which is written as a sign. */
   private readonly arrows: { page: number; text: string }[] = [];
+  /** The small pictures that stand in a line for a letter. */
+  private readonly wordSigns: { page: number; text: string }[] = [];
   /** The pages that each plain shape drawn in the text is on. */
   private readonly looks: Map<string, Set<number>>;
 
   constructor(
     private readonly book: IdmlBook,
     private readonly bookTitle: string,
-    labels: StructureLabel[],
+    labels: IdmlLabel[],
     private readonly images: Map<string, ImageRef>,
     private readonly opts: IdmlOptions,
   ) {
-    this.splitLevels = new Set(opts.splitLevels ?? [1]);
+    this.splitLevels = new Set((opts.splitLevels ?? [1]).filter((level) => level <= 2));
     this.leftOut = [...book.leftOut];
     this.levels = levelsOf(book, labels);
+    const depths = (own: Iterable<number>): number[] => [...own].map((index) => this.levels[index]!).filter(Boolean);
+    const listed = depths(book.listed);
+    // Never less than what the book has at its top.
+    this.navLevel = Math.max(opts.navLevel ?? (listed.length ? Math.max(...listed) : 2), this.levels.reduce<number>((least, level) => (level && level < least ? level : least), DEEPEST)) as Level;
     this.designs = new Map((opts.designs ?? []).flatMap((one) => one.titles.map((index) => [book.paragraphs[index]!, one])));
     this.heads = this.largerLines();
     this.looks = lookPages(book.paragraphs);
@@ -163,7 +178,7 @@ class Builder {
     this.isBoldUsual = isMostlyBold(book.paragraphs);
     // The notes of a list of contents that goes are not numbered.
     const gone = new Set([...book.contents].flatMap((index) => notesOf(book.paragraphs[index]!)));
-    this.footnotes = new Footnotes(new Map([...book.notes].filter(([id]) => !gone.has(id)).map(([id, paragraphs]) => [id, this.note(paragraphs, id.startsWith(TYPED))])), this.printedNumbers(gone));
+    this.footnotes = new Footnotes(new Map([...book.notes].filter(([id]) => !gone.has(id)).map(([id, paragraphs]) => [id, this.note(paragraphs, id.startsWith(TYPED))])), this.shownNumbers);
   }
 
   build(): IdmlChapters {
@@ -185,6 +200,7 @@ class Builder {
     }
 
     this.openers = this.openersOf(order);
+    this.numberNotes(order);
     const imprint = this.imprint();
     this.notesToEnd(order, imprint);
     let imprintFrom = this.imprintToEnd(order, imprint);
@@ -339,13 +355,8 @@ class Builder {
         pages: [...new Set(among.map(({ page }) => page))],
       });
     }
-    if (this.arrows.length) {
-      this.report.push({
-        level: "yellow", code: "drawn-arrows", message: `有 ${this.arrows.length} 處文字中間的箭咀在 INDD 是圖形，已寫成符號，請核對`,
-        detail: this.arrows.map(({ page, text }) => `PDF 第 ${page} 頁${text}`).join("\n"),
-        pages: pagesOf(this.arrows.map(({ page }) => page)),
-      });
-    }
+    this.tellSigns(this.wordSigns, "word-pictures", `有 ${this.wordSigns.length} 處文字中間的小圖代替了字或符號，已由 PDF 擷取放回原位，不能搜尋或朗讀；如知道是甚麼字，請自行改成文字`);
+    this.tellSigns(this.arrows, "drawn-arrows", `有 ${this.arrows.length} 處文字中間的箭咀在 INDD 是圖形，已寫成符號，請核對`);
     const unsure = this.unsureLines;
     if (unsure.length) {
       this.report.push({
@@ -360,8 +371,23 @@ class Builder {
     const small = smallPictures(this.book, this.images, plates);
     for (const page of this.pages) finishPictures(page, small, pictureName(this.opts.language));
     // Those in the contents have the apostrophes of the text.
-    const chapters = this.pages.map(({ untitled: _untitled, parts, title, subnav, ...page }) => ({ ...page, title: fixText(title).text, subnav: subnav.map((one) => ({ ...one, title: fixText(one.title).text })), html: parts.join("\n") }));
-    return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image), ...designs.map(({ image }) => image)], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, nav: this.navPlace(), css: usualCss(this.book.usual, this.settings.values(), [...this.boxed.keys()].flatMap((para) => this.settings.get(para) ?? [])) + (chapters.some(({ html }) => html.includes(`<u class="${UNDERLINE}"`)) ? UNDERLINE_CSS : "") + widthsCss(small.values(), chapters.map(({ html }) => html).join("")) + this.titleSizes.css + this.titleColours.map((colour, i) => `.title-colour-${i + 1} { color: ${colour}; }\n`).join(""), report: this.report };
+    const chapters = this.pages.map(({ untitled: _untitled, parts, title, subnav, ...page }) => ({ ...page, nav: page.nav && page.level <= this.navLevel, title: fixText(title).text, subnav: subnav.map((one) => ({ ...one, title: fixText(one.title).text })), html: parts.join("\n") }));
+    const html = chapters.map((one) => one.html).join("");
+    const css = [
+      usualCss(this.book.usual, this.settings.values(), [...this.boxed.keys()].flatMap((para) => this.settings.get(para) ?? [])),
+      html.includes(`<u class="${UNDERLINE}"`) ? UNDERLINE_CSS : "",
+      boxCss([...this.boxKinds.values()]),
+      widthsCss(small.values(), html),
+      wordsCss(html),
+      keptCss(html),
+      this.titleSizes.css,
+      ...this.titleColours.map((colour, i) => `.title-colour-${i + 1} { color: ${colour}; }\n`),
+    ].join("");
+    return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image), ...designs.map(({ image }) => image)], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, nav: this.navPlace(), css, report: this.report };
+  }
+
+  private tellSigns(own: { page: number; text: string }[], code: string, message: string): void {
+    if (own.length) this.report.push({ level: "yellow", code, message, detail: own.map(({ page, text }) => `PDF 第 ${page} 頁${text}`).join("\n"), pages: pagesOf(own.map(({ page }) => page)) });
   }
 
   private begins(index: number): void {
@@ -382,13 +408,14 @@ class Builder {
 
   /** The paragraphs of the imprint, unless someone made a title of one of them. */
   private imprint(): Set<number> {
-    const { own, unsure } = findImprint(this.book.paragraphs);
+    const { own, unsure, beside } = findImprint(this.book.paragraphs, (index) => !!this.levels[index] || this.book.contents.has(index));
     if (unsure.length) {
       const pages = this.numbersOf(unsure);
       this.report.push({ level: "yellow", code: "imprint-unsure", message: "找不到可以肯定的版權頁，沒有獨立成章，請核對", detail: pages.map((number) => `PDF 第 ${number} 頁可能是版權頁`).join("\n"), pages });
     }
     if (!own || [...own].some((index) => this.levels[index] || this.book.contents.has(index))) return new Set();
     this.report.push({ level: "green", code: "imprint-chapter", message: "版權頁已獨立成章，並列入目錄", pages: this.printedPages([...own].map((index) => this.book.paragraphs[index]!)) });
+    if (beside.length) this.report.push({ level: "yellow", code: "imprint-beside", message: "版權頁旁邊的一頁可能是它的續頁，未能確定，留在原位，請核對", pages: this.numbersOf(beside) });
     return own;
   }
 
@@ -422,15 +449,17 @@ class Builder {
     }
   }
 
-  /** Keeps an imprint that only pictures come after the last of the book, and gives where it begins, -1 where there is text after it. */
+  /** Puts the imprint last in the book, wherever print has it, and gives where it begins, -1 where there is none. */
   private imprintToEnd(order: number[][], imprint: Set<number>): number {
     const { paragraphs } = this.book;
     const from = order.findIndex(([index]) => imprint.has(index!));
-    if (from < 0 || order.slice(from).some(([index]) => !imprint.has(index!) && !paragraphs[index!]!.isPicture)) return -1;
-    const own = order.splice(from);
-    const pictures = own.filter(([index]) => !imprint.has(index!));
-    order.push(...pictures, ...own.filter(([index]) => imprint.has(index!)));
-    return from + pictures.length;
+    if (from < 0) return -1;
+    if (order.slice(from).some(([index]) => !imprint.has(index!) && !paragraphs[index!]!.isPicture)) {
+      this.report.push({ level: "green", code: "imprint-moved", message: "印在書中間或前面的版權頁，已移到書末", pages: this.printedPages([...imprint].map((index) => paragraphs[index]!)) });
+    }
+    const own = order.filter(([index]) => imprint.has(index!));
+    order.splice(0, order.length, ...order.filter(([index]) => !imprint.has(index!)), ...own);
+    return order.length - own.length;
   }
 
   /** Moves the typed notes that no mark in the text refers to, to the end of their chapter. */
@@ -512,22 +541,28 @@ class Builder {
       const shapes = inlines.flatMap((one) => (one.kind === "graphic" ? [one.ornament] : one.kind === "text" && one.isArrow ? [one.ornament ?? null] : []));
       // In a frame of its own, only between paragraphs there.
       const isWithin = !para.isPlaced || [paragraphs[index - 1], paragraphs[index + 1]].every((one) => one?.story === para.story);
-      if (!isWithin || !shapes.length || shapes.includes(null) || textOf({ inlines: inlines.filter((one) => one.kind !== "text" || !one.isArrow) }).trim() || inlines.some(({ kind }) => kind === "note")) return;
+      if (!isWithin || !shapes.length || shapes.includes(null) || inlines.some((one) => one.kind === "graphic" && one.isFigure) || textOf({ inlines: inlines.filter((one) => one.kind !== "text" || !one.isArrow) }).trim() || inlines.some(({ kind }) => kind === "note")) return;
       const key = shapes.join();
       append(alike, key, para);
     });
     return new Set([...alike.values()].filter((same) => same.length >= ORNAMENT_USES).flat());
   }
 
-  /** The numbers the notes are typed with, where those count on through the whole book: one left out of the count, as in the picture of a table, would put the rest off. */
-  private printedNumbers(gone: ReadonlySet<string>): Map<string, number> {
-    const { paragraphs, typedNumbers } = this.book;
-    const numbers = [...new Set(paragraphs.flatMap((para) => [para, ...(para.cells ?? [])]).flatMap(notesOf))].filter((id) => !gone.has(id)).map((id) => typedNumbers.get(id));
-    return numbers.every((n, i) => n !== undefined && (!i || n > numbers[i - 1]!)) ? typedNumbers : new Map();
+  /** Settles the numbers of the notes, and which titles start a file for them to begin again in. */
+  private numberNotes(order: number[][]): void {
+    const { paragraphs, typedNumbers, print, match } = this.book;
+    const { shown, opens, report } = numberNotes(noteMarks(order, paragraphs, typedNumbers, print, match.offset, (at) => [1, 2].includes(this.levels[order[at]![0]!]!)), {
+      opensFile: (at) => this.openers.has(order[at]![0]!),
+      canOpen: (at) => { const index = order[at]![0]!; return this.levels[index] === 2 && paragraphs[index]!.opensPage && titleOf(paragraphs[index]!) !== ""; },
+      numbersOf: (own) => this.printedPages(own), paragraphs,
+    });
+    for (const [id, n] of shown) this.shownNumbers.set(id, n);
+    for (const at of opens) this.openers.add(order[at]![0]!);
+    this.report.push(...report);
   }
 
   private context(isHeading = false): InlineContext {
-    return { dominantFont: this.dominantFont, isFangsongUsual: this.isFangsongUsual, isBoldUsual: this.isBoldUsual, pangu: this.opts.pangu, note: (id) => this.footnotes.ref(id), isHeading };
+    return { dominantFont: this.dominantFont, isFangsongUsual: this.isFangsongUsual, isBoldUsual: this.isBoldUsual, pangu: this.opts.pangu, note: (id) => this.footnotes.ref(id), picture: ({ id, inLine }) => (inLine && this.images.has(id) ? wordPicture(this.images.get(id)!.href, pictureName(this.opts.language), inLine) : ""), isHeading };
   }
 
   /** The paragraphs of a note, without the number it was typed with unless that is gone already. */
@@ -543,7 +578,7 @@ class Builder {
   }
 
   private picturesIn({ inlines }: Pick<StoryPara, "inlines">): ImageRef[] {
-    return inlines.flatMap((one) => (one.kind === "graphic" ? (this.images.get(one.id) ?? []) : []));
+    return inlines.flatMap((one) => (one.kind === "graphic" && !one.inLine ? (this.images.get(one.id) ?? []) : []));
   }
 
   private withoutNumber(inlines: Inline[]): Inline[] {
@@ -571,12 +606,12 @@ class Builder {
       this.closeBox();
       const eyebrow = this.eyebrow(paragraphs[0]!);
       this.endPage();
-      this.cur = this.newPage(title, level, true);
+      this.cur = this.newPage(title, level as Chapter["level"], true);
       this.cur.parts.push(...eyebrow);
     } else {
       this.anchors += 1;
       id = ` id="nav${this.anchors}"`;
-      this.page().subnav.push({ id: id.slice(5, -1), title, level });
+      if (level <= this.navLevel) this.page().subnav.push({ id: id.slice(5, -1), title, level });
     }
     // A number may be on such a page and its name on the next, and one page may have two titles, but goes in once.
     const own = paragraphs.map((para) => this.designs.get(para));
@@ -598,7 +633,7 @@ class Builder {
     const classes = [align, isOne && colours[0], isSeen ? "displaynone" : this.titleSizes.classOf(at[0]!)].filter(Boolean).join(" ");
     this.push(`<h${level}${isSeen ? "" : id}${classes ? ` class="${classes}"` : ""}>${inner}</h${level}>`);
     // One in the picture of its page is seen there.
-    if (!isSeen) for (const image of all.flatMap((para) => this.picturesIn(para))) this.push(imageHtml(image, [], ""));
+    if (!isSeen) for (const image of all.flatMap((para) => this.picturesIn(para))) this.push(imageHtml(image, [], image.alt));
     for (const design of designs) {
       this.placed.add(design);
       // What is not seen is nowhere to go to.
@@ -655,6 +690,7 @@ class Builder {
     else for (const i of missing) this.signs.push({ ...this.around(para, i, "〔圖〕"), isTitle });
     para.inlines.forEach((one, i) => {
       if (one.kind === "text" && one.isArrow) this.arrows.push(this.around(para, i, one.text));
+      else if (one.kind === "graphic" && one.inLine && !isMissing(one)) this.wordSigns.push(this.around(para, i, "〔圖〕"));
     });
   }
 
@@ -694,7 +730,7 @@ class Builder {
       return;
     }
     const own = this.together.get(para);
-    const pictures = this.picturesIn(para).map((image) => imageHtml(image, [], ""));
+    const pictures = this.picturesIn(para).map((image) => imageHtml(image, [], image.alt));
     const isEmpty = !text && !para.inlines.some(({ kind }) => kind === "note");
     if (own && (!isEmpty || pictures.length) && !this.isOpenFor(para)) this.begin(own);
     // In an item of a list they are under its words.
@@ -794,7 +830,12 @@ class Builder {
     }
     const titles = new Set(paragraphs.filter((_, index) => this.levels[index]! > 0));
     const boxes = boxesOf(this.book, inChapters, (para) => titles.has(para));
-    for (const own of boxes.made) for (const para of own) this.boxed.set(para, own);
+    for (const own of boxes.made) {
+      for (const para of own) this.boxed.set(para, own);
+      if (own.some((para) => para.isPicture)) this.pictured.add(own);
+      setInBox(own, this.settings, (para) => titles.has(para));
+    }
+    this.boxKinds = boxes.kinds;
     // A picture and its caption are in the box that goes on after them.
     let last: BookPara[] | null = null;
     let between: BookPara[] = [];
@@ -806,7 +847,10 @@ class Builder {
         between.push(para);
         continue;
       }
-      if (own && own === last) for (const one of between) this.boxed.set(one, own);
+      if (own && own === last) for (const one of between) {
+        this.boxed.set(one, own);
+        if (one.isPicture) this.pictured.add(own);
+      }
       last = own ?? null;
       between = [];
     }
@@ -815,7 +859,8 @@ class Builder {
       for (const para of same) {
         const isMarked = para.look.mark !== null;
         if (own.length && (own[0]!.story !== para.story || (own[0]!.look.mark !== null) !== isMarked)) own = [];
-        if (!isMarked && !this.settings.get(para)!.isRuled) {
+        // The line beside it may be that of its box.
+        if (!isMarked && (!this.settings.get(para)!.isRuled || ["left", "lines"].includes(this.boxKinds.get(this.boxed.get(para)!)!))) {
           own = [];
           continue;
         }
@@ -844,7 +889,8 @@ class Builder {
   private enter(para: BookPara): void {
     const own = this.boxed.get(para);
     if (!own || this.box === own) return;
-    this.push(`<div class="box${isLongBox(own) || [...this.boxed].some(([one, box]) => box === own && one.isPicture) ? " long-box" : ""}">`);
+    const kind = this.boxKinds.get(own)!;
+    this.push(`<div class="box${kind === "ground" ? "" : ` box-${kind}`}${isLongBox(own) || this.pictured.has(own) ? " long-box" : ""}">`);
     this.box = own;
   }
 
@@ -864,7 +910,7 @@ class Builder {
     return this.cur;
   }
 
-  private newPage(title: string, level: Level, nav: boolean): Page {
+  private newPage(title: string, level: Chapter["level"], nav: boolean): Page {
     return { title, untitled: !nav, level, nav, isFrontMatter: !nav && !this.pages.some((page) => page.nav && !page.hidden), parts: [], subnav: [], hidden: false, pageClass: "main" };
   }
 

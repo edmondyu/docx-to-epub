@@ -1,15 +1,17 @@
-import type { Element } from "@xmldom/xmldom";
+import type { Element, Node } from "@xmldom/xmldom";
 import { childElements, parseXml } from "../docx/xml.js";
 import { FRAMES, SAME, drawnAs, isHidden, isItem, matrixWithin, placedFile, shapeOf, sourceOf, sizeOfItem, type Layout, type Matrix } from "./layout.js";
 import { append, mainOf } from "./lists.js";
 import { lookOf } from "./looks.js";
 import { Counter, runningLists, withMark, typed, unmarked } from "./marks.js";
 import { child, childrenOf, propertiesOf, runsDown, type IdmlPackage } from "./package.js";
-import { alignOf, isBold, isOddFont, marksOf, opensPage, paragraphStyle, sizeOf, wholeOf, type IdmlStyles } from "./styles.js";
+import { alignOf, isBold, isLined, isOddFont, isUnpainted, marksOf, opensPage, paragraphStyle, setOn, sizeOf, wholeOf, type IdmlStyles } from "./styles.js";
 import { drawnArrow } from "./arrows.js";
-import { codeName, withSigns } from "./signs.js";
+import { HAS_LETTERS } from "../text/letters.js";
+import { codeName, GLYPH, signWithoutCode, UNCODED, withSigns } from "./signs.js";
 import type { Inline, Marks, StoryPara } from "./types.js";
 import { UNSEEN } from "./unseen.js";
+import { dotOf } from "./word-pictures.js";
 
 export interface Stories {
   /** The paragraphs with something in them, by story, those of a table's rows and of anchored frames where they are read. */
@@ -23,6 +25,8 @@ export interface Stories {
   tables: number;
   /** Text under a condition that is hidden, or in anchored frames that are. */
   hidden: string[];
+  /** Text in no colour among other words, each run of it. */
+  unpainted: string[];
   /** Kinds of elements in the text that are not known, and so not read. */
   unread: Set<string>;
   /** The letters in fonts of signs that no one knows the sign of, each by its font and code. */
@@ -37,7 +41,7 @@ const ORNAMENT_HEIGHT = 40;
 const NONE: Properties = new Map();
 
 const cleaned = (text: string): string =>
-  text.replace(UNSEEN, "").replace(/[\t\u00a0\u2000-\u200a\u202f\u205f]/g, " ");
+  text.replace(UNSEEN, (one) => (one === UNCODED ? one : "")).replace(/[\t\u00a0\u2000-\u200a\u202f\u205f]/g, " ");
 
 /** The words of several paragraphs as of one, kept apart. */
 export const gapped = (paragraphs: Pick<StoryPara, "inlines">[], isWithin = false): Inline[] => paragraphs.flatMap((para, i): Inline[] => (i ? [{ kind: "gap", ...(isWithin && { isWithin }) }, ...para.inlines] : para.inlines));
@@ -68,6 +72,10 @@ export const notesOf = ({ inlines }: Pick<StoryPara, "inlines">): string[] => in
 const hasContent = (para: StoryPara): boolean =>
   para.inlines.some((one) => one.kind === "note" || one.kind === "graphic") || textOf(para).trim() !== "";
 
+/** The conditions whose text does not show, by their Self. */
+export const hiddenConditions = (map: Element): Set<string> => new Set(childrenOf(map, "Condition").filter((one) => one.getAttribute("Visible") === "false").map((one) => one.getAttribute("Self") ?? ""));
+export const isUnder = (range: Element, conditions: ReadonlySet<string>): boolean => (range.getAttribute("AppliedConditions") ?? "").split(" ").some((id) => conditions.has(id));
+
 /** Reads the text of all stories. */
 export function readStories(pkg: IdmlPackage, styles: IdmlStyles, layout: Layout): Stories {
   return new StoryReader(pkg, styles, layout).read();
@@ -90,6 +98,8 @@ interface Draft extends StoryPara {
   sizes: Map<number, number>;
   boldChars: number;
   chars: number;
+  /** Counts how its letters in no colour are set, which matters only where it has no others. */
+  unseenCounts: (() => void)[];
   fills: Set<string>;
   oddFonts: Map<string, number>;
   /** The character styles its words are in, "" where none. */
@@ -123,7 +133,7 @@ class StoryReader {
   private readonly links: Map<string, string>;
   private readonly hiddenConditions: Set<string>;
   private readonly found: Stories = {
-    paragraphs: new Map(), notes: new Map(), outsideNotes: [], anchored: new Set(), tables: 0, hidden: [], unread: new Set(), unknownSigns: [], vertical: new Set(),
+    paragraphs: new Map(), notes: new Map(), outsideNotes: [], anchored: new Set(), tables: 0, hidden: [], unpainted: [], unread: new Set(), unknownSigns: [], vertical: new Set(),
   };
   private readonly roots = new Map<string, Element>();
   private readonly counter: Counter;
@@ -144,7 +154,7 @@ class StoryReader {
         return address ? [[one.getAttribute("Source") ?? "", address]] : [];
       }),
     );
-    this.hiddenConditions = new Set(childrenOf(map, "Condition").filter((one) => one.getAttribute("Visible") === "false").map((one) => one.getAttribute("Self") ?? ""));
+    this.hiddenConditions = hiddenConditions(map);
     const running = runningLists(childrenOf(map, "NumberingList"));
     this.isRunning = running.size > 0;
     this.counter = new Counter(running);
@@ -193,7 +203,7 @@ class StoryReader {
     // A story of shapes alone is on no page of text, and the check of the PDF tells of those.
     const last = cursor.out.at(-1);
     if (last && cursor.drawn.length) last.drawn = [...(last.drawn ?? []), ...cursor.drawn];
-    return labelsApart(cursor.out.map((para, at) => underLine(para, cursor.out[at - 1])));
+    return labelsApart(cursor.out.map((para, at) => underLine(asFigures(para, cursor.out[at - 1], cursor.out[at + 1]), cursor.out[at - 1])));
   }
 
   private cursor(story: string): Cursor {
@@ -207,19 +217,14 @@ class StoryReader {
     this.found.outsideNotes.push(...cursor.out);
   }
 
-  /** What a paragraph's style and its own range set. */
-  private setOn(range: Element): Properties {
-    return new Map([...this.styles.of(paragraphStyle(range)), ...propertiesOf(range)]);
-  }
-
   private open(range: Element, cursor: Cursor): Draft {
     if (cursor.cur) return cursor.cur;
     const id = paragraphStyle(range);
-    const properties = this.setOn(range);
+    const properties = setOn(this.styles, range);
     cursor.cur = {
       story: cursor.story, inlines: [], styleName: this.styles.nameOf(id), size: null, bold: false, align: alignOf(properties), look: lookOf(properties),
       startsPage: cursor.startsPage || opensPage(properties.get("StartParagraph")), blanks: cursor.blanks, table: null,
-      sizes: new Map(), boldChars: 0, chars: 0, fills: new Set(), oddFonts: new Map(), charStyles: new Set(), properties, after: [], isRest: false, lifted: [], blankLines: new Map(), lines: [new Map()],
+      sizes: new Map(), boldChars: 0, chars: 0, unseenCounts: [], fills: new Set(), oddFonts: new Map(), charStyles: new Set(), properties, after: [], isRest: false, lifted: [], blankLines: new Map(), lines: [new Map()],
     };
     cursor.startsPage = false;
     return cursor.cur;
@@ -234,7 +239,8 @@ class StoryReader {
     const draft = cursor.cur;
     cursor.cur = null;
     if (!draft) return;
-    const { sizes, boldChars, chars, fills, charStyles, properties, after, isRest, lifted, blankLines, lines, ...para } = draft;
+    if (!draft.chars) for (const count of draft.unseenCounts) count();
+    const { sizes, boldChars, chars, unseenCounts: _, fills, charStyles, properties, after, isRest, lifted, blankLines, lines, ...para } = draft;
     para.size = mainOf(sizes) ?? sizeOf(properties);
     if (sizes.size > 1) para.largest = Math.max(...sizes.keys());
     if (lines.length > 1) para.lineSizes = lines.map(mainOf);
@@ -242,6 +248,8 @@ class StoryReader {
     for (const { inline, size } of lifted) if (para.size !== null && size <= LIFTED * para.size) inline.isLifted = true;
     const drawn = [...cursor.drawn, ...(para.drawn ?? []), ...fillBlanks(para, blankLines)];
     cursor.drawn = [];
+    this.found.unpainted.push(...dropUnpainted(para));
+    this.nameUncoded(para);
     para.inlines = joined(para.inlines);
     para.colours = [...fills];
     const [charStyle] = charStyles;
@@ -267,6 +275,24 @@ class StoryReader {
     if (after.length) cursor.blanks = 0;
   }
 
+  /** Puts in the sign © where only that can be meant by a letter without a code, and leaves out the others, which are told of. */
+  private nameUncoded(para: StoryPara): void {
+    const text = textOf(para);
+    if (!text.includes(UNCODED)) return;
+    respell(para, (one, start) => one.text.split("").map((letter, i) => {
+      if (letter !== UNCODED) return letter;
+      const [before, after] = [text.slice(0, start + i), text.slice(start + i + 1)];
+      const sign = signWithoutCode(before, after);
+      if (sign) {
+        para.isRestored = true;
+        return `${/\s$/.test(before) ? "" : " "}${sign}${/^\s/.test(after) ? "" : " "}`;
+      }
+      this.found.unknownSigns.push(NO_CODE);
+      (para.unknownSigns ??= []).push(NO_CODE);
+      return "";
+    }));
+  }
+
   private ranges(parent: Element, cursor: Cursor): void {
     for (const range of childElements(parent)) {
       if (range.localName === "ParagraphStyleRange") {
@@ -282,8 +308,7 @@ class StoryReader {
       const name = node.localName!;
       if (name === "CharacterStyleRange") {
         const own = propertiesOf(node);
-        const isUnseen = (own.get("AppliedConditions") ?? "").split(" ").some((id) => this.hiddenConditions.has(id));
-        if (isUnseen) this.hide(node, range, own, cursor);
+        if (isUnder(node, this.hiddenConditions)) this.hide(node, range, own, cursor);
         else this.contents(node, range, own, link, cursor);
       } else if (name === "Content") this.text(node, range, run, link, cursor);
       else if (name === "Br") {
@@ -316,8 +341,8 @@ class StoryReader {
     for (const one of childElements(node)) {
       const name = one.localName;
       if (name === "Content" || name === "TextVariableInstance") {
-        const text = cleaned((name === "Content" ? one.textContent : one.getAttribute("ResultText")) ?? "");
-        const own = this.signsIn(text, this.setOn(range), run, cursor).text.trim();
+        const text = cleaned(name === "Content" ? namedIn(one, range) : (one.getAttribute("ResultText") ?? ""));
+        const own = this.signsIn(text, setOn(this.styles, range), run, cursor).text.trim();
         if (own) this.found.hidden.push(own);
       } else if (name === "ParagraphStyleRange") this.hide(one, one, NONE, cursor);
       else this.hide(one, range, name === "CharacterStyleRange" ? propertiesOf(one) : run, cursor);
@@ -344,12 +369,14 @@ class StoryReader {
     // The instructions within stand for a page or note number, which are not text of the book.
     let text = "";
     for (const part of Array.from(node.childNodes)) {
+      const code = codeIn(part);
       if (part.nodeType === 3 || part.nodeType === 4) text += part.nodeValue ?? "";
-      else if (part.nodeType === 7 && part.nodeName === "ACE" && part.nodeValue?.trim() === RIGHT_TAB) {
+      else if (code === RIGHT_TAB) {
         const para = this.open(range, cursor);
         noteColumns(para, this.signsIn(text, para.properties, run, cursor).text);
         text += "\u3000";
-      } else if (part.nodeType === 7 && part.nodeName === "ACE" && part.nodeValue?.trim() === INDENT_HERE) {
+      } else if (code === GLYPH) text += UNCODED;
+      else if (code === INDENT_HERE) {
         const para = this.open(range, cursor);
         para.setInHere ??= textOf(para) + this.signsIn(text, para.properties, run, cursor).text;
       }
@@ -377,26 +404,38 @@ class StoryReader {
     }
     const font = this.styles.fontOf(whole.get("AppliedFont") ?? "");
     const isOdd = isOddFont(font);
+    const isUnseen = isUnpainted(whole);
     signs.text.split(/[\u2028\n]/).forEach((line, i) => {
       if (i) {
         draft.inlines.push({ kind: "break" });
         draft.lines.push(new Map());
       }
       if (!line) return;
-      const inline: Inline & { kind: "text" } = { kind: "text", text: line, marks };
+      const inline: Inline & { kind: "text" } = { kind: "text", text: line, marks, ...(isUnseen && { isUnpainted: true, ...(isLined(whole) && { isLined: true }) }) };
       draft.inlines.push(inline);
-      // The dots that lead to a page number are often of a size of their own.
-      const chars = line.replace(/[\s.．·…⋯]/g, "").length;
-      const size = sizeOf(whole);
-      if (size !== null && Number(whole.get("BaselineShift")) > 0 && /^\s*\d+\s*$/.test(line)) draft.lifted.push({ inline, size });
-      draft.chars += chars;
-      if (chars) draft.fills.add(whole.get("FillColor") ?? "");
-      const chinese = isOdd ? (line.match(/\p{Script=Han}/gu)?.length ?? 0) : 0;
-      if (chinese) draft.oddFonts.set(font, (draft.oddFonts.get(font) ?? 0) + chinese);
-      if (chars) draft.charStyles.add(charStyle.includes("$ID/") ? "" : charStyle);
-      if (isBold(whole)) draft.boldChars += chars;
-      if (size !== null) for (const sizes of [draft.sizes, draft.lines.at(-1)!]) sizes.set(size, (sizes.get(size) ?? 0) + chars);
+      const own = draft.lines.at(-1)!;
+      // How letters in no colour are set tells nothing of the rest.
+      const count = (): void => {
+        // The dots that lead to a page number are often of a size of their own.
+        const chars = line.replace(/[\s.．·…⋯]/g, "").length;
+        const size = sizeOf(whole);
+        if (size !== null && Number(whole.get("BaselineShift")) > 0 && /^\s*\d+\s*$/.test(line)) draft.lifted.push({ inline, size });
+        draft.chars += chars;
+        if (chars) draft.fills.add(whole.get("FillColor") ?? "");
+        const chinese = isOdd ? (line.match(/\p{Script=Han}/gu)?.length ?? 0) : 0;
+        if (chinese) draft.oddFonts.set(font, (draft.oddFonts.get(font) ?? 0) + chinese);
+        if (chars) draft.charStyles.add(charStyle.includes("$ID/") ? "" : charStyle);
+        if (isBold(whole)) draft.boldChars += chars;
+        if (size !== null) for (const sizes of [draft.sizes, own]) sizes.set(size, (sizes.get(size) ?? 0) + chars);
+      };
+      if (isUnseen) draft.unseenCounts.push(count);
+      else count();
     });
+  }
+
+  /** How wide the lines of a story may be, whatever they are where no page has it. */
+  private columnOf(story: string): number {
+    return Math.max(0, ...this.layout.frames.flatMap((frame) => (frame.story === story ? [frame.box.x1 - frame.box.x0] : []))) || Infinity;
   }
 
   /** The rows of a table, each a paragraph with its cells in order, between the text before it and the text after it. */
@@ -426,8 +465,11 @@ class StoryReader {
       const own = row.flatMap(({ paragraphs }) => (paragraphs.length ? [paragraphs] : []));
       if (!own.length) continue;
       const inlines = gapped(own.map((paragraphs) => ({ inlines: gapped(paragraphs, true) })));
+      const all = own.flat();
+      const unpainted = all.flatMap((para) => para.unpainted ?? []);
+      const unseen = all.flatMap((para) => para.unseen ?? []);
       const among = row.filter((one) => one.paragraphs.length || columns.has(one.column)).map((one) => one.paragraphs.length > 0);
-      out.push({ ...own[0]![0]!, drawn: undefined, inlines, table, blanks: 0, startsPage: false, align: null, ...(among.includes(false) && { cellsAmong: among }) });
+      out.push({ ...own[0]![0]!, drawn: undefined, unseen: unseen.length ? unseen : undefined, ...(unpainted.length && { unpainted }), ...(all.some(({ isRestored }) => isRestored) && { isRestored: true }), inlines, table, blanks: 0, startsPage: false, align: null, ...(among.includes(false) && { cellsAmong: among }) });
     }
     cursor.blanks = 0;
     this.open(range, cursor).isRest = true;
@@ -456,7 +498,12 @@ class StoryReader {
       return;
     }
     if (file !== null || node.localName === "Polygon") {
-      draft.inlines.push({ kind: "graphic", id, ornament: ornamentOf(node, file), ...(file !== null && { placed: { file, ...(file && { source: sourceOf(node) }), ...sizeOfItem(node, outer) } }) });
+      const { width, height } = sizeOfItem(node, outer);
+      const { fill, colour } = drawnAs(node, this.styles);
+      // An empty one may be there to tick.
+      const dot = file === null && fill !== undefined && fill === colour ? dotOf(node) : null;
+      const isFigure = width > FIGURE.wide * this.columnOf(cursor.story) || height > FIGURE.high * (sizeOf(draft.properties) ?? 10);
+      draft.inlines.push({ kind: "graphic", id, ornament: ornamentOf(node, file), ...(isFigure && { isFigure }), ...(dot && { dot }), ...(file !== null && { placed: { file, ...(file && { source: sourceOf(node) }), ...sizeOfItem(node, outer) } }) });
     } else if (node.localName !== "Group" && !childElements(node).some(isItem) && drawnAs(node, this.styles).colour) {
       const { width, height } = shapeOf(node);
       const look = [node.localName, width, height].join("|");
@@ -464,7 +511,7 @@ class StoryReader {
       if (node.localName === "GraphicLine" && place === "InlinePosition" && !this.found.vertical.has(cursor.story) && height <= 1 && width >= size) {
         const inline: TextInline = { kind: "text", text: "", marks: marks() };
         draft.inlines.push(inline);
-        draft.blankLines.set(inline, { letters: Math.min(BLANK_MAX, Math.max(2, Math.round(width / size))), look, columns: draft.columnsAt?.length ?? 0, isBeforeTab: draft.tab === undefined });
+        draft.blankLines.set(inline, { letters: blankLetters(width / size), look, columns: draft.columnsAt?.length ?? 0, isBeforeTab: draft.tab === undefined });
       } else (draft.drawn ??= []).push(look);
     }
     for (const inner of childElements(node)) if (isItem(inner)) this.item(inner, range, cursor, matrixWithin(node, outer), place);
@@ -474,6 +521,18 @@ class StoryReader {
 /** How InDesign sets an item that is anchored in the text; those in a group are set with it. */
 const placeOf = (node: Element): string => childElements(node).find((one) => one.localName === "AnchoredObjectSetting")?.getAttribute("AnchoredPosition") ?? "InlinePosition";
 
+/** A drawing that parts two scenes takes no more than this of its column and no more than a line and a half, here to the size of the text. */
+const FIGURE = { wide: 1 / 3, high: 2.6 };
+/** What asks for a mark on a scale, and what stands along one. */
+const ASKS_MARK = /[0０]\s*(?:至|到|[-–—~～])\s*(?:10|１０|十)|評分|评分|打分|計分|计分|圈出|填寫|填写|填上/;
+const ALONG = /^\s*(?:\p{N}{1,3}\s+){2,}\p{N}{1,3}\s*$/u;
+
+/** A paragraph of drawings alone that is there to be read, by what stands before and after it. */
+function asFigures(para: StoryPara, before: StoryPara | undefined, after: StoryPara | undefined): StoryPara {
+  if (textOf(para).trim() || !((before && (ASKS_MARK.test(textOf(before)) || ALONG.test(textOf(before)))) || (after && ALONG.test(textOf(after))))) return para;
+  return { ...para, inlines: para.inlines.map((one) => (one.kind === "graphic" ? { ...one, isFigure: true } : one)) };
+}
+
 /** What tells an ornament from others, null for what is too high for one. */
 function ornamentOf(node: Element, file: string | null): string | null {
   const { width, height, corners } = shapeOf(node);
@@ -482,6 +541,7 @@ function ornamentOf(node: Element, file: string | null): string | null {
 
 /** A line to write on is no longer than this, so as to stay on one line of a small screen. */
 const BLANK_MAX = 15;
+const blankLetters = (width: number): number => Math.min(BLANK_MAX, Math.max(2, Math.round(width)));
 
 /** Elements that hold no text of the book. */
 const SILENT = new Set(["Properties", "HyperlinkTextDestination", "Note", "ParagraphDestination", "GridDataInformation", "IndexMarker", "PageReference"]);
@@ -490,6 +550,71 @@ const SILENT = new Set(["Properties", "HyperlinkTextDestination", "Note", "Parag
 
 /** The number of a note is no larger than this beside the text. */
 const LIFTED = 0.7;
+
+const NO_CODE = "沒有字碼的字";
+
+/** Puts other text in the place of each letter of its runs, and moves with them what is told of by its place in the text. */
+function respell(para: StoryPara, spell: (one: TextInline, start: number) => string[]): void {
+  const before = textOf(para);
+  const places = [0];
+  para.inlines = para.inlines.flatMap((one): Inline[] => {
+    const start = places.length - 1;
+    const own = one.kind === "text" ? spell(one, start) : textOf({ inlines: [one] }).split("");
+    for (const { length } of own) places.push(places.at(-1)! + length);
+    if (one.kind !== "text" || own.join("") === one.text) return [one];
+    return own.join("") ? [{ ...one, text: own.join("") }] : [];
+  });
+  const after = textOf(para);
+  const moved = (at: number): number => places[Math.min(at, before.length)]!;
+  if (para.tab !== undefined) para.tab = moved(para.tab);
+  if (para.setInHere !== undefined) para.setInHere = after.slice(0, moved(para.setInHere.length));
+  if (!para.columnsAt) return;
+  // Those are counted without the room that the text begins with.
+  const [left, room] = [before, after].map((text) => text.length - text.trimStart().length) as [number, number];
+  const columns = [...new Set(para.columnsAt.map((at) => moved(at + left) - room))].filter((at) => at > 0);
+  if (columns.length) para.columnsAt = columns;
+  else delete para.columnsAt;
+}
+
+/** Leaves out the letters that print does not show among the words of a paragraph, but not the room beside them, and gives each run of them. One with nothing else is kept, as print may tell. */
+function dropUnpainted(para: StoryPara): string[] {
+  const isGone = (one: Inline): boolean => one.kind === "text" && !!one.isUnpainted && one.text.trim() !== "";
+  const gone = para.inlines.filter((one): one is TextInline => isGone(one));
+  if (!gone.length) return [];
+  if (!HAS_LETTERS.test(textOf({ inlines: para.inlines.filter((one) => !isGone(one)) })) && !gone.some((one) => one.isLined)) {
+    para.unseen = [textOf(para)];
+    return [];
+  }
+  const whole = textOf(para);
+  respell(para, (one) => {
+    if (!isGone(one)) return one.text.split("");
+    const [from, to] = [one.text.length - one.text.trimStart().length, one.text.trimEnd().length];
+    return one.text.split("").map((letter, i) => {
+      if (one.isLined) return i === from ? "＿".repeat(blankOf(one.text)) : "";
+      return i < from || i >= to ? letter : "";
+    });
+  });
+  // The line is there to write on, and is no text of the file.
+  para.inlines = para.inlines.map((one) => (one.kind === "text" && one.isLined && one.text.includes("＿") ? { ...one, isBlank: true, marks: { ...one.marks, underline: null, strike: false } } : one));
+  const runs = gone.map(({ text }) => text.replaceAll(UNCODED, "").trim()).filter(Boolean);
+  if (runs.length) para.unpainted = [{ text: runs.join(""), whole, kept: textOf(para) }];
+  return runs;
+}
+
+/** How many letters wide a line is that is drawn along some text. */
+const blankOf = (text: string): number => blankLetters([...text].reduce((sum, letter) => sum + (letter > "\u2e7f" ? 1 : 0.5), 0));
+
+/** The words of a hidden piece of text, with the sign © where the paragraph it is in tells that a letter without a code can only be that. */
+function namedIn(piece: Element, range: Element): string {
+  const said = (node: Element): string => Array.from(node.childNodes).map((part) => (codeIn(part) === GLYPH ? UNCODED : part.nodeType === 7 ? "" : (part.nodeValue ?? ""))).join("");
+  const own = said(piece);
+  if (!own.includes(UNCODED)) return own;
+  const all = Array.from(range.getElementsByTagName("*"));
+  const at = all.indexOf(piece);
+  const words = (nodes: Element[]): string => nodes.map((node) => (node.localName === "Br" ? "\n" : node.localName === "Content" ? said(node) : "")).join("");
+  const [before, after] = [words(all.slice(0, at)), words(all.slice(at + 1))];
+  return own.replaceAll(UNCODED, (_, i: number) => signWithoutCode(before + own.slice(0, i), own.slice(i + 1) + after) ?? "");
+}
 
 const sameMarks = (a: Marks, b: Marks): boolean => (Object.keys(a) as (keyof Marks)[]).every((key) => a[key] === b[key]);
 
@@ -504,6 +629,8 @@ export function joined(inlines: Inline[]): Inline[] {
   return out;
 }
 
+/** The special character that an instruction among the words stands for, by its code. */
+const codeIn = (part: Node): string | undefined => (part.nodeType === 7 && part.nodeName === "ACE" ? part.nodeValue?.trim().toLowerCase() : undefined);
 /** The special character that sets what follows it at the right edge. */
 const RIGHT_TAB = "8";
 /** What sets the lines after it in to where it stands. */
@@ -579,7 +706,8 @@ function labelsApart(paragraphs: StoryPara[]): StoryPara[] {
     const label = text.slice(0, para.tab).trim();
     if (/\d\s*$/.test(text)) own.folios += 1;
     if (!label) own.under += 1;
-    else if (label.length <= LABEL_CHARS && !LIST_MARK.test(label) && text.slice(para.tab).trim()) own.labelled.add(para);
+    // One whose lines all begin where its text does stands beside it as it is.
+    else if (para.setInHere === undefined && label.length <= LABEL_CHARS && !LIST_MARK.test(label) && text.slice(para.tab).trim()) own.labelled.add(para);
   }
   return paragraphs.flatMap((para) => {
     const { labelled, under, folios } = styles.get(para.styleName)!;

@@ -88,6 +88,13 @@ describe("where a PDF is to be cut", () => {
     }
   });
 
+  it("is that of a page whose strings and comments have the words that close an object", async () => {
+    const own = "/TrimBox[10 20 110 220]";
+    for (const other of ["/Note(endobj)", "% endobj\n"]) for (const page of [`${other}${own}`, `${own}${other}`]) for (const kind of [`/Type/Page${page}`, `${page}/Type/Page`]) {
+      expect(await pdfTrims(bytes(`20 0 obj\n<<${kind}>>\nendobj\n21 0 obj\n<</TrimBox[1 2 3 4]>>\nendobj\n`))).toEqual(new Map([[20, [10, 20, 110, 220]]]));
+    }
+  });
+
   it("is not read from what a damaged stream gives before it breaks, while the end of a line after a stream is no damage", async () => {
     const text = `20 0 <</Type/Page/TrimBox[5 6 105 206]>>${Array.from({ length: 40000 }, (_, i) => (i * 7919) % 1000).join(" ")}`;
     const packed = deflateSync(Buffer.from(text));

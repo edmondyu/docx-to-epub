@@ -365,6 +365,9 @@ describe("what is set in by other means", () => {
     const text = "＊編按：" + LONG;
     const made = await make([[LONG], [`<Content>＊編按：<?ACE 7?></Content><Content>${LONG}</Content>`], [LONG]], { print: [[40, 80, LONG], [40, 200, text.slice(0, 30)], [60, 216, text.slice(30)], [40, 400, LONG]] });
     expect(classOf(made, "＊編按")).toContain("h-indent-2em");
+    // One of a line has no second to measure by.
+    const short = await make([[LONG], ["<Content>紅色類　<?ACE 7?></Content><Content>木橋和鐘聲</Content>"], [LONG]], { print: [[40, 80, LONG], [40, 200, "紅色類　木橋和鐘聲"], [40, 400, LONG]] });
+    expect(classOf(short, "紅色類")).toContain("h-indent-3em");
   });
 
   it("is so as a whole where it is of one line, but only its first line where it goes on", async () => {

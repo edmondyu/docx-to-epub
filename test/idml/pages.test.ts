@@ -412,3 +412,35 @@ describe("a picture in place of a letter", () => {
     expect(item("picture-in-text")).toMatchObject({ level: "yellow", pages: [1], detail: "PDF 第 1 頁「⋯⋯群走過木橋，抬頭看見〔圖〕字在山谷上空，久久不⋯⋯」" });
   });
 });
+
+describe("a running head said but once", () => {
+  const LEVEL: [number, number, number, number] = [40, 20, 200, 32];
+  const title = para("後記：山谷仍在", { size: 16 });
+  const book = (story: string, box: typeof LEVEL, size = 7): BookSpec => ({
+    pages: 4,
+    stories: { body: LINES.slice(0, 3).map((line) => para(line)).join("") + title + para(LINES[3]!), own: para(story, { size }), ...Object.fromEntries([0, 1, 2].map((i) => [`h${i}`, para("山谷故事", { size: 7 })])) },
+    items: [
+      ...[0, 1, 2, 3].map((page) => ({ page, id: `f${page}`, previous: page ? `f${page - 1}` : "n", next: page < 3 ? `f${page + 1}` : "n", story: "body", box: [40, 60, 360, 540] as typeof LEVEL })),
+      ...[0, 1, 2].map((page) => ({ page, story: `h${page}`, box: LEVEL })),
+      { page: 3, story: "own", box },
+    ],
+  });
+  const print = (story: string, y: number): Parameters<typeof fakePdf>[0] => [...[0, 1, 2].map((i) => [[40, 30, "山谷故事"], [40, 80, LINES[i]!]] as [number, number, string][]), [[40, y, story], [40, 80, "後記：山谷仍在"], [40, 120, LINES[3]!]]];
+
+  it("is one where it is how a title begins, level with those of other pages", async () => {
+    const { texts, item } = await make(book("後記", LEVEL), fakePdf(print("後記", 30)));
+    expect(texts).not.toContain("後記");
+    expect(texts).toContain("後記：山谷仍在");
+    expect(item("left-out-running-head")?.detail).toContain("後記");
+    expect(item("margin-notes")).toBeUndefined();
+  });
+
+  it.each([
+    ["says something else", "舊橋", LEVEL, 30, 7],
+    ["is not level with them", "後記", [40, 34, 200, 48], 44, 7],
+    ["is of another size", "後記", LEVEL, 30, 9],
+  ] as const)("stays where it %s", async (_, story, box, y, size) => {
+    const { texts } = await make(book(story, [...box] as typeof LEVEL, size), fakePdf(print(story, y)));
+    expect(texts).toContain(story);
+  });
+});

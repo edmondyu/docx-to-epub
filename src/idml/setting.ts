@@ -1,3 +1,4 @@
+import { PROSE, TITLE_CHARS } from "./headings.js";
 import { holds } from "./layout.js";
 import { append, middleOf } from "./lists.js";
 import { lettersOf, nearestPage, type PrintedPage } from "./print.js";
@@ -30,6 +31,8 @@ export interface Usual {
 /** What tells a paragraph from the running text. */
 export interface Setting {
   classes: string[];
+  /** How far in its first line begins, in letters, where nothing else sets it in. */
+  first: number;
   /** The spaces its first line began with, which its place stands for; those of its other lines are more than these. */
   spaces: number;
   /** Whether a line is drawn beside it. */
@@ -119,8 +122,10 @@ export function usualOf(paragraphs: BookPara[], { print, layout, match, isVertic
     if (!para.place || !para.size || !(para.setInHere !== undefined || para.look.first >= FAR_IN * para.size)) continue;
     const [first, second] = linesOf(para, print[para.place.page]!, isVertical);
     if (!second) {
+      // One of a line hangs as the others do that are like it.
+      if (para.setInHere?.trim()) hangs.set(para, wideOf(para.setInHere));
       // The rest may be on the next page.
-      if (nearestPage(print, lettersOf(textOf(para)), para.place.page) === para.place.page) alone.add(para);
+      else if (nearestPage(print, lettersOf(textOf(para)), para.place.page) === para.place.page) alone.add(para);
     }
     else if (para.setInHere !== undefined && second.start - first!.start >= HALF * para.size) hangs.set(para, (second.start - first!.start) / para.size);
   }
@@ -190,7 +195,7 @@ function settingOf(para: BookPara, usual: Usual): Setting {
     else if (own >= HALF && usual.first < HALF) classes.push(own < TWO_LETTERS ? "indent-1em" : "indent-2em");
   }
   if (letter <= SMALL * usual.size) classes.push(`font-0em${inSteps((100 * letter) / usual.size, 5, 80, 90)}`);
-  return { classes, spaces: isSetIn && look.first === 0 ? spacesOf(para) : 0, isRuled: look.rules.left, isApart: isSetIn || look.rules.left || align !== null };
+  return { classes, first: align || isWhole || isHanging ? 0 : own, spaces: isSetIn && look.first === 0 ? spacesOf(para) : 0, isRuled: look.rules.left, isApart: isSetIn || look.rules.left || align !== null };
 }
 
 /**
@@ -224,6 +229,33 @@ export function settingsOf(runs: BookPara[][], usual: Usual): Map<BookPara, Sett
   return settings;
 }
 
+/** The class of what stays on the page of what is under it. */
+export const KEPT = "with-next";
+/** The first lines in a box, which the sheet has begin where the others do, set in as in print. */
+const boxFirst = (em: number): string => `box-first-${em}em`;
+const LEFT = /^m-left-(\d+)per$/;
+
+/** Sets the paragraphs of a box within it: as far in as they are from each other, and each small title with what is under it. */
+export function setInBox(own: BookPara[], settings: Map<BookPara, Setting>, isTitle: (para: BookPara) => boolean): void {
+  const all = own.flatMap((para) => settings.get(para) ?? []);
+  const leftOf = ({ classes }: Setting): number => Math.max(0, ...classes.map((name) => Number(LEFT.exec(name)?.[1] ?? 0)));
+  const least = Math.min(...all.filter((one) => !isRight(one) && !one.classes.includes("align-center")).map(leftOf));
+  if (least > 0 && Number.isFinite(least)) for (const one of all) {
+    const left = leftOf(one);
+    one.classes = one.classes.flatMap((name) => (!LEFT.test(name) ? [name] : left > least ? [`m-left-${threeDigits(left - least)}per`] : []));
+  }
+  own.forEach((para, at) => {
+    const one = settings.get(para);
+    if (!one) return;
+    // The sheet has none in a box begin further in.
+    one.classes = one.classes.filter((name) => !name.startsWith("indent-"));
+    const next = own[at + 1];
+    const text = textOf(para).trim();
+    if (para.bold && next && !next.bold && !next.isPicture && text.length <= TITLE_CHARS && !PROSE.test(text) && !isTitle(para)) one.classes.push(KEPT);
+    else if (one.first >= HALF) one.classes.push(boxFirst(one.first < TWO_LETTERS ? 1 : 2));
+  });
+}
+
 /** How many letters wide some text is, a Latin one or a number taking half the room. */
 const wideOf = (text: string): number => [...text].reduce((sum, letter) => sum + (letter.charCodeAt(0) < 0x2e80 ? HALF : 1), 0);
 
@@ -245,6 +277,8 @@ export function usualCss({ first, gap }: Usual, settings: Iterable<Setting>, inB
   for (const name of new Set(inBoxes.flatMap(({ classes }) => classes))) {
     const [, side, share] = /^m-(left|right)-(\d+)per$/.exec(name) ?? [];
     const rule = side ? `margin-${side}: ${Number(share)}%;` : spaceRule(name);
+    const first = /^box-first-(\d)em$/.exec(name)?.[1];
+    if (first) boxed.push(`div.box > p.${name} { text-indent: ${first}em; }\n`);
     if (rule) boxed.push(`div.box > p.${name} { ${rule} }\n`);
   }
   return `\n${rules.length ? `/* 內文段落照印刷：首行和段距 */\nbody > p,\ndiv > p { ${rules.join(" ")} }\n` : ""}${boxed.join("")}`;

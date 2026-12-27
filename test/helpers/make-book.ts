@@ -13,12 +13,12 @@ export type Print = [number, number, string][];
 type Meta = Parameters<typeof buildIdmlWith>[0]["meta"];
 
 /** A book with a story to a page, or one that goes through all its pages. */
-export async function make(pages: { story: string; print: Print }[], { items = [], stories = {}, images = {}, meta = {}, styles = TITLE, structure, isThread = false, fonts }: { isThread?: boolean; fonts?: string; items?: ItemSpec[]; stories?: Record<string, string>; images?: Parameters<typeof fakePdf>[1] extends infer T ? NonNullable<T> extends { images?: infer I } ? I : never : never; meta?: Partial<Meta>; styles?: string; structure?: Parameters<typeof buildIdmlWith>[0]["structure"] } = {}): Promise<{ files: Map<string, string>; html: string; css: string; report: ReportItem[]; order: string[] }> {
+export async function make(pages: { story: string; print: Print }[], { items = [], stories = {}, images = {}, rules, meta = {}, styles = TITLE, structure, isThread = false, fonts }: { isThread?: boolean; fonts?: string; rules?: Record<number, number[][]>; items?: ItemSpec[]; stories?: Record<string, string>; images?: Parameters<typeof fakePdf>[1] extends infer T ? NonNullable<T> extends { images?: infer I } ? I : never : never; meta?: Partial<Meta>; styles?: string; structure?: Parameters<typeof buildIdmlWith>[0]["structure"] } = {}): Promise<{ files: Map<string, string>; html: string; css: string; report: ReportItem[]; order: string[] }> {
   const spec: BookSpec = {
     pages: pages.length, styles, fonts, stories: { ...(isThread ? { s: pages.map(({ story }) => story).join("") } : Object.fromEntries(pages.map(({ story }, i) => [`s${i}`, story]))), ...stories },
     items: [...pages.map((_, page) => ({ page, box: FRAME, ...(isThread ? { story: "s", id: `f${page}`, previous: page ? `f${page - 1}` : "n", next: page < pages.length - 1 ? `f${page + 1}` : "n" } : { story: `s${page}` }) })), ...items],
   };
-  const pdf = fakePdf(pages.map(({ print }) => print), { images });
+  const pdf = fakePdf(pages.map(({ print }) => print), { images, rules });
   const book = await readIdml({ idml: await makeIdml(spec), pdf });
   const { epub, report } = await buildIdmlWith({ book, pdf, meta: { title: "測試書", author: "作者", ...meta } as Meta, structure }, await nodeImageProcessor());
   const zip = await JSZip.loadAsync(epub);

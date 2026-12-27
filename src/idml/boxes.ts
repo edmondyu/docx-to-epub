@@ -1,5 +1,6 @@
 import { areaOf, around, holds, likeness, overlap, turned } from "./layout.js";
 import { append } from "./lists.js";
+import { DESIGN_SHARE, type BoxKind } from "./print-boxes.js";
 import { PROBE_MIN, lettersOf, reachIn } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
@@ -9,10 +10,10 @@ import type { Box, DrawnShape } from "./types.js";
 const COVERED = 0.8;
 /** Of a page, a ground this large is its colour and no box. */
 const WHOLE_PAGE = 0.9;
-/** On this share of the pages, the same shape is of their design, which may be on the left or the right ones only. */
-const DESIGN_SHARE = 0.4;
 /** On this share of the pages with text, the grounds that the PDF has as images are so too. */
 const GROUND_SHARE = 0.9;
+/** Of two boxes told of in two ways, this much is one. */
+const SAME_BOX = 0.7;
 /** A box of fewer letters is a label. */
 const BOX_CHARS = 20;
 /** So few letters above the title of a chapter, in the same box, go with it, as the name of a place. */
@@ -32,6 +33,8 @@ export interface BookBoxes {
   pages: number[];
   /** The paragraphs of each, which may go on over several pages. */
   made: BookPara[][];
+  /** What print has around each of these. */
+  kinds: Map<BookPara[], BoxKind>;
   /** Those of them that are on grounds the PDF has as images, with the notes printed under these between them. */
   grounded: { own: BookPara[]; notes: BookPara[] }[];
   /** Whether nearly all the text is on such grounds, which are then of the design of its pages. */
@@ -48,7 +51,8 @@ const isNext = (frame: Box, box: Box): boolean =>
   Math.abs(frame.x0 - box.x0) < NEAR && Math.abs(frame.x1 - box.x1) < NEAR && !overlap(frame, box) && Math.min(Math.abs(frame.y1 - box.y0), Math.abs(frame.y0 - box.y1)) < NEAR;
 
 /** What is drawn on each page as a box around text: a ground or a line around it, or a line on either side. */
-function drawnBoxes({ pages, shapes }: IdmlBook["layout"], frames: { page: number; box: Box }[]): Map<number, Box[]> {
+function drawnBoxes({ pages, shapes }: IdmlBook["layout"], frames: { page: number; box: Box }[]): { found: Map<number, Box[]>; kinds: Map<Box, BoxKind> } {
+  const kinds = new Map<Box, BoxKind>();
   const [framesOn, shapesOn, alike] = [new Map<number, Box[]>(), new Map<number, DrawnShape[]>(), new Map<string, DrawnShape[]>()];
   for (const { page, box } of frames) append(framesOn, page, box);
   for (const shape of shapes) {
@@ -63,7 +67,10 @@ function drawnBoxes({ pages, shapes }: IdmlBook["layout"], frames: { page: numbe
   for (const [page, own] of shapesOn) {
     const { width, height } = pages[page]!;
     const isAround = (box: Box): boolean => !!framesOn.get(page)?.some((frame) => overlap(frame, box) >= COVERED * areaOf(frame));
-    for (const shape of own) if (!shape.isLine && areaOf(shape.box) < WHOLE_PAGE * width * height && isAround(shape.box) && !isDesign(shape)) append(found, page, shape.box);
+    for (const shape of own) if (!shape.isLine && areaOf(shape.box) < WHOLE_PAGE * width * height && isAround(shape.box) && !isDesign(shape)) {
+      append(found, page, shape.box);
+      kinds.set(shape.box, shape.isOutline ? "lines" : "ground");
+    }
     const lines = own.filter((shape) => shape.isLine && !isDesign(shape)).map(({ box }) => box);
     // Three or more alike part what is between them.
     for (const line of lines) {
@@ -72,10 +79,13 @@ function drawnBoxes({ pages, shapes }: IdmlBook["layout"], frames: { page: numbe
       const box = around(line, other);
       // So do two with more of the text right outside them, as under each entry of a list.
       const isRow = isAbove(line, other);
-      if (isAround(box) && !framesOn.get(page)!.some((frame) => (isRow ? isNext(frame, box) : isNext(turned(frame), turned(box))))) append(found, page, box);
+      if (isAround(box) && !framesOn.get(page)!.some((frame) => (isRow ? isNext(frame, box) : isNext(turned(frame), turned(box))))) {
+        append(found, page, box);
+        kinds.set(box, isRow ? "rows" : "lines");
+      }
     }
   }
-  return found;
+  return { found, kinds };
 }
 
 /** So many letters further on than it is told to, a paragraph may begin, as some before it are outlines. */
@@ -147,17 +157,25 @@ function groundsUnder({ paragraphs, layout, print }: Pick<IdmlBook, "paragraphs"
  * Which paragraphs of the text print has in boxes, `runs` being those that follow each other with only pictures between them,
  * each with the title of a chapter before it, if any. `isTitle` tells the titles within a chapter.
  */
-export function boxesOf({ paragraphs, layout, print, grounds }: Pick<IdmlBook, "paragraphs" | "layout" | "print" | "grounds">, runs: { title: BookPara | null; own: BookPara[] }[], isTitle: (para: BookPara) => boolean): BookBoxes {
+export function boxesOf({ paragraphs, layout, print, grounds, framed }: Pick<IdmlBook, "paragraphs" | "layout" | "print" | "grounds" | "framed">, runs: { title: BookPara | null; own: BookPara[] }[], isTitle: (para: BookPara) => boolean): BookBoxes {
   const chars = new Map<string, number>();
   for (const para of paragraphs) chars.set(para.story, (chars.get(para.story) ?? 0) + textOf(para).trim().length);
   const isText = ({ story }: { story: string }): boolean => (chars.get(story) ?? 0) >= BOX_CHARS;
-  const drawn = drawnBoxes(layout, layout.frames.filter(isText));
+  const { found: drawn, kinds } = drawnBoxes(layout, layout.frames.filter(isText));
+  // What the PDF has around a text, where the file told of none.
+  const lined = new Map<number, Box[]>();
+  for (const { page, box, kind } of framed) if (!drawn.get(page)?.some((one) => likeness(one, box) > SAME_BOX)) {
+    append(lined, page, box);
+    kinds.set(box, kind);
+  }
   const onGround = new Map<number, Box[]>();
   for (const { page, box } of grounds) {
     append(onGround, page, box);
+    kinds.set(box, "ground");
     if (drawn.has(page)) drawn.set(page, drawn.get(page)!.filter((one) => likeness(one, box) <= COVERED));
   }
   const groundOf = groundsUnder({ paragraphs, layout, print }, onGround);
+  const linedBy = groundsUnder({ paragraphs, layout, print }, lined);
   const text = runs.flatMap(({ own }) => own);
   const textPages = new Set(text.map(({ page }) => page));
   const isGroundDesign = grounds.length > 0 && [...textPages].filter((page) => onGround.has(page)).length >= GROUND_SHARE * textPages.size
@@ -172,8 +190,8 @@ export function boxesOf({ paragraphs, layout, print, grounds }: Pick<IdmlBook, "
   /** The box a paragraph begins in, or the ground that most of it is on. */
   const boxAt = (para: BookPara): Box | undefined => {
     const { place, page, story } = para;
-    const ground = groundOf.get(para);
-    if (ground) return ground;
+    const sure = groundOf.get(para) ?? linedBy.get(para);
+    if (sure) return sure;
     const own = drawn.get(page);
     if (place) {
       const { x, y } = print[place.page]!;
@@ -206,7 +224,7 @@ export function boxesOf({ paragraphs, layout, print, grounds }: Pick<IdmlBook, "
       }
       const box = found && adorning.includes(found) ? undefined : found;
       // One goes on in the box of the next page, unless a title begins another there, and a ground until there is text on none.
-      if (box && last && (box === last.box || (groundOf.has(para) && groundOf.has(last.para) && isUnbroken(last.para.page, para.page)) || (para.page === last.para.page + 1 && !isTitle(para) && (para.story === last.para.story || likeness(box, last.box) > COVERED)))) {
+      if (box && last && (box === last.box || (groundOf.has(para) && groundOf.has(last.para) && isUnbroken(last.para.page, para.page)) || (para.page === last.para.page + 1 && !isTitle(para) && kinds.get(box) === kinds.get(last.box) && (para.story === last.para.story || likeness(box, last.box) > COVERED)))) {
         made.at(-1)!.push(para);
         if (between.length) append(notes, made.at(-1)!, ...between);
       }
@@ -215,16 +233,27 @@ export function boxesOf({ paragraphs, layout, print, grounds }: Pick<IdmlBook, "
       between = [];
     }
   }
+  const kindOf = ([first]: BookPara[]): BoxKind => kinds.get(boxAt(first!)!)!;
   const isOnGround = ([first]: BookPara[]): boolean => groundOf.has(first!);
   // A few words on one, as on a title page, are a label.
   const boxes = made.filter((own) => !isOnGround(own) || charsOf(own) >= BOX_CHARS);
-  const used = new Set(made.flat().map(boxAt));
+  const inMade = new Set(made.flat());
+  const titled = new Set(runs.map(({ title }) => title));
+  const used = new Set([...inMade].map(boxAt));
   for (const para of paragraphs) if (para.isCaption) {
     const own = boxAt(para);
     if (own && !used.has(own)) adorned.add(own);
   }
-  return { pages: [...drawn].flatMap(([page, own]) => (own.every((box) => adorned.has(box)) ? [] : [page])), made: boxes, grounded: boxes.filter(isOnGround).map((own) => ({ own, notes: notes.get(own) ?? [] })), isGroundDesign };
+  return { kinds: new Map(boxes.map((own) => [own, kindOf(own)])), pages: [...[...drawn].flatMap(([page, own]) => (own.every((box) => adorned.has(box)) ? [] : [page])), ...[...linedBy].flatMap(([para, box]) => (inMade.has(para) || adorned.has(box) || para.table !== null || isTitle(para) || titled.has(para) ? [] : [para.page]))], made: boxes, grounded: boxes.filter(isOnGround).map((own) => ({ own, notes: notes.get(own) ?? [] })), isGroundDesign };
 }
 
 /** Whether a box is so long that it may go on over the page. */
 export const isLongBox = (own: BookPara[]): boolean => own.length > 1 || textOf(own[0]!).length > LONG_BOX;
+
+/** What the boxes other than those on a ground have around them. */
+const KINDS: Record<Exclude<BoxKind, "ground">, string> = {
+  lines: "background-color: transparent;",
+  left: "background-color: transparent; border-width: 0 0 0 4px; padding: 0 0 0 1em;",
+  rows: "background-color: transparent; border-width: 1px 0; padding: 1em 0;",
+};
+export const boxCss = (kinds: BoxKind[]): string => [...new Set(kinds)].sort().map((kind) => (kind === "ground" ? "" : `div.box.box-${kind} { ${KINDS[kind]} }\n`)).join("");

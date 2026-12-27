@@ -30,12 +30,12 @@ export interface Marks {
 
 export type Inline =
   /** `isAuto` for a number or sign that InDesign draws, which its file does not have. */
-  | { kind: "text"; text: string; marks: Marks; isAuto?: true; /** For a line to write on, which the file has as a drawing. */ isBlank?: true; /** For an arrow, which the file has as a drawing, that an ornament may be. */ isArrow?: true; ornament?: string | null; /** For a number set small and off its line, as that of a note is by hand. */ isLifted?: true }
+  | { kind: "text"; text: string; marks: Marks; isAuto?: true; /** For a line to write on, which the file has as a drawing. */ isBlank?: true; /** For what print does not show, as it is drawn in no colour. */ isUnpainted?: true; /** For such letters with a line drawn along them. */ isLined?: true; /** For an arrow, which the file has as a drawing, that an ornament may be. */ isArrow?: true; ornament?: string | null; /** For a number set small and off its line, as that of a note is by hand. */ isLifted?: true }
   | { kind: "break" }
   /** Where the text refers to a note, by the note's id. */
   | { kind: "note"; id: string }
   /** A picture anchored in the text, by its `Graphic.id`; `ornament` is alike for the same small shape or file. */
-  | { kind: "graphic"; id: string; ornament: string | null; /** The file it was placed from and how large it is, in points. */ placed?: { file: string; source?: string; width: number; height: number } }
+  | { kind: "graphic"; id: string; ornament: string | null; /** For one that is there to be read, as a scale to mark a score on is, however small it is and however often it is there. */ isFigure?: true; /** The file it was placed from and how large it is, in points. */ placed?: { file: string; source?: string; width: number; height: number }; /** The sign of a list that it may be, for a plain dot. */ dot?: string; /** For one that stands for a letter: how high its picture is and how far under the foot of the line, in hundredths of the letters. */ inLine?: { high: number; under: number } }
   /** The end of a table's cell, or with `isWithin` of a paragraph in one, which keeps its words apart from the next. */
   | { kind: "gap"; isWithin?: true };
 
@@ -44,6 +44,12 @@ export interface StoryPara {
   tab?: number;
   /** What stands before the letter of the first line that its other lines are set in to, by the sign for it. */
   setInHere?: string;
+  /** What was among its words that print does not show, as it is drawn in no colour. */
+  unpainted?: { text: string; whole: string; kept: string }[];
+  /** Its words where all of them are in no colour, or those of its cells that are so, which are kept unless print shows none. */
+  unseen?: string[];
+  /** For one with a sign © that the file has no code for. */
+  isRestored?: true;
   /** After how many letters of it a tab parts its words, as in a row of a table. */
   columnsAt?: number[];
   /** Whether it may begin with such a label, but too few lines around it do to tell. */
@@ -86,7 +92,7 @@ export interface StoryPara {
 
 /** Text of the file that is not in the EPUB, and why. */
 export interface LeftOut {
-  reason: "master" | "hidden" | "pasteboard" | "no-frame" | "not-in-pdf" | "running-head" | "endnote-story" | "contents" | "note-number" | "note-title" | "in-picture" | "title-ornament" | "overset";
+  reason: "master" | "hidden" | "pasteboard" | "no-frame" | "not-in-pdf" | "running-head" | "endnote-story" | "contents" | "note-number" | "note-title" | "in-picture" | "title-ornament" | "unpainted" | "overset";
   /** One paragraph. */
   text: string;
   /** The page it is on as InDesign names it, null when on none. */
@@ -119,6 +125,8 @@ export interface DrawnShape {
   box: Box;
   isLine: boolean;
   colour: string;
+  /** Whether its colour is that of the line around it, not of its ground. */
+  isOutline: boolean;
   /** Of one that is filled and has none in it: how much of its colour, from 0 to 1, and the text in it, null for a shape that takes none. */
   fill?: { tint: number; story: string | null };
 }
@@ -139,6 +147,10 @@ export interface Graphic {
   isUnderCaption?: boolean;
   /** Whether it stands in the text or a note, by which its place in the book is known. */
   isInText?: boolean;
+  /** Whether it is there to be marked, as a scale is, so that it goes with what it asks. */
+  isFigure?: true;
+  /** What it shows, where the text before it says so. */
+  alt?: string;
   /** The name of the file it was placed from. */
   file: string;
   /** What tells that file from others of its name; none for what was pasted in. */

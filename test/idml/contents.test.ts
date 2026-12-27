@@ -6,7 +6,8 @@ import { readIdml, type IdmlBook } from "../../src/idml/read.js";
 import { textOf } from "../../src/idml/stories.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
 import type { StoryPara, TypedNote } from "../../src/idml/types.js";
-import { fakePdf, makeIdml, para, run, type BookSpec } from "../helpers/make-idml.js";
+import { fakePdf, makeIdml, note, para, run, type BookSpec } from "../helpers/make-idml.js";
+import { make as makeBook } from "../helpers/make-book.js";
 
 const LINES = ["晨霧籠罩山谷，牧人趕着羊群走過木橋。", "細雨落在屋簷，孩子數着鐘聲等候天亮。", "林間小路通向湖邊，船夫收起了漁網。", "夜色漸深，燈塔的光掃過平靜的海面。", "春風吹過麥田，農夫在田埂上歇息。", "雪停之後，郵差踏着腳印走進村口。"];
 const meta = { title: "測試書", author: "作者" } as Parameters<typeof buildIdmlWith>[0]["meta"];
@@ -213,6 +214,37 @@ describe("notes typed at the foot of the pages", () => {
     expect([...html.matchAll(/epub:type="noteref"[^>]*href="#note_(\d)"[^>]*title="(\d+)">(\d+)</g)].map(([, ...own]) => own)).toEqual([["1", shown[0], shown[0]], ["2", shown[1], shown[1]]]);
     expect(html).toMatch(new RegExp(`id="note_2">.*title="返回">${shown[1]}</a> 鐘在塔上。`));
     expect(codes).not.toContain("note-mismatch");
+  });
+
+  const native = (at: number): string => `<Content>${LINES[at]!.slice(0, 6)}</Content>${note("鐘在塔上。")}<Content>${LINES[at]!.slice(6)}</Content>`;
+  const printed = (at: number, n: number | string, y: number): [number, number, string] => [40, y, `${LINES[at]!.slice(0, 6)}${n}${LINES[at]!.slice(6)}`];
+  /** Two chapters with a mark in the first and two in the second, by the numbers print has for them. */
+  const numbered = async (numbers: (number | string)[], roles: ("h1" | "h2")[] = ["h1", "h1"], more = "") => {
+    const page = (title: string, marks: [number, number][], own = "") => ({ story: para(title, { style: "title", size: 20 }) + marks.map(([at]) => para(native(at))).join("") + own, print: [[40, 80, title], ...marks.map(([at, i], y) => printed(at, numbers[i]!, 120 + y * 30))] as [number, number, string][] });
+    const { files: all, report } = await makeBook([page("木橋", [[0, 0]]), page("石塔", [[1, 1], [2, 2]], more)], { structure: [0, 2].map((index, i) => ({ index, role: roles[i]! })) });
+    const files = [...all].filter(([path]) => /chapter_\d+\.xhtml$/.test(path)).sort(([a], [b]) => a.localeCompare(b)).map(([, html]) => html);
+    return { files, shown: files.map((html) => [...html.matchAll(/role="doc-noteref" title="(\d+)"/g)].map(([, n]) => Number(n))).filter((own) => own.length), told: report.find(({ code }) => code === "notes-counted") };
+  };
+
+  it("have the numbers of print, which may begin again in each file", async () => {
+    const again = await numbered([1, 1, 2]);
+    expect(again.shown).toEqual([[1], [1, 2]]);
+    expect(again.told).toBeUndefined();
+    expect(new Set(again.files.join("").match(/id="note_\d+"/g)).size).toBe(3);
+    expect((await numbered([1, 2, 3])).shown).toEqual([[1], [2, 3]]);
+    // A title of the second level that opens a page starts a file where the numbers begin again under it.
+    expect((await numbered([1, 1, 2], ["h1", "h2"])).shown).toEqual([[1], [1, 2]]);
+    expect((await numbered([1, 2, 3], ["h1", "h2"])).shown).toEqual([[1, 2, 3]]);
+  });
+
+  it("are counted through the book where print begins again within a file, or has no numbers", async () => {
+    const within = await numbered([1, 1, 1], ["h1", "h1"], para("詳情請參見註 1。"));
+    expect(within.shown).toEqual([[1], [2, 3]]);
+    expect(within.told).toMatchObject({ level: "yellow", pages: [2] });
+    expect(within.told!.detail).toBe("印刷的註號在一章之內重新開始或不順序：PDF 第 2 頁\n正文提到註釋的號碼，要按新號碼修改：PDF 第 2 頁");
+    const signs = await numbered(["＊", "＊", "＊"]);
+    expect(signs.shown).toEqual([[1], [2, 3]]);
+    expect(signs.told!.detail).toContain("印刷的註號不是數字");
   });
 
   it("are notes of the book where each has its own mark", async () => {

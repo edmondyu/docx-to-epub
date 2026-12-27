@@ -3,7 +3,7 @@ import type { ImageProcessor, ReportItem } from "../types.js";
 import { cutter, pictureFile, picturesOn } from "./capture.js";
 import { UNIT, startOf } from "./foot.js";
 import { imprintOf } from "./imprint.js";
-import { areaOf, around, clipped, fromPdf, overlap, shifted } from "./layout.js";
+import { areaOf, around, clipped, onTrimmed, overlap, shifted } from "./layout.js";
 import { append, pagesOf } from "./lists.js";
 import { byReading } from "./order.js";
 import { typed } from "./marks.js";
@@ -118,7 +118,7 @@ const hasMore = ({ inlines }: BookPara): boolean => inlines.some(({ kind }) => k
 /** The lines and grounds drawn on a page. */
 async function shapesOn(book: IdmlBook, pdf: PdfSource, page: IdmlBook["print"][number]): Promise<Box[]> {
   const found = await picturesOn(book, pdf, page.number);
-  return [...(found?.rules ?? []), ...(found?.drawings ?? [])].map((one) => shifted(fromPdf(one, page.view), -page.left, -page.top));
+  return [...(found?.rules ?? []), ...(found?.drawings ?? [])].map((one) => onTrimmed(one, page));
 }
 
 const hasPicture = (book: IdmlBook, on: number, box: Box): boolean => [...book.pictures.values()].some((one) => one.page === on && overlap(one.box, box) > SHARED * areaOf(one.box));

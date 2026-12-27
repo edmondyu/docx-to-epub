@@ -31,6 +31,11 @@ export class IdmlStyles {
     }
   }
 
+  /** Whether any style sets its text in a font of signs. */
+  get hasSignFont(): boolean {
+    return [...this.own.values()].some((properties) => isSignFont(properties.get("AppliedFont")));
+  }
+
   /** The name of a font, or of that of the Chinese letters for one made of others, whose own name is whatever its maker chose. */
   fontOf(name: string): string {
     return this.composites.get(bareName(name)) ?? name;
@@ -90,6 +95,15 @@ export const printFont = (name: string): PrintFont => knownFont(name) ?? "m";
 /** What holds for a run, by its paragraph, its own style unless that is none, and itself. */
 export const wholeOf = (paragraph: Properties, run: Properties, own: Properties): Properties => new Map([...paragraph, ...(run.get("Name")?.startsWith("$ID/") ? EMPTY : run), ...own]);
 
+/** Whether letters are drawn with neither a fill nor a line, as those that only hold others in their place are. */
+export const isUnpainted = (whole: Properties): boolean =>
+  whole.get("FillColor") === NO_COLOUR && (whole.get("StrokeColor") ?? NO_COLOUR) === NO_COLOUR && !((whole.get("KentenKind") ?? "None") !== "None" && hasColour(whole, "KentenFillColor"));
+const NO_COLOUR = "Swatch/None";
+/** Whether something drawn with letters has a colour of its own, as it has theirs otherwise. */
+const hasColour = (whole: Properties, name: string): boolean => !["n", "Text Color", NO_COLOUR].includes(whole.get(name) ?? "n");
+/** Whether a line is drawn with letters that are not, as where someone is to write. */
+export const isLined = (whole: Properties): boolean => (whole.get("Underline") === "true" && hasColour(whole, "UnderlineColor")) || (whole.get("StrikeThru") === "true" && hasColour(whole, "StrikeThroughColor"));
+
 /** The size of text that nothing gives one. */
 const SIZE = 12;
 /** An underline at least so thick, to the size of its text, is a highlighter when it lies over the letters, and one not even so thick is only a line. */
@@ -142,3 +156,5 @@ export const alignOf = (properties: Properties): "align-center" | "align-right" 
 export const opensPage = (value: string | undefined): boolean => /^Next(?:Odd|Even)?Page$/.test(value ?? "");
 
 export const paragraphStyle = (range: Element): string => range.getAttribute("AppliedParagraphStyle") ?? "";
+/** What a paragraph's style and its own range set. */
+export const setOn = (styles: IdmlStyles, range: Element): Properties => new Map([...styles.of(paragraphStyle(range)), ...propertiesOf(range)]);

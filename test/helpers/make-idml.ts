@@ -96,7 +96,7 @@ export const paintedRender = (at: (x: number, y: number) => number[]): PdfSource
 };
 
 /** A PDF as pdf.js reads it: the lines of each page with where they stand from its top left, `margins` being what is outside the cut. */
-export function fakePdf(pages: [x: number, y: number, text: string, length?: number][][], { images = {}, isSpread = false, bleed = 0, margins, origin = [0, 0] }: { images?: Record<number, { box: number[]; size: number[]; isPlain?: boolean }[]>; isSpread?: boolean; bleed?: number; margins?: { left: number; top: number; right: number; bottom: number }; origin?: [number, number] } = {}): PdfSource {
+export function fakePdf(pages: [x: number, y: number, text: string, length?: number][][], { images = {}, rules = {}, isSpread = false, bleed = 0, margins, origin = [0, 0] }: { /** The straight lines of a page, as the PDF has them. */ rules?: Record<number, number[][]>; images?: Record<number, { box: number[]; size: number[]; isPlain?: boolean }[]>; isSpread?: boolean; bleed?: number; margins?: { left: number; top: number; right: number; bottom: number }; origin?: [number, number] } = {}): PdfSource {
   const { left, top, right, bottom } = margins ?? { left: bleed, top: bleed, right: bleed, bottom: bleed };
   const [ox, oy] = origin;
   const width = PAGE.width * (isSpread ? 2 : 1) + left + right;
@@ -116,6 +116,7 @@ export function fakePdf(pages: [x: number, y: number, text: string, length?: num
         images: (images[number] ?? []).map(({ box: [x0, y0, x1, y1] }) => [ox + x0! + left, oy + height - top - y1!, ox + x1! + left, oy + height - top - y0!]),
         sizes: (images[number] ?? []).map(({ size }) => size),
         drawings: [],
+        ...(rules[number] && { rules: rules[number] }),
       }),
     // Text is not drawn in any case.
     renderWithout(number, scale) {

@@ -198,7 +198,7 @@ export async function likeJudged(book: IdmlBook, pdf: PdfSource, judged: JudgedP
     if (byNumber.has(number)) continue;
     const like = await firstLike(book, pdf, number);
     const first = like && byNumber.get(like.first);
-    if (first) out.push({ page: like.page, reply: replyFor(like.page, like.pairs, first.page, first.reply) });
+    if (first) out.push({ page: like.page, reply: replyFor(like.page, like.pairs, first.page, first.reply), ...(first.isRefused && { isRefused: true }) });
   }
   return out;
 }
@@ -259,5 +259,5 @@ export async function agreed(pdf: PdfSource, asked: JudgedPage[], like: JudgedPa
     });
     differing.push({ shown, isKept });
   }
-  return { judged: judged.map(({ page }) => ({ page, reply: replies.get(page) })), groups, differing };
+  return { judged: judged.map((one) => ({ ...one, reply: replies.get(one.page) })), groups, differing };
 }

@@ -248,5 +248,5 @@ export function analyzePackage(pkg: DocxPackage, structure: StructureLabel[] = [
   const headings = headingReport(paragraphs, titles.unsure, structureLabels(structure, elements, inTable, pkg, []));
   report.push(...headings.items);
 
-  return { paragraphs, outline, headingsConsistent: headings.isConsistent, captionAlts: captionAlts(elements, inTable, pkg, styles), report };
+  return { paragraphs, outline: outline as AnalyzeResult["outline"], headingsConsistent: headings.isConsistent, captionAlts: captionAlts(elements, inTable, pkg, styles), report };
 }

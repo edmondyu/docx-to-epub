@@ -17,7 +17,7 @@ const TEXT_MAX_CHARS = 30;
 export const isPageBreakMark = (line: string): boolean => MARK.test(line);
 
 /** Adds a class to the first tag of a line. */
-function withClass(line: string, cls: string): string {
+export function withClass(line: string, cls: string): string {
   const [tag] = /^<[^>]*>/.exec(line)!;
   const added = /\bclass="/.test(tag) ? tag.replace(/\bclass="([^"]*)"/, `class="$1 ${cls}"`) : tag.replace(/^<\w+/, `$& class="${cls}"`);
   return added + line.slice(tag.length);

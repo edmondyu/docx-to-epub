@@ -1,3 +1,4 @@
+import { HAS_LETTERS } from "../text/letters.js";
 import { panguBoundary, panguSpace } from "../text/pangu.js";
 import { escapeHtml } from "../text/html.js";
 import type { FontClass, PanguOptions } from "../types.js";
@@ -13,6 +14,8 @@ export interface InlineContext {
   isAllBold?: boolean;
   pangu?: PanguOptions;
   note(id: string): string;
+  /** The picture that stands in the line for a letter, nothing for any other. */
+  picture?(one: Extract<Inline, { kind: "graphic" }>): string;
   /** Whether links are left out, as in a heading, which the table of contents repeats. */
   isHeading?: boolean;
 }
@@ -28,7 +31,7 @@ export const isAddress = (link: string): boolean => /^(?:https?:\/\/|mailto:)\S+
 
 /** The class that a run is shown in. The palette has no 仿宋, whose words are set apart from the text as 楷體; its marks alone are not. */
 const shownFont = (html: string, { font }: Marks, ctx: InlineContext): FontClass =>
-  font !== "f" ? font : ctx.isFangsongUsual || !/[\p{L}\p{N}]/u.test(html.replace(/<[^>]*>|&[^;]*;/g, "")) ? ctx.dominantFont : "k";
+  font !== "f" ? font : ctx.isFangsongUsual || !HAS_LETTERS.test(html.replace(/<[^>]*>|&[^;]*;/g, "")) ? ctx.dominantFont : "k";
 
 // The order of wrapping is that of a Word book's runs.
 function wrapped(html: string, marks: Marks, ctx: InlineContext): string {
@@ -62,6 +65,7 @@ export function inlinesHtml(inlines: Inline[], ctx: InlineContext): string {
       if (one.kind === "break") html += "<br/>";
       else if (one.kind === "gap") html += "\u3000";
       else if (one.kind === "note") html += ctx.note(one.id);
+      else html += ctx.picture?.(one) ?? "";
       if (one.kind !== "graphic") previous = "";
       continue;
     }

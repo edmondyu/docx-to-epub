@@ -1,11 +1,11 @@
 import type { PdfPictures, PdfSource, PdfText } from "../tables/pdf.js";
-import { lettersOf } from "../text/letters.js";
+import { HAS_LETTERS, lettersOf } from "../text/letters.js";
 import type { ReportItem } from "../types.js";
-import { imprintOf } from "./imprint.js";
+import { imprintOf, imprintRows } from "./imprint.js";
 import type { IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
 import type { Box, LayoutPage, StoryPara } from "./types.js";
-import { namedBy, UNNAMED } from "./unnamed.js";
+import { lettersAndUnnamed, namedBy, UNNAMED } from "./unnamed.js";
 
 export { lettersOf };
 
@@ -52,6 +52,12 @@ export function usualSize(pages: LayoutPage[]): { width: number; height: number 
   return [...counts.values()].sort((a, b) => b.count - a.count)[0]!.page;
 }
 
+/** How high the letters of a run are: what it is stretched to along its line leaves that as it is. */
+function heightOf({ transform, dir }: PdfText): number {
+  const [a, b, c, d] = transform as [number, number, number, number];
+  return (dir === "ttb" ? Math.hypot(a, b) : Math.hypot(c, d)) || 1;
+}
+
 /** How far a run of text goes across and down its page; pdf.js gives one set vertically its length as its height. */
 function lengthOf({ transform, width, height = 0, dir }: PdfText): [across: number, down: number] {
   const [a, b, c, d] = transform as [number, number, number, number];
@@ -76,10 +82,8 @@ const DASHES = /[─—―︱]+/g;
 const SPREAD = 1.5;
 
 function dashesOf(item: PdfText): PrintedDash[] {
-  const { str, transform, dir } = item;
-  const [a, b, c, d] = transform as [number, number, number, number];
-  // What a run is stretched to along its line leaves its height as it is.
-  const height = (dir === "ttb" ? Math.hypot(a, b) : Math.hypot(c, d)) || 1;
+  const { str } = item;
+  const height = heightOf(item);
   return [...str.matchAll(DASHES)].filter(([sign]) => sign.length === 1).map(({ index }) => ({
     at: lettersOf(str.slice(0, index)).length,
     height,
@@ -94,6 +98,89 @@ function byLetters({ x, y }: PrintedPage, one: PrintedDash): PrintedDash {
   if (one.length === null) return one;
   const apart = [one.at - 2, one.at].flatMap((i) => (x[i] === undefined || x[i + 1] === undefined ? [] : Math.hypot(x[i + 1]! - x[i]!, y[i + 1]! - y[i]!) / one.height)).filter((own) => own <= SPREAD);
   return { ...one, length: one.length / Math.max(1, Math.min(...apart.length ? apart : [1])) };
+}
+
+/** How much of the height of its letters stands above the line. */
+const MIDDLE = 0.76;
+/** Runs of one line further apart than so many letters are of two texts side by side. */
+const ASIDE = 6;
+/** Runs further apart than so many letters may be of two columns. */
+const GUTTER = 0.9;
+/** The gaps between letters that are set apart one by one, as those of a short label often are. */
+const SPREAD_LABEL = /(?<=(?:^|\t)\p{Script=Han}(?:\t\p{Script=Han})*)\t(?=\p{Script=Han})/gu;
+/** A space between two letters that are written without. */
+const LOOSE = /(?<=[\p{Script=Han}\p{P}]) (?=[\p{Script=Han}\p{P}])/gu;
+
+/** A run of text, by the middle of where it begins. */
+export interface Run {
+  text: string;
+  x: number;
+  y: number;
+  /** How long it is, whichever way it goes. */
+  length: number;
+  height: number;
+  isDown: boolean;
+}
+
+export function runOf(item: PdfText, x: number, y: number): Run {
+  const [, , c, d] = item.transform as [number, number, number, number];
+  const [across, down] = lengthOf(item);
+  const isDown = Math.abs(down) > Math.abs(across);
+  // pdf.js puts what is set down the page by its middle, and the rest by the line it stands on.
+  const own = { text: item.str, x, y, length: Math.hypot(across, down), height: heightOf(item), isDown };
+  if (item.dir === "ttb") return own;
+  return isDown ? { ...own, x: x + (c / 2) * MIDDLE } : { ...own, y: y - (d / 2) * MIDDLE };
+}
+
+/** The lines that runs of text make. What runs down a page and what runs across it are of two texts, as a title over lines set down. */
+function linesOf(runs: Run[]): string[] {
+  const down = runs.filter(({ isDown }) => isDown);
+  // A letter that stands upright within a line set down is of it, as a number in a ring.
+  const turned = runs.map((run) => {
+    const own = { ...run, x: run.x + run.length / 2, y: run.y - run.height / 2, length: run.height, isDown: true };
+    const isWithin = (one: Run): boolean => Math.abs(one.x - own.x) < own.height / 2 && Math.max(own.y - one.y - one.length, one.y - own.y - own.length) < own.height;
+    return !run.isDown && [...run.text.trim()].length === 1 && down.some(isWithin) ? own : run;
+  });
+  return [true, false].flatMap((isDown) => linesOfWay(turned.filter((run) => run.isDown === isDown), isDown));
+}
+
+/** Those of runs that go one way, from the top, or from the right where they run down. */
+function linesOfWay(runs: Run[], down: boolean): string[] {
+  const line = ({ x, y }: Run): number => (down ? -x : y);
+  const along = ({ x, y }: Run): number => (down ? y : x);
+  const lines: Run[][] = [];
+  for (const run of runs.sort((a, b) => line(a) - line(b))) {
+    const last = lines.at(-1);
+    if (last && line(run) - line(last[0]!) <= Math.max(run.height, last[0]!.height) / 2) last.push(run);
+    else lines.push([run]);
+  }
+  const parts = lines.flatMap((own) => {
+    const out: string[] = [];
+    let last: Run | undefined;
+    for (const run of own.sort((a, b) => along(a) - along(b))) {
+      const gap = last ? (along(run) - along(last) - last.length) / run.height : Infinity;
+      const text = run.text.replaceAll("\t", " ");
+      // A gap that may be between two columns is kept as a tab.
+      if (gap <= ASIDE) out.push(`${out.pop()!}${gap > GUTTER ? "\t" : " "}${text}`);
+      else out.push(text);
+      last = run;
+    }
+    return out;
+  });
+  // eslint-disable-next-line no-control-regex -- What a PDF gives for a letter without a code.
+  return parts.map((own) => own.replace(/[\u0000-\u0008\u000a-\u0020]+/g, " ").replace(/ *\t */g, "\t").replace(SPREAD_LABEL, "").replace(LOOSE, "").trim());
+}
+
+/** The lines of one page as they are written, read again as few pages are wanted so. */
+export async function printedLines(source: PdfSource, { number, view, left, top }: PrintedPage, size: { width: number; height: number }): Promise<string[]> {
+  const { items } = await source.page(number);
+  return linesOf(items.flatMap((item) => {
+    if (!HAS_LETTERS.test(item.str) && !item.str.includes(UNNAMED)) return [];
+    const x = item.transform[4]! - view[0]! - left;
+    const y = view[3]! - item.transform[5]! - top;
+    const isOut = x < -MARGIN || x > size.width + MARGIN || y < -MARGIN || y > size.height + MARGIN;
+    return isOut ? [] : [runOf(item, x, y)];
+  }));
 }
 
 /** The pages of the PDF, its spreads halved in the order they are read. */
@@ -115,7 +202,7 @@ export async function readPrint(source: PdfSource, size: { width: number; height
     let drawn = 0;
     for (const item of items) {
       const { transform } = item;
-      const marked = item.str.split(UNNAMED).map(lettersOf).join(UNNAMED);
+      const marked = lettersAndUnnamed(item.str);
       const letters = marked.replaceAll(UNNAMED, "");
       const dashes = dashesOf(item);
       if (!marked && !dashes.length) continue;
@@ -332,8 +419,8 @@ export function uncovered(letters: string, grams: { has: (gram: string) => boole
 const listed = (lines: string[]): string => [...lines.slice(0, LISTED), ...(lines.length > LISTED ? [`⋯⋯另有 ${lines.length - LISTED} 處`] : [])].join("\n");
 const excerpt = (text: string): string => `「${text.slice(0, EXCERPT).replaceAll(UNNAMED, "□")}${text.length > EXCERPT ? "⋯⋯" : ""}」`;
 
-/** What the two files disagree on, which only a person can settle: the text is always taken from InDesign. */
-export function compareWithPrint({ paragraphs, notes, leftOut, layout, print, match }: Pick<IdmlBook, "paragraphs" | "notes" | "leftOut" | "layout" | "print" | "match">): ReportItem[] {
+/** What the file and the PDF say differently, `there` being the lines of the printed imprint. */
+export function compareWithPrint({ paragraphs, notes, leftOut, layout, print, match }: Pick<IdmlBook, "paragraphs" | "notes" | "leftOut" | "layout" | "print" | "match">, there: string[] = []): ReportItem[] {
   const items: ReportItem[] = [];
   const printedOf = (page: number): number => print[page + match.offset]?.number ?? 0;
   const pageOf = (page: number): string => (printedOf(page) ? `PDF 第 ${printedOf(page)} 頁` : `INDD 第 ${layout.pages[page]?.label ?? "?"} 頁`);
@@ -347,8 +434,9 @@ export function compareWithPrint({ paragraphs, notes, leftOut, layout, print, ma
   const all = gramsOf(printed.join(""));
 
   // An imprint is often changed in one file and not in the other, and there it matters which.
-  const imprint = new Set([...imprintOf({ paragraphs })].map((index) => printedOf(paragraphs[index]!.page)).filter(Boolean));
-  const imprintOnlyHere: string[] = [];
+  const imprintParas = [...imprintOf({ paragraphs })].map((index) => paragraphs[index]!);
+  // By the pages of the book, as one of the PDF may be a spread with another beside it.
+  const imprint = new Set(imprintParas.flatMap(({ page }) => (printedOf(page) ? [page + match.offset] : [])));
   const unproved: string[] = [];
   const unprovedPages = new Set<number>();
   let missing = 0;
@@ -361,10 +449,7 @@ export function compareWithPrint({ paragraphs, notes, leftOut, layout, print, ma
     const gaps = isShort ? ([near, near.replaceAll(UNNAMED, "")].some((one) => one.includes(letters)) ? [] : [letters]) : uncovered(letters, all);
     for (const gap of gaps.filter(Boolean)) {
       missing += gap.length;
-      if (imprint.has(printedOf(para.page))) {
-        imprintOnlyHere.push(gap);
-        continue;
-      }
+      if (imprint.has(para.page + match.offset)) continue;
       unprovedPages.add(printedOf(para.page));
       unproved.push(`${pageOf(para.page)}${excerpt(gap)}`);
     }
@@ -390,22 +475,23 @@ export function compareWithPrint({ paragraphs, notes, leftOut, layout, print, ma
     for (const text of short) rest = rest.replaceAll(text, "\n");
     return rest.split(/[\p{N}\n]+/u).every((piece) => words.includes(piece));
   };
-  const extra = print.flatMap(({ number }, at) => uncovered(printed[at]!, written).filter((gap) => !isWritten(gap)).map((gap) => ({ gap, key: gap.replace(/\p{N}/gu, ""), number })));
+  const extra = print.flatMap(({ number }, at) => uncovered(printed[at]!, written).filter((gap) => !isWritten(gap)).map((gap) => ({ gap, key: gap.replace(/\p{N}/gu, ""), number, at })));
   // Numbers aside, running heads are alike on every page.
   const repeats = new Map<string, number>();
   for (const { key } of extra) repeats.set(key, (repeats.get(key) ?? 0) + 1);
   // Rows of letters that are all not named may be the dots that lead to a page number, so they are told of as one.
   const isNamed = (key: string): boolean => key.replaceAll(UNNAMED, "") !== "";
   const differing = extra.filter(({ key }) => isNamed(key) && repeats.get(key)! < 3);
-  const only = differing.filter(({ number }) => !imprint.has(number));
-  const imprintOnlyThere = differing.filter(({ number }) => imprint.has(number)).map(({ gap }) => gap);
-  if (imprintOnlyHere.length + imprintOnlyThere.length) {
-    items.push({
-      level: "yellow", code: "imprint-differs",
-      message: "版權頁的文字在 INDD 和 PDF 不同，EPUB 已按 INDD 輸出，請決定用哪一個",
-      detail: listed([...imprintOnlyHere.map((gap) => `只在 INDD${excerpt(gap)}`), ...imprintOnlyThere.map((gap) => `只在 PDF${excerpt(gap)}`)]),
-      pages: [...imprint].sort((a, b) => a - b),
-    });
+  const only = differing.filter(({ at }) => !imprint.has(at));
+  if (imprint.size) {
+    const heads = new Set(leftOut.filter(({ reason }) => reason === "running-head" || reason === "master").map(({ text }) => lettersOf(text)));
+    const rows = imprintRows(imprintParas.flatMap((para) => textOf(para).split("\n")), there, heads);
+    const pages = [...new Set([...imprint].map((at) => print[at]!.number))].sort((a, b) => a - b);
+    if (rows === null) {
+      items.push({ level: "yellow", code: "imprint-unread", message: "PDF 的版權頁沒有可讀的文字（多數是轉了外框），未能和 INDD 對照；EPUB 用 INDD 的文字，請對照 PDF 核對", pages });
+    } else if (rows.length) {
+      items.push({ level: "yellow", code: "imprint-differs", message: "版權頁的文字在 INDD 和 PDF 不同，EPUB 用 INDD 的文字，只在 PDF 的沒有放入，請逐行決定", detail: listed(rows), pages });
+    }
   }
   if (only.length) {
     items.push({
