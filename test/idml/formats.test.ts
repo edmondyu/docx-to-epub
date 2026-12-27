@@ -131,8 +131,8 @@ describe("how paragraphs are set", () => {
     const first = 'FirstLineIndent="20"';
     const poem = (size: number, second = "鐘聲在遠處"): ReturnType<typeof make> => make([[LONG, first], ["晨光照在橋上", first, size], [second, first, size], [LONG, first]]);
     const made = await poem(11);
-    expect(classOf(made, "晨光照在橋上")).toBe("m-left-010per indent-0 m-top-1em");
-    expect(classOf(made, "鐘聲在遠處")).toBe("m-left-010per indent-0 m-bottom-1em");
+    expect(classOf(made, "晨光照在橋上")).toBe("m-left-2em indent-0 m-top-1em");
+    expect(classOf(made, "鐘聲在遠處")).toBe("m-left-2em indent-0 m-bottom-1em");
     // Talk in the letters of the text and one line by itself are none.
     expect(classOf(await poem(10), "晨光照在橋上") ?? "").not.toContain("m-left");
     expect(classOf(await make([[LONG, first], ["晨光照在橋上", first, 11], [LONG, first]]), "晨光照在橋上") ?? "").not.toContain("m-left");

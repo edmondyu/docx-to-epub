@@ -35,6 +35,7 @@ import { byReading } from "./order.js";
 import { noteMarks, numberNotes } from "./note-numbers.js";
 import { lettersOf, pageAt } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
+import { withLabel } from "./rows.js";
 import { SPACE, setInBox, isSource, settingsOf, usualCss, type Setting } from "./setting.js";
 import { excerpt, excerptOn, notesOf, replaced, runsOf, textOf, unbroken } from "./stories.js";
 import { OFTEN, lookPages } from "./candidates.js";
@@ -785,7 +786,8 @@ class Builder {
       this.push(`<p class="star">${isSceneBreak(text) && !para.inlines.some(({ kind }) => kind === "note") ? SCENE_BREAK : inlinesHtml(para.inlines, this.context())}</p>`);
       return;
     }
-    const html = (inlines: Inline[]): string => inlinesHtml(withoutSpaces(withTab({ ...para, inlines }), this.settings.get(para)?.spaces ?? 0), { ...this.context(), isAllBold: this.heads.has(para) });
+    const label = this.settings.get(para)?.label;
+    const html = (inlines: Inline[]): string => inlinesHtml(label && label.kind !== "name" ? withLabel(inlines, label) : withoutSpaces(withTab({ ...para, inlines: label ? withLabel(inlines, label) : inlines }), this.settings.get(para)?.spaces ?? 0), { ...this.context(), isAllBold: this.heads.has(para) });
     const setting = this.settings.get(para);
     if (own && this.open?.list) {
       const size = setting?.classes.find((name) => name.startsWith("font-"));

@@ -3,6 +3,7 @@ import { holds } from "./layout.js";
 import { append, mainOf, middleOf } from "./lists.js";
 import { lettersOf, nearestPage, type PrintedPage } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
+import { labelsIn, wideOf, type Label } from "./rows.js";
 import { textOf } from "./stories.js";
 import type { TextFrame } from "./types.js";
 
@@ -41,6 +42,8 @@ export interface Setting {
   isRuled: boolean;
   /** Set in or aligned, so that blank lines around it are of its own. */
   isApart: boolean;
+  /** What it begins with that is apart from the rest of it, as the name of whoever says it. */
+  label?: Label;
 }
 
 /** Set in by this many letters or more, a paragraph is no longer running text; as sizes are rounded, a little under one. */
@@ -135,7 +138,12 @@ export function usualOf(paragraphs: BookPara[], { print, layout, match, isVertic
   }
   const { look, size } = own[0] ?? { look: null, size: null };
   const letter = size || 10;
-  const isOneLine = (para: BookPara): boolean => !!para.place && !!para.size && linesOf(para, print[para.place.page]!, isVertical).length < 2 && nearestPage(print, lettersOf(textOf(para)), para.place.page) === para.place.page;
+  // The numbers of its notes stand among its letters in print, by which its end is not found, nor all of it where it is short.
+  const isOneLine = (para: BookPara): boolean => {
+    const hasNotes = para.inlines.some(({ kind }) => kind === "note");
+    if (!para.place) return hasNotes && textOf(para).trim().length <= VERSE_CHARS;
+    return linesOf(para, print[para.place.page]!, isVertical).length < 2 && (hasNotes || nearestPage(print, lettersOf(textOf(para)), para.place.page) === para.place.page);
+  };
   const verses = versesOf(paragraphs, own, letter, isOneLine);
   const colours = new Map<string, number>();
   for (const para of own) colours.set(para.look.colour, (colours.get(para.look.colour) ?? 0) + textOf(para).length);
@@ -163,7 +171,7 @@ function versesOf(paragraphs: BookPara[], text: BookPara[], size: number, isOneL
   const verses = new Set<BookPara>();
   let group: BookPara[] = [];
   const close = (): void => {
-    if (group.length > 1 && group.every((para) => keyOf(para) === keyOf(group[0]!) && isOneLine(para))) for (const para of group) verses.add(para);
+    if (group.length > 1 && group.some(({ place }) => place) && group.every((para) => keyOf(para) === keyOf(group[0]!) && isOneLine(para))) for (const para of group) verses.add(para);
     group = [];
   };
   for (const para of paragraphs) {
@@ -211,8 +219,10 @@ function settingOf(para: BookPara, usual: Usual): Setting {
   const isHanging = here !== undefined || (look.first <= -HALF * letter && look.left >= HALF * letter);
   const hanging = here ?? -look.first / letter;
   // What a line is set in by spaces counts once, and the spaces go.
-  const inset = (look.left + (here === undefined && (isHanging || isWhole) ? look.first : 0) - usual.left) / usual.size;
+  const isVerseLine = isWhole && !!usual.verses?.has(para) && Math.abs(look.left - usual.left) < HALF * usual.size;
+  const inset = isVerseLine ? 0 : (look.left + (here === undefined && (isHanging || isWhole) ? look.first : 0) - usual.left) / usual.size;
   const isSetIn = !align && inset >= SET_IN;
+  if (isVerseLine) classes.push(`m-left-${inSteps(look.first / letter, 1, 1, 4)}em`);
   if (isSetIn) {
     const left = inset + (look.first === 0 ? spacesOf(para) : 0);
     const isVerse = textOf(para).split("\n").every((line) => line.trim().length <= VERSE_CHARS);
@@ -226,7 +236,7 @@ function settingOf(para: BookPara, usual: Usual): Setting {
     else if (own >= HALF && usual.first < HALF) classes.push(own < TWO_LETTERS ? "indent-1em" : "indent-2em");
   }
   if (letter <= SMALL * usual.size) classes.push(`font-0em${inSteps((100 * letter) / usual.size, 5, 80, 90)}`);
-  return { classes, first: align || isWhole || isHanging ? 0 : own, spaces: isSetIn && look.first === 0 ? spacesOf(para) : 0, isRuled: look.rules.left, isApart: isSetIn || look.rules.left || align !== null };
+  return { classes, first: align || isWhole || isHanging ? 0 : own, spaces: isSetIn && look.first === 0 ? spacesOf(para) : 0, isRuled: look.rules.left, isApart: isSetIn || isVerseLine || look.rules.left || align !== null };
 }
 
 const LEFT = /^m-left-(\d+)per$/;
@@ -316,6 +326,8 @@ export function settingsOf(runs: BookPara[][], usual: Usual, designed = new Set<
     else if (usual.gap >= SAME_GAP && !has("m-bottom", settings.get(before!)!.classes)) settings.get(before!)!.classes.push("m-bottom-0");
     if (!isNear(after) && after && !has("m-bottom", classes)) classes.push("m-bottom-1em");
   });
+  for (const [para, label] of labelsIn(runs)) Object.assign(settings.get(para)!, { label });
+  for (const run of runs) run.forEach((para, at) => setLabelled(para, run[at - 1], settings, usual));
   const signed = runs.flatMap((run) => signedIn(run, settings) ?? []);
   const lookOf = (para: BookPara): string => `${para.styleName}|${para.size}`;
   const sure = signed.filter(({ isSure }) => isSure).map(({ own }) => lookOf(own.at(-1)!));
@@ -343,6 +355,20 @@ export function settingsOf(runs: BookPara[][], usual: Usual, designed = new Set<
   return settings;
 }
 
+/** Sets the lines with a label: no line of theirs hangs, and those of one who speaks are nearer than those of two. */
+function setLabelled(para: BookPara, before: BookPara | undefined, settings: Map<BookPara, Setting>, usual: Usual): void {
+  const own = settings.get(para)!;
+  if (!own.label || own.label.kind === "beside") return;
+  const { kind, isOther } = own.label;
+  const isAfterOne = before !== undefined && settings.get(before)!.label?.kind === kind;
+  own.classes = own.classes.filter((name) => !/^(?:h-indent|indent)-/.test(name) && !(name.startsWith("m-top") && (kind === "name" || isAfterOne)));
+  if (usual.first >= HALF) own.classes.push("indent-0");
+  own.first = 0;
+  if (kind === "above" && !isAfterOne) return;
+  own.classes.push(kind === "above" ? "m-top-0em75" : isOther ? "m-top-0em50" : "m-top-0em25");
+  if (isAfterOne) settings.get(before)!.classes = settings.get(before)!.classes.filter((name) => !name.startsWith("m-bottom"));
+}
+
 /** The first lines in a box, which the sheet has begin where the others do, set in as in print. */
 const boxFirst = (em: number): string => `box-first-${em}em`;
 
@@ -366,9 +392,6 @@ export function setInBox(own: BookPara[], settings: Map<BookPara, Setting>, isTi
     else if (one.first >= HALF) one.classes.push(boxFirst(one.first < TWO_LETTERS ? 1 : 2));
   });
 }
-
-/** How many letters wide some text is, a Latin one or a number taking half the room. */
-const wideOf = (text: string): number => [...text].reduce((sum, letter) => sum + (letter.charCodeAt(0) < 0x2e80 ? HALF : 1), 0);
 
 /** What a class for the space between paragraphs says, "" for any other. */
 const spaceRule = (name: string): string => {
