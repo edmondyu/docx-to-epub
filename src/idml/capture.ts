@@ -2,7 +2,7 @@ import { encodePng } from "../tables/png.js";
 import type { PdfPictures, PdfSource, Raster } from "../tables/pdf.js";
 import { IMAGE_BOX, WORDS_BOX } from "../image/processor.js";
 import type { ImageBox, ImageProcessor, ImageRef, ReportItem } from "../types.js";
-import { isCode } from "./codes.js";
+import { codeText, isCode } from "./codes.js";
 import { areaOf, around, boxOn, clipped, fromPdf, holds, overlap, shifted } from "./layout.js";
 import { usualSize, type PrintedPage } from "./print.js";
 import type { IdmlBook } from "./read.js";
@@ -296,6 +296,7 @@ export interface Cut {
   low: string | null;
   /** Whether it is a QR code. */
   isCode?: boolean;
+  code?: string;
 }
 
 /** What was read of the pictures on a book's pages, as reading a page takes long. */
@@ -366,7 +367,8 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
     // The grounds of a table may sort it by colours as faint as the cast of black ink.
     const { data } = await processor.toSrgbJpeg(await encodePng(kind === "table" ? picture : untinted(picture)));
     const isLow = measured !== null && (measured.main < SCALE_LOW || Math.max(width, height) * measured.main < EDGE_LOW);
-    return { data, low: isLow ? `${Math.round(width * measured.main)} × ${Math.round(height * measured.main)}` : null, ...(kind === "picture" && isCode(picture) && { isCode: true }) };
+    const code = kind === "picture" && isCode(picture) ? { isCode: true, code: (await codeText(picture)) ?? undefined } : {};
+    return { data, low: isLow ? `${Math.round(width * measured.main)} × ${Math.round(height * measured.main)}` : null, ...code };
   };
 }
 
@@ -459,14 +461,14 @@ export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor:
     onPicture?.(done += 1, book.pictures.size);
     const page = book.print[graphic.page + book.match.offset]!;
     const beside = graphic.isUnderCaption ? "apart" : await besideText(graphic);
-    const { data, low: size, isCode: isOne } = await cut(piecesOf(book, graphic), beside === "apart" ? "all-but-images" : undefined);
+    const { data, low: size, isCode: isOne, code } = await cut(piecesOf(book, graphic), beside === "apart" ? "all-but-images" : undefined);
     if (!data) {
       flaws.set(id, { number: page.number, isBlank: true });
       continue;
     }
     const isLettered = beside === "mixed";
     if (size || isLettered) flaws.set(id, { number: page.number, ...(size && { size }), ...(isLettered && { isLettered }) });
-    images.set(id, { ...pictureFile(images.size + 1, data, graphic.alt), ...(isOne && { isCode: true }) });
+    images.set(id, { ...pictureFile(images.size + 1, data, graphic.alt), ...(isOne && { isCode: true, code }) });
   }
   return { images, flaws };
 }

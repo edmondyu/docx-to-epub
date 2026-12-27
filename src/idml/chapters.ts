@@ -42,6 +42,7 @@ import { OFTEN, lookPages } from "./candidates.js";
 import { setTitlePages } from "./title-page.js";
 import type { Inline, LeftOut, PrintFont, StoryPara } from "./types.js";
 import { addressIn, jacketChapters, jacketItems, isPreface, namesIn, withoutJacket, type JacketChapter, type JacketKind } from "./jacket.js";
+import { notePictureItems, notesOfPictures } from "./note-pictures.js";
 import type { Unplaced } from "./unplaced.js";
 
 export interface IdmlOptions {
@@ -120,6 +121,9 @@ export function buildIdmlChapters(book: IdmlBook, bookTitle: string, labels: Idm
   return new Builder(book, bookTitle, labels, images, opts).build();
 }
 
+/** A picture on a paragraph of its own in a note, which is given its size and name with the others. */
+const notePicture = ({ href }: ImageRef): string => `<img class="fit" src="../${href}" alt=""/>`;
+
 class Builder {
   private readonly pages: Page[] = [];
   private cur: Page | null = null;
@@ -133,6 +137,9 @@ class Builder {
   private readonly placed = new Set<Opener>();
   private readonly heads: Set<BookPara>;
   private readonly footnotes: Footnotes;
+  /** The pictures that are of a note, by its id, with those that stand in the text of the file. */
+  private readonly inNotes = new Map<string, ImageRef[]>();
+  private readonly ofNotes = new Set<BookPara | Plate>();
   /** The numbers the notes are shown by, where they are not counted through the book. */
   private readonly shownNumbers = new Map<string, number>();
   private readonly dominantFont: FontClass;
@@ -194,9 +201,10 @@ class Builder {
     this.isFangsongUsual = usual === "f";
     this.dominantFont = usual === "f" ? "m" : usual;
     this.isBoldUsual = isMostlyBold(book.paragraphs);
+    this.picturesToNotes();
     // The notes of a list of contents that goes are not numbered.
     const gone = new Set([...book.contents].flatMap((index) => notesOf(book.paragraphs[index]!)));
-    this.footnotes = new Footnotes(new Map([...book.notes].filter(([id]) => !gone.has(id)).map(([id, paragraphs]) => [id, this.note(paragraphs, id.startsWith(TYPED))])), this.shownNumbers);
+    this.footnotes = new Footnotes(new Map([...book.notes].filter(([id]) => !gone.has(id)).map(([id, paragraphs]) => [id, [...this.note(paragraphs, id.startsWith(TYPED)), ...(this.inNotes.get(id) ?? []).map(notePicture)]])), this.shownNumbers);
   }
 
   build(): IdmlChapters {
@@ -206,7 +214,7 @@ class Builder {
     // What stands on a page that goes in as a picture is seen there.
     const onDesigns = designs.flatMap(({ pages, words }) => [...words, ...paragraphs.flatMap((para, index) => (pages.includes(para.page) && para.isPicture && this.levels[index] === 0 && !para.inlines.some((one) => one.kind === "graphic" && this.images.has(one.id)) ? [index] : []))]);
     for (const { words } of designs) for (const index of words) this.leave("in-picture", paragraphs[index]!);
-    const moved = new Set([...plates.flatMap(({ caption, words }) => [...caption, ...words]), ...onDesigns]);
+    const moved = new Set([...plates.flatMap(({ caption, words }) => [...caption, ...words]), ...onDesigns, ...paragraphs.flatMap((para, index) => (this.ofNotes.has(para) ? [index] : []))]);
     // The first row of a table keeps its place until all else is where it goes.
     const tables = new Map(plates.flatMap((plate) => (plate.isTable ? [[plate.words[0]!, plate]] : [])));
     const order = this.joinNumbers(paragraphs.map((_, index) => [index]).filter(([index]) => !contents.has(index!) && (!moved.has(index!) || tables.has(index!))));
@@ -256,7 +264,7 @@ class Builder {
     const unmoved = notesMoved.size ? order.filter(([index]) => !notesMoved.has(paragraphs[index!]!)) : order;
     for (const plate of plates) {
       for (const index of plate.words) this.leave("in-picture", paragraphs[index]!);
-      if (plate.isTable) continue;
+      if (plate.isTable || this.ofNotes.has(plate)) continue;
       // The notes moved are on other pages than what is beside them.
       const near = placeOf(plate, unmoved, this.book, isTitle, imprint);
       const own = near < unmoved.length ? order.indexOf(unmoved[near]!) : order.length;
@@ -656,8 +664,25 @@ class Builder {
     for (const para of paragraphs) this.noteUnderlines(para);
     return paragraphs.flatMap((para, i) => [
       inlinesHtml(own(para, i), ctx).replaceAll("<br/>", " "),
-      ...this.picturesIn(para).map((image) => `<img class="fit" src="../${image.href}" alt=""/>`),
+      ...this.picturesIn(para).map(notePicture),
     ]).filter(Boolean);
+  }
+
+  /** Finds the pictures beside the notes of a page, which belong to one of them and not to the text. */
+  private picturesToNotes(): void {
+    const { paragraphs, pictures } = this.book;
+    const own = paragraphs.flatMap((para, index) => {
+      const graphic = para.isPicture && para.isPlaced && !paragraphs[index + 1]?.isCaption ? pictures.get(para.inlines.flatMap((one) => (one.kind === "graphic" ? one.id : []))[0] ?? "") : undefined;
+      const image = graphic && this.images.get(graphic.id);
+      return image && graphic.pages.length === 1 ? [{ page: graphic.page, box: graphic.box, address: image.code, image, of: para as BookPara | Plate }] : [];
+    });
+    for (const plate of this.opts.plates ?? []) if (!plate.isTable && !plate.isFull && !plate.caption.length) own.push({ page: plate.page, box: plate.box, address: plate.image.code, image: plate.image, of: plate });
+    const { notes, unsure } = notesOfPictures(this.book, own);
+    for (const [{ image, of }, id] of [...notes].sort(([a], [b]) => a.box.y0 - b.box.y0)) {
+      append(this.inNotes, id, image);
+      this.ofNotes.add(of);
+    }
+    this.report.push(...notePictureItems(this.book, unsure));
   }
 
   private picturesIn({ inlines }: Pick<StoryPara, "inlines">): ImageRef[] {
