@@ -17,6 +17,8 @@ const AROUND = 10;
 const NAMED = /[註注]/;
 /** A number that nothing parts from the words after it, as in 3個, which is one of them. */
 const JOINED = /[0-9０-９]$/;
+/** What a number after it is no mark of a note for: a power, the page in a list, or the verses of a scripture that opens with one. */
+const NO_MARK = /[0-9A-Za-z.．…⋯·]\s*$|^\s*[0-9０-９]/;
 /** The title of the notes at the end of a chapter. */
 const NOTES_TITLE = /^\s*(?:[〔【［[（(]\s*)?(?:本章)?(?:[註注][釋釈解脚腳]?|附[註注]|尾[註注]|(?:end)?notes)(?:\s*[〕】］\])）])?(?:\s*[:：])?\s*$/i;
 /** The ids of the notes made here begin so. */
@@ -43,6 +45,8 @@ interface Mark {
   text: string;
   /** Whether it is only small and off the line, as a power may be too. */
   isLifted: boolean;
+  /** Whether it is only small, which tells little where it is alone. */
+  isSmall: boolean;
 }
 
 const isRaised = ({ marks }: { marks: { position: string | null } }): boolean => marks.position === "super";
@@ -63,14 +67,17 @@ export function startOf(para: BookPara): ReturnType<typeof noteStart> {
 
 /** The numbers set above the line, or small and off it, which may refer to notes, but the one a paragraph opens with. */
 function marksIn(para: BookPara, pageOf: (para: BookPara, letter: number) => number): Mark[] {
-  const raised = para.inlines.filter(isRun).flatMap((one) => Array<boolean>(one.text.length).fill(isRaised(one) || !!one.isLifted));
+  const raised = para.inlines.filter(isRun).flatMap((one) => Array<boolean>(one.text.length).fill(isRaised(one) || !!one.isLifted || !!one.isSmall));
   if (!raised.includes(true)) return [];
   const lifted = para.inlines.filter(isRun).flatMap((one) => Array<boolean>(one.text.length).fill(!!one.isLifted));
-  return noteMarks(runsOf(para), raised).flatMap(({ n, at, mark, style }) => {
+  const small = para.inlines.filter(isRun).flatMap((one) => Array<boolean>(one.text.length).fill(!!one.isSmall));
+  // All kinds of brackets around a raised number are as good.
+  return noteMarks(runsOf(para).replace(/[〔【]/g, "［").replace(/[〕】]/g, "］"), raised).flatMap(({ n, at, mark, style }) => {
     const before = runsOf(para).slice(0, at);
     const isLifted = lifted.slice(at, at + mark.length).includes(true);
-    if (style !== "raised" || !before.trim() || (isLifted && UNIT.test(before))) return [];
-    return [{ n, para, page: pageOf(para, lettersOf(textOf({ inlines: runsBefore(para.inlines, at) })).length), at, text: mark, isLifted }];
+    const isSmall = small.slice(at, at + mark.length).includes(true);
+    if (style !== "raised" || !before.trim() || ((isLifted || isSmall) && UNIT.test(before))) return [];
+    return [{ n, para, page: pageOf(para, lettersOf(textOf({ inlines: runsBefore(para.inlines, at) })).length), at, text: runsOf(para).slice(at, at + mark.length), isLifted, isSmall }];
   });
 }
 
@@ -112,9 +119,15 @@ function notesIn(paragraphs: BookPara[], body: number, isMarked: (n: number, pag
   return out;
 }
 
-/** The notes under a title of their own at the end of a chapter, with the text they may be of: what comes after the notes before. */
+/** The number a line of a list of notes opens with, which nothing may part from its words. */
+function listStart(para: BookPara): ReturnType<typeof noteStart> {
+  return startOf(para) ?? noteStart(runsOf(para));
+}
+
+/** The notes together at the end of a chapter, with the text they may be of: what comes after the notes before. */
 interface NoteList {
-  title: BookPara;
+  /** The title they are under, if any. */
+  title?: BookPara;
   text: Set<BookPara>;
   notes: Note[];
   /** What may go on with the last note, or be the next piece. */
@@ -124,6 +137,7 @@ interface NoteList {
 function noteLists(paragraphs: BookPara[]): NoteList[] {
   const out: NoteList[] = [];
   let from = 0;
+  let last = 0;
   for (let at = 0; at < paragraphs.length; at += 1) {
     const title = paragraphs[at]!;
     if (title.isPicture || title.table !== null || !NOTES_TITLE.test(textOf(title))) continue;
@@ -132,18 +146,55 @@ function noteLists(paragraphs: BookPara[]): NoteList[] {
     for (; next < paragraphs.length; next += 1) {
       const para = paragraphs[next]!;
       // The next piece begins with a title, which is larger than the notes, or with notes of its own.
-      if (para.isPicture || para.table !== null || para.cells || para.story !== title.story || (notes.length && para.size !== notes[0]!.paragraphs[0]!.size)) break;
-      const start = startOf(para);
-      if (start?.n === notes.length + 1) notes.push({ n: start.n, page: para.page, story: para.story, paragraphs: [para], prefix: start.prefix });
+      if (para.isPicture || para.table !== null || para.cells || (notes.length && (para.story !== notes[0]!.story || para.size !== notes[0]!.paragraphs[0]!.size))) break;
+      const start = listStart(para);
+      // They may count on from those of the chapter before.
+      if (start && (notes.length ? start.n === notes.at(-1)!.n + 1 : start.n === 1 || start.n === last + 1)) notes.push({ n: start.n, page: para.page, story: para.story, paragraphs: [para], prefix: start.prefix });
       else if (!notes.length || start?.n === 1 || NOTES_TITLE.test(textOf(para))) break;
       else notes.at(-1)!.paragraphs.push(para);
     }
     if (!notes.length) continue;
+    last = notes.at(-1)!.n;
     // What follows the first paragraph of the last may as well be the next piece.
     const rest = notes.at(-1)!.paragraphs.splice(1);
     next -= rest.length;
     out.push({ title, text: new Set(paragraphs.slice(from, at)), notes, rest: rest.filter((para) => textOf(para).trim()) });
     from = next;
+    at = next - 1;
+  }
+  return out;
+}
+
+/**
+ * The same with no title, known by their marks: lines that count up from 1, or from where the last ended, each with a mark of its number in the text before, in that order.
+ * `isOpen` tells what is of no other note.
+ */
+function untitledLists(paragraphs: BookPara[], marks: Mark[], isOpen: (para: BookPara) => boolean, body: number): NoteList[] {
+  const out: NoteList[] = [];
+  const order = new Map(paragraphs.map((para, i) => [para, i]));
+  let [from, last] = [0, 0];
+  for (let at = 0; at < paragraphs.length; at += 1) {
+    const first = listStart(paragraphs[at]!);
+    if (!first || (first.n !== 1 && first.n !== last + 1)) continue;
+    const notes: Note[] = [];
+    let next = at;
+    for (; next < paragraphs.length; next += 1) {
+      const para = paragraphs[next]!;
+      if (!isOpen(para) || para.isPicture || para.isCaption || para.table !== null || para.cells || para.size !== paragraphs[at]!.size) break;
+      const start = listStart(para);
+      if (start?.n === first.n + notes.length) notes.push({ n: start.n, page: para.page, story: para.story, paragraphs: [para], prefix: start.prefix });
+      else if (para.story !== notes.at(-1)!.story || (para.size ?? body) >= body * SMALL) break;
+      else notes.at(-1)!.paragraphs.push(para);
+    }
+    const before = marks.filter(({ para }) => { const i = order.get(para); return i !== undefined && i >= from && i < at; });
+    let seen = -1;
+    const isMarked = notes.every(({ n }) => {
+      seen = before.findIndex((mark, i) => i > seen && mark.n === n);
+      return seen >= 0;
+    });
+    if (notes.length < 2 || !isMarked) continue;
+    out.push({ text: new Set(paragraphs.slice(from, at)), notes, rest: [] });
+    [from, last] = [next, notes.at(-1)!.n];
     at = next - 1;
   }
   return out;
@@ -169,13 +220,17 @@ export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryP
   const feet = pageFeet(paragraphs, nameOf);
   const typed = notesIn(paragraphs.filter((para) => !listed.has(para) && !feet.has(para)), body, (n, page) => all.some((mark) => mark.n === n && isNear(mark, page)));
   const own = new Set([...listed, ...typed.flatMap(({ paragraphs: parts, row }) => (row ? [row] : parts))]);
-  const marks = all.filter(({ para }) => !own.has(para));
+  const text = all.filter(({ para }) => !own.has(para));
+  // One small number may be anything, but not where several are of notes.
+  const smallOf = new Set(text.flatMap((mark) => (mark.isSmall && (typed.some(({ n, page }) => n === mark.n && isNear(mark, page)) || lists.some(({ text: of, notes: listNotes }) => of.has(mark.para) && listNotes.some(({ n }) => n === mark.n))) ? [mark.n] : [])));
+  const isSure = ({ isSmall }: Mark): boolean => !isSmall || smallOf.size > 1;
+  const marks = text.filter(isSure);
   const pairs: { note: Note; mark: Mark }[] = [];
   const linked = new Set<Note>();
   const taken = new Set<Mark>();
   const free = (note: Note, isOf: (mark: Mark) => boolean): Mark[] => {
     const found = marks.filter((mark) => mark.n === note.n && !taken.has(mark) && isOf(mark));
-    const raised = found.filter(({ isLifted }) => !isLifted);
+    const raised = found.filter(({ isLifted, isSmall }) => !isLifted && !isSmall);
     return raised.length ? raised : found;
   };
   const pair = (rows: { note: Note; found: Mark[] }[]): void => {
@@ -192,6 +247,10 @@ export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryP
   const rows = typed.map((note) => ({ note, found: free(note, (mark) => mark.page === note.page) }));
   pair(rows.filter(({ found }) => found.length));
   pair(rows.filter(({ found }) => !found.length).map(({ note }) => ({ note, found: free(note, (mark) => isNear(mark, note.page)) })));
+  const untitled = untitledLists(paragraphs, text.filter((mark) => !taken.has(mark)), (para) => !listed.has(para) && !feet.has(para) && !pairs.some(({ note }) => note.paragraphs.includes(para)), body);
+  const inUntitled = new Set(untitled.flatMap(({ notes: listNotes }) => listNotes.flatMap(({ paragraphs: parts }) => parts)));
+  marks.push(...text.filter((mark) => !isSure(mark) && untitled.some(({ text: of }) => of.has(mark.para))));
+  lists.push(...untitled);
   pair(lists.flatMap(({ text, notes: listNotes }) => listNotes.map((note) => ({ note, found: free(note, (mark) => text.has(mark.para)) }))));
   // Print that lacks letters may tell the wrong page, where a mark still comes between those of the notes before and after its own.
   const order = new Map(marks.map((mark, i) => [mark, i]));
@@ -201,7 +260,7 @@ export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryP
   /** Whether a note is one of several in a frame, none of which has a mark, as the lines of a list are. */
   const isOfList = (note: Note): boolean => !known.has(frameOf(note)) && typed.filter((one) => frameOf(one) === frameOf(note)).length > 1;
   pair(typed.flatMap((note, i) => {
-    if (linked.has(note) || isOfList(note)) return [];
+    if (linked.has(note) || inUntitled.has(note.paragraphs[0]!) || isOfList(note)) return [];
     /** The mark of the nearest note on one side that has one, if its number is on that side too. */
     const beside = (own: Note[], isInTurn: (n: number) => boolean): Mark | undefined => {
       const near = own.find((one) => markOf.has(one));
@@ -213,7 +272,16 @@ export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryP
   }));
   const places = new Set([...linked].map(frameOf));
   // A list of numbered lines in a small frame is none, unless it says so or others beside it are.
-  const loose = typed.filter((note) => !linked.has(note) && (places.has(frameOf(note)) || (!note.number && NAMED.test(note.prefix))));
+  const loose = typed.filter((note) => !linked.has(note) && !inUntitled.has(note.paragraphs[0]!) && (places.has(frameOf(note)) || (!note.number && NAMED.test(note.prefix))));
+
+  // Numbers that count up and are of no note may be the marks of notes that were not known.
+  const lone = text.filter((mark) => !pairs.some((one) => one.mark === mark) && mark.para.table === null && !mark.para.isPicture && !NO_MARK.test(runsOf(mark.para).slice(0, mark.at)));
+  const rowsUp = lone.reduce<Mark[][]>((sum, mark) => {
+    if (sum.length && mark.n === sum.at(-1)!.at(-1)!.n + 1) sum.at(-1)!.push(mark);
+    else sum.push([mark]);
+    return sum;
+  }, []);
+  const unlinked = rowsUp.filter((row) => row.length > 1 && row[0]!.n === 1).flat();
 
   const leftOut: LeftOut[] = [];
   const typedNotes = pairs.map(({ note, mark }): TypedNote => ({
@@ -226,7 +294,7 @@ export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryP
   const kept = lists.flatMap(({ notes: listNotes }) => listNotes.filter((note) => !linked.has(note)));
   // Nothing is left under a title whose notes are all at their marks.
   for (const { title, notes: listNotes } of lists) {
-    if (!listNotes.every((note) => linked.has(note))) continue;
+    if (!title || !listNotes.every((note) => linked.has(note))) continue;
     gone.add(title);
     leftOut.push({ reason: "note-title", text: textOf(title).trim(), page: nameOf(title.page) });
   }
@@ -267,9 +335,12 @@ export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryP
     paragraphs.splice(index, 1);
   }
 
+  const shownSmall = new Set(unlinked.map(({ para }) => para));
+  for (const para of shownSmall) para.inlines = para.inlines.map((one) => (isRun(one) && (one.isSmall || one.isLifted) ? { ...one, marks: { ...one.marks, position: "super" } } : one));
+
   // Those that refer to no note are of the text around them; those in a table are asked for when it becomes a picture.
   for (const para of [...paragraphs, ...paragraphs.flatMap(({ cells }) => cells ?? []), ...[...notes.values()].flat()]) {
-    if (para.table === null && para.inlines.some((one) => isRun(one) && one.isLifted)) para.inlines = joined(para.inlines.map((one) => (isRun(one) && one.isLifted ? { ...one, isLifted: undefined } : one)));
+    if (para.table === null && para.inlines.some((one) => isRun(one) && (one.isLifted || one.isSmall))) para.inlines = joined(para.inlines.map((one) => (isRun(one) && (one.isLifted || one.isSmall) ? { ...one, isLifted: undefined, isSmall: undefined } : one)));
   }
 
   const pages = (list: Note[]): number[] => pagesOf(list.flatMap(({ page }) => numberOf(page) ?? []));
@@ -284,6 +355,12 @@ export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryP
   };
   tell("typed-notes-loose", loose, "已移到該章末尾");
   tell("typed-notes-kept", kept, "已照原樣保留在章末");
+  if (unlinked.length) {
+    report.push({
+      level: "yellow", code: "note-marks-unlinked", message: `正文有 ${unlinked.length} 個像註號的小數字，未能認出所屬的註釋，已照樣縮小，但沒有連結，請核對`,
+      detail: [...shownSmall].map((para) => excerptOn(numberOf(para.page), para)).join("\n"), pages: pagesOf(unlinked.flatMap(({ para }) => numberOf(para.page) ?? [])),
+    });
+  }
   const after = lists.flatMap(({ rest: [first] }) => (first ? [first] : []));
   if (after.length) {
     report.push({
