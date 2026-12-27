@@ -583,7 +583,7 @@ class Builder {
       const level = this.levels[index!]!;
       const own = [index!];
       const titles = order.slice(at + 1, at + 1 + NUMBER_REACH).flatMap(([one]) => (this.levels[one!] ? [one!] : []));
-      const near = isNumber(titleOf(paragraphs[index!]!)) ? titles.find((one) => titleOf(paragraphs[one]!)) : undefined;
+      const near = isNumber(titleOf(paragraphs[index!]!)) && !this.book.parted?.has(index!) ? titles.find((one) => titleOf(paragraphs[one]!)) : undefined;
       // One with a number of its own is the next title, unless the list of contents has the two as one.
       const next = this.book.joined.get(index!) ?? (near !== undefined && !isNextTitle(titleOf(paragraphs[index!]!), titleOf(paragraphs[near]!)) ? near : undefined);
       if (level && next !== undefined && this.levels[next] === level && paragraphs[next]!.page - paragraphs[index!]!.page <= 1 && !isNumber(titleOf(paragraphs[next]!))) {

@@ -1,5 +1,5 @@
 import type { ParaInfo } from "../types.js";
-import { CONTENTS, LARGER, PROSE, TITLE_CHARS, NAMES, isMatter, sayingsOf, sortedLetters, type Level } from "./headings.js";
+import { CONTENTS, LARGER, PROSE, TITLE_CHARS, NAMES, isMatter, isNumber as isNumberLine, sayingsOf, sortedLetters, type Level } from "./headings.js";
 import { plainDigits } from "../text/letters.js";
 import { append } from "./lists.js";
 import { lettersOf, type PrintedPage } from "./print.js";
@@ -99,7 +99,7 @@ export function pagedContents(infos: ParaInfo[], paragraphs: BookPara[], print: 
       return best ? [{ number, title: best.title, parts: best.parts, page: best.target, isMatter: [best.title[0]!, ...(line === null ? [] : near)].some((at) => isMatter(infos[at]!)) }] : [];
     });
     /** Whether the second line of a title is but a name, set otherwise than the first. */
-    const isSigned = ({ title: [first, second] }: Match): boolean => second !== undefined && NAMES.test(infos[second]!.text.trim()) && !isMatter(infos[first!]!) && !/^[\d０-９\s]+$/.test(infos[first!]!.text) && (infos[first!]!.styleName !== infos[second]!.styleName || sizeAt(first!) !== sizeAt(second));
+    const isSigned = ({ title: [first, second] }: Match): boolean => second !== undefined && NAMES.test(infos[second]!.text.trim()) && !isMatter(infos[first!]!) && !isNumberLine(infos[first!]!.text) && sizeAt(second) <= sizeAt(first!) && (infos[first!]!.styleName !== infos[second]!.styleName || sizeAt(first!) !== sizeAt(second));
     if (matches.filter(isSigned).length < SIGNED) return matches;
     return matches.map((one) => {
       if (!isSigned(one)) return one;

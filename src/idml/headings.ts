@@ -258,7 +258,13 @@ export function printedContents(given: ParaInfo[], pages: string[]): { paragraph
       // The text that follows on the same page is not of the list.
       // A list without page numbers has those of its chapters.
       const isOfList = own.some(hasFolio) ? hasFolio : (line: string): boolean => LEADING.test(line);
-      const listed = run.slice(0, run.map((at) => isOfList(infos[at]!.text)).lastIndexOf(true) + 1);
+      let end = run.map((at) => isOfList(infos[at]!.text)).lastIndexOf(true) + 1;
+      // What has no number after them, as an afterword, is set as they are or by its name of the book's matter.
+      const lookOf = (at: number): string => `${infos[at]!.styleName}|${infos[at]!.fontSizePt}`;
+      const looks = new Set(run.slice(0, end).filter((at) => LEADING.test(infos[at]!.text)).map(lookOf));
+      const isMore = (at: number): boolean => infos[at]!.text.length <= TITLE_CHARS && !PROSE.test(infos[at]!.text) && (looks.has(lookOf(at)) || isMatter(infos[at]!) || !infos[at]!.text);
+      if (isOfList !== hasFolio) while (end < run.length && isMore(run[end]!)) end += 1;
+      const listed = run.slice(0, end);
       const list = (at: number): void => {
         paragraphs.add(at);
         for (const text of infos[at]!.text.split("\n").flatMap(entriesIn)) lines.push({ text, size: infos[at]!.fontSizePt ?? 0 });
@@ -397,16 +403,19 @@ function entriesOf(lines: Line[]): Map<string, Entry> {
 
 /** A title with whoever wrote the piece after it, or several of them. */
 const SIGNED_ENTRY = /^(\S.*?)\s+((?:[\p{L}·‧・．.]{2,12}[、,，&／/]\s*)*[\p{L}·‧・．.]{2,12})$/u;
-/** What an entry says without the author after its title, null where none is told. */
-export function withoutSigner(entry: string): string | null {
+/** The title of an entry and what may be the author after it, null where nothing may. */
+export function signedEntry(entry: string): { title: string; author: string } | null {
   const [, title, author = ""] = SIGNED_ENTRY.exec(entry.trim()) ?? [];
-  return title && NAMES.test(author) && !isNumber(title) ? title : null;
+  return title && NAMES.test(author) && !isNumber(title) ? { title, author } : null;
 }
+/** Whether the book has a name beside a title, which an entry may have after it. */
+export const isNamedBeside = ({ infos, contents }: { infos: Pick<ParaInfo, "index" | "text">[]; contents: ReadonlySet<number> }, at: number, author: string): boolean =>
+  infos.slice(Math.max(0, at - 1), at + NUMBER_REACH + 1).some(({ index, text }) => !contents.has(index) && text.length <= TITLE_CHARS && lettersOf(text).includes(lettersOf(author)));
 /** What an entry may say of a title alone: all of it, and that without the number before it or the author after it. */
 export function sayingsOf(entry: string): string[] {
   const bare = entry.trim().replace(/^[\d０-９]{1,3}[\s.．、]+(?=\S)/, "");
-  const title = withoutSigner(bare);
-  return [bare, entry, ...(title === null ? [] : [title])];
+  const signed = signedEntry(bare);
+  return [bare, entry, ...(signed ? [signed.title] : [])];
 }
 /** Names of two to four characters, or with dots or in Latin letters, as a subtitle seldom is. */
 export const NAMES = /^(?:(?:\p{Script=Han}{2,4}|[\p{L}]+(?:[·‧・．.][\p{L}]*)+|\p{Script=Latin}+)(?:[、,，&／/]\s*|$))+$/u;

@@ -91,6 +91,8 @@ export interface IdmlBook {
   contents: Set<number>;
   /** Titles set in two paragraphs, by their positions, the first to the second. */
   joined: Map<number, number>;
+  /** Those that someone parted from what follows, by hand. */
+  parted?: Set<number>;
   /** What stands before those of them that the printed contents tells it of. */
   gaps: Titles["gaps"];
   /** The deepest level that the printed contents goes to, null where none was read. */

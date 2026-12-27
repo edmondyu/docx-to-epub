@@ -8,7 +8,9 @@ const PITCH = 2.2;
 /** A line this wide, to the widest on its page, was broken for want of room, and has no space after it. */
 const WIDE = 0.85;
 
-type Book = Pick<IdmlBook, "infos" | "paragraphs" | "print" | "joined" | "gaps" | "isVertical">;
+type Book = Pick<IdmlBook, "infos" | "paragraphs" | "print" | "joined" | "gaps" | "isVertical" | "parted">;
+
+const LATIN = [/[\p{Script=Latin},.;:!?'’&-]$/u, /^[\p{Script=Latin}&'‘]/u] as const;
 
 const lettersAt = ({ paragraphs }: Pick<Book, "paragraphs">, at: number): string => lettersOf(textOf(paragraphs[at]!));
 
@@ -49,12 +51,17 @@ export function joinTitles(book: Book, first: number, second: number): void {
   const last = chainFrom(book.joined, first).at(-1)!;
   if (last === second || chainFrom(book.joined, second).includes(first)) return;
   book.joined.set(last, second);
-  if ((lineOf(book, last)?.share ?? 0) >= WIDE) book.gaps.set(second, "");
+  book.parted?.delete(last);
+  const isLatin = LATIN[0].test(book.infos[last]!.text) && LATIN[1].test(book.infos[second]!.text);
+  if (!isLatin && (lineOf(book, last)?.share ?? 0) >= WIDE) book.gaps.set(second, "");
 }
 
 /** Parts a title again into the lines it was joined from, each a title where the first is, but for those joined `byHand`, which are what they were. */
-export function partTitle({ infos, joined, gaps }: Pick<Book, "infos" | "joined" | "gaps">, first: number, byHand: ReadonlySet<number> = new Set()): void {
-  for (const at of chainFrom(joined, first)) {
+export function partTitle(book: Pick<Book, "infos" | "joined" | "gaps" | "parted">, first: number, byHand: ReadonlySet<number> = new Set()): void {
+  const { infos, joined, gaps } = book;
+  const chain = chainFrom(joined, first);
+  book.parted = new Set([...(book.parted ?? []), ...chain.slice(0, -1)]);
+  for (const at of chain) {
     joined.delete(at);
     if (at === first) continue;
     gaps.delete(at);

@@ -1,5 +1,5 @@
 import type { ReportItem } from "../types.js";
-import { CONTENTS, DASH, SPREAD, closedUp, isMatter, nameAfterNumber, numberApart, withoutMarks, withoutSigner } from "./headings.js";
+import { CONTENTS, DASH, SPREAD, closedUp, isMatter, isNamedBeside, nameAfterNumber, numberApart, withoutMarks, signedEntry } from "./headings.js";
 import { plainDigits } from "../text/letters.js";
 import { append } from "./lists.js";
 import { hanOf, lettersOf } from "./print.js";
@@ -163,8 +163,8 @@ export function navNames(book: IdmlBook, titles: { own: number[]; text: string }
   for (const entry of entries) {
     const whole = all.filter(({ text }) => isOf(entry.name, text));
     // The book may say more of a title that the list has with whoever wrote it.
-    const bare = whole.length ? null : withoutSigner(entry.name);
-    const like = bare === null ? whole : all.filter(({ text }) => isOf(bare, text));
+    const signed = whole.length ? null : signedEntry(entry.name);
+    const like = signed ? all.filter(({ own, text }) => isOf(signed.title, text) && isNamedBeside(book, own.at(-1)!, signed.author)) : whole;
     const near = like.filter((title) => isNear(entry, title));
     choices.set(entry, near.length ? near : like);
   }

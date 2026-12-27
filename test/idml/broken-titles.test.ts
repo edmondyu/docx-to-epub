@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { buildIdmlWith } from "../../src/idml/build.js";
 import { joinTitles, lineAfterTitle, partTitle } from "../../src/idml/broken-titles.js";
 import { levelsOf, titleInfos } from "../../src/idml/headings.js";
 import { readIdml, type IdmlBook } from "../../src/idml/read.js";
+import { nodeImageProcessor } from "../../src/image/node.js";
 import { fakePdf, makeIdml, para, type BookSpec } from "../helpers/make-idml.js";
 
 const LINES = ["晨霧籠罩山谷，牧人趕着羊群走過木橋。", "細雨落在屋簷，孩子數着鐘聲等候天亮。", "林間小路通向湖邊，船夫收起了漁網。", "夜色漸深，燈塔的光掃過平靜的海面。"];
@@ -63,5 +65,25 @@ describe("a title that print has on two lines", () => {
     joinTitles(read, first!, second!);
     partTitle(read, first!);
     expect([read.joined.size, titles(read)]).toEqual([0, ["山谷的燈火照着每一個晚歸的人", "渡口", "鐘聲"]]);
+  });
+
+  it("keeps the space between words in Latin letters, however full the line is", async () => {
+    const read = await make([[["The Long Road Over the", 60, 18], ["Mountain", 200, 18], [LINES[0]!, 500]]]);
+    read.infos.slice(0, 2).forEach((info) => { info.headingLevel = 1; });
+    joinTitles(read, 0, 1);
+    expect(titles(read)[0]).toMatch(/^The Long Road Over the\sMountain$/);
+  });
+
+  it("stays two in the EPUB where its number was parted from its name by hand", async () => {
+    const pages: Frame[][] = [[["第一章", 60, 18], ["山谷", 100, 18], [LINES[0]!, 300]], [["第二章", 60, 18], ["渡口", 100, 18], [LINES[1]!, 300]]];
+    const names = async (isParted: boolean): Promise<string[]> => {
+      const read = await make(pages);
+      const at = read.infos.flatMap(({ index, text }) => (/^(?:第.章|山谷|渡口)$/.test(text) ? [index] : []));
+      if (isParted) partTitle((joinTitles(read, at[0]!, at[1]!), read), at[0]!);
+      const built = await buildIdmlWith({ book: read, pdf: fakePdf(pages.map((own) => own.map(([text, y]) => [40, y, text]))), meta: { title: "書", author: "甲" } as never, structure: at.map((index) => ({ index, role: "h1" as const })) }, await nodeImageProcessor());
+      return built.outline.map(({ title }) => title);
+    };
+    expect(await names(false)).toEqual(["第一章\u3000山谷", "第二章\u3000渡口"]);
+    expect(await names(true)).toEqual(["第一章", "山谷", "第二章\u3000渡口"]);
   });
 });

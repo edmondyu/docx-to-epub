@@ -242,6 +242,19 @@ describe("a printed list of contents that names an author after each title", () 
     }
   });
 
+  it("has the names under the numbers of chapters, which are no authors", async () => {
+    const list: Frame[] = [column(NAMES.map((name, i) => `第${"一二三四"[i]}章 ${name}`), 40), column(FOLIOS, 300)];
+    const { read } = await make([[["目錄", 40, 30, 14], ...list], ...NAMES.map((name, i): Frame[] => [[`第${"一二三四"[i]}章`, 40, 60, 20], [name.slice(0, 4), 40, 90, 14], [LINES[i]!, 40, 130], [LINES[i + 1]!, 40, 160]])].map((page) => page.map((frame): Frame => (frame[0].includes(NAMES[2]!) ? [frame[0].replaceAll(NAMES[2]!, NAMES[2]!.slice(0, 4)), ...(frame.slice(1) as [number, number, number?])] : frame))));
+    expect(titles(read)).toEqual(NAMES.map((name, i) => `1 第${"一二三四"[i]}章\u3000${name.slice(0, 4)}`));
+  });
+
+  it("has what follows the numbered entries where none has a page", async () => {
+    const list = column([...NAMES.map((name, i) => `${i + 1} ${name}`), "後記", "鳴謝"], 40);
+    const { read } = await make([...book([list]), ...["後記", "鳴謝"].map((name, i): Frame[] => [[name, 40, 60, 16], [LINES[i]!, 40, 130], [LINES[i + 1]!, 40, 160]])]);
+    expect(titles(read)).toEqual([...NAMES, "後記", "鳴謝"].map((name) => `1 ${name}`));
+    expect(read.contents.size).toBe(7);
+  });
+
   it("keeps a second name of a title that is no author", async () => {
     const pages = book([column(NAMES.map((name, i) => `${name}　${LINES[i]!.slice(0, 6)} ${FOLIOS[i]}`), 40)]);
     const { read } = await make(pages.map((frames, page) => frames.map((frame, i): Frame => (page && i === 1 ? [LINES[page - 1]!.slice(0, 6), 40, 90, 9] : frame))));

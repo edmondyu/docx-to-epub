@@ -52,8 +52,14 @@ describe("what the list of contents says", () => {
   });
 
   it("is found where the book says more of it, and the list has its author", async () => {
-    const { report } = await make([contents("1 山谷　林溪 2", "2 鐘聲　周岸 3", "3 細雨　何遠 4"), chapter("1 山谷", LINES[0]), chapter("2 鐘聲　與漁網", LINES[1]), chapter("3 細雨", LINES[2])]);
+    const signed = (title: string, author: string, line: string) => ({ story: para(title, { style: "title", size: 20 }) + para(author) + para(line), print: [title, author, line].map(plain) });
+    const { report } = await make([contents("1 山谷　林溪 2", "2 鐘聲　周岸 3", "3 細雨　何遠 4"), signed("1 山谷", "林溪", LINES[0]!), signed("2 鐘聲　與漁網", "周岸", LINES[1]!), signed("3 細雨", "何遠", LINES[2]!)]);
     expect(report.filter(({ code, level }) => code.startsWith("contents-") && level !== "green")).toEqual([]);
+  });
+
+  it("is told of though another title begins with its first word", async () => {
+    const { report } = await make([contents("1 The Storm 2", "2 The Lamp 3", "3 The Bell 4"), { story: para(LINES[0]!), print: [plain(LINES[0]!)] }, chapter("2 The Lamp", LINES[1]!), chapter("3 The Bell", LINES[2]!)]);
+    expect(report.find(({ code }) => code === "contents-unmatched")?.detail).toContain("The Storm");
   });
 
   it("is told of where the book has the name another way", async () => {
