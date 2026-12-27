@@ -33,9 +33,11 @@ export const UNDERLINE = "plain-underline";
 
 const span = (cls: string, html: string): string => `<span class="${cls}">${html}</span>`;
 
+const hasLetters = (html: string): boolean => HAS_LETTERS.test(html.replace(/<[^>]*>|&[^;]*;/g, ""));
+
 /** The class that a run is shown in. The palette has no 仿宋, whose words are set apart from the text as 楷體; its marks alone are not. */
 const shownFont = (html: string, { font }: Marks, ctx: InlineContext): FontClass =>
-  font !== "f" ? font : ctx.isFangsongUsual || !HAS_LETTERS.test(html.replace(/<[^>]*>|&[^;]*;/g, "")) ? ctx.dominantFont : "k";
+  font !== "f" ? font : ctx.isFangsongUsual || !hasLetters(html) ? ctx.dominantFont : "k";
 
 // The order of wrapping is that of a Word book's runs.
 function wrapped(html: string, marks: Marks, ctx: InlineContext): string {
@@ -47,7 +49,8 @@ function wrapped(html: string, marks: Marks, ctx: InlineContext): string {
   if (marks.strike) out = span("line-through", out);
   if (marks.dots) out = span("emphasis-dot", out);
   const font = shownFont(html, marks, ctx);
-  if (font !== ctx.dominantFont && !ctx.isHeading) out = span(`${font}font`, out);
+  // Of the fonts a title may have, only 楷體 tells something, and that of its signs alone does not.
+  if (font !== ctx.dominantFont && (!ctx.isHeading || (marks.font === "k" && hasLetters(html)))) out = span(`${font}font`, out);
   return out;
 }
 
@@ -61,8 +64,8 @@ const FOREIGN = new RegExp(String.raw`([^${HAN}${SIGNS}]*[${LETTERS}][^${HAN}${S
 
 /** Chinese has no italics: what print slants is in 楷體, and only the foreign words among it stay slanted. */
 function upright(inlines: Inline[], ctx: InlineContext): Inline[] {
-  // A heading has no fonts, and in a book set in 楷體 that tells nothing.
-  if (ctx.isHeading || (ctx.dominantFont === "k" && !ctx.isCaption)) return inlines;
+  // In a book set in 楷體 that tells nothing.
+  if (ctx.dominantFont === "k" && !ctx.isCaption) return inlines;
   const isAll = ctx.isCaption && inlines.every((one) => one.kind !== "text" || !one.text.trim() || one.marks.italic) && inlines.some((one) => one.kind === "text" && CHINESE.test(one.text));
   const isChinese = (one: Inline | undefined): boolean => one?.kind === "text" && one.marks.italic && CHINESE.test(one.text);
   return inlines.flatMap((one, at): Inline[] => {
