@@ -21,8 +21,33 @@ async function make(lines: string[], { edge = 360, size = 10, widths = {} as Rec
   return { read, texts: read.paragraphs.map((one) => textOf(one)), codes: report.map(({ code }) => code) };
 }
 
+/** A paragraph as its file has it and as its lines are printed, on one page or over two. */
+async function printed(text: string, pages: string[][], edge: number): Promise<string> {
+  const pdf = fakePdf(pages.map((lines, page) => [
+    ...lines.flatMap((line, i) => [...line].map((letter, at): [number, number, string] => [40 + at * 10, 80 + i * 20, letter])),
+    ...(page === pages.length - 1 ? [[40, 300, REST] as [number, number, string]] : []),
+  ]));
+  const items = pages.map((_, page) => ({ page, id: `f${page}`, previous: page ? `f${page - 1}` : "n", next: page < pages.length - 1 ? `f${page + 1}` : "n", box: [40, 60, edge, 400] as [number, number, number, number], story: "body" }));
+  const read = await readIdml({ idml: await makeIdml({ pages: pages.length, stories: { body: para(text, { size: 10 }) + para(REST.repeat(9), { size: 10 }) }, items }), pdf });
+  return textOf(read.paragraphs[0]!);
+}
+
 describe("lines broken by hand", () => {
   const LINES = ["牧人趕着羊群慢慢走過村口的老木", "橋，孩子圍坐聽故事。"];
+
+  it("are joined where only signs fill the end of the line", async () => {
+    const lines = ["牧人趕着羊群慢慢走過村口的老木橋", "孩子圍坐在樹下聽老人說（故事〉），", "黃昏時分才慢慢回家去。"];
+    expect(await printed(`${lines[0]}${lines[1]}\u2028${lines[2]}`, [lines], 204)).toBe(lines.join(""));
+    const short = ["牧人趕着羊群慢慢走過村口的老木橋", "孩子圍坐在樹下聽，", "黃昏時分才慢慢回家去。"];
+    expect(await printed(`${short[0]}${short[1]}\u2028${short[2]}`, [short], 204)).toBe(`${short[0]}${short[1]}\n${short[2]}`);
+  });
+
+  it("are joined where two of them only send the rest to the next page, and not where they leave a line blank", async () => {
+    const lines = ["牧人趕着羊群慢慢走過村口的老木橋", "孩子圍坐在樹下聽老人慢慢地說故事", "黃昏時分才慢慢回家去。"];
+    const text = `${lines[0]}${lines[1]}\u2028\u2028${lines[2]}`;
+    expect(await printed(text, [lines.slice(0, 2), lines.slice(2)], 200)).toBe(lines.join(""));
+    expect(await printed(text, [[lines[0]!, lines[1]!, "", lines[2]!]], 200)).toContain("\n");
+  });
 
   it("are joined where the line is full, and told of", async () => {
     const { texts, codes } = await make(LINES, { edge: 192 });

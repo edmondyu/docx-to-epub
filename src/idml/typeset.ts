@@ -193,17 +193,20 @@ export function joinFullLines(paragraphs: BookPara[], notes: BookPara[], { print
       const frame = frameAt({ print, layout, match }, para, end);
       if (!frame || (frame.columns ?? 1) > 1) return null;
       const most = mostOn.get(end.page) ?? null;
-      const isFull = most !== null && most - (isUpright ? y : x) <= FULL * size;
+      // Only letters are measured, and the signs after the last one take room too.
+      const signs = /[\p{P}\p{S}\s]*$/u.exec(before)![0].trim().length;
+      const isFull = most !== null && most - (isUpright ? y : x) <= (FULL + signs) * size;
       if (isFull) return frame.page;
       if (!isOfText || /^\s/.test(after)) return null;
-      const signs = isQuoted ? /[\p{P}\p{S}\s]*$/u.exec(before)![0].trim().length : 0;
-      return (isUpright ? frame.box.y1 - y : frame.box.x1 - x) <= (FULL + signs) * size ? frame.page : null;
+      return (isUpright ? frame.box.y1 - y : frame.box.x1 - x) <= (FULL + (isQuoted ? signs : 0)) * size ? frame.page : null;
     };
     let isJoined = false;
+    /** Whether the page ends at a break, where a second one only sends the rest to the next. */
+    const isTurn = (index: number): boolean => ends.get(index)?.before === reach && reach < all;
     /** The breaks that go, counted from the first. */
     const joinedAt: number[] = [];
     para.inlines = inlines.flatMap((one, index): Inline[] => {
-      const page = one.kind === "break" ? fullOn(index) : null;
+      const page = one.kind !== "break" ? null : isJoined && isTurn(index) ? pages.at(-1)! : fullOn(index);
       if (page === null) {
         // The space that began a line stands within one now.
         const own = isJoined && isRun(one) ? [{ ...one, text: one.text.trimStart() }] : [one];
