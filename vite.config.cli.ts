@@ -13,7 +13,7 @@ export default defineConfig({
       fileName: () => "cli.js",
     },
     rollupOptions: {
-      external: ["jszip", "@xmldom/xmldom", "@likecoin/epubcheck-ts", "sharp", /^node:/],
+      external: ["jsqr", "jszip", "@xmldom/xmldom", "@likecoin/epubcheck-ts", "sharp", /^node:/],
     },
     sourcemap: true,
     emptyOutDir: false,

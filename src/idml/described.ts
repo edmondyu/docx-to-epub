@@ -15,6 +15,8 @@ type Book = Pick<IdmlBook, "paragraphs" | "print" | "match">;
 /** The letters a description may have, in Chinese or Japanese and in other languages. */
 const EAST = { least: 3, most: 40 } as const;
 const WEST = { least: 6, most: 160 } as const;
+/** And so many words in those others. */
+const WORDS = { least: 3, most: 25 } as const;
 /** The signs of the languages that are written without an alphabet. */
 const HAN = /\p{Script=Han}/gu;
 const KANA = /[\p{Script=Hiragana}\p{Script=Katakana}]/gu;
@@ -27,9 +29,12 @@ const ABOUT_MARKS = /(?<![A-Za-z])[PT]\d+(?![A-Za-z0-9])|紅框|红框|藍框|�
 
 const countOf = (text: string, sign: RegExp): number => text.match(sign)?.length ?? 0;
 
+/** What says only that there is a picture, before what it shows, and the stop after it. */
+const AROUND = /^(?:(?:圖|图|畫面|画面)中(?:可見|可见|有)?[，,：:]?|(?:這|这)是一[幅張张]|(?:a |the )?(?:picture|image|photo(?:graph)?|illustration) of )|(?<!\.)[。.]$/giu;
+
 /** A description as it can stand in the book, null when it is too long, in another language or tells nothing. */
 export function usableDescription(text: string | undefined, language = "zh"): string | null {
-  const said = text?.replace(/\s+/g, " ").trim() ?? "";
+  const said = text?.replace(/\s+/g, " ").trim().replace(AROUND, "").trim() ?? "";
   if (!said || /[\p{Cc}\p{Cf}<>]/u.test(said) || EMPTY.test(said) || ABOUT_MARKS.test(said)) return null;
   const letters = lettersOf(said).length;
   const [han, kana] = [countOf(said, HAN), countOf(said, KANA)];
@@ -37,7 +42,8 @@ export function usableDescription(text: string | undefined, language = "zh"): st
   if (letters < least || Array.from(said).length > most) return null;
   if (isChinese(language)) return !kana && han * 2 > letters && !(isHans(language) ? TRADITIONAL : SIMPLIFIED).test(said) ? said : null;
   if (isJapanese(language)) return kana && (han + kana) * 2 > letters ? said : null;
-  return han + kana ? null : said;
+  const words = said.split(" ").length;
+  return han + kana || words < WORDS.least || words > WORDS.most ? null : said;
 }
 
 /** Tells of the descriptions that a model wrote, for someone to read. */

@@ -18,7 +18,7 @@ describe("a picture that stands in a note", () => {
   it("comes after the words of its note, as small as in print, and is told of nowhere as missing", async () => {
     const { html, report, css } = await read(noteWith(NOTE, placed("code", 57, 57)), [image(300, 470, 57, 57)]);
     expect(html.match(/<img /g)).toHaveLength(1);
-    expect(html).toMatch(/<div class="footnote"[^>]*>.*見木橋的網頁。<\/p><p class="word-wrap-break-word"><img class="fit wide-[^"]+" src="[^"]+" alt="[^"]+"\/><\/p><\/div>/);
+    expect(html).toMatch(/<div class="footnote"[^>]*>.*見木橋的網頁。<\/p><p class="word-wrap-break-word note-picture"><img class="fit wide-[^"]+" src="[^"]+" alt="[^"]+"\/><\/p><\/div>/);
     expect(css).toMatch(/img\.fit\.wide-\S+ \{ width: 5\.5em/);
     expect(withoutPictures(report)).toEqual([]);
   });

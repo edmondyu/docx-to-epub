@@ -81,6 +81,7 @@
   "dependencies": {
     "@likecoin/epubcheck-ts": "^0.7.1",
     "@xmldom/xmldom": "^0.9.12",
+    "jsqr": "1.4.0",
     "jszip": "^3.10.2"
   },
   "devDependencies": {

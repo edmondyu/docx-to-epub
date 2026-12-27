@@ -592,6 +592,11 @@ function onPages(paragraphs: BookPara[], frames: TextFrame[]): Map<number, Place
   return out;
 }
 
+/** So many lines of the text beside a picture show that it runs around it. */
+const LINES_BESIDE = 3;
+/** So much larger than the text, a line is a title. */
+const OVER_TEXT = 1.1;
+
 /** All paragraphs in the order the book is read, those in frames of their own put into the running text by their places. */
 function inOrder(flows: BookPara[][], placed: Map<number, Placed[]>, layout: Layout, isVertical: boolean, print: PrintedPage[]): { paragraphs: BookPara[]; unsure: number[] } {
   const running = new Map<number, BookPara[]>();
@@ -602,6 +607,7 @@ function inOrder(flows: BookPara[][], placed: Map<number, Placed[]>, layout: Lay
   /** How high the running text of a page begins, or how far to the right. */
   const starts = new Map<number, number>();
   const flowStories = new Set(flows.map((flow) => flow[0]!.story));
+  const body = mainOf(flows.flat().reduce((sizes, para) => sizes.set(para.size ?? 0, (sizes.get(para.size ?? 0) ?? 0) + textOf(para).length), new Map<number, number>())) ?? 0;
   for (const { story, page, box } of layout.frames) {
     if (!flowStories.has(story)) continue;
     if (!boxes.has(page)) boxes.set(page, box);
@@ -630,8 +636,8 @@ function inOrder(flows: BookPara[][], placed: Map<number, Placed[]>, layout: Lay
           if (box.y0 >= flow.y1 - TOUCH) return text.length;
         }
       }
-      // A picture the text runs around comes after the paragraphs of its page, so as not to part them.
-      if (first?.isPicture) return text.length;
+      // A picture comes after the paragraphs of its page, so as not to part them, but one the text runs around after that it begins beside.
+      if (first?.isPicture) return isRunAround(one, text, placed.get(page) ?? []) ? besideTop(box, text) : text.length;
       // A frame may begin well above its words, even above the title they follow; by the middle of a line, as others are told by its foot.
       const start = isVertical ? width - box.x1 : printedBox(one, print, 0.5).y0;
       // Nothing begins higher than its frame, be it a title that many chapters have, which is not found in print.
@@ -639,6 +645,25 @@ function inOrder(flows: BookPara[][], placed: Map<number, Placed[]>, layout: Lay
       const at = text.findIndex((para) => (startOf(para) ?? -Infinity) > start);
       return at < 0 ? text.length : at;
     };
+    /** Whether lines of the running text stand beside a picture. */
+    function isRunAround({ box }: Placed, own: BookPara[], others: Placed[]): boolean {
+      const printed = print[own.find(({ place }) => place)?.place?.page ?? -1];
+      if (isVertical || !flow || !printed) return false;
+      const isIn = (x: number, y: number, of: Box): boolean => x >= of.x0 && x <= of.x1 && y >= of.y0 && y <= of.y1;
+      const words = others.filter(({ paragraphs }) => !paragraphs[0]?.isPicture);
+      const beside = printed.y.filter((y, i) => y > box.y0 && y < box.y1 && isIn(printed.x[i]!, y, flow) && (printed.x[i]! < box.x0 || printed.x[i]! > box.x1) && !words.some((other) => isIn(printed.x[i]!, y, other.box)));
+      return new Set(beside.map(Math.round)).size >= LINES_BESIDE;
+    }
+    /** After which paragraph a picture stands: the last that begins no lower than it. */
+    function besideTop(box: Box, own: BookPara[]): number {
+      const at = own.reduce((last, para, i) => ((startOf(para) ?? Infinity) - (para.size ?? 0) <= box.y0 ? i + 1 : last), 0);
+      const { place, size } = own[0]!;
+      const isGoingOn = !!place && !!flow && print[place.page]!.y.some((y, i) => y > flow.y0 && y < print[place.page]!.y[place.at]! - (size ?? 0) && print[place.page]!.x[i]! >= flow.x0 && print[place.page]!.x[i]! <= flow.x1);
+      const after = Math.max(at, isGoingOn ? 0 : 1);
+      // It does not part a title from the text under it.
+      const [before, next] = [own[after - 1], own[after]];
+      return before && next && (before.size ?? 0) >= OVER_TEXT * body && (startOf(next) ?? Infinity) < box.y1 ? after + 1 : after;
+    }
     const lines = layout.shapes.flatMap((shape) => (shape.isLine && shape.page === page ? [shape.box] : []));
     const { order, isUnsure } = inReadingOrder(joinedByLines(placed.get(page) ?? [], lines, isVertical), print, isVertical);
     if (isUnsure) unsure.push(page);
