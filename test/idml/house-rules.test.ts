@@ -83,7 +83,7 @@ describe("the source of a quotation", () => {
     const quoted = [LINES[1], "——林溪《山谷集》"].map((one, i) => para(one).replace("<ParagraphStyleRange ", ruled + (i ? right : ""))).join("");
     const lines = [LINES[0], LINES[1], "——林溪《山谷集》", LINES[2]];
     const { html } = await make([{ story: para(LINES[0]) + quoted + para(LINES[2]), print: lines.map(plain) }]);
-    expect(html).toMatch(new RegExp(`<div class="quote[^>]*>\\s*<p class="[^"]*with-next[^"]*">${LINES[1]}`));
+    expect(html).toMatch(new RegExp(`<div class="box box-left[^>]*>\\s*<p class="[^"]*with-next[^"]*">${LINES[1]}`));
   });
 });
 

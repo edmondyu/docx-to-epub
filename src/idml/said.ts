@@ -4,6 +4,9 @@ import type { BookPara, IdmlBook } from "./read.js";
 import { isListItem, saidTogether, textOf } from "./stories.js";
 import type { Box } from "./types.js";
 
+/** What comes before the words of a picture that has several. */
+export const IN_PICTURE = "圖中文字：";
+
 /** What is said of a cell with nothing in it, without which the next would seem to be of its column. */
 export const BLANK = "（空）";
 
@@ -107,5 +110,5 @@ export function saidInPicture(book: IdmlBook, words: BookPara[]): string {
   // Where one is level with two that are not with each other, there are no rows to tell.
   const isClear = rows.every((row, i) => row.every((one) => row.every((other) => isLevel(one, other)) && !rows.some((other, j) => i !== j && other.some((far) => isLevel(one, far)))));
   const said = isClear ? rows.map((row) => row.sort((a, b) => a.start - b.start)) : [placed];
-  return `圖中文字：${saidInRows(said.map((row) => row.map(({ text }) => text)))}`;
+  return `${IN_PICTURE}${saidInRows(said.map((row) => row.map(({ text }) => text)))}`;
 }

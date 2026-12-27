@@ -132,8 +132,8 @@ describe("where a picture in the text goes", () => {
     const ruled = '<ParagraphStyleRange ParagraphBorderOn="true" ParagraphBorderLeftLineWeight="2" LeftIndent="10" ';
     const words = [0, 1, 2].map((i) => para(`${i === 1 ? placed("a", 90, 60) : ""}<Content>${LINES[i + 1]}</Content>`).replace("<ParagraphStyleRange ", ruled));
     const { html } = await make([{ story: title + para(LINES[0]) + words.join(""), print: [[40, 80, "山谷"], plain(LINES[0]), ...[1, 2, 3].map((i) => plain(LINES[i]!, i))] }], { images: { 1: [image(60, 400, 90, 60)] } });
-    expect(html.match(/<div class="quote/g)).toHaveLength(1);
-    expect(/<div class="quote[^]*?<\/div>/.exec(html)![0]).toContain("<img ");
+    expect(html.match(/<div class="box box-left/g)).toHaveLength(1);
+    expect(/<div class="box box-left[^]*?<\/div>/.exec(html)![0]).toContain("<img ");
   });
 
   it("stays on the page of the line that tells where it is from", async () => {

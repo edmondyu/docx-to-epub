@@ -127,6 +127,17 @@ describe("how paragraphs are set", () => {
     expect(classOf(made, "差不多大") ?? "").not.toMatch(/font-/);
   });
 
+  it("sets in all of the lines of a poem that begin as the text does, told by their letters", async () => {
+    const first = 'FirstLineIndent="20"';
+    const poem = (size: number, second = "鐘聲在遠處"): ReturnType<typeof make> => make([[LONG, first], ["晨光照在橋上", first, size], [second, first, size], [LONG, first]]);
+    const made = await poem(11);
+    expect(classOf(made, "晨光照在橋上")).toBe("m-left-2em indent-0 m-top-1em");
+    expect(classOf(made, "鐘聲在遠處")).toBe("m-left-2em indent-0 m-bottom-1em");
+    // Talk in the letters of the text and one line by itself are none.
+    expect(classOf(await poem(10), "晨光照在橋上") ?? "").not.toContain("m-left");
+    expect(classOf(await make([[LONG, first], ["晨光照在橋上", first, 11], [LONG, first]]), "晨光照在橋上") ?? "").not.toContain("m-left");
+  });
+
   it("sets in a line of a poem by the spaces it begins with, in a paragraph of its own or not", async () => {
     const verse = 'LeftIndent="20"';
     const made = await make([[LONG], ["晨光照在橋上", verse], ["\u2003鐘聲在遠處", verse], ["\u2003細雨\u2028\u2003\u2003落在河邊", verse], [LONG]]);
@@ -159,8 +170,8 @@ describe("how paragraphs are set", () => {
   it("puts what has a line beside it in a quotation, and only once for several", async () => {
     const ruled = 'ParagraphBorderOn="true" ParagraphBorderLeftLineWeight="2" LeftIndent="10"';
     const made = await make([[LONG], ["山谷的早晨", ruled], ["鐘聲", ruled], [LONG]]);
-    expect(made.html.match(/<div class="quote/g)).toHaveLength(1);
-    expect(made.html).toMatch(/<div class="quote long-box">\s*<p[^>]*>山谷的早晨<\/p>\s*<p[^>]*>鐘聲<\/p>\s*<\/div>/);
+    expect(made.html.match(/<div class="box box-left/g)).toHaveLength(1);
+    expect(made.html).toMatch(/<div class="box box-left long-box">\s*<p[^>]*>山谷的早晨<\/p>\s*<p[^>]*>鐘聲<\/p>\s*<\/div>/);
   });
 
   it("sets first lines as print has them, whatever the file says", async () => {
@@ -442,7 +453,7 @@ describe("what surrounds a paragraph", () => {
 
   it("has a line beside it though it is not set in", async () => {
     const made = await make([[LONG], ["山谷的早晨", 'ParagraphBorderOn="true" ParagraphBorderLeftLineWeight="2"'], [LONG]]);
-    expect(made.html).toMatch(/<div class="quote">\s*<p[^>]*>山谷的早晨<\/p>\s*<\/div>/);
+    expect(made.html).toMatch(/<div class="box box-left">\s*<p[^>]*>山谷的早晨<\/p>\s*<\/div>/);
   });
 
   it("has the space of a blank line before a list, and is told of where there is none", async () => {

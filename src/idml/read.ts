@@ -12,7 +12,7 @@ import { boxedAmong, partsOf, settleLooseTitles, titleGroups, type BookPart, typ
 import { LARGER, PROSE, TITLE_CHARS, authorAt, bodyLook, isEntry, isNumber, isTitleStyle, printedContents, suggestTitles, type Entry, type Titles } from "./headings.js";
 import { pagedContents, type PagedContents } from "./toc.js";
 import { breakAtTabs, joinFullLines, widenDashes } from "./typeset.js";
-import { areaOf, around, clipped, fromPdf, overlap, readLayout, shifted, turned, type Layout } from "./layout.js";
+import { areaOf, around, clipped, fromPdf, holds, overlap, readLayout, shifted, turned, type Layout } from "./layout.js";
 import { isAddress } from "./addresses.js";
 import { anchoredPictures } from "./anchored.js";
 import { append, mainOf, middleOf, pagesOf } from "./lists.js";
@@ -20,7 +20,7 @@ import { PLAIN_LOOK } from "./looks.js";
 import { TOUCH, betweenArrows, inReadingOrder, joinedByLines, printedBox, type Placed } from "./order.js";
 import { originsOf } from "./origins.js";
 import { oversetFrom } from "./overset.js";
-import { markCells, typed as typedRuns, unmarked, writeNumbers } from "./marks.js";
+import { markCells, typed as typedRuns, unmarked, writeCharges, writeNumbers } from "./marks.js";
 import { possibleTitles, type PossibleTitles } from "./possible.js";
 import { settleColours } from "./voices.js";
 import { printFontItems } from "./print-font.js";
@@ -332,6 +332,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const fontItems = await printFontItems(pdf, drawn, text, body, numberOf);
   const inJoined = new Set([...joined].flat());
   const possible = possibleTitles(infos, paragraphs, (at) => contents.has(at) || imprint.has(at) || inJoined.has(at) || inBoxes().has(paragraphs[at]!));
+  writeCharges([...paragraphs.flatMap((para) => [para, ...(para.cells ?? [])]), ...[...stories.notes.values()].flat()]);
   const book = { paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical, colours, grounds, framed, cleared, running: runningLines(drawn), usual: usualOf(paragraphs, { print, layout, match, isVertical }) };
   const only = await strayPictures({ layout, print, offset: match.offset, paragraphs, found, split: byLook(pdf) });
   const matched = new Set(paged.titles.flatMap(({ own }) => own));
@@ -606,7 +607,7 @@ function inOrder(flows: BookPara[][], placed: Map<number, Placed[]>, layout: Lay
   /** How high the running text of a page begins, or how far to the right. */
   const starts = new Map<number, number>();
   const flowStories = new Set(flows.map((flow) => flow[0]!.story));
-  const body = mainOf(flows.flat().reduce((sizes, para) => sizes.set(para.size ?? 0, (sizes.get(para.size ?? 0) ?? 0) + textOf(para).length), new Map<number, number>())) ?? 0;
+  const body = commonSize(flows.map((paragraphs) => ({ paragraphs })));
   for (const { story, page, box } of layout.frames) {
     if (!flowStories.has(story)) continue;
     if (!boxes.has(page)) boxes.set(page, box);
@@ -647,17 +648,19 @@ function inOrder(flows: BookPara[][], placed: Map<number, Placed[]>, layout: Lay
     /** Whether lines of the running text stand beside a picture. */
     function isRunAround({ box }: Placed, own: BookPara[], others: Placed[]): boolean {
       const printed = print[own.find(({ place }) => place)?.place?.page ?? -1];
-      if (isVertical || !flow || !printed) return false;
-      const isIn = (x: number, y: number, of: Box): boolean => x >= of.x0 && x <= of.x1 && y >= of.y0 && y <= of.y1;
+      // The lines of the next column are no nearer for the picture in this one.
+      const within = layout.frames.filter((frame) => frame.page === page && flowStories.has(frame.story)).sort((a, b) => overlap(b.box, box) - overlap(a.box, box))[0];
+      if (isVertical || !printed || !within || within.columns || overlap(within.box, box) <= 0) return false;
       const words = others.filter(({ paragraphs }) => !paragraphs[0]?.isPicture);
-      const beside = printed.y.filter((y, i) => y > box.y0 && y < box.y1 && isIn(printed.x[i]!, y, flow) && (printed.x[i]! < box.x0 || printed.x[i]! > box.x1) && !words.some((other) => isIn(printed.x[i]!, y, other.box)));
+      const beside = printed.y.filter((y, i) => y > box.y0 && y < box.y1 && holds(within.box, printed.x[i]!, y) && (printed.x[i]! < box.x0 || printed.x[i]! > box.x1) && !words.some((other) => holds(other.box, printed.x[i]!, y)));
       return new Set(beside.map(Math.round)).size >= LINES_BESIDE;
     }
     /** After which paragraph a picture stands: the last that begins no lower than it. */
     function besideTop(box: Box, own: BookPara[]): number {
       const at = own.reduce((last, para, i) => ((startOf(para) ?? Infinity) - (para.size ?? 0) <= box.y0 ? i + 1 : last), 0);
       const { place, size } = own[0]!;
-      const isGoingOn = !!place && !!flow && print[place.page]!.y.some((y, i) => y > flow.y0 && y < print[place.page]!.y[place.at]! - (size ?? 0) && print[place.page]!.x[i]! >= flow.x0 && print[place.page]!.x[i]! <= flow.x1);
+      const printed = place && print[place.page]!;
+      const isGoingOn = !!printed && !!flow && printed.y.some((y, i) => y < printed.y[place.at]! - (size ?? 0) && holds(flow, printed.x[i]!, y));
       const after = Math.max(at, isGoingOn ? 0 : 1);
       // It does not part a title from the text under it.
       const [before, next] = [own[after - 1], own[after]];

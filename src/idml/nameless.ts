@@ -1,15 +1,13 @@
 import type { PictureItem } from "../rules/pictures.js";
 import { parseDescriptionResponse } from "../rules/descriptions.js";
 import type { PdfSource } from "../tables/pdf.js";
-import { encodePng } from "../tables/png.js";
 import type { ImageProcessor, ImageRef } from "../types.js";
 import { candidatesOn } from "./alike.js";
 import type { Candidate, PageCandidates } from "./candidates.js";
 import type { PlacedImage } from "./codes.js";
 import { usableDescription } from "./described.js";
-import { judgeItems } from "./judge.js";
 import { areaOf, clipped } from "./layout.js";
-import { judgedScale, numberedPage } from "./numbered.js";
+import { shownToModel } from "./numbered.js";
 import type { IdmlBook } from "./read.js";
 import type { Box } from "./types.js";
 import { printedAt } from "./untold.js";
@@ -58,9 +56,7 @@ export async function pageOfNameless({ book, pdf, number, pictures, images }: { 
   if (!own.length) return null;
   const shown = own.map(({ box }, i): Candidate => ({ id: `P${i + 1}`, kind: "picture", box, share: areaOf(box) / areaOf(trim), repeats: 0, text: "", paragraphs: [], isTaken: true }));
   const page: PageCandidates = { number, trim, candidates: [...shown, ...candidates.filter(({ kind }) => kind === "text")] };
-  const scale = judgedScale(page);
-  const { data } = await images.toSrgbJpeg(await encodePng(numberedPage(await pdf.render(number, scale), page, scale)));
-  return { ids: Object.fromEntries(own.map(({ of }, i) => [`P${i + 1}`, of])), items: judgeItems(page), image: data };
+  return { ids: Object.fromEntries(own.map(({ of }, i) => [`P${i + 1}`, of])), ...(await shownToModel(pdf, page, images)) };
 }
 
 /** What a reply says that can stand in the book, by the ids of the pictures. */

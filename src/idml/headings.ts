@@ -681,6 +681,9 @@ export function withoutMarks(text: string): string {
 /** The words of a title as the table of contents has them; its signs stay where the text has it. */
 export const titleWords = (text: string): string => closedUp(withoutSigns(withoutMarks(text)));
 
+/** A word of two letters set apart, as 自 序. */
+export const SPREAD = /^(\p{Script=Han})\s+(\p{Script=Han})(?=$|[\s：:])/u;
+
 /** Without the spaces typed after a wide sign, which has its own: they were to part the lines of the title in print. */
 export const closedUp = (title: string): string => title.replace(/(?<=[：，、；！？]) +(?=\S)/g, "");
 

@@ -57,7 +57,8 @@ describe("titles that only their looks tell", () => {
       const infos = [text, "渡口", "石塔"].map((one, index) => ({ index, text: one, headingLevel: index ? 2 : 1, pageBreakBefore: true }));
       return partsOf(infos as unknown as Parameters<typeof partsOf>[0], new Map()).length;
     };
-    expect(["前言", "譯者後記", "自序　山谷", "序章：山谷", "附錄", "春之部"].map(own)).toEqual([0, 0, 0, 1, 1, 1]);
+    expect(["前言", "前　言", "譯者後記", "第一部後記", "自序　山谷", "自序——內部通訊"].map(own)).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(["序章：山谷", "序幕", "尾聲", "附錄", "番外篇", "春之部", "秩序"].map(own)).toEqual([1, 1, 1, 1, 1, 1, 1]);
   });
   it("are none where they number a list, or name a passage", async () => {
     const listed = BOOK.map((lines) => lines.map((line) => line.replace(/^-.*(..)$/, "-1. $1的事")));

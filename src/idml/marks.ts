@@ -167,3 +167,21 @@ export class MarkedList {
 }
 
 const startOf = ({ look: { left, first, mark } }: BookPara): number => left + Math.min(0, first) + (mark!.level - 1) * 1000;
+
+/** What the charge of an ion follows: letters of its formula, how many there are of them and how large it is. */
+const FORMULA = /[A-Za-z][\d\u2080-\u2089\u2070\u00b9\u00b2\u00b3\u2074-\u2079)\]]*$/u;
+
+/** Writes a minus sign for the low line that some type in its place, raised after the formula of an ion. */
+export function writeCharges(paragraphs: Pick<StoryPara, "inlines">[]): void {
+  for (const { inlines } of paragraphs) {
+    let before = "";
+    inlines.forEach((one, at) => {
+      if (one.kind !== "text") {
+        before = "";
+        return;
+      }
+      if (one.marks.position === "super" && /^\d*_$/.test(one.text.trim()) && FORMULA.test(before)) inlines[at] = { ...one, text: one.text.replace("_", "\u2212"), marks: { ...one.marks, underline: null } };
+      before += one.text;
+    });
+  }
+}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ANSWER_SPACE, answered } from "../../src/idml/answers.js";
 import type { BookPara } from "../../src/idml/read.js";
-import { settingsOf, type Usual } from "../../src/idml/setting.js";
+import { settingsOf, usualCss, type Setting, type Usual } from "../../src/idml/setting.js";
 
 const USUAL: Usual = { size: 10, left: 0, right: 0, first: 0, gap: 0, pitch: 1.7, colour: "", extra: new Map(), ends: new Set(), hangs: new Map(), alone: new Set() };
 /** Paragraphs with how many blank lines are before each. */
@@ -40,8 +40,21 @@ describe("the room for an answer", () => {
     for (const para of own.slice(1)) expect(settings.get(para)!.classes.filter((name) => /^m-(?:top|bottom)/.test(name))).toEqual([ANSWER_SPACE]);
   });
 
+  it("is under the question where a list follows it, which has no space of its own above", () => {
+    const own = run(["1. 你見過羊群嗎？", 0], ["山谷", 2]);
+    own[1]!.look = { ...own[1]!.look, mark: { kind: "bullet", text: "•" } } as BookPara["look"];
+    const settings = settingsOf([own], USUAL);
+    expect(own.map((para) => settings.get(para)!.classes.filter((name) => /^m-(?:top|bottom)/.test(name)))).toEqual([["m-bottom-1em50"], []]);
+  });
+
   it("is no other than what is between all paragraphs of the book", () => {
     const own = run(["1. 你見過羊群嗎？", 0], ["2. 在哪裏？", 1]);
     expect(settingsOf([own], { ...USUAL, gap: 1.7 }).get(own[1]!)!.classes).toEqual([]);
+  });
+});
+
+describe("the lines of a poem in a box", () => {
+  it("are set in as they are out of one", () => {
+    expect(usualCss(USUAL, [], [{ classes: ["m-left-2em", "indent-0"] } as Setting])).toContain("div.box > p.m-left-2em { margin-left: 2em; }");
   });
 });

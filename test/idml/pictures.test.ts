@@ -319,6 +319,40 @@ describe("the pictures a model chose", () => {
     expect(html).toMatch(new RegExp(`alt="[^"]*${words[0]}[^"]*${words[7]}`));
   });
 
+  it("take in the labels that go up the steps of a drawing, though they stand out of it, and say them by their numbers", async () => {
+    const steps = ["點燈", "過橋", "上山", "看霧", "聽鐘", "回家"].map((text) => `${text}的人往山谷那邊走去`);
+    const stepped = (at: (i: number) => number, lines = steps.map((text, i) => `${i + 1} ${text}`).reverse(), more = "") => make({
+      stories: { steps: lines.map((text) => para(text)).join("") + more }, items: [{ page: 1, box: [100, 200, 390, 400], story: "steps" }],
+      texts: lines.map((text, i) => [at(i), 220 + 25 * i, text]), images: [[90, 200, 235, 360]], reply: labelled("diagram", ...lines),
+    });
+    const { built, html } = await stepped((i) => 230 - 24 * i);
+    expect(html).toContain(`alt="圖中文字：${steps.map((text, i) => `${i + 1} ${text}`).join("；")}"`);
+    expect(html).not.toContain("<p>1 點燈");
+    expect(find(built, "conservation-failed")).toBeUndefined();
+    // Lines one under another are a list, whatever a model says.
+    expect((await stepped(() => 110)).html).toContain("<p>1 點燈");
+    expect((await stepped((i) => 230 - 24 * i, undefined, para("村民在橋邊等他回來，直到天亮。"))).html).toContain("<p>村民在橋邊等他回來，直到天亮。</p>");
+  });
+
+  it("are not there where they are but a pale ground of a page with nothing to read", async () => {
+    const PLACE = [60, 180, 340, 460];
+    const cut = async (light: number, { text, words = [] as string[], dark = 0 }: { text?: string; words?: string[]; dark?: number } = {}, reply = all("photo")) => {
+      const made = await make({ images: [PLACE], reply, change: (pdf) => {
+        pdf.render = paintedRender((x, y) => Array<number>(3).fill((x + y) % 100 < dark ? 40 : (x >> 3) % 2 ? light : 252));
+        pdf.renderWithout = pdf.render;
+      } });
+      const paragraphs = made.book.paragraphs.map((para) => ({ ...para, page: para.page === 1 ? 0 : para.page }));
+      if (text) paragraphs.push({ ...paragraphs[1]!, page: 2, inlines: [{ ...paragraphs[1]!.inlines[0]!, text } as (typeof paragraphs)[number]["inlines"][number]] });
+      const print = made.book.print.map((one) => (one.number === 2 ? { ...one, letters: "", x: [], y: [] } : one));
+      const { plates, report } = await cutPlates({ ...made.book, paragraphs, print, lettering: words.map(() => ({ number: 2, box: { x0: 60, y0: 180, x1: 340, y1: 400 } })) }, made.pdf, await nodeImageProcessor(), [{ page: made.judged[0]!.page, reply: made.judged[0]!.reply }], new Set([0]), 0);
+      return [plates.length, report.find(({ code }) => code === "pictures-pale")?.pages];
+    };
+    expect(await cut(220)).toEqual([0, [2]]);
+    // Whether a model takes it for a picture or not.
+    expect(await cut(220, {}, ({ candidates }: PageCandidates) => saying([], candidates.map(({ id }) => id)))).toEqual([0, [2]]);
+    for (const [light, own] of [[150, {}], [220, { dark: 3 }], [220, { text: "見上圖，牧人走過木橋。" }], [220, { words: ["溪"] }], [252, {}]] as const) expect((await cut(light, own as object))[1]).toBeUndefined();
+  });
+
   it("are cut out with the whole of a label at their edge, a column of which a PDF has by the middle of its letters", async () => {
     const column = [..."山谷來信"];
     const { judged } = await make({

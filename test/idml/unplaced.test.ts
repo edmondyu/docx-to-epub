@@ -77,7 +77,7 @@ describe("a picture in a box that is not in the book", () => {
     const at = [LINES[2]!, ...NAMES.map(([text]) => text), NAME[0]].map((text) => words.lastIndexOf(text));
     expect(at.every((one) => one >= 0)).toBe(true);
     expect(Math.max(...at.slice(1, 4))).toBeLessThan(at[4]!);
-    expect(/<div class="quote[^]*?<\/div>/.exec(html)![0]).not.toMatch(/毒/);
+    expect(/<div class="box box-left[^]*?<\/div>/.exec(html)![0]).not.toMatch(/毒/);
     expect(report.find(({ code }) => code === "picture-words-left")).toMatchObject({ level: "yellow", pages: [1], detail: "PDF 第 1 頁：圖內 3 段文字，圖說「毒蛇的身體構造」" });
   });
 });

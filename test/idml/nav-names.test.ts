@@ -48,6 +48,23 @@ describe("the names in the contents of an EPUB", () => {
   });
   it("are of no one writer where another preface of the same name follows", () => {
     expect(named(["推薦序／林溪 2", "／周岸 3"], [["推薦序", "2"]]).titles).toEqual(["推薦序"]);
+    expect(named(["推薦序／林溪 2", "／周岸 3"], [["推薦序", "2"], ["推薦序", "3"]]).titles).toEqual(["推薦序／林溪", "推薦序／周岸"]);
+    expect(named(["渡口／林溪 2", "／攝影：周岸"], [["渡口", "2"]]).titles).toEqual(["渡口／林溪"]);
+  });
+  it("have the writer after each on its line, where the writers are in columns", () => {
+    const rows: [text: string, story: string, x: number, y: number][] = [
+      ["山谷", "t", 50, 10], ["石塔", "t", 50, 30], ["後記", "t", 50, 50], ["橋上的燈", "t", 260, 10], ["渡口", "t", 50, 70], ["渡口要等一百年：", "t", 100, 62], ["岸上的人", "t", 100, 78],
+      ["林溪", "w", 200, 10], ["許舟", "w", 200, 30], ["120", "w", 200, 50], ["周岸", "w", 410, 10], ["顧川", "w", 300, 70],
+    ];
+    const titles = ["山谷", "橋上的燈", "石塔　許舟", "後記", "渡口", "渡口要等一百年：岸上的人"];
+    const texts = [...rows.map(([text]) => text), ...titles];
+    const book = {
+      infos: texts.map((text, index) => ({ index, text })), contents: new Set(rows.keys()),
+      paragraphs: texts.map((_, at) => ({ page: at < rows.length ? 0 : at, story: rows[at]?.[1] ?? "s", size: 10, place: rows[at] ? { page: 0, at } : null })),
+      layout: { pages: texts.map(() => ({ name: "" })) }, print: [{ number: 1, x: rows.map(([, , x]) => x), y: rows.map(([, , , y]) => y) }], match: { offset: 0 },
+    } as unknown as IdmlBook;
+    const { names } = navNames(book, titles.map((text, i) => ({ own: [rows.length + i], text })));
+    expect(titles.map((text, i) => names.get(rows.length + i) ?? text)).toEqual(["山谷　林溪", "橋上的燈　周岸", "石塔　許舟", "後記", "渡口", "渡口要等一百年：岸上的人"]);
   });
   it("tell of the same letters in another order", () => {
     const { titles, told } = named(["岸上貴族 3"], [["貴族岸上", "3"]]);
@@ -56,6 +73,7 @@ describe("the names in the contents of an EPUB", () => {
   });
   it("tell of nothing where a name in two languages has the other first", () => {
     expect(named(["渡口 River 3"], [["River／渡口", "3"]]).told).toEqual({});
+    expect(named(["2032年日記 3"], [["2023年日記", "3"]]).told).toHaveProperty("contents-wording");
   });
   it("have a wide space for the dash after what a preface is called, and one about the stroke after a number", () => {
     expect(navName("自序－只想看燈")).toBe("自序　只想看燈");

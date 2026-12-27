@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { jacketChapters, jacketItems, jacketTexts, isPreface, namesIn, withoutJacket, type JacketStory } from "../../src/idml/jacket.js";
+import { addressIn, jacketChapters, jacketItems, jacketTexts, isPreface, namesIn, withoutJacket, type JacketStory } from "../../src/idml/jacket.js";
 import { textOf } from "../../src/idml/stories.js";
 import type { LeftOut, StoryPara } from "../../src/idml/types.js";
 import { LINES as SHORT } from "../helpers/make-book.js";
@@ -86,5 +86,11 @@ describe("the chapters of a jacket", () => {
   it("come before the first chapter and after the prefaces", () => {
     expect(["作者序　林溪", "自序", "推薦序 周岸", "前言"].map(isPreface)).toEqual([true, true, true, true]);
     expect(["第一章　山谷", "山谷的早晨", "上冊"].map(isPreface)).toEqual([false, false, false]);
+  });
+
+  it("are linked only where a line is an address, not a name with dots or a date", () => {
+    const line = (text: string) => addressIn({ inlines: [{ kind: "text", text, marks: {} }] } as unknown as Parameters<typeof addressIn>[0]);
+    expect(["www.example.com/a", "example.org", "https://example.test/b"].map(line)).toEqual(["https://www.example.com/a", "https://example.org", "https://example.test/b"]);
+    expect(["J.K.Rowe", "2026.12", "C.S.Lee"].map(line)).toEqual([null, null, null]);
   });
 });

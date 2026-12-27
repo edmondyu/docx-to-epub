@@ -5,6 +5,7 @@ import type { Layout } from "./layout.js";
 import { PLAIN, typed } from "./marks.js";
 import { gramsOf, lettersOf, uncovered } from "./print.js";
 import { textOf } from "./stories.js";
+import { isBetweenWords } from "./typeset.js";
 import type { Box, Inline, LeftOut, StoryPara } from "./types.js";
 
 /** What a text of a jacket is, which someone says of it, in the order that these go in at the end of a book; how to read it goes before the first chapter. */
@@ -38,7 +39,7 @@ const ALIGNED = 4;
 /** What a shop needs, which is no text to read; a sentence may well speak of a price. */
 const NO_TEXT = /ISBN|定\s*價|售\s*價|Price\s*[:：]|(?:建議|圖書)?分類\s*[:：]/i;
 /** An address on a line of its own, which goes with the text above that sends its readers there. */
-const ADDRESS = /^\s*(?:https?:\/\/|www\.)?[\w-]+(?:\.[\w-]+)+(?:\/\S*)?\s*$/i;
+const ADDRESS = /^\s*(?:(?:https?:\/\/|www\.)[\w-]+(?:\.[\w-]+)+|[\w-]+(?:\.[\w-]+)*\.(?:com|org|net|gov|edu|info|io|me|co|hk|tw|cn|mo|jp|uk|sg|my))(?::\d+)?(?:[/?#]\S*)?\s*$/i;
 const SENDS = /網址|网址|網站|网站|QR|二維碼|二维码|掃描|扫描/i;
 /** It is no further under it than this, in points, as the code to scan stands between. */
 const FAR = 100;
@@ -62,6 +63,7 @@ const wordsOf = (paragraphs: StoryPara[]): string => paragraphs.map((para) => te
 
 /** The texts of a jacket worth asking about, `print` being the letters of the pages of the book. */
 export function jacketTexts(stories: JacketStory[], { pages }: Pick<Layout, "pages">, print: string[]): JacketText[] {
+  if (!stories.length) return [];
   const grams = gramsOf(print.join(""));
   const own = stories
     .map((one) => ({ ...one, paragraphs: saidIn(one.paragraphs).filter((para) => !isForShop(para)) }))
@@ -144,7 +146,7 @@ function joinedLines(para: StoryPara): StoryPara {
     at += 1;
     const [line, next] = [lines[at] ?? "", lines[at + 1] ?? ""];
     if (line.length < FULL * most || /[。！？.!?：:]$/.test(line)) return [one];
-    return /[\p{Script=Latin}\d,;]$/u.test(line) && /^[\p{Script=Latin}\d]/u.test(next) ? [{ kind: "text", text: " ", marks: PLAIN }] : [];
+    return isBetweenWords(line, next) ? [{ kind: "text", text: " ", marks: PLAIN }] : [];
   }) };
 }
 

@@ -83,7 +83,9 @@ export function unplacedOn({ number, candidates }: PageCandidates, paragraphs: B
 export async function unplacedWords(book: IdmlBook, pdf: PdfSource, numbers: number[], inBook: Mark[], titles: ReadonlySet<number>, taken: ReadonlySet<number>): Promise<Unplaced[]> {
   const out: Unplaced[] = [];
   const others = new Set([...taken, ...imprintOf(book)]);
-  for (const number of numbers) out.push(...unplacedOn(await candidatesOn(book, pdf, number), book.paragraphs, inBook, titles, others, book.usual.size));
+  // Where no text is, none is left of a picture.
+  const written = new Set(book.paragraphs.flatMap((para) => (textOf(para).trim() ? [book.print[para.page + book.match.offset]?.number] : [])));
+  for (const number of numbers.filter((one) => written.has(one))) out.push(...unplacedOn(await candidatesOn(book, pdf, number), book.paragraphs, inBook, titles, others, book.usual.size));
   return out;
 }
 

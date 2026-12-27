@@ -6,7 +6,7 @@ import { append, mainOf } from "./lists.js";
 import { lookOf } from "./looks.js";
 import { Counter, runningLists, withMark, typed, unmarked } from "./marks.js";
 import { child, childrenOf, propertiesOf, runsDown, type IdmlPackage } from "./package.js";
-import { alignOf, isBold, isLined, isOddFont, isUnpainted, marksOf, opensPage, paragraphStyle, setOn, sizeOf, wholeOf, type IdmlStyles } from "./styles.js";
+import { alignOf, isBold, isLined, isOddFont, knownFont, isUnpainted, marksOf, opensPage, paragraphStyle, setOn, sizeOf, wholeOf, type IdmlStyles } from "./styles.js";
 import { drawnArrow } from "./arrows.js";
 import { HAS_LETTERS } from "../text/letters.js";
 import { codeName, GLYPH, signWithoutCode, UNCODED, withSigns } from "./signs.js";
@@ -407,7 +407,7 @@ class StoryReader {
       (draft.unknownSigns ??= []).push(...unknown);
     }
     const font = this.styles.fontOf(whole.get("AppliedFont") ?? "");
-    const isOdd = isOddFont(font);
+    const [isOdd, isUntold] = [isOddFont(font), !knownFont(font)];
     const isUnseen = isUnpainted(whole);
     signs.text.split(/[\u2028\n]/).forEach((line, i) => {
       if (i) {
@@ -426,8 +426,9 @@ class StoryReader {
         if (size !== null && Number(whole.get("BaselineShift")) > 0 && /^\s*\d+\s*$/.test(line)) draft.lifted.push({ inline, size });
         draft.chars += chars;
         if (chars) draft.fills.add(whole.get("FillColor") ?? "");
-        const chinese = isOdd ? (line.match(/\p{Script=Han}/gu)?.length ?? 0) : 0;
-        if (chinese) draft.oddFonts.set(font, (draft.oddFonts.get(font) ?? 0) + chinese);
+        const chinese = isUntold ? (line.match(/\p{Script=Han}/gu)?.length ?? 0) : 0;
+        if (chinese) draft.untoldLetters = (draft.untoldLetters ?? 0) + chinese;
+        if (chinese && isOdd) draft.oddFonts.set(font, (draft.oddFonts.get(font) ?? 0) + chinese);
         if (chars) draft.charStyles.add(charStyle.includes("$ID/") ? "" : charStyle);
         if (isBold(whole)) draft.boldChars += chars;
         if (size !== null) for (const sizes of [draft.sizes, own]) sizes.set(size, (sizes.get(size) ?? 0) + chars);
@@ -725,11 +726,12 @@ function labelsApart(paragraphs: StoryPara[]): StoryPara[] {
   });
 }
 
-export function splitAt(inlines: Inline[], at: number): [Inline[], Inline[]] {
+/** Some runs cut where so many letters are before, by what each counts for. */
+export function splitAt(inlines: Inline[], at: number, lengthOf = (one: Inline): number => textOf({ inlines: [one] }).length): [Inline[], Inline[]] {
   const [before, after]: [Inline[], Inline[]] = [[], []];
   let left = at;
   for (const one of inlines) {
-    const { length } = textOf({ inlines: [one] });
+    const length = lengthOf(one);
     if (one.kind === "text" && left > 0 && length > left) {
       before.push({ ...one, text: one.text.slice(0, left) });
       after.push({ ...one, text: one.text.slice(left) });
