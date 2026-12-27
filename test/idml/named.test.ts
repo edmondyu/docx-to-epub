@@ -10,10 +10,10 @@ const named = (...lines: string[]): ReturnType<typeof namedIn> => namedIn({ para
 describe("what an imprint calls its book", () => {
   it("is what stands after the words that say so, however these are parted", () => {
     expect(named("書　名：山谷晨霧", "作　　者 —— 林溪")).toEqual({ title: "山谷晨霧", author: "林溪" });
-    expect(named("出版：山谷書屋", "電子版：2026年12月")).toEqual({ publisher: "山谷書屋", date: "2026-12" });
-    expect(named("出版發行　山谷書屋", "出版: [北岸市] : 山谷書屋, 2026.12", "電子書出版日期：2026年3月5日")).toEqual({ publisher: "山谷書屋", date: "2026-03-05" });
+    expect(named("出版：山谷書屋", "電子版：2026年12月")).toEqual({ publisher: "山谷書屋", publisherNames: ["山谷書屋"], date: "2026-12" });
+    expect(named("出版發行　山谷書屋", "出版: [北岸市] : 山谷書屋, 2026.12", "電子書出版日期：2026年3月5日")).toEqual({ publisher: "山谷書屋", publisherNames: ["山谷書屋"], date: "2026-03-05" });
     for (const line of ["出版：2026年7月", "出版——2026年7月", "出版：二〇二六年七月", "出 版 人　林溪", "出 版 地 點 北岸市", "出版　總監 林溪"]) expect(named(line)).toEqual({});
-    expect(named("出版：人民書屋")).toEqual({ publisher: "人民書屋" });
+    expect(named("出版：人民書屋")).toEqual({ publisher: "人民書屋", publisherNames: ["人民書屋"] });
     expect(named("作者｜林溪、周岸")).toEqual({ author: "林溪、周岸" });
     expect(named("作 者 林溪")).toEqual({ author: "林溪" });
   });
@@ -38,11 +38,22 @@ describe("what an imprint calls its book", () => {
     expect(sized(["in between", 8], ["valleys", 8])).toEqual({ author: "林溪" });
     expect(sized(["Light", 6], ["001", 6])).toEqual({ author: "林溪" });
   });
+  it("leaves the title to the record of a library where nothing else has it", () => {
+    expect(named("山谷 : 北岸的故事 / 周岸作. -- 一版. -- 北岸市 : 山谷書屋, 2026.12")).toMatchObject({ title: "山谷", subtitle: "北岸的故事" });
+    expect(named("書名 溪邊", "山谷 / 周岸作. -- 一版. -- 北岸市 : 山谷書屋, 2026.12").title).toBe("溪邊");
+    expect(named("網址 https://example.com/a/b. -- 見書末").title).toBeUndefined();
+  });
+
+  it("is short, without its name in English or the kind of company, unless too little is left", () => {
+    const short = (line: string) => named(`出版：${line}`).publisher;
+    expect(["山谷工作室 valley workstation", "山谷出版有限公司", "山谷整合事業股份有限公司", "北岸書屋有限公司／山谷出版社 Valley Press", "北岸有限公司", "Valley Press Limited"].map(short)).toEqual(["山谷工作室", "山谷出版", "山谷整合事業", "北岸書屋／山谷出版社", "北岸有限公司", "Valley Press Limited"]);
+  });
+
   it("is the name its books come out under, or the publisher without whoever is in charge", () => {
-    expect(named("出版 周岸 ／ 北岸文化有限公司", "品牌 山谷文化（Valley Culture）")).toEqual({ publisher: "山谷文化", company: "北岸文化有限公司" });
-    expect(named("出版 周岸 ／ 北岸文化有限公司")).toEqual({ publisher: "北岸文化有限公司" });
-    expect(named("出版：周岸、林溪")).toEqual({ publisher: "周岸、林溪" });
-    expect(named("出版：北岸書屋／山谷出版社")).toEqual({ publisher: "北岸書屋／山谷出版社" });
+    expect(named("出版 周岸 ／ 北岸文化有限公司", "品牌 山谷文化（Valley Culture）")).toEqual({ publisher: "山谷文化", publisherNames: ["山谷文化（Valley Culture）", "山谷文化", "北岸文化有限公司", "北岸文化"], company: "北岸文化有限公司" });
+    expect(named("出版 周岸 ／ 北岸文化有限公司")).toEqual({ publisher: "北岸文化", publisherNames: ["北岸文化有限公司", "北岸文化"] });
+    expect(named("出版：周岸、林溪")).toEqual({ publisher: "周岸、林溪", publisherNames: ["周岸、林溪"] });
+    expect(named("出版：北岸書屋／山谷出版社")).toEqual({ publisher: "北岸書屋／山谷出版社", publisherNames: ["北岸書屋／山谷出版社"] });
     expect(named("作者／攝影　林溪、周岸")).toEqual({ author: "林溪、周岸" });
   });
 });

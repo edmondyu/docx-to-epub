@@ -97,10 +97,12 @@ export interface Named {
   /** The two as they are printed. */
   fullTitle?: string;
   author?: string;
-  /** The name it puts its books out under, where it has one, or else the publisher without the person in charge. */
+  /** The name it puts its books out under, where it has one, or else the publisher without the person in charge; short, as books are listed by it. */
   publisher?: string;
   /** The company, where `publisher` is such a name. */
   company?: string;
+  /** All that it goes by here, in full and short, any of which names it. */
+  publisherNames?: string[];
   /** Those it names, where it has more than one. */
   publishers?: string[];
   /** When the ebook came out, such as 2026-12, or 2026-12-23 where the day is named; the date of the printed book is another. */
@@ -151,10 +153,17 @@ function unlabelledTitle(lines: Line[]): { full: string; next?: string } | null 
   return { full: largest[0]!.text, ...(next && isTitle(next) && { next: next.text }) };
 }
 
+/** The record of a library: the title, whoever made the book and how after a stroke, then the edition after a stop and two hyphens. */
+const RECORD = /^\s*(\S.*?)\s*[/／]\s*[^/／]+?[作著編编譯译繪绘撰]\s*[.．]\s*[-—–]{1,2}\s*\S/;
 /** What parts a subtitle from its title. */
 const SUBTITLE = /\s*(?:[—–─]{2,}|[：:])\s*/;
+/** The title in such a record, where the imprint has it nowhere else. */
+function recordedTitle(lines: Line[]): { full: string; next?: string } | null {
+  const [full, ...others] = new Set(lines.flatMap(({ text }) => RECORD.exec(text)?.[1] ?? []));
+  return full && !others.length ? { full } : null;
+}
 function titleIn(labelled: string[], lines: Line[]): Pick<Named, "title" | "subtitle" | "fullTitle"> {
-  const found = labelled.length ? (labelled.length === 1 ? { full: labelled[0]!, next: undefined } : null) : unlabelledTitle(lines);
+  const found = labelled.length ? (labelled.length === 1 ? { full: labelled[0]!, next: undefined } : null) : unlabelledTitle(lines) ?? recordedTitle(lines);
   if (!found) return {};
   const full = close(found.full);
   const mark = SUBTITLE.exec(full);
@@ -174,6 +183,17 @@ function withoutPeople(line: string): string {
   return own.length && own.length < names.length ? own.join("／") : line;
 }
 
+/** The same name in English after a Chinese one, and what kind of company it is. */
+const ENGLISH = /(?<=\p{Script=Han})\s+[\p{Script=Latin}\p{N}][\p{Script=Latin}\p{N}\s.,&'’-]*$/u;
+const LIMITED = /\s*(?:股份|責任|责任)?有限(?:責任|责任)?公司$/;
+/** So few letters may be any name. */
+const NAME_LEAST = 3;
+/** A publisher as books are listed by it, each of them where a line has several. */
+const shortName = (line: string): string => line.split("／").map((name) => {
+  const short = name.trim().replace(ASIDE, "").replace(ENGLISH, "").replace(LIMITED, "").trim();
+  return lettersOf(short).length < NAME_LEAST ? name.trim() : short;
+}).join("／");
+
 /** What a book is called, by whom and from where, as its imprint has them, none of what it does not say or says in two ways. */
 export function namedIn(book: { paragraphs: BookPara[] }): Named {
   const rows = [...imprintOf(book)].flatMap((index) => textOf(book.paragraphs[index]!).split("\n").map((text): Line => ({ text, size: book.paragraphs[index]!.size ?? 0 }))).filter(({ text }) => text.trim());
@@ -181,13 +201,15 @@ export function namedIn(book: { paragraphs: BookPara[] }): Named {
   const said = (sign: RegExp): string[] => [...new Set(lines.flatMap((line) => sign.exec(line)?.[1]?.trim() ?? []))];
   const only = (found: string[]): string | undefined => (found.length === 1 ? found[0] : undefined);
   const publishers = [...new Set(said(NAMES.publisher).map(withoutPeople))];
-  const [author, company, brand] = [only(said(NAMES.author)), only(publishers), only(said(BRAND).map((name) => name.replace(ASIDE, "")))];
-  const publisher = brand ?? company;
+  const [author, company, brand] = [only(said(NAMES.author)), only(publishers), only([...new Set(said(BRAND))])];
+  const full = brand ?? company;
+  const publisher = full && shortName(full);
+  const publisherNames = [...new Set([brand, company].flatMap((name) => (name ? [name, shortName(name)] : [])))];
   const date = only([...new Set(lines.flatMap((line) => {
     const [, year, ...rest] = EBOOK.exec(line) ?? [];
     return year ? [[year, ...rest.flatMap((part) => part?.padStart(2, "0") ?? [])].join("-")] : [];
   }))]);
-  return { ...titleIn(said(NAMES.title), rows), ...(author && { author }), ...(publisher && { publisher }), ...(brand && company && brand !== company && { company }), ...(!brand && publishers.length > 1 && { publishers }), ...(date && { date }) };
+  return { ...titleIn(said(NAMES.title), rows), ...(author && { author }), ...(publisher && { publisher, publisherNames }), ...(brand && company && shortName(brand) !== shortName(company) && { company }), ...(!brand && publishers.length > 1 && { publishers }), ...(date && { date }) };
 }
 
 /** What the chapter is called in the contents, as print seldom gives the page a title. */
