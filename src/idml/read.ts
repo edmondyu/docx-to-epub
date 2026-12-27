@@ -6,6 +6,7 @@ import { CAPTION_GAP, byCaption, captionOf, isShort, wayOf, shownImages, sortPic
 import { linkTypedNotes } from "./foot.js";
 import { imprintOf } from "./imprint.js";
 import { boxesOf } from "./boxes.js";
+import { printedBoxes, type PrintedBox } from "./print-boxes.js";
 import { boxedAmong, partsOf, settleLooseTitles, titleGroups, type BookPart, type TitleGroup } from "./title-groups.js";
 import { LARGER, PROSE, TITLE_CHARS, authorAt, bodyLook, isEntry, isNumber, isTitleStyle, printedContents, suggestTitles, type Entry, type Titles } from "./headings.js";
 import { pagedContents, type PagedContents } from "./toc.js";
@@ -97,6 +98,8 @@ export interface IdmlBook {
   /** The grounds that the PDF has as images, which are no pictures, and what is left of the pages with any. */
   grounds: Grounds["grounds"];
   cleared: Grounds["cleared"];
+  /** The boxes that the PDF has as lines around or beside its text. */
+  framed: PrintedBox[];
   /** The lines that dress its pages, by their places, as beside the page numbers. */
   running: Set<string>;
   layout: Layout;
@@ -287,8 +290,9 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const signed = signedIn(paragraphs, body);
   const paged = pagedContents(infos, paragraphs, print, layout.pages.map(folioOf), { body, isVertical });
   const { contents, joined, gaps, loose, contentsLevel } = suggestTitles(infos, pagesNow(), paged, new Set(paragraphs.flatMap((para, at) => (para.isByline || para.isUnderTitle || signed.has(para) ? [at] : []))), paragraphs.map(({ charStyle, isCaption }) => (isCaption ? undefined : charStyle)));
+  const framed = isVertical ? [] : printedBoxes({ layout, print, offset: match.offset, size: body }, (page) => foundOn(page)?.rules ?? []);
   // A small title within a box is of that, not of the book.
-  const boxed = boxedAmong(paragraphs, infos, (runs, isTitle) => boxesOf({ paragraphs, layout, print, grounds }, runs, isTitle).made, loose);
+  const boxed = boxedAmong(paragraphs, infos, (runs, isTitle) => boxesOf({ paragraphs, layout, print, grounds, framed }, runs, isTitle).made, loose);
   settleLooseTitles(infos, paragraphs, loose, boxed);
   // Only now, as the list of contents may well have the titles without their numbers.
   const numbered = writeNumbers(paragraphs, print, numberOf, unsureCells);
@@ -303,7 +307,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
     if (own.every((at) => isApart(paragraphs[at]!, at))) adorning.push(...own.filter((at) => !contents.has(at) && textOf(paragraphs[at]!).trim()));
   }
   for (const at of adorning) contents.add(at);
-  const book = { paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical, colours, grounds, cleared, running: runningLines(drawn), usual: usualOf(paragraphs, { print, layout, match, isVertical }) };
+  const book = { paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical, colours, grounds, framed, cleared, running: runningLines(drawn), usual: usualOf(paragraphs, { print, layout, match, isVertical }) };
   const only = await strayPictures({ layout, print, offset: match.offset, paragraphs, found, split: byLook(pdf) });
   const matched = new Set(paged.titles.flatMap(({ own }) => own));
   // A title may stand on the page that faces the one named, if it is not of another entry.

@@ -134,11 +134,17 @@ function looseGroups(paragraphs: BookPara[], titles: number[], ratio: (at: numbe
     if (!looks.has(key)) looks.set(key, new Map());
     append(looks.get(key)!, String(paragraphs[at]!.align), at);
   }
-  return [...looks.values()].flatMap((byAlign) => {
+  const groups = [...looks.values()].flatMap((byAlign) => {
     const [most = [], ...others] = [...byAlign.values()].sort((a, b) => b.length - a.length);
     const apart = others.filter((own) => own.length > FEW);
     return [[...most, ...others.filter((own) => own.length <= FEW).flat()].sort((a, b) => a - b), ...apart];
-  }).sort((a, b) => ratio(b[0]!) - ratio(a[0]!));
+  });
+  // So is one that a hand set otherwise than the others of its style.
+  const styles = new Map<string, number[]>();
+  for (const own of groups) if (own.length > FEW) for (const at of own) styles.set(paragraphs[at]!.styleName, own);
+  const alone = groups.filter((own) => own.length <= FEW && own.every((at) => paragraphs[at]!.styleName && styles.get(paragraphs[at]!.styleName) === styles.get(paragraphs[own[0]!]!.styleName)) && styles.has(paragraphs[own[0]!]!.styleName));
+  for (const own of alone) styles.get(paragraphs[own[0]!]!.styleName)!.push(...own);
+  return groups.filter((own) => !alone.includes(own)).map((own) => own.sort((a, b) => a - b)).sort((a, b) => ratio(b[0]!) - ratio(a[0]!));
 }
 
 /** The titles of a book by how they are set and their level, as they come. */

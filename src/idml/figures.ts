@@ -5,7 +5,7 @@ import { bodyLook } from "./headings.js";
 import { mainOf } from "./lists.js";
 import type { Plate } from "./plates.js";
 import type { IdmlBook } from "./read.js";
-import { lengthName } from "./setting.js";
+import { KEPT, lengthName } from "./setting.js";
 import type { Box } from "./types.js";
 
 /** What a picture is called that nothing tells of. */
@@ -30,7 +30,6 @@ export interface Shown {
   isFigure?: true;
 }
 
-const KEPT = "with-next";
 /** Keeps a question on the page of the scale to mark under it. */
 export const KEPT_CSS = `.${KEPT} { page-break-after: avoid; break-after: avoid; }\n.${KEPT} + p { page-break-inside: avoid; break-inside: avoid; }\n`;
 export const hasKept = (html: string): boolean => html.includes(KEPT);

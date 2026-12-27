@@ -19,7 +19,7 @@ import { append, pagesOf } from "./lists.js";
 import { tailItems, unmatchedItems } from "./structure.js";
 import { titleColour, unkeptItems } from "./unkept.js";
 import { groundItems } from "./grounds.js";
-import { boxesOf, isLongBox, type BookBoxes } from "./boxes.js";
+import { boxCss, boxesOf, isLongBox, type BookBoxes } from "./boxes.js";
 import { MarkedList, withMark, typed } from "./marks.js";
 import { placeOf, type Plate } from "./plates.js";
 import { notesOfTables } from "./tables.js";
@@ -28,7 +28,7 @@ import { byReading } from "./order.js";
 import { noteMarks, numberNotes } from "./note-numbers.js";
 import { lettersOf, pageAt } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
-import { SPACE, settingsOf, usualCss, type Setting } from "./setting.js";
+import { SPACE, setInBox, settingsOf, usualCss, type Setting } from "./setting.js";
 import { excerpt, excerptOn, notesOf, replaced, runsOf, textOf, unbroken } from "./stories.js";
 import { OFTEN, lookPages } from "./candidates.js";
 import { setTitlePages } from "./title-page.js";
@@ -134,6 +134,7 @@ class Builder {
   private readonly together = new Map<BookPara, BookPara[]>();
   /** The box of print a paragraph is in. */
   private readonly boxed = new Map<BookPara, BookPara[]>();
+  private boxKinds: BookBoxes["kinds"] = new Map();
   /** The box that is open, which may have lists in it. */
   private box: BookPara[] | null = null;
   private readonly titleColours: string[] = [];
@@ -367,7 +368,7 @@ class Builder {
     for (const page of this.pages) finishPictures(page, small, pictureName(this.opts.language));
     // Those in the contents have the apostrophes of the text.
     const chapters = this.pages.map(({ untitled: _untitled, parts, title, subnav, ...page }) => ({ ...page, nav: page.nav && page.level <= this.navLevel, title: fixText(title).text, subnav: subnav.map((one) => ({ ...one, title: fixText(one.title).text })), html: parts.join("\n") }));
-    return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image), ...designs.map(({ image }) => image)], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, nav: this.navPlace(), css: usualCss(this.book.usual, this.settings.values(), [...this.boxed.keys()].flatMap((para) => this.settings.get(para) ?? [])) + (chapters.some(({ html }) => html.includes(`<u class="${UNDERLINE}"`)) ? UNDERLINE_CSS : "") + widthsCss(small.values(), chapters.map(({ html }) => html).join("")) + (chapters.some(({ html }) => hasKept(html)) ? KEPT_CSS : "") + this.titleSizes.css + this.titleColours.map((colour, i) => `.title-colour-${i + 1} { color: ${colour}; }\n`).join(""), report: this.report };
+    return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image), ...designs.map(({ image }) => image)], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, nav: this.navPlace(), css: usualCss(this.book.usual, this.settings.values(), [...this.boxed.keys()].flatMap((para) => this.settings.get(para) ?? [])) + (chapters.some(({ html }) => html.includes(`<u class="${UNDERLINE}"`)) ? UNDERLINE_CSS : "") + boxCss([...this.boxKinds.values()]) + widthsCss(small.values(), chapters.map(({ html }) => html).join("")) + (chapters.some(({ html }) => hasKept(html)) ? KEPT_CSS : "") + this.titleSizes.css + this.titleColours.map((colour, i) => `.title-colour-${i + 1} { color: ${colour}; }\n`).join(""), report: this.report };
   }
 
   private begins(index: number): void {
@@ -809,7 +810,11 @@ class Builder {
     }
     const titles = new Set(paragraphs.filter((_, index) => this.levels[index]! > 0));
     const boxes = boxesOf(this.book, inChapters, (para) => titles.has(para));
-    for (const own of boxes.made) for (const para of own) this.boxed.set(para, own);
+    for (const own of boxes.made) {
+      for (const para of own) this.boxed.set(para, own);
+      setInBox(own, this.settings, (para) => titles.has(para));
+    }
+    this.boxKinds = boxes.kinds;
     // A picture and its caption are in the box that goes on after them.
     let last: BookPara[] | null = null;
     let between: BookPara[] = [];
@@ -830,7 +835,8 @@ class Builder {
       for (const para of same) {
         const isMarked = para.look.mark !== null;
         if (own.length && (own[0]!.story !== para.story || (own[0]!.look.mark !== null) !== isMarked)) own = [];
-        if (!isMarked && !this.settings.get(para)!.isRuled) {
+        // The line beside it may be that of its box.
+        if (!isMarked && (!this.settings.get(para)!.isRuled || this.boxKinds.get(this.boxed.get(para)!) === "left")) {
           own = [];
           continue;
         }
@@ -859,7 +865,8 @@ class Builder {
   private enter(para: BookPara): void {
     const own = this.boxed.get(para);
     if (!own || this.box === own) return;
-    this.push(`<div class="box${isLongBox(own) || [...this.boxed].some(([one, box]) => box === own && one.isPicture) ? " long-box" : ""}">`);
+    const kind = this.boxKinds.get(own) ?? "ground";
+    this.push(`<div class="box${kind === "ground" ? "" : ` box-${kind}`}${isLongBox(own) || [...this.boxed].some(([one, box]) => box === own && one.isPicture) ? " long-box" : ""}">`);
     this.box = own;
   }
 
