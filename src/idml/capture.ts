@@ -231,7 +231,7 @@ export function isPlainPaper(page: Raster, box: Box): boolean {
 const LIGHT = 0.8;
 const DARKEST = 0.01;
 /** What is lighter than this is paper with nothing on it. */
-const WHITE = 0.985;
+const BLANK = 0.985;
 
 const lightAt = (data: Raster["data"], i: number): number => 0.3 * data[i * 4]! + 0.59 * data[i * 4 + 1]! + 0.11 * data[i * 4 + 2]!;
 
