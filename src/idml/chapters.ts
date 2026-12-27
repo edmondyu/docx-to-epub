@@ -271,7 +271,8 @@ class Builder {
       } else at += 1;
     }
     const unmoved = notesMoved.size ? order.filter(([index]) => !notesMoved.has(paragraphs[index!]!)) : order;
-    for (const plate of plates) {
+    // Of several in one place, the first is read first.
+    for (const plate of [...plates].sort((a, b) => a.page - b.page || byReading(a.box, b.box, this.book.isVertical))) {
       for (const index of plate.words) this.leave("in-picture", paragraphs[index]!);
       if (plate.isTable || this.ofNotes.has(plate)) continue;
       // The notes moved are on other pages than what is beside them.

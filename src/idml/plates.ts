@@ -13,6 +13,7 @@ import { PROBE_MIN, hiddenIn, lettersOf, ownersOf } from "./print.js";
 import { CUT, wordsOn } from "./openers.js";
 import { byReading } from "./order.js";
 import { shownImages } from "./pictures.js";
+import { slotOf } from "./picture-places.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { remembered } from "./remember.js";
 import { isStepped } from "./steps.js";
@@ -466,7 +467,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
 }
 
 /** Before which group of `order`, the paragraphs as they are read, a picture stands. */
-export function placeOf({ page, box, isFull }: Plate, order: number[][], { paragraphs, layout, pictures, print, match, isVertical }: IdmlBook, isTitle: (group: number[]) => boolean, imprint: Set<number>): number {
+export function placeOf({ page, box, isFull }: Plate, order: number[][], { paragraphs, layout, pictures, print, match, isVertical, upright }: IdmlBook, isTitle: (group: number[]) => boolean, imprint: Set<number>): number {
   const pageOf = (group: number[]): number => paragraphs[group[0]!]!.page;
   const numberOf = (at: number): number | undefined => print[at + match.offset]?.number;
   const same = order.findIndex((group) => pageOf(group) === page);
@@ -483,25 +484,22 @@ export function placeOf({ page, box, isFull }: Plate, order: number[][], { parag
   const afterTitle = title < 0 ? next : next + title + 1;
   if (isFull || isOpener) return afterTitle;
 
-  /** Whether running text starts before the picture, null where print does not show it. */
-  const startsBefore = ({ place }: BookPara): boolean | null => {
-    if (!place || place.page !== page + match.offset) return null;
-    const own = print[place.page]!;
-    return isVertical ? own.x[place.at]! > (box.x0 + box.x1) / 2 : own.y[place.at]! < (box.y0 + box.y1) / 2;
-  };
-  const boxOf = ({ story, place, size, inlines }: BookPara): Box | undefined => {
+  const all = order.map((group) => paragraphs[group[0]!]!);
+  const slot = slotOf(box, page, all, { layout, print, offset: match.offset, isVertical, upright });
+  /** Where a picture beside it is, or a frame none of whose words are found in print. */
+  const boxOf = ({ story, isPicture, inlines }: BookPara): Box | undefined => {
     const [first] = inlines;
     if (first?.kind === "graphic" && pictures.has(first.id)) return pictures.get(first.id)!.box;
-    const frame = layout.frames.find((one) => one.story === story && one.page === page)?.box;
-    return frame && place ? { ...frame, y0: Math.max(frame.y0, print[place.page]!.y[place.at]! - (size ?? 0)) } : frame;
+    return isPicture ? undefined : layout.frames.find((one) => one.story === story && one.page === page)?.box;
   };
-  const isShown = order.slice(next, end).some(([index]) => startsBefore(paragraphs[index!]!) !== null);
-  let at = isShown ? next : end;
-  for (let i = next; i < end; i += 1) {
-    const para = paragraphs[order[i]![0]!]!;
-    const own = para.isPlaced ? boxOf(para) : undefined;
-    if (para.isPlaced ? own && byReading(own, box, isVertical) < 0 : startsBefore(para)) at = i + 1;
-  }
+  const isBefore = (para: BookPara): boolean => {
+    const own = boxOf(para);
+    return !!own && byReading(own, box, isVertical) < 0;
+  };
+  let at = slot ?? next;
+  if (slot === null) for (let i = next; i < end; i += 1) if (!all[i]!.isPlaced || isBefore(all[i]!)) at = i + 1;
+  // Of several in one place, the first is read first.
+  while (at < end && all[at]!.isPicture && isBefore(all[at]!)) at += 1;
   // A picture before it keeps its caption.
   while (at > next && at < end && paragraphs[order[at]![0]!]!.isCaption) at += 1;
   // The mark of a publisher stays within the imprint, and what stands over a title that opens its page is of its chapter.
