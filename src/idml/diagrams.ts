@@ -2,7 +2,7 @@ import type { PdfPictures, PdfSource } from "../tables/pdf.js";
 import { parseChineseNumber } from "../rules/chapter-numbers.js";
 import type { ImageProcessor } from "../types.js";
 import { cutter, pictureFile } from "./capture.js";
-import { areaOf, around, clipped, fromPdf, grown, joinedBy, overlap, shifted, type Layout } from "./layout.js";
+import { areaOf, around, clipped, fromPdf, gridOf, grown, joinedBy, overlap, shifted, type Layout } from "./layout.js";
 import { shownImages } from "./pictures.js";
 import type { Plate } from "./plates.js";
 import { letterBox, lettersOf, ownersOf, reachIn, type PrintedPage } from "./print.js";
@@ -19,6 +19,8 @@ export interface Diagram {
   words: number[];
   /** What is said under or over it, likewise. */
   caption: number[];
+  /** Whether its lines are those of a table, which is cut out as one. */
+  isTable: boolean;
 }
 
 /** A drawing that takes this much of the page is its ground, and one that takes less than that is a mark. */
@@ -121,7 +123,7 @@ export function diagramsIn({ paragraphs, layout, print, offset, body, isVertical
       const hasFrames = own.some((index) => !mine.has(index) && !paragraphs[index]!.place && textOf(paragraphs[index]!).trim() && layout.frames.some((one) => one.page === page && one.story === paragraphs[index]!.story && overlap(one.box, box) > 0));
       if (hasOthers || hasFrames) continue;
       for (const one of [...on, ...(caption ? [caption] : [])]) taken.add(one);
-      out.push({ page, box, words, caption: caption?.indexes ?? [] });
+      out.push({ page, box, words, caption: caption?.indexes ?? [], isTable: !!gridOf(drawn, (pictures.rules ?? []).map((one) => here(fromPdf(one, printed.view))).filter((one) => overlap(grown(one, 1), drawn) > 0)) });
     }
   }
   return out;
@@ -173,7 +175,8 @@ export function diagramsIn({ paragraphs, layout, print, offset, body, isVertical
 export async function cutDiagrams(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, count: number): Promise<Plate[]> {
   const cut = cutter(book, pdf, processor);
   const plates: Plate[] = [];
-  for (const { page, box, words, caption } of book.diagrams) {
+  for (const { page, box, words, caption, isTable } of book.diagrams) {
+    if (isTable) continue;
     const { number, left, top } = book.print[page + book.match.offset]!;
     const { data } = await cut(number, shifted(box, left, top), undefined, "labelled");
     if (data) plates.push({ image: { ...pictureFile(count + plates.length + 1, data), hasWords: true }, page, box, isFull: false, isImageOnly: false, caption, words });

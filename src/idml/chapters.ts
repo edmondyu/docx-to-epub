@@ -225,7 +225,7 @@ class Builder {
     const bound = [...this.captions.values()].flat();
     const moved = new Set([...plates.flatMap(({ caption, words }) => [...caption, ...words]), ...bound, ...(this.opts.labels?.rows ?? []), ...onDesigns, ...paragraphs.flatMap((para, index) => (this.ofNotes.has(para) ? [index] : []))]);
     // The first row of a table keeps its place until all else is where it goes.
-    const tables = new Map(plates.flatMap((plate) => (plate.isTable ? [[plate.words[0]!, plate]] : [])));
+    const tables = new Map(plates.flatMap((plate) => (plate.isTable && !plate.isLoose ? [[plate.words[0]!, plate]] : [])));
     const order = this.joinNumbers(paragraphs.map((_, index) => [index]).filter(([index]) => !contents.has(index!) && (!moved.has(index!) || tables.has(index!))));
     this.titleSizes = titleSizes(this.book, this.levels, order.filter(([index]) => this.levels[index!]! > 0));
     for (const index of contents) this.leave("contents", paragraphs[index]!);
@@ -275,7 +275,7 @@ class Builder {
     // Of several in one place, the first is read first.
     for (const plate of [...plates].sort((a, b) => a.page - b.page || byReading(a.box, b.box, this.book.isVertical))) {
       for (const index of plate.words) this.leave("in-picture", paragraphs[index]!);
-      if (plate.isTable || this.ofNotes.has(plate)) continue;
+      if ((plate.isTable && !plate.isLoose) || this.ofNotes.has(plate)) continue;
       // The notes moved are on other pages than what is beside them.
       const near = placeOf(plate, unmoved, this.book, isTitle, imprint);
       const own = near < unmoved.length ? order.indexOf(unmoved[near]!) : order.length;

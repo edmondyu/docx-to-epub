@@ -84,7 +84,7 @@ const LETTER_MAX = 24;
 function labelItems({ print, match, paragraphs, diagrams: known }: IdmlBook, diagrams: Plate[]): ReportItem[] {
   if (!diagrams.length) return [];
   const pages = pagesOf(diagrams.map(({ page }) => print[page + match.offset]!.number));
-  const wordsOn = (number: number): string => known.filter(({ page }) => print[page + match.offset]!.number === number).flatMap(({ words }) => words.flatMap((index) => paragraphs[index]!.cells ?? [paragraphs[index]!])).map((para) => textOf(para).trim().replace(/\s+/g, " ")).filter(Boolean).join("｜");
+  const wordsOn = (number: number): string => known.filter(({ page, isTable }) => !isTable && print[page + match.offset]!.number === number).flatMap(({ words }) => words.flatMap((index) => paragraphs[index]!.cells ?? [paragraphs[index]!])).map((para) => textOf(para).trim().replace(/\s+/g, " ")).filter(Boolean).join("｜");
   return [{ level: "green", code: "labels-pictured", message: `有 ${diagrams.length} 幅圖，圖上的標籤是另外的文字，已連標籤從 PDF 擷取成一張圖片`, detail: pages.map((number) => `PDF 第 ${number} 頁：${wordsOn(number)}`).join("\n"), pages }];
 }
 

@@ -5,7 +5,7 @@ import { cutter, pictureFile, picturesOn } from "./capture.js";
 import { isTableTitle } from "./figures.js";
 import { UNIT, startOf } from "./foot.js";
 import { imprintOf } from "./imprint.js";
-import { areaOf, around, clipped, onTrimmed, overlap, shifted } from "./layout.js";
+import { areaOf, around, clipped, gridOf, grown, holds, joinedBy, onTrimmed, overlap, shifted } from "./layout.js";
 import { append, pagesOf } from "./lists.js";
 import { byReading } from "./order.js";
 import { typed } from "./marks.js";
@@ -294,6 +294,61 @@ async function bandOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: M
   return hasPicture(book, on, box) ? null : box;
 }
 
+/** So many cells at the least, by lines on both sides of each. */
+const CELLS = 4;
+/** A table drawn this narrow or low is a mark. */
+const LEAST = 24;
+
+/**
+ * The tables that only their lines tell, as each cell is in a frame of its own or two columns are set with tabs: what stands on a page within lines drawn
+ * around it and between its rows and columns, each with its words in the order of the rows.
+ */
+async function griddedOn(book: IdmlBook, pdf: PdfSource, on: number, indexes: number[], owners: Map<number, Map<number, number>>): Promise<{ words: number[]; box: Box; cells: string[][] }[]> {
+  const { paragraphs, print, match, layout, isVertical } = book;
+  const at = on + match.offset;
+  const [page, size] = [print[at], layout.pages[on]];
+  if (!page || !size) return [];
+  // What has curves is no line of a table, whatever box it is in.
+  const shapes = ((await picturesOn(book, pdf, page.number))?.rules ?? []).map((one) => onTrimmed(one, page)).filter((one) => areaOf(one) < GROUND * size.width * size.height);
+  const out: { words: number[]; box: Box; cells: string[][] }[] = [];
+  for (const { box, own } of joinedBy(shapes.map((one) => ({ box: grown(one, 1), own: [one] })), (a, b) => ({ box: around(a.box, b.box), own: [...a.own, ...b.own] }))) {
+    if (box.x1 - box.x0 < LEAST || box.y1 - box.y0 < LEAST || areaOf(box) >= GROUND * size.width * size.height) continue;
+    const grid = gridOf(box, own);
+    if (!grid) continue;
+    const { down, across } = grid;
+    const within = page.x.flatMap((x, i) => (x > box.x0 - 1 && x < box.x1 && page.y[i]! > box.y0 && page.y[i]! < box.y1 ? [i] : []));
+    // One too short to be looked for in print is told by its frame.
+    const parts = indexes.flatMap((index) => (paragraphs[index]!.cells ?? [paragraphs[index]!]).map((one) => ({ index, one })));
+    const lost = parts.filter(({ one }) => !one.place).flatMap(({ index, one: { story } }) => layout.frames.filter((frame) => frame.page === on && frame.story === story).map(({ box: frame }) => ({ index, box: frame })));
+    // What was joined into one row is found cell by cell.
+    const inCells = (i: number): number | undefined => parts.find(({ index, one: { place, inlines } }) => paragraphs[index]!.cells && place?.page === at && i >= place.at && i < place.at + lettersOf(textOf({ inlines })).length)?.index;
+    const ownerOf = (i: number): number | undefined => inCells(i) ?? owners.get(at)?.get(i) ?? lost.find((one) => holds(one.box, page.x[i]!, page.y[i]!))?.index;
+    const words = [...new Set(within.map(ownerOf))];
+    if (words.length < 2 || words.some((index) => index === undefined || !indexes.includes(index))) continue;
+    const spots = within.map((i) => ({ i, row: down.filter((one) => one < page.y[i]!).length, column: across.filter((one) => one <= page.x[i]! + 1).length, index: ownerOf(i)! }));
+    // All of each must be there.
+    if (words.some((index) => spots.filter((one) => one.index === index).length < lettersOf(textOf(paragraphs[index!]!)).length)) continue;
+    const [byRow, byColumn] = isVertical ? [(one: typeof spots[number]): number => -one.column, (one: typeof spots[number]): number => one.row] : [(one: typeof spots[number]): number => one.row, (one: typeof spots[number]): number => one.column];
+    const rows = new Map<number, Map<number, number[]>>();
+    for (const one of spots) {
+      const row = rows.get(byRow(one)) ?? new Map<number, number[]>();
+      rows.set(byRow(one), row.set(byColumn(one), [...(row.get(byColumn(one)) ?? []), one.index]));
+    }
+    const sorted = <T>(all: Map<number, T>): T[] => [...all].sort(([a], [b]) => a - b).map(([, one]) => one);
+    const table = sorted(rows).map(sorted);
+    if (table.length < 2 || table.reduce((sum, row) => sum + row.length, 0) < CELLS) continue;
+    // A paragraph over several cells says each of them in turn.
+    const seen = new Set<number>();
+    const cells = table.map((row) => row.flatMap((all) => {
+      const fresh = [...new Set(all)].filter((index) => !seen.has(index));
+      for (const index of fresh) seen.add(index);
+      return fresh.length > 1 ? [fresh.map((index) => textOf(paragraphs[index]!).trim()).join("、")] : fresh.flatMap((index) => saidIn(paragraphs[index]!, new Set()));
+    })).filter((row) => row.length);
+    if (!hasPicture(book, on, box)) out.push({ words: (words as number[]).sort((a, b) => a - b), box: clipped(box, { x0: 0, y0: 0, x1: size.width, y1: size.height }), cells });
+  }
+  return out;
+}
+
 /** The numbers in a cell that refer to notes: those raised or in a mark of their own, and one set apart with no word right after it. An amount stands alone, or before what it counts. */
 function marksOf(cell: Inline[]): { n: number; at: number; mark: string }[] {
   const parts = cell.map((one) => (isRun(one) ? one : { text: "\n", marks: null, isLifted: undefined }));
@@ -384,8 +439,6 @@ export async function cutTables(book: IdmlBook, pdf: PdfSource, processor: Image
   const tables = tablesOf(paragraphs.filter(isText)).filter((rows) =>
     // One in a single column is a list, and one row may only set words side by side.
     rows.length > 1 && rows.some((row) => columnsOf(row) > 1) && !rows.some((row) => titles.has(indexOf.get(row)!) || hasMore(row) || (row.table !== null && mixed.has(row.table))));
-  if (!tables.length) return { plates: [], report: [] };
-
   const owners = ownersOf(paragraphs, print);
   const cut = cutter(book, pdf, processor);
   const plates: Plate[] = [];
@@ -418,6 +471,21 @@ export async function cutTables(book: IdmlBook, pdf: PdfSource, processor: Image
     });
     const { number } = print[rows[0]!.page + match.offset]!;
     told.push({ number, text: excerptOn(number, rows[0]!) });
+  }
+  const taken = new Set([...plates.flatMap(({ words }) => words), ...titles]);
+  const small = new Map<number, number[]>();
+  paragraphs.forEach((para, index) => {
+    if (isText(para, index) && para.table === null && !taken.has(index) && !hasMore(para) && textOf(para).trim().length <= ROW_CHARS) append(small, para.page, index);
+  });
+  for (const [page, indexes] of small) {
+    if (indexes.length < 2) continue;
+    for (const { words, box, cells } of await griddedOn(book, pdf, page, indexes, owners)) {
+      const { number, left, top } = print[page + match.offset]!;
+      const { data } = await cut(number, shifted(box, left, top), undefined, "table");
+      if (!data) continue;
+      plates.push({ page, words, box, image: { ...pictureFile(count + plates.length + 1, data, `表格：${saidInRows(cells)}`), hasWords: true }, isFull: false, isImageOnly: false, caption: [], isTable: true, isLoose: words.some((index) => paragraphs[index]!.isPlaced) });
+      told.push({ number, text: excerptOn(number, paragraphs[words[0]!]!) });
+    }
   }
   if (!told.length) return { plates, report: [] };
   return {

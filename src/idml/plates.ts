@@ -47,6 +47,8 @@ export interface Plate {
   words: number[];
   /** Whether it is a table, which stands where its rows did. */
   isTable?: boolean;
+  /** Whether its cells are in frames that may be read apart, so that it goes where print has it. */
+  isLoose?: boolean;
 }
 
 export interface Plates {

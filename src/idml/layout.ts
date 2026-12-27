@@ -307,3 +307,32 @@ function inThreads(threads: Map<string, { frame: TextFrame; next: string; isFirs
 export function boxOn({ pages }: Layout, { box, page: main }: Pick<Graphic, "box" | "page">, page: number): Box {
   return shifted(box, pages[main]!.left - pages[page]!.left, pages[main]!.top - pages[page]!.top);
 }
+
+/** Lines this near are one, and one reaches across a table when it takes this much of it. */
+const ONE_LINE = 2.5;
+const ACROSS = 0.8;
+/** Where lines reach across a box one way: `from` and `to` along it, and `at` which place. */
+function linesAcross(edges: { from: number; to: number; at: number }[], [start, end]: [number, number]): number[] {
+  const out: number[] = [];
+  const sorted = [...edges].sort((a, b) => a.at - b.at);
+  for (let i = 0; i < sorted.length;) {
+    const { at } = sorted[i]!;
+    const own: typeof edges = [];
+    while (i < sorted.length && sorted[i]!.at - at <= ONE_LINE) own.push(sorted[i++]!);
+    let [reach, covered] = [start, 0];
+    for (const { from, to } of own.sort((a, b) => a.from - b.from)) {
+      covered += Math.max(0, Math.min(to, end) - Math.max(from, reach));
+      reach = Math.max(reach, Math.min(to, end));
+    }
+    if (covered >= ACROSS * (end - start)) out.push(at);
+  }
+  return out;
+}
+
+/** Where the lines of a table are, down its page and across it, by the shapes drawn there; null without the outer ones and one within each way. */
+export function gridOf(box: Box, shapes: Box[]): { down: number[]; across: number[] } | null {
+  const isIn = ([from, to]: [number, number]) => ({ at }: { at: number }): boolean => at > from - ONE_LINE && at < to + ONE_LINE;
+  const down = linesAcross(shapes.flatMap(({ x0, y0, x1, y1 }) => [{ from: x0, to: x1, at: y0 }, { from: x0, to: x1, at: y1 }]).filter(isIn([box.y0, box.y1])), [box.x0, box.x1]);
+  const across = linesAcross(shapes.flatMap(({ x0, y0, x1, y1 }) => [{ from: y0, to: y1, at: x0 }, { from: y0, to: y1, at: x1 }]).filter(isIn([box.x0, box.x1])), [box.y0, box.y1]);
+  return down.length < 3 || across.length < 3 ? null : { down, across };
+}
