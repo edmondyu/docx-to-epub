@@ -13,9 +13,9 @@ export const DEEPEST = 4;
 /** So few titles that only stand otherwise than others set as they are belong to those. */
 const FEW = 2;
 /** A group is under another where this share of its chapters have that, and it first there. */
-const [WITH, FIRST] = [0.6, 0.8];
+export const [WITH, FIRST] = [0.6, 0.8];
 /** So many chapters tell which of two is first, whatever their sizes. */
-const ENOUGH = 3;
+export const ENOUGH = 3;
 
 /** Titles that are set alike, all of one level but for those the printed contents has at another. */
 export interface TitleGroup {
@@ -29,6 +29,8 @@ export interface TitleGroup {
   own: number[];
   /** Whether they are the numbers of sections, or the titles of signed pieces, which are not in the contents. */
   isSection?: true;
+  /** Whether only how they are set tells that they are titles. */
+  isInferred?: true;
 }
 
 /** One item of a numbered list, as 1. 山谷 or （2） 山谷. */
@@ -39,7 +41,7 @@ const DIGITS = String.raw`[\d〇零一二三四五六七八九十百]`;
 /** The chapter of a passage before its verses, which something parts from them, as 二十章, 八 and 24: do but 101 does not. */
 const CHAPTER = String.raw`(?:(?:廿|卅|${DIGITS}){1,5}\s*(?:[章篇]|[:：])|[廿卅〇零一二三四五六七八九十百]{1,5}(?=\s*\d)|\d{1,3}(?=\s+\d))`;
 /** Where in the Bible a passage is, alone on a line, as 路加福音廿二章 24~27 節 or 王上八 23-53. */
-const PASSAGE = new RegExp(String.raw`^\s*(?:\d{1,2}[.．、]\s*)?\p{Script=Han}{1,8}?\s*${CHAPTER}\s*(?!\d{4})[\d\s~～\-–—,，、至上下]+節?\s*$`, "u");
+export const PASSAGE = new RegExp(String.raw`^\s*(?:\d{1,2}[.．、]\s*)?\p{Script=Han}{1,8}?\s*${CHAPTER}\s*(?!\d{4})[\d\s~～\-–—,，、至上下]+節?\s*$`, "u");
 
 /** The font that most of a paragraph is in. */
 export const fontOf = ({ inlines }: BookPara): string => {
@@ -161,15 +163,16 @@ function looseGroups(paragraphs: BookPara[], titles: number[], ratio: (at: numbe
 }
 
 /** The titles of a book by how they are set and their level, as they come. */
-export function titleGroups(infos: ParaInfo[], paragraphs: BookPara[], joined: ReadonlyMap<number, number>, sections: ReadonlySet<number> = new Set()): TitleGroup[] {
+export function titleGroups(infos: ParaInfo[], paragraphs: BookPara[], joined: ReadonlyMap<number, number>, sections: ReadonlySet<number> = new Set(), repeated: readonly { own: number[] }[] = []): TitleGroup[] {
   const { size: body } = bodyLook(infos);
   const seconds = new Set(joined.values());
   const ratio = (at: number): number => Math.round(((infos[at]!.fontSizePt ?? body) / (body || 1)) * 100) / 100;
+  const inferred = new Set(repeated.flatMap(({ own }) => own));
   const byLevel = new Map<string, number[]>();
-  for (const { index, headingLevel } of infos) if (headingLevel && !seconds.has(index) && textOf(paragraphs[index]!).trim()) append(byLevel, `${headingLevel}${sections.has(index) ? (sectionNumber(infos[index]!.text) ? "s" : "t") : ""}`, index);
-  return [...byLevel.values()].flatMap((titles) => (sections.has(titles[0]!) ? [titles] : looseGroups(paragraphs, titles, ratio)).map((own): TitleGroup => ({
-    id: own[0]!, level: infos[own[0]!]!.headingLevel as Level, size: ratio(own[0]!), align: paragraphs[own[0]!]!.align, own, ...(sections.has(own[0]!) && { isSection: true }),
-  }))).sort((a, b) => a.level - b.level || a.id - b.id);
+  for (const { index, headingLevel } of infos) if (headingLevel && !seconds.has(index) && !inferred.has(index) && textOf(paragraphs[index]!).trim()) append(byLevel, `${headingLevel}${sections.has(index) ? (sectionNumber(infos[index]!.text) ? "s" : "t") : ""}`, index);
+  return [...[...byLevel.values()].flatMap((titles) => (sections.has(titles[0]!) ? [titles] : looseGroups(paragraphs, titles, ratio))), ...repeated.map(({ own }) => own)].map((own): TitleGroup => ({
+    id: own[0]!, level: infos[own[0]!]!.headingLevel as Level, size: ratio(own[0]!), align: paragraphs[own[0]!]!.align, own, ...(sections.has(own[0]!) && { isSection: true }), ...(inferred.has(own[0]!) && { isInferred: true }),
+  })).sort((a, b) => a.level - b.level || a.id - b.id);
 }
 
 /** A part of a book and the chapters in it, by their positions in `IdmlBook.infos`. */

@@ -156,6 +156,8 @@ class Builder {
   private readonly isBoldUsual: boolean;
   private readonly splitLevels: ReadonlySet<Level>;
   private readonly navLevel: Level;
+  /** The titles of signed pieces that the contents has all the same, as it goes deeper than it would by itself. */
+  private readonly listedSigned: ReadonlySet<number>;
   /** The first paragraph of each heading that starts a page. */
   private openers = new Set<number>();
   private anchors = 0;
@@ -202,8 +204,12 @@ class Builder {
     this.levels = levelsOf(book, labels);
     const depths = (own: Iterable<number>): number[] => [...own].map((index) => this.levels[index]!).filter(Boolean);
     const listed = depths(book.listed);
+    // What is a title only by how it is set, or by whoever signed it, makes the contents no deeper.
+    const untold = new Set([...book.sections, ...book.repeated.flatMap(({ own }) => own)]);
+    const usual = listed.length ? Math.max(...listed) : Math.max(1, ...this.levels.filter((level, index) => level <= 2 && !untold.has(index)));
+    this.listedSigned = new Set([...book.signedTitles].filter((index) => opts.navLevel !== undefined && opts.navLevel > usual && this.levels[index]! <= opts.navLevel));
     // Never less than what the book has at its top.
-    this.navLevel = Math.max(opts.navLevel ?? (listed.length ? Math.max(...listed) : 2), this.levels.reduce<number>((least, level) => (level && level < least ? level : least), DEEPEST)) as Level;
+    this.navLevel = Math.max(opts.navLevel ?? usual, this.levels.reduce<number>((least, level) => (level && level < least ? level : least), DEEPEST)) as Level;
     this.designs = new Map((opts.designs ?? []).flatMap((one) => one.titles.map((index) => [book.paragraphs[index]!, one])));
     this.heads = this.largerLines();
     this.looks = lookPages(book.paragraphs);
@@ -734,7 +740,7 @@ class Builder {
     } else {
       this.anchors += 1;
       id = ` id="nav${this.anchors}"`;
-      if (level <= this.navLevel && !this.isSection(at[0]!)) this.page().subnav.push({ id: id.slice(5, -1), title, level });
+      if (level <= this.navLevel && (!this.isSection(at[0]!) || this.listedSigned.has(at[0]!))) this.page().subnav.push({ id: id.slice(5, -1), title, level });
     }
     // A number may be on such a page and its name on the next, and one page may have two titles, but goes in once.
     const own = paragraphs.map((para) => this.designs.get(para));
