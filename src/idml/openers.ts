@@ -217,6 +217,16 @@ interface Said {
 }
 const saidBy = ({ paragraphs }: IdmlBook, { spots }: Sparse, index: number): Said => ({ size: paragraphs[index]!.size ?? 10, isNumber: isNumber(textOf(paragraphs[index]!)), spots: spots.get(index)! });
 
+/** Whether nothing is drawn on a page but in some boxes, whatever the PDF tells of, as of a gradient it does not. */
+async function isAllOf(book: IdmlBook, pdf: PdfSource, page: number, boxes: Box[]): Promise<boolean> {
+  const { number, left, top } = book.print[page + book.match.offset]!;
+  const { width, height } = book.layout.pages[page]!;
+  const bare = cropped(await withoutText(pdf, number, SCALE), scaled(shifted({ x0: 0, y0: 0, x1: width, y1: height }, left, top), SCALE));
+  // At its edges a crop mark or the facing page may show.
+  const inside = { x0: BLEEDS, y0: BLEEDS, x1: bare.width - BLEEDS, y1: bare.height - BLEEDS };
+  return !inkOf(bare, inside, undefined, boxes.map((box) => scaled(grown(box, EDGED), SCALE)));
+}
+
 interface Looked {
   isKept?: boolean;
   /** What of the page is a design apart from its other words. */
@@ -301,31 +311,30 @@ export async function cutOpeners(book: IdmlBook, pdf: PdfSource, processor: Imag
   const { print, match, paragraphs } = book;
   // A sign alone has no letters.
   const hasLetters = (index: number): boolean => lettersOf(textOf(paragraphs[index]!)) !== "";
-  const found: { bare: Bare; level: number; look: Look; isDrawn: boolean }[] = [];
+  // What is in one story with its title is the text it stands over, not an epigraph.
+  const isOverText = ({ titles, words }: Bare): boolean => words.some((word) => titles.some((title) => paragraphs[word]!.story === paragraphs[title]!.story));
+  const found: { bare: Bare; level: number; look: Look; isDrawn: boolean; isOverText: boolean }[] = [];
   for (const bare of barePages(book, levels, bookTitle)) {
     const { page, spots, titles, words, loose, heads, isLong } = bare;
     const printed = print[page + match.offset]!;
     const boxOf = (own: number[], size: number): Box[] => (own.length ? [boxesAt(printed, own, size, book.isVertical).reduce(around)] : []);
     const at = new Map([...titles, ...words].flatMap((index) => boxOf(spots.get(index)!, paragraphs[index]!.size ?? 10).map((box) => [index, box] as const)));
     const named = titles.filter(hasLetters);
-    const { drawn, apart } = drawnOpener(book, page, named, words, at, loose.flatMap((i) => boxOf([i], 10)), await picturesOn(book, pdf, printed.number));
-    // A ground that is told of apart from the pictures is behind the other words too.
-    const own = book.cleared.has(printed.number) ? null : apart;
+    const { drawn, apart, others } = drawnOpener(book, page, named, words, at, loose.flatMap((i) => boxOf([i], 10)), await picturesOn(book, pdf, printed.number));
+    const own = apart && (await isAllOf(book, pdf, page, [apart, ...others])) ? apart : null;
     if (isLong && !own) continue;
     const seen = await look(book, pdf, page, named.map((index) => ({ ...saidBy(book, bare, index), isDrawn: drawn.has(index) })), heads, { apart: own });
     if (!seen) continue;
     const isLost = !own && words.some((index) => hasLetters(index) && !at.has(index));
     const isMixed = new Set(titles.map((index) => levels[index])).size > 1;
     found.push({
-      bare: own ? { ...bare, words: [] } : bare, level: Math.min(...titles.map((index) => levels[index]!)), isDrawn: drawn.size > 0,
+      bare: own ? { ...bare, words: [] } : bare, level: Math.min(...titles.map((index) => levels[index]!)), isDrawn: drawn.size > 0, isOverText: isOverText(bare),
       look: { ...seen, doubt: isLost ? "unfound" : seen.doubt ?? (isMixed ? "levels" : null) },
     });
   }
-  // What is in one story with its title is the text it stands over, not an epigraph.
-  const isOverText = ({ titles, words }: Bare): boolean => words.some((word) => titles.some((title) => paragraphs[word]!.story === paragraphs[title]!.story));
   /** How many pages of a level can be kept, and whether they are most of it, by those with no more than an epigraph. */
   const kept = new Map([...new Set(found.map(({ level }) => level))].map((level) => {
-    const all = found.filter((one) => one.level === level && !one.bare.isLong && (one.look.isDesign || !isOverText(one.bare)));
+    const all = found.filter((one) => one.level === level && !one.bare.isLong && (one.look.isDesign || !one.isOverText));
     const { length } = all.filter(({ look: { isDesign, doubt } }) => isDesign && !doubt);
     return [level, { length, isMost: length >= MOST * all.length }];
   }));

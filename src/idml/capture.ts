@@ -13,7 +13,8 @@ import type { Box, Graphic } from "./types.js";
 const HAIR = 2;
 const RUNNING = 0.2;
 const RUNNING_PAGES = 5;
-const spotOf = (rule: number[]): string => rule.map(Math.round).join();
+/** Where a line is, as many pages may have it. */
+export const spotOf = (rule: number[]): string => rule.map(Math.round).join();
 
 /** The places of the lines that are on many pages, as beside their numbers. */
 export function runningLines(pages: PdfPictures[]): Set<string> {

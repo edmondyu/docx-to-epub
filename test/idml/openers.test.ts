@@ -159,7 +159,7 @@ describe("a title that print has as shapes", () => {
   const names = ["一　山谷", "二　海邊的家", "三　鐘樓", "四　雪山"];
   const GRID: [number, number, number, number] = [60, 80, 340, 380];
   /** A chapter for each name, on a grid of its own over a saying, then its text. `em` is how far apart its letters are. */
-  const chapters = async ({ em = 22, saying = "出發以前，誰也不知道路有多遠。", sayings = {} as Record<number, string>, top = 420, only = 4, grids = names.length } = {}): ReturnType<typeof build> => {
+  const chapters = async ({ em = 22, saying = "出發以前，誰也不知道路有多遠。", sayings = {} as Record<number, string>, top = 420, only = 4, grids = names.length, band = false } = {}): ReturnType<typeof build> => {
     const used = names.slice(0, only);
     const pdf = printed([...used.flatMap((): Line[][] => [[], [[40, 80, BODY], [40, 110, NEXT]]]), []], {});
     pdf.pictures = async (number) => {
@@ -172,6 +172,8 @@ describe("a title that print has as shapes", () => {
       if (number % 2 === 0 || !used[(number - 1) / 2]) return raster;
       const [x0, y0, x1, y1] = (number - 1) / 2 < grids ? GRID : [190, 101, 209, 180];
       for (let y = y0 * scale; y < y1 * scale; y += 1) for (let x = x0 * scale; x < x1 * scale; x += 1) if (x % (20 * scale) < 3 * scale) raster.data.set([120, 120, 120, 255], (y * raster.width + x) * 4);
+      // As a gradient is, which the PDF does not tell of.
+      if (band) for (let y = 540 * scale; y < 560 * scale; y += 1) for (let x = 60 * scale; x < 340 * scale; x += 1) raster.data.set([90, 90, 90, 255], (y * raster.width + x) * 4);
       return raster;
     };
     const [render, without] = [pdf.render, pdf.renderWithout!];
@@ -197,6 +199,12 @@ describe("a title that print has as shapes", () => {
     const { built, html } = await chapters({ em: 40 });
     expect(html.join("")).not.toContain("displaynone");
     expect(find(built, "opener-unsure")!.detail).toContain("未能在印刷頁確認標題的位置");
+  });
+
+  it("is not cut from its page where something else is drawn there, though the PDF does not tell of it", async () => {
+    const { built, html } = await chapters({ band: true });
+    expect(html.join("")).not.toContain("displaynone");
+    expect(find(built, "opener-unsure")).toBeDefined();
   });
 
   it("has more beside it only where the others of its level are kept", async () => {

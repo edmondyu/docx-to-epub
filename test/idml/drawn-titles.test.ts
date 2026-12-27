@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { drawnOpener } from "../../src/idml/drawn-titles.js";
+import { spotOf } from "../../src/idml/capture.js";
 import type { Box } from "../../src/idml/types.js";
 
 const PAGE = { width: 400, height: 600 };
@@ -16,24 +17,26 @@ interface Told {
   drawings: Edges[];
   rules?: Edges[];
   loose?: Edges[];
+  running?: Edges[];
+  found?: Record<number, Edges>;
 }
 /** Looks at a page with titles of 20 points, by what is drawn on it. */
-function told({ titles = [["山谷", "t"]], frames = { t: [189, 100, 211, 370], s: [60, 420, 340, 500] }, words = ["出發以前"], images = [GRID], drawings, rules = [], loose = [] }: Told): ReturnType<typeof drawnOpener> {
+function told({ titles = [["山谷", "t"]], frames = { t: [189, 100, 211, 370], s: [60, 420, 340, 500] }, words = ["出發以前"], images = [GRID], drawings, rules = [], loose = [], running = [], found = {} }: Told): ReturnType<typeof drawnOpener> {
   const all = [...titles.map(([text, story]) => ({ text, story, size: 20 })), ...words.map((text) => ({ text, story: "s", size: 10 }))];
   const book = {
     paragraphs: all.map(({ text, ...own }) => ({ ...own, page: 0, inlines: [{ kind: "text", text }] })),
     print: [{ letters: "", x: [], y: [], number: 1, view: [0, 0, PAGE.width, PAGE.height], left: 0, top: 0 }],
-    match: { offset: 0 },
+    match: { offset: 0 }, running: new Set(running.map(inPdf).map(spotOf)),
     layout: { pages: [PAGE], frames: Object.entries(frames).map(([story, own]) => ({ story, page: 0, box: box(own) })) },
   } as unknown as Parameters<typeof drawnOpener>[0];
   const indexes = all.map((_, i) => i);
-  return drawnOpener(book, 0, indexes.slice(0, titles.length), indexes.slice(titles.length), new Map(), loose.map(box), { images: images.map(inPdf), drawings: drawings.map(inPdf), rules: rules.map(inPdf) });
+  return drawnOpener(book, 0, indexes.slice(0, titles.length), indexes.slice(titles.length), new Map(Object.entries(found).map(([index, own]) => [Number(index), box(own)])), loose.map(box), { images: images.map(inPdf), drawings: drawings.map(inPdf), rules: [...rules, ...running].map(inPdf) });
 }
 const DOWN: Edges = [190, 101, 209, 141];
 
 describe("a title told by its shapes", () => {
   it("is in the pattern around it, apart from the words outside", () => {
-    expect(told({ drawings: [DOWN] })).toEqual({ drawn: new Set([0]), apart: box(GRID) });
+    expect(told({ drawings: [DOWN] })).toMatchObject({ drawn: new Set([0]), apart: box(GRID) });
   });
 
   it("may run across a frame that is taller than wide, and have strokes apart from each other", () => {
@@ -47,6 +50,22 @@ describe("a title told by its shapes", () => {
     expect(told({ titles: [["\u3000山谷", "t"]], frames: wide, drawings: [[90, 100, 130, 120]] }).drawn.size).toBe(1);
     expect(told({ titles: [["一\u3000山谷", "t"]], frames: wide, drawings: [[110, 100, 150, 120]], rules: [[71, 109, 89, 111]] }).drawn.size).toBe(1);
     expect(told({ titles: [["1", "t"], ["山谷", "t"]], frames: wide, drawings: [[72, 100, 78, 120], [70, 130, 110, 150]] }).drawn.size).toBe(2);
+  });
+
+  it("may be of one letter with its strokes apart, larger than the name under it", () => {
+    const titles: [string, string][] = [["二", "t"], ["海邊", "t"]];
+    expect(told({ titles, frames: { t: [70, 100, 330, 200] }, words: [], drawings: [[72, 103, 88, 105], [70, 116, 90, 118], [70, 130, 110, 150]] }).drawn.size).toBe(2);
+  });
+
+  it("is all in the picture where it stands out of its pattern, whatever faces it or runs through the book", () => {
+    expect(told({ drawings: [[190, 71, 209, 111]], frames: { t: [189, 70, 211, 300], s: [60, 420, 340, 500] } }).apart).toEqual(box([60, 71, 340, 380]));
+    expect(told({ drawings: [DOWN], images: [GRID, [-400, 0, 0, 600]] }).apart).toEqual(box(GRID));
+    expect(told({ drawings: [DOWN], running: [[60, 560, 340, 560]] }).apart).toEqual(box(GRID));
+  });
+
+  it("is not apart where a picture stands among the words outside", () => {
+    expect(told({ drawings: [DOWN], images: [GRID, [100, 440, 140, 480]] }).apart).toBeNull();
+    expect(told({ drawings: [DOWN, [100, 440, 140, 480]], found: { 1: [60, 420, 200, 430] } }).apart).toBeNull();
   });
 
   it("is not known where its shapes are of another length, or its frame has more", () => {
