@@ -1,4 +1,4 @@
-import { HAS_LETTERS, lettersOf } from "../text/letters.js";
+import { HAS_LETTERS, lettersOf, unspaced } from "../text/letters.js";
 import { append } from "./lists.js";
 import type { BookPara } from "./read.js";
 import { textOf } from "./stories.js";
@@ -6,8 +6,9 @@ import { lettersAndUnnamed, UNNAMED } from "./unnamed.js";
 
 /** What only a book's imprint says together; one of them alone may be in an advertisement or a list of sources. */
 const NUMBER = /ISBN|國際書號|国际书号/i;
-/** A line in plain letters with none set apart, as I Ｓ Ｂ Ｎ is ISBN. */
-const plain = (line: string): string => line.normalize("NFKC").replace(/\s/g, "");
+/** Whether a line says something, though its letters are set apart, as I Ｓ Ｂ Ｎ is ISBN. */
+const says = (sign: RegExp, line: string): boolean => sign.test(line) || sign.test(unspaced(line));
+const linesOf = (own: BookPara[]): string[] => own.flatMap((para) => textOf(para).split("\n")).map((line) => line.trim()).filter(Boolean);
 const SIGNS = [
   /版權所有|版权所有|著作權所有|翻印必究|all rights reserved|©|copyright\s*\(c\)/i,
   /^(?:出版日期|出版及印刷日期|初版|再版|版次|[一二三四五六七八九十\d]+版)|(?:first|second|third) (?:edition|published|printing)|published in/i,
@@ -36,9 +37,9 @@ const TITLE = 1.3;
 
 /** Whether the paragraphs of a page beside an imprint go on with it, null where there is no telling. */
 function goesOn(own: BookPara[], imprint: BookPara[]): boolean | null {
-  const lines = own.flatMap((para) => textOf(para).split("\n")).map((line) => line.trim()).filter((line) => HAS_LETTERS.test(line));
-  if (!lines.length || lines.join("").length > CHARS || lines.some((line) => OTHER.test(plain(line)) || OTHER.test(line))) return false;
-  const said = lines.filter((line) => GOES_ON.test(line) || GOES_ON.test(plain(line))).length;
+  const lines = linesOf(own).filter((line) => HAS_LETTERS.test(line));
+  if (!lines.length || lines.join("").length > CHARS || lines.some((line) => says(OTHER, line))) return false;
+  const said = lines.filter((line) => says(GOES_ON, line)).length;
   if (!said) return false;
   const size = Math.max(...imprint.map((para) => para.size ?? 0));
   if (size && own.some((para) => (para.size ?? 0) > size * TITLE)) return said * 2 >= lines.length ? null : false;
@@ -54,9 +55,9 @@ export function findImprint(paragraphs: BookPara[]): Imprint {
   const sure: number[] = [];
   const unsure: number[] = [];
   for (const [page, own] of pages) {
-    const lines = own.flatMap((index) => textOf(paragraphs[index]!).split("\n")).map((line) => line.trim()).filter(Boolean);
-    if (!lines.some((line) => NUMBER.test(plain(line)))) continue;
-    const signs = SIGNS.filter((sign) => lines.some((line) => sign.test(line) || sign.test(plain(line)))).length;
+    const lines = linesOf(own.map((index) => paragraphs[index]!));
+    if (!lines.some((line) => NUMBER.test(unspaced(line)))) continue;
+    const signs = SIGNS.filter((sign) => lines.some((line) => says(sign, line))).length;
     const isApart = paragraphs[own[0]!]!.opensPage && own.at(-1)! - own[0]! === own.length - 1;
     const isShort = lines.join("").length <= CHARS;
     if (signs >= SURE && isApart && isShort) sure.push(page);
@@ -120,11 +121,11 @@ function missingIn(lines: string[], others: string[]): string[] {
   const isThere = (piece: string): boolean => finder(piece).test(all);
   // One letter that is left of a line is what the two differ in, as the last of a number, unless it is a line of its own.
   const isRestThere = (rest: string): boolean => (rest.length > 1 ? isThere(rest) : !rest || own.includes(rest));
-  const pieces = own.filter(({ length }) => length > 1).sort((a, b) => b.length - a.length).map(finder);
+  const pieces = own.filter(({ length }) => length > 1).sort((a, b) => b.length - a.length).map((piece) => new RegExp(finder(piece), "gu"));
   return lines.filter((line) => {
     const words = lettersAndUnnamed(line);
     const columns = columnsOf(line).map(lettersAndUnnamed);
-    return isTold(words) && !isThere(words) && !(columns.length && columns.every(isThere)) && !pieces.reduce((rest, piece) => rest.replace(new RegExp(piece, "gu"), "\n"), words).split("\n").every(isRestThere);
+    return isTold(words) && !isThere(words) && !(columns.length && columns.every(isThere)) && !pieces.reduce((rest, piece) => rest.replace(piece, "\n"), words).split("\n").every(isRestThere);
   });
 }
 

@@ -74,12 +74,13 @@ const REACH = 65536;
 
 /**
  * What a dictionary says itself, with a space for each letter of its strings and comments, which may say anything, and of
- * the dictionaries within it, which speak of something else; a string that is still open has all of the rest.
+ * the dictionaries within it, which speak of something else; a string that is still open has all of the rest. It ends where the object does.
  */
 function ownWords(text: string): string {
   let out = "";
   let depth = 0;
   for (let at = 0; at < text.length; ) {
+    if (depth <= 1 && text.startsWith("endobj", at)) break;
     let end = at + 1;
     let isOwn = false;
     if (text[at] === "%") while (end < text.length && !/[\r\n]/.test(text[end]!)) end += 1;
@@ -148,12 +149,9 @@ export async function pdfTrims(data: Uint8Array): Promise<Map<number, number[]>>
     const before = latin1(data.subarray(Math.max(0, at - REACH), at));
     const opened = openedIn(before);
     if (!opened) continue;
-    // Its strings and comments go first, as they may have the word that closes an object.
-    const all = ownWords(before.slice(opened.start) + latin1(data.subarray(at, at + REACH)));
-    const closed = all.indexOf("endobj");
-    const own = closed < 0 ? all : all.slice(0, closed);
+    const own = ownWords(before.slice(opened.start) + latin1(data.subarray(at, at + REACH)));
     // A page that is written anew may no longer say, or only where else to look.
-    if (/\/Type\s*\/Page(?![A-Za-z])/.test(own) && (closed < 0 || closed > before.length - opened.start)) tell(opened.number, at, trimIn(own));
+    if (/\/Type\s*\/Page(?![A-Za-z])/.test(own) && own.length > before.length - opened.start) tell(opened.number, at, trimIn(own));
   }
   return new Map([...found].flatMap(([number, { trim }]) => (trim ? [[number, trim] as const] : [])));
 }

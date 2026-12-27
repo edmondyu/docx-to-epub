@@ -4,7 +4,7 @@ import { buildIdmlWith } from "../../src/idml/build.js";
 import { readIdml } from "../../src/idml/read.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
 import type { PdfSource } from "../../src/tables/pdf.js";
-import { PAGE, fakePdf, makeIdml, para, run } from "../helpers/make-idml.js";
+import { fakePdf, makeIdml, paintedRender, para, run } from "../helpers/make-idml.js";
 
 const meta = { title: "測試書", author: "作者" } as Parameters<typeof buildIdmlWith>[0]["meta"];
 const [SPACE, HYPHEN] = ["\u00a0", "\u00ad"];
@@ -16,16 +16,12 @@ const HALVES: [number, number, string][] = [[40, 80, "晨霧籠罩"], [90, 80, "
 
 /** The pages with black boxes drawn on them, each as [x0, y0, x1, y1] in points from the top left; `ground` is the colour of what lies under all. */
 function inked(pdf: PdfSource, boxes: number[][], { isText = true, ground = (_x: number, _y: number): number => 255 } = {}): PdfSource {
-  const draw = (scale: number, hasBoxes: boolean) => {
-    const [width, height] = [PAGE.width * scale, PAGE.height * scale];
-    const data = new Uint8ClampedArray(width * height * 4).fill(255);
-    for (let i = 0; i < width * height; i += 1) {
-      const [x, y] = [(i % width) / scale, Math.floor(i / width) / scale];
-      data.fill(hasBoxes && boxes.some(([x0, y0, x1, y1]) => x >= x0! && x < x1! && y >= y0! && y < y1!) ? 0 : ground(x, y), i * 4, i * 4 + 3);
-    }
-    return Promise.resolve({ width, height, data });
-  };
-  return { ...pdf, render: (_, scale) => draw(scale, true), renderWithout: (_, scale) => draw(scale, !isText) };
+  const draw = (hasBoxes: boolean): PdfSource["render"] => (number, scale) => paintedRender((across, down) => {
+    const [x, y] = [across / scale, down / scale];
+    const shade = hasBoxes && boxes.some(([x0, y0, x1, y1]) => x >= x0! && x < x1! && y >= y0! && y < y1!) ? 0 : ground(x, y);
+    return [shade, shade, shade];
+  })(number, scale);
+  return { ...pdf, render: draw(true), renderWithout: draw(!isText) };
 }
 
 async function make(body: string, pdf: PdfSource, extra: { styles?: string; map?: string } = {}) {

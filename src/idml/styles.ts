@@ -31,6 +31,11 @@ export class IdmlStyles {
     }
   }
 
+  /** Whether any style sets its text in a font of signs. */
+  get hasSignFont(): boolean {
+    return [...this.own.values()].some((properties) => isSignFont(properties.get("AppliedFont")));
+  }
+
   /** The name of a font, or of that of the Chinese letters for one made of others, whose own name is whatever its maker chose. */
   fontOf(name: string): string {
     return this.composites.get(bareName(name)) ?? name;
@@ -151,3 +156,5 @@ export const alignOf = (properties: Properties): "align-center" | "align-right" 
 export const opensPage = (value: string | undefined): boolean => /^Next(?:Odd|Even)?Page$/.test(value ?? "");
 
 export const paragraphStyle = (range: Element): string => range.getAttribute("AppliedParagraphStyle") ?? "";
+/** What a paragraph's style and its own range set. */
+export const setOn = (styles: IdmlStyles, range: Element): Properties => new Map([...styles.of(paragraphStyle(range)), ...propertiesOf(range)]);

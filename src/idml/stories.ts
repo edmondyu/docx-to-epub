@@ -1,11 +1,11 @@
-import type { Element } from "@xmldom/xmldom";
+import type { Element, Node } from "@xmldom/xmldom";
 import { childElements, parseXml } from "../docx/xml.js";
 import { FRAMES, SAME, drawnAs, isHidden, isItem, matrixWithin, placedFile, shapeOf, sourceOf, sizeOfItem, type Layout, type Matrix } from "./layout.js";
 import { append, mainOf } from "./lists.js";
 import { lookOf } from "./looks.js";
 import { Counter, runningLists, withMark, typed, unmarked } from "./marks.js";
 import { child, childrenOf, propertiesOf, runsDown, type IdmlPackage } from "./package.js";
-import { alignOf, isBold, isLined, isOddFont, isUnpainted, marksOf, opensPage, paragraphStyle, sizeOf, wholeOf, type IdmlStyles } from "./styles.js";
+import { alignOf, isBold, isLined, isOddFont, isUnpainted, marksOf, opensPage, paragraphStyle, setOn, sizeOf, wholeOf, type IdmlStyles } from "./styles.js";
 import { drawnArrow } from "./arrows.js";
 import { HAS_LETTERS } from "../text/letters.js";
 import { codeName, GLYPH, signWithoutCode, UNCODED, withSigns } from "./signs.js";
@@ -216,15 +216,10 @@ class StoryReader {
     this.found.outsideNotes.push(...cursor.out);
   }
 
-  /** What a paragraph's style and its own range set. */
-  private setOn(range: Element): Properties {
-    return new Map([...this.styles.of(paragraphStyle(range)), ...propertiesOf(range)]);
-  }
-
   private open(range: Element, cursor: Cursor): Draft {
     if (cursor.cur) return cursor.cur;
     const id = paragraphStyle(range);
-    const properties = this.setOn(range);
+    const properties = setOn(this.styles, range);
     cursor.cur = {
       story: cursor.story, inlines: [], styleName: this.styles.nameOf(id), size: null, bold: false, align: alignOf(properties), look: lookOf(properties),
       startsPage: cursor.startsPage || opensPage(properties.get("StartParagraph")), blanks: cursor.blanks, table: null,
@@ -346,7 +341,7 @@ class StoryReader {
       const name = one.localName;
       if (name === "Content" || name === "TextVariableInstance") {
         const text = cleaned(name === "Content" ? namedIn(one, range) : (one.getAttribute("ResultText") ?? ""));
-        const own = this.signsIn(text, this.setOn(range), run, cursor).text.trim();
+        const own = this.signsIn(text, setOn(this.styles, range), run, cursor).text.trim();
         if (own) this.found.hidden.push(own);
       } else if (name === "ParagraphStyleRange") this.hide(one, one, NONE, cursor);
       else this.hide(one, range, name === "CharacterStyleRange" ? propertiesOf(one) : run, cursor);
@@ -373,7 +368,7 @@ class StoryReader {
     // The instructions within stand for a page or note number, which are not text of the book.
     let text = "";
     for (const part of Array.from(node.childNodes)) {
-      const code = part.nodeType === 7 && part.nodeName === "ACE" ? part.nodeValue?.trim().toLowerCase() : undefined;
+      const code = codeIn(part);
       if (part.nodeType === 3 || part.nodeType === 4) text += part.nodeValue ?? "";
       else if (code === RIGHT_TAB) {
         const para = this.open(range, cursor);
@@ -419,26 +414,22 @@ class StoryReader {
       draft.inlines.push(inline);
       const own = draft.lines.at(-1)!;
       // How letters in no colour are set tells nothing of the rest.
-      const count = (): void => this.count(draft, own, inline, whole, isOdd ? font : null, charStyle);
+      const count = (): void => {
+        // The dots that lead to a page number are often of a size of their own.
+        const chars = line.replace(/[\s.．·…⋯]/g, "").length;
+        const size = sizeOf(whole);
+        if (size !== null && Number(whole.get("BaselineShift")) > 0 && /^\s*\d+\s*$/.test(line)) draft.lifted.push({ inline, size });
+        draft.chars += chars;
+        if (chars) draft.fills.add(whole.get("FillColor") ?? "");
+        const chinese = isOdd ? (line.match(/\p{Script=Han}/gu)?.length ?? 0) : 0;
+        if (chinese) draft.oddFonts.set(font, (draft.oddFonts.get(font) ?? 0) + chinese);
+        if (chars) draft.charStyles.add(charStyle.includes("$ID/") ? "" : charStyle);
+        if (isBold(whole)) draft.boldChars += chars;
+        if (size !== null) for (const sizes of [draft.sizes, own]) sizes.set(size, (sizes.get(size) ?? 0) + chars);
+      };
       if (isUnseen) draft.unseenCounts.push(count);
       else count();
     });
-  }
-
-  /** Counts how a run is set, `line` being the sizes of its line and `oddFont` its font where that is of no class the book can show. */
-  private count(draft: Draft, line: Map<number, number>, inline: TextInline, whole: Properties, oddFont: string | null, charStyle: string): void {
-    const { text } = inline;
-    // The dots that lead to a page number are often of a size of their own.
-    const chars = text.replace(/[\s.．·…⋯]/g, "").length;
-    const size = sizeOf(whole);
-    if (size !== null && Number(whole.get("BaselineShift")) > 0 && /^\s*\d+\s*$/.test(text)) draft.lifted.push({ inline, size });
-    draft.chars += chars;
-    if (chars) draft.fills.add(whole.get("FillColor") ?? "");
-    const chinese = oddFont === null ? 0 : (text.match(/\p{Script=Han}/gu)?.length ?? 0);
-    if (oddFont !== null && chinese) draft.oddFonts.set(oddFont, (draft.oddFonts.get(oddFont) ?? 0) + chinese);
-    if (chars) draft.charStyles.add(charStyle.includes("$ID/") ? "" : charStyle);
-    if (isBold(whole)) draft.boldChars += chars;
-    if (size !== null) for (const sizes of [draft.sizes, line]) sizes.set(size, (sizes.get(size) ?? 0) + chars);
   }
 
   /** The rows of a table, each a paragraph with its cells in order, between the text before it and the text after it. */
@@ -509,7 +500,7 @@ class StoryReader {
       if (node.localName === "GraphicLine" && place === "InlinePosition" && !this.found.vertical.has(cursor.story) && height <= 1 && width >= size) {
         const inline: TextInline = { kind: "text", text: "", marks: marks() };
         draft.inlines.push(inline);
-        draft.blankLines.set(inline, { letters: Math.min(BLANK_MAX, Math.max(2, Math.round(width / size))), look, columns: draft.columnsAt?.length ?? 0, isBeforeTab: draft.tab === undefined });
+        draft.blankLines.set(inline, { letters: blankLetters(width / size), look, columns: draft.columnsAt?.length ?? 0, isBeforeTab: draft.tab === undefined });
       } else (draft.drawn ??= []).push(look);
     }
     for (const inner of childElements(node)) if (isItem(inner)) this.item(inner, range, cursor, matrixWithin(node, outer), place);
@@ -527,6 +518,7 @@ function ornamentOf(node: Element, file: string | null): string | null {
 
 /** A line to write on is no longer than this, so as to stay on one line of a small screen. */
 const BLANK_MAX = 15;
+const blankLetters = (width: number): number => Math.min(BLANK_MAX, Math.max(2, Math.round(width)));
 
 /** Elements that hold no text of the book. */
 const SILENT = new Set(["Properties", "HyperlinkTextDestination", "Note", "ParagraphDestination", "GridDataInformation", "IndexMarker", "PageReference"]);
@@ -575,8 +567,8 @@ function dropUnpainted(para: StoryPara): string[] {
     if (!isGone(one)) return one.text.split("");
     const [from, to] = [one.text.length - one.text.trimStart().length, one.text.trimEnd().length];
     return one.text.split("").map((letter, i) => {
-      if (i < from || i >= to) return one.isLined ? "" : letter;
-      return one.isLined && i === from ? "＿".repeat(blankOf(one.text)) : "";
+      if (one.isLined) return i === from ? "＿".repeat(blankOf(one.text)) : "";
+      return i < from || i >= to ? letter : "";
     });
   });
   // The line is there to write on, and is no text of the file.
@@ -587,11 +579,11 @@ function dropUnpainted(para: StoryPara): string[] {
 }
 
 /** How many letters wide a line is that is drawn along some text. */
-const blankOf = (text: string): number => Math.min(BLANK_MAX, Math.max(2, Math.round([...text].reduce((sum, letter) => sum + (letter > "\u2e7f" ? 1 : 0.5), 0))));
+const blankOf = (text: string): number => blankLetters([...text].reduce((sum, letter) => sum + (letter > "\u2e7f" ? 1 : 0.5), 0));
 
 /** The words of a hidden piece of text, with the sign © where the paragraph it is in tells that a letter without a code can only be that. */
 function namedIn(piece: Element, range: Element): string {
-  const said = (node: Element): string => Array.from(node.childNodes).map((part) => (part.nodeType === 7 ? (part.nodeValue?.trim().toLowerCase() === GLYPH ? UNCODED : "") : (part.nodeValue ?? ""))).join("");
+  const said = (node: Element): string => Array.from(node.childNodes).map((part) => (codeIn(part) === GLYPH ? UNCODED : part.nodeType === 7 ? "" : (part.nodeValue ?? ""))).join("");
   const own = said(piece);
   if (!own.includes(UNCODED)) return own;
   const all = Array.from(range.getElementsByTagName("*"));
@@ -614,6 +606,8 @@ export function joined(inlines: Inline[]): Inline[] {
   return out;
 }
 
+/** The special character that an instruction among the words stands for, by its code. */
+const codeIn = (part: Node): string | undefined => (part.nodeType === 7 && part.nodeName === "ACE" ? part.nodeValue?.trim().toLowerCase() : undefined);
 /** The special character that sets what follows it at the right edge. */
 const RIGHT_TAB = "8";
 /** What sets the lines after it in to where it stands. */
