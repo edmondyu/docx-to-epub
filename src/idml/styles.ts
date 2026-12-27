@@ -72,7 +72,14 @@ const ITALIC = /italic|oblique/i;
 const BOLD_FAMILY = /bold|heavy|black/i;
 
 
-export const isBold = (properties: Properties): boolean => BOLD.test(properties.get("FontStyle") ?? "") || BOLD_FAMILY.test(properties.get("AppliedFont") ?? "");
+/** A line around letters in their own colour, this thick to their size or more, makes them bold. */
+const THICKENED = 0.015;
+const isThickened = (properties: Properties): boolean => {
+  const [fill, stroke] = [properties.get("FillColor"), properties.get("StrokeColor")];
+  return !!stroke && fill !== NO_COLOUR && (stroke === fill || stroke === "Text Color") && Number(properties.get("StrokeWeight") ?? 1) >= THICKENED * (sizeOf(properties) ?? SIZE);
+};
+
+export const isBold = (properties: Properties): boolean => isThickened(properties) || BOLD.test(properties.get("FontStyle") ?? "") || BOLD_FAMILY.test(properties.get("AppliedFont") ?? "");
 const isItalic = (properties: Properties): boolean => ITALIC.test(properties.get("FontStyle") ?? "") || Number(properties.get("Skew") ?? 0) !== 0;
 
 export const sizeOf = (properties: Properties): number | null => Number(properties.get("PointSize")) || null;

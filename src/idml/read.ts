@@ -20,6 +20,8 @@ import { TOUCH, betweenArrows, inReadingOrder, joinedByLines, printedBox, type P
 import { originsOf } from "./origins.js";
 import { oversetFrom } from "./overset.js";
 import { markCells, typed as typedRuns, unmarked, writeNumbers } from "./marks.js";
+import { possibleTitles, type PossibleTitles } from "./possible.js";
+import { settleColours } from "./voices.js";
 import { readColours } from "./colours.js";
 import { findGrounds, type Grounds } from "./grounds.js";
 import { fileEndItems, filePairItems, type BookFile } from "./files.js";
@@ -90,6 +92,8 @@ export interface IdmlBook {
   named: Named;
   /** The titles by how they are set, for someone to settle many at once. */
   titleGroups: TitleGroup[];
+  /** What may be a title and is not sure to be one, for whoever makes the book to say. */
+  possible: PossibleTitles[];
   /** The parts it is in with the chapters of each, none where it has only chapters. */
   parts: BookPart[];
   /** The pictures to cut out of the PDF, by their ids. */
@@ -314,6 +318,11 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
     if (own.every((at) => isApart(paragraphs[at]!, at))) adorning.push(...own.filter((at) => !contents.has(at) && textOf(paragraphs[at]!).trim()));
   }
   for (const at of adorning) contents.add(at);
+  const imprint = imprintOf({ paragraphs });
+  const text = paragraphs.filter((para, at) => !contents.has(at) && !imprint.has(at) && !infos[at]!.headingLevel && !para.isPicture && !para.isCaption && para.table === null);
+  const colourItems = settleColours(text, [...paragraphs, ...[...stories.notes.values()].flat().map((para) => para as BookPara)], body, (level, code, message, own) => paraItem(own, [], numberOf, { level, code, message }));
+  const inBoxes = new Set(boxesOf({ paragraphs, layout, print, grounds, framed }, [{ title: null, own: text }], () => false).made.flat());
+  const possible = possibleTitles(infos, paragraphs, (at) => contents.has(at) || imprint.has(at) || inBoxes.has(paragraphs[at]!) || [...joined].some((pair) => pair.includes(at)));
   const book = { paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical, colours, grounds, framed, cleared, running: runningLines(drawn), usual: usualOf(paragraphs, { print, layout, match, isVertical }) };
   const only = await strayPictures({ layout, print, offset: match.offset, paragraphs, found, split: byLook(pdf) });
   const matched = new Set(paged.titles.flatMap(({ own }) => own));
@@ -322,8 +331,8 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const imprintPages = [...new Set([...imprintOf(book)].map((at) => paragraphs[at]!.page + match.offset))].flatMap((at) => print[at] ?? []);
   const imprintLines = (await Promise.all(imprintPages.map((page) => printedLines(pdf, page, usualSize(own.pages))))).flat();
   const differ = versionItems(versions, { missing, kept: [...unprinted].sort((a, b) => a - b).map((page) => layout.pages[page]!.label) }, paragraphs.map(textOf), print, numberOf);
-  const report = [...filePairItems(files), ...differ, ...fileEndItems(paragraphs, infos.map(({ headingLevel }) => headingLevel), files, numberOf), ...oversetItems(overset, numberOf), ...paraItem(moved.map((at) => paragraphs[at]!), [], numberOf, { level: "yellow", code: "contents-order", message: `印刷目次有 ${moved.length} 項的次序和正文不同，EPUB 照正文的次序，請核對` }), ...typed.report, ...numbered, ...words.report, ...adornItems(adorning.map((at) => paragraphs[at]!), numberOf), ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...privateItems(paragraphs.filter((_, index) => !contents.has(index)), [...stories.notes.values()].flat(), stories.unknownSigns, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...marginItems(book, contents, numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...unseenItems(paragraphs, [...stories.notes.values()].flat(), gone, print, match.offset, numberOf), ...unsureSignItems(unsureSigns, paragraphs, [...stories.notes.values()].flat(), numberOf), ...compareWithPrint(book, imprintLines).filter(({ code }) => !differ.length || code !== "pages-unsure")];
-  return { data: idml, files, ...book, typedNotes: typed.typedNotes, typedNumbers: typed.numbers, infos, contents, contentsLevel, listed: onList, named: namedIn(book), joined, gaps, titleGroups: titleGroups(infos, paragraphs, joined), parts: partsOf(infos, joined), pictures, skipped, ...only, report };
+  const report = [...filePairItems(files), ...differ, ...fileEndItems(paragraphs, infos.map(({ headingLevel }) => headingLevel), files, numberOf), ...oversetItems(overset, numberOf), ...paraItem(moved.map((at) => paragraphs[at]!), [], numberOf, { level: "yellow", code: "contents-order", message: `印刷目次有 ${moved.length} 項的次序和正文不同，EPUB 照正文的次序，請核對` }), ...typed.report, ...colourItems, ...numbered, ...words.report, ...adornItems(adorning.map((at) => paragraphs[at]!), numberOf), ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...privateItems(paragraphs.filter((_, index) => !contents.has(index)), [...stories.notes.values()].flat(), stories.unknownSigns, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...marginItems(book, contents, numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...unseenItems(paragraphs, [...stories.notes.values()].flat(), gone, print, match.offset, numberOf), ...unsureSignItems(unsureSigns, paragraphs, [...stories.notes.values()].flat(), numberOf), ...compareWithPrint(book, imprintLines).filter(({ code }) => !differ.length || code !== "pages-unsure")];
+  return { data: idml, files, ...book, typedNotes: typed.typedNotes, typedNumbers: typed.numbers, infos, contents, contentsLevel, listed: onList, named: namedIn(book), joined, gaps, titleGroups: titleGroups(infos, paragraphs, joined), possible, parts: partsOf(infos, joined), pictures, skipped, ...only, report };
 }
 
 /** About as wide and as high as a letter of a caption. */

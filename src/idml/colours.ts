@@ -40,8 +40,11 @@ const lightOf = (rgb: Rgb): number => {
   return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
 };
 
+/** Whether a colour is more than a grey. */
+export const hasHue = (rgb: Rgb | undefined): boolean => !!rgb && Math.max(...rgb) - Math.min(...rgb) >= GREY;
+
 /** A colour as a stylesheet has it, null for a grey and for one too light to read on white. */
 export function readable(rgb: Rgb | undefined): string | null {
-  if (!rgb || Math.max(...rgb) - Math.min(...rgb) < GREY || 1.05 / (lightOf(rgb) + 0.05) < CONTRAST) return null;
+  if (!rgb || !hasHue(rgb) || 1.05 / (lightOf(rgb) + 0.05) < CONTRAST) return null;
   return `#${rgb.map((value) => Math.round(value).toString(16).padStart(2, "0")).join("")}`;
 }

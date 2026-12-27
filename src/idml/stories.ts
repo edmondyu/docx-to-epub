@@ -1,4 +1,5 @@
 import type { Element, Node } from "@xmldom/xmldom";
+import { hasHue, readColours } from "./colours.js";
 import { childElements, parseXml } from "../docx/xml.js";
 import { FRAMES, SAME, drawnAs, isHidden, isItem, matrixWithin, placedFile, shapeOf, sourceOf, sizeOfItem, type Layout, type Matrix } from "./layout.js";
 import { append, mainOf } from "./lists.js";
@@ -136,6 +137,7 @@ class StoryReader {
     paragraphs: new Map(), notes: new Map(), outsideNotes: [], anchored: new Set(), tables: 0, hidden: [], unpainted: [], unread: new Set(), unknownSigns: [], vertical: new Set(),
   };
   private readonly roots = new Map<string, Element>();
+  private readonly colours: ReturnType<typeof readColours>;
   private readonly counter: Counter;
   private readonly isRunning: boolean;
 
@@ -144,6 +146,7 @@ class StoryReader {
     private readonly styles: IdmlStyles,
     private readonly layout: Layout,
   ) {
+    this.colours = readColours(pkg.graphic ?? "<Graphic/>");
     const map = parseXml(pkg.designmap).documentElement!;
     const addresses = new Map(
       childrenOf(map, "HyperlinkURLDestination").map((one) => [one.getAttribute("Self") ?? "", one.getAttribute("DestinationURL") ?? ""]),
@@ -396,6 +399,8 @@ class StoryReader {
     if (draft.tab === undefined && raw.includes("\t")) draft.tab = textOf(draft).length + cleaned(before(raw.indexOf("\t"))).length;
     const charStyle = run.get("AppliedCharacterStyle") ?? "";
     const { marks, whole } = marksOf(draft.properties, this.styles.of(charStyle), run, link, (name) => this.styles.fontOf(name));
+    const fill = whole.get("FillColor");
+    if (hasHue(this.colours.get(fill ?? ""))) marks.fill = fill;
     const signs = withSigns(text, whole, this.found.vertical.has(cursor.story));
     if (signs.unknown.length) {
       const unknown = signs.unknown.map((letter) => `${whole.get("AppliedFont")} ${codeName(letter)}`);
@@ -616,7 +621,7 @@ function namedIn(piece: Element, range: Element): string {
   return own.replaceAll(UNCODED, (_, i: number) => signWithoutCode(before + own.slice(0, i), own.slice(i + 1) + after) ?? "");
 }
 
-const sameMarks = (a: Marks, b: Marks): boolean => (Object.keys(a) as (keyof Marks)[]).every((key) => a[key] === b[key]);
+const sameMarks = (a: Marks, b: Marks): boolean => a.fill === b.fill && (Object.keys(a) as (keyof Marks)[]).every((key) => a[key] === b[key]);
 
 /** Joins neighbouring text set alike, as InDesign splits runs for reasons that do not show. */
 export function joined(inlines: Inline[]): Inline[] {

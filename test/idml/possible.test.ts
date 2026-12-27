@@ -1,0 +1,29 @@
+import { describe, expect, it } from "vitest";
+import { possibleTitles } from "../../src/idml/possible.js";
+import type { BookPara } from "../../src/idml/read.js";
+import type { ParaInfo } from "../../src/types.js";
+
+type Line = [text: string, set?: Partial<BookPara>, level?: number];
+const TEXT = "溪水流過山谷，燈籠在橋上亮了一整晚，天亮前沒有人經過。";
+const listed = (lines: Line[], isOut = (_: number): boolean => false): string[][] => {
+  const all: Line[] = [["第一章", { size: 16 }, 1], ...lines, [TEXT], [TEXT]];
+  const paragraphs = all.map(([text, set]) => ({ inlines: [{ kind: "text", text, marks: {} }], styleName: "內文", size: 10, bold: false, align: null, table: null, look: { mark: null }, ...set }) as unknown as BookPara);
+  const infos = all.map(([text], index) => ({ index, text, fontSizePt: paragraphs[index]!.size, bold: paragraphs[index]!.bold, headingLevel: all[index]![2] ?? 0 }) as ParaInfo);
+  return possibleTitles(infos, paragraphs, isOut).map(({ own }) => own.map((at) => all[at]![0]));
+};
+
+describe("lines that may be titles", () => {
+  it("are bold alone, larger, or called like a small part", () => {
+    expect(listed([[TEXT], ["過橋的人", { bold: true }], [TEXT], ["燈籠", { size: 10.9 }], [TEXT], ["番外：山谷"], [TEXT]])).toEqual([["過橋的人"], ["燈籠"], ["番外：山谷"]]);
+  });
+  it("are one group where they are set alike", () => {
+    expect(listed([["過橋", { bold: true }], [TEXT], ["提燈", { bold: true }]])).toEqual([["過橋", "提燈"]]);
+  });
+  it("are none of the text, of bold passages, of sentences, dates, sources and lists", () => {
+    for (const line of [["過橋的人"], ["他過了橋。", { bold: true }], ["二〇二二年四月", { bold: true }], ["——山谷志", { size: 12 }], ["• 燈籠", { bold: true }], ["溪".repeat(21), { bold: true }], ["附錄了燈籠"]] as Line[]) expect(listed([[TEXT], line])).toEqual([]);
+    expect(listed([["過橋", { bold: true }], ["提燈", { bold: true }]])).toEqual([]);
+  });
+  it("are none in a box, or before the first title", () => {
+    expect(listed([["過橋", { bold: true }]], () => true)).toEqual([]);
+  });
+});

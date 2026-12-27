@@ -26,6 +26,8 @@ export interface Marks {
   ruby: string | null;
   /** The address it links to. */
   link: string | null;
+  /** The colour it is set in, only while a book is read and where that is no grey. */
+  fill?: string;
 }
 
 export type Inline =
