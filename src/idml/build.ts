@@ -70,7 +70,6 @@ const REASONS: Record<Exclude<LeftOut["reason"], "unpainted" | "overset" | "no-g
   "endnote-story": "尾註框內、註釋以外的文字",
   contents: "印刷目次",
   "note-number": "手打的註釋號碼",
-  "note-title": "手打註釋的標題，註釋已轉成註腳",
   "in-picture": "圖內文字，留在圖中",
   "title-ornament": "標題各部份之間的裝飾符號",
 };
@@ -81,7 +80,7 @@ const LINE = 60;
 const LETTER_MAX = 24;
 
 /** The pictures that went in with the names on them. */
-function labelItems({ print, match, paragraphs, diagrams: known }: IdmlBook, diagrams: Plate[]): ReportItem[] {
+function labelItems({ print, match, paragraphs, diagrams: known }: IdmlBook, diagrams: { page: number }[]): ReportItem[] {
   if (!diagrams.length) return [];
   const pages = pagesOf(diagrams.map(({ page }) => print[page + match.offset]!.number));
   const wordsOn = (number: number): string => known.filter(({ page, isTable }) => !isTable && print[page + match.offset]!.number === number).flatMap(({ words }) => words.flatMap((index) => paragraphs[index]!.cells ?? [paragraphs[index]!])).map((para) => textOf(para).trim().replace(/\s+/g, " ")).filter(Boolean).join("｜");
@@ -123,9 +122,11 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   let count = pictures.images.size;
   const diagrams = await cutDiagrams(book, pdf, processor, count);
   count += diagrams.length;
-  const tabled = await cutTables(book, pdf, processor, new Set([...titles, ...diagrams.flatMap(({ words }) => words)]), count);
+  // Those on a picture of the text are cut out with it, and go where it does.
+  const onPictures = book.diagrams.filter(({ picture }) => picture && pictures.images.has(picture) && read.pictures.has(picture)).flatMap(({ words }) => words);
+  const tabled = await cutTables(book, pdf, processor, new Set([...titles, ...onPictures, ...diagrams.flatMap(({ words }) => words)]), count);
   count += tabled.plates.length;
-  const pictured = new Set([...diagrams, ...tabled.plates].flatMap(({ words }) => words));
+  const pictured = new Set([...onPictures, ...[...diagrams, ...tabled.plates].flatMap(({ words }) => words)]);
   // The number of a section is one of the words on the page that its chapter opens with.
   const openingLevels = levelsOf(book, structure).map((level, index) => (level > 1 && book.sections.has(index) && !book.joined.has(index) ? 0 : level));
   const design = options.hasTextOpeners ? { openers: [], report: [] } : await cutOpeners(book, pdf, processor, openingLevels, meta.title, count);
@@ -159,9 +160,9 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
     ...whole, ...plates.filter(({ isImageOnly }) => !isImageOnly).map((one) => printedAt(book, one)),
     ...[...shown.pictures].flatMap(([id, one]) => (images.has(id) && !one.isUnderCaption ? piecesOf(book, one) : [])),
   ];
-  const inPlates = new Set([...plates.flatMap(({ caption, words }) => [...caption, ...words]), ...[...bound.of.values()].flat()]);
+  const inPlates = new Set([...onPictures, ...plates.flatMap(({ caption, words }) => [...caption, ...words]), ...[...bound.of.values()].flat()]);
   const unplaced = await unplacedWords(book, pdf, pagesOf([...book.stray.filter(isOpen), ...skipped].flatMap(({ number }) => number ?? []).concat(chosen.left)), inBook, titles, inPlates);
-  const built = buildIdmlChapters(book, meta.title, structure, images, { ...options, plates, designs: design.openers, unplaced, captions: bound.of, labels, pangu: options.pangu === false ? undefined : PANGU, language: meta.lang });
+  const built = buildIdmlChapters(book, meta.title, structure, images, { ...options, plates, onPictures, designs: design.openers, unplaced, captions: bound.of, labels, pangu: options.pangu === false ? undefined : PANGU, language: meta.lang });
   // The addresses have their links by now, but for those that may be broken.
   const { epub, report: finished } = await packageBook({
     meta, chapters: built.chapters, images: built.images, cover: input.cover, dominantFont: built.dominantFont, css: built.css, autolink: false, nav: built.nav, processor,
@@ -172,11 +173,11 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   // One among the words is told of with them.
   const amongWords = new Set(built.report.flatMap(({ code, pages }) => (code === "picture-in-text" ? (pages ?? []) : [])));
   const isAmongWords = ({ number, box }: Mark): boolean => amongWords.has(number) && Math.max(box.x1 - box.x0, box.y1 - box.y0) < LETTER_MAX;
-  const inPictures = new Set(plates.flatMap(({ words }) => words));
+  const inPictures = new Set([...onPictures, ...plates.flatMap(({ words }) => words)]);
   /** Whether all the text of a page is in pictures, so that it has no order to tell of. */
   const isInPictures = (number: number): boolean => book.paragraphs.every((para, index) => inPictures.has(index) || para.isPicture || !textOf(para).trim() || book.print[para.page + book.match.offset]?.number !== number);
   const told = new Set(chosen.report.flatMap(({ code, pages }) => (code === "small-decoration" ? (pages ?? []) : [])));
-  const report = mergeReport(check.report, strayItems(book.stray.filter(isOpen)), book.report.flatMap((item) => (item.code === "columns-unsure" ? sideItems(item.pages!.filter((number) => !isInPictures(number)), (number) => number) : [item])), tableItems(book, new Set([...pictured, ...[...labels.rows].flatMap((row) => [row, row + 1])])), tabled.report, labelItems(book, diagrams), front.report, adverts.report, design.report, bound.report, built.report, flawItems(pictures.flaws, shown.pictures), skippedItems(skipped), chosen.report, unplacedItems(book, unplaced), untoldItems(book.lettering.filter(isUntold), book.ornaments.filter((one) => isUntold(one) && !told.has(one.number) && !isAmongWords(one))), orderItems(shown, images), leftOutItems(built.leftOut, new Set(design.openers.flatMap(({ pages }) => pages.map((page) => book.layout.pages[page]!.label)))), finished);
+  const report = mergeReport(check.report, strayItems(book.stray.filter(isOpen)), book.report.flatMap((item) => (item.code === "columns-unsure" ? sideItems(item.pages!.filter((number) => !isInPictures(number)), (number) => number) : [item])), tableItems(book, new Set([...pictured, ...[...labels.rows].flatMap((row) => [row, row + 1])])), tabled.report, labelItems(book, [...diagrams, ...book.diagrams.filter(({ picture, words }) => picture && onPictures.includes(words[0]!))]), front.report, adverts.report, design.report, bound.report, built.report, flawItems(pictures.flaws, shown.pictures), skippedItems(skipped), chosen.report, unplacedItems(book, unplaced), untoldItems(book.lettering.filter(isUntold), book.ornaments.filter((one) => isUntold(one) && !told.has(one.number) && !isAmongWords(one))), orderItems(shown, images), leftOutItems(built.leftOut, new Set(design.openers.flatMap(({ pages }) => pages.map((page) => book.layout.pages[page]!.label)))), finished);
   // That a chapter may be missing comes before all else to look at.
   report.sort((a, b) => Number(b.code === "contents-unmatched") - Number(a.code === "contents-unmatched"));
   return {

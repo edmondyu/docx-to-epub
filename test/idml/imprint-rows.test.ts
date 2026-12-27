@@ -75,3 +75,16 @@ describe("a page before the imprint", () => {
     expect(pageOf(files, "封面設計")).not.toBe(pageOf(files, "山谷出版社"));
   });
 });
+
+describe("an imprint with a tab after each of its labels", () => {
+  it("has each with what it is of, whatever lines with a tab before them are under it", async () => {
+    const rows = [["發行人", "甲乙"], ["承印", "山谷印刷公司"], ["Author", "A. Valley"], ["Translators", "B. Bridge"]];
+    const under = ["電話：2345 6789", "傳真：2345 6780", "電郵：a@example.com", "ISBN 978-988-00000-0-2"];
+    const story = para("山谷的故事") + rows.map(([label, text], i) => para(`<Content>${label}</Content><Content>\t</Content><Content>${text}</Content>`) + para(`<Content>\t</Content><Content>${under[i]}</Content>`)).join("");
+    const print = [[60, 80, "山谷的故事"], ...rows.flatMap(([label, text], i): Print => [[60, 120 + 40 * i, label!], [140, 120 + 40 * i, text!], [140, 140 + 40 * i, under[i]!]])] as Print;
+    const { html, report } = await make([{ story: para(LINES[0]), print: [[60, 80, LINES[0]]] }, { story, print }]);
+    const lines = html.split("</p>").map((line) => line.replace(/<[^>]+>/g, ""));
+    for (const [label, text] of rows) expect(lines.some((line) => line.replace(/\s/g, "") === `${label}${text}`.replace(/\s/g, ""))).toBe(true);
+    expect(report.map(({ code }) => code)).not.toContain("conservation-failed");
+  });
+});

@@ -28,6 +28,8 @@ export interface Marks {
   link: string | null;
   /** The colour it is set in, only while a book is read and where that is no grey. */
   fill?: string;
+  /** How heavy its letters are and the font, as "300 Family", only while a book is read. */
+  weight?: string;
 }
 
 export type Inline =
@@ -92,11 +94,13 @@ export interface StoryPara {
   table: number | null;
   /** Of such a row with cells that have nothing in them, whether each cell has. */
   cellsAmong?: boolean[];
+  /** How a row of but one paragraph is aligned in its cell. */
+  cellAlign?: StoryPara["align"];
 }
 
 /** Text of the file that is not in the EPUB, and why. */
 export interface LeftOut {
-  reason: "master" | "hidden" | "pasteboard" | "no-frame" | "not-in-pdf" | "running-head" | "endnote-story" | "contents" | "note-number" | "note-title" | "in-picture" | "title-ornament" | "unpainted" | "overset" | "no-glyph";
+  reason: "master" | "hidden" | "pasteboard" | "no-frame" | "not-in-pdf" | "running-head" | "endnote-story" | "contents" | "note-number" | "in-picture" | "title-ornament" | "unpainted" | "overset" | "no-glyph";
   /** One paragraph. */
   text: string;
   /** The page it is on as InDesign names it, null when on none. */
@@ -155,6 +159,8 @@ export interface Graphic {
   isInText?: boolean;
   /** Whether it stands for a letter, whose size and foot in the line are those of its box, so that it is cut out as that is. */
   isLetter?: true;
+  /** Whether names in frames of their own are on it, so that it is cut out with them. */
+  hasNames?: true;
   /** Whether it is there to be marked, as a scale is, so that it goes with what it asks. */
   isFigure?: true;
   /** The name of the file it was placed from. */

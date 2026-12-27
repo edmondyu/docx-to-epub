@@ -11,6 +11,7 @@ import { isLetteringAt } from "./lettering.js";
 import { originsOf, type Origin } from "./origins.js";
 import { PROBE_MIN, hiddenIn, lettersOf, ownersOf } from "./print.js";
 import { CUT, wordsOn } from "./openers.js";
+import { asOne, lappedIn, photographIn } from "./lapped.js";
 import { byReading } from "./order.js";
 import { shownImages } from "./pictures.js";
 import { slotOf } from "./picture-places.js";
@@ -147,6 +148,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
   const papers: Row[] = [];
   const pale: Row[] = [];
   const low: Row[] = [];
+  const lapped: number[] = [];
   const unsure: Row[] = [];
   const wordy: Row[] = [];
   const overruled: Row[] = [];
@@ -366,21 +368,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       }));
       return null;
     };
-    // What a larger one shows too waits for it, and is wanted only when that cannot be cut out.
-    const larger = new Map(result.judged.map((one) => [one, largerOf(one, result.judged)]));
-    const refused: { one: Judged; reason: Why }[] = [...result.refused];
-    for (const one of [...result.judged].sort((a, b) => larger.get(a)!.length - larger.get(b)!.length)) {
-      const reason = larger.get(one)!.some((other) => ready.has(other)) ? "taken" : await make(one);
-      if (reason) refused.push({ one, reason });
-    }
-    // What the reply leaves out may be there only within a picture that did not go in, and a photograph is not left out on the word of a model, which may say otherwise the next time.
     const isPhoto = (box: Box): Promise<boolean> => remembered(photographs, book, [number, ...Object.values(box)].join(), async () => isPhotograph((drawn ??= await pdf.render(number, PHOTO_SCALE)), scaled(box, PHOTO_SCALE)));
-    const inBook = candidates.filter(({ isTaken }) => isTaken).map(({ box }) => box);
-    const shownBoxesOf = (): Box[] => [...inBook, ...[...ready.keys()].map(({ box }) => box)];
-    const isShown = (id: string): boolean => shownBoxesOf().some((box) => isSame(box, byId.get(id)!.box));
-    const isBeside = (text: Box, box: Box): boolean => overlap(text, grown(box, BESIDE)) > 0;
-    /** Whether it has a caption that is of no picture in the book. */
-    const hasCaption = (box: Box): boolean => texts.some((one) => one.paragraphs.some((index) => paragraphs[index]!.isCaption) && isBeside(one.box, box) && !shownBoxesOf().some((other) => isBeside(one.box, other)));
     /** Whether the text of the page stands on it. */
     const isGround = ({ share, text }: { share: number; text: string }): boolean => share * halves.length >= FULL && !!text;
     /** Whether it dresses the page: its ground, or the half of that of a spread, a mark, or what is on page after page. */
@@ -390,6 +378,54 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       return isGround(one) || (halves.length > 1 && share * halves.length >= FULL && candidates.some((other) => other.kind !== "text" && isGround(other) && areaOf(other.box) > areaOf(box) && isSame(other.box, box)))
         || Math.min(box.x1 - box.x0, box.y1 - box.y0) < MARK || Math.max(repeats, groupOf(offered, id)?.length ?? 0) >= OFTEN;
     };
+    // Those that print lays over each other are one picture, whether a model takes them for one or not, as what one covers of the other would else be nowhere.
+    const isChosen = new Set(result.judged.flatMap(({ parts }) => parts));
+    const passed = candidates.filter(({ id, kind, isCut, isTaken }) => kind === "picture" && !isCut && !isTaken && !isChosen.has(id) && !isDress(id)).map((one): Judged => ({ kind: "photo", parts: [one.id], box: one.box, caption: [], words: [] }));
+    const photos = result.judged.filter(({ kind, box }) => kind === "photo" && areaOf(box) < FULL * pageArea);
+    const extentOf = ({ box }: Judged): Box => photographIn(box, images);
+    const members = new Map<Judged, Judged[]>();
+    const real: Judged[] = [];
+    if (photos.length) for (const one of lappedIn([...photos, ...passed], extentOf).flat()) if (photos.includes(one) || (await isPhoto(one.box))) real.push(one);
+    for (const group of lappedIn(real, extentOf).filter((all) => all.some((one) => photos.includes(one)))) {
+      const whole = asOne(group);
+      const isOfText = ({ id, box, paragraphs: own }: (typeof texts)[number]): boolean => !whole.caption.includes(id) && !own.every((index) => paragraphs[index]!.isCaption)
+        && overlap(box, whole.box) > TOUCH * areaOf(box) && !group.some((one) => overlap(box, one.box) > 0.5 * areaOf(box));
+      if (group.filter(({ caption }) => caption.length).length > 1 || texts.some(isOfText)) {
+        lapped.push(number);
+        continue;
+      }
+      members.set(whole, group);
+      const at = result.judged.findIndex((one) => group.includes(one));
+      result.judged = result.judged.flatMap((one, i) => (i === at ? [whole] : group.includes(one) ? [] : [one]));
+    }
+    // What a larger one shows too waits for it, and is wanted only when that cannot be cut out.
+    const larger = new Map(result.judged.map((one) => [one, largerOf(one, result.judged)]));
+    const refused: { one: Judged; reason: Why }[] = [...result.refused];
+    for (const one of [...result.judged].sort((a, b) => larger.get(a)!.length - larger.get(b)!.length)) {
+      const isWithinOther = larger.get(one)!.some((other) => ready.has(other));
+      const reason = isWithinOther ? "taken" : await make(one);
+      const group = members.get(one)?.filter((other) => !passed.includes(other));
+      if (reason && !isWithinOther && group) {
+        // Each by itself is better than none.
+        lapped.push(number);
+        result.judged = result.judged.flatMap((other) => (other === one ? group : [other]));
+        for (const each of group) {
+          const why = await make(each);
+          if (why) refused.push({ one: each, reason: why });
+        }
+      } else if (reason) refused.push({ one, reason });
+      else if (group) {
+        result.decoration = result.decoration.filter((id) => !one.parts.includes(id));
+        result.unsure = result.unsure.filter(({ ids }) => !ids.every((id) => one.parts.includes(id)));
+      }
+    }
+    // What the reply leaves out may be there only within a picture that did not go in, and a photograph is not left out on the word of a model, which may say otherwise the next time.
+    const inBook = candidates.filter(({ isTaken }) => isTaken).map(({ box }) => box);
+    const shownBoxesOf = (): Box[] => [...inBook, ...[...ready.keys()].map(({ box }) => box)];
+    const isShown = (id: string): boolean => shownBoxesOf().some((box) => isSame(box, byId.get(id)!.box));
+    const isBeside = (text: Box, box: Box): boolean => overlap(text, grown(box, BESIDE)) > 0;
+    /** Whether it has a caption that is of no picture in the book. */
+    const hasCaption = (box: Box): boolean => texts.some((one) => one.paragraphs.some((index) => paragraphs[index]!.isCaption) && isBeside(one.box, box) && !shownBoxesOf().some((other) => isBeside(one.box, other)));
     const tables = result.unsure.filter(({ reason }) => reason === "table").map(({ ids }) => ids.map((id) => byId.get(id)!.box).reduce(around));
     const doubted = new Set(result.unsure.flatMap(({ ids, reason }) => (reason === "unsure" ? ids : [])));
     // Named together with one that the book has, a photograph is whole without it, which half a diagram is not.
@@ -466,6 +502,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
   add("yellow", "decoration-words", `有 ${wordy.length} 頁的圖案被 AI 當作裝飾，沒有放入 EPUB，但圖中有字，請核對；如需要，請自行補上`, wordy);
   add("yellow", "opener-decoration", `有 ${decoration.openers.length} 頁章名頁的插圖沒有放入 EPUB（AI 認為是裝飾），請按頁碼核對`, decoration.openers);
   if (decoration.small.length) report.push({ level: "green", code: "small-decoration", message: `AI 認為有 ${decoration.small.length} 個細小圖案是裝飾，沒有放入 EPUB`, detail: linesOf(counted(decoration.small)), pages: pagesOf(decoration.small) });
+  add("yellow", "pictures-lapped", `有 ${pagesOf(lapped).length} 頁的相片互相遮疊，但各有圖說或中間有文字，所以分開放入 EPUB；被遮去的部分不會顯示，請核對，如有原圖請更換`, pagesOf(lapped).map((one) => ({ numbers: [one], text: "相片互相遮疊" })));
   add("yellow", "judged-low-resolution", `由 AI 判斷放入的圖片有 ${low.length} 張解像度偏低，放大會不清晰；如有原圖，請更換`, low);
   return { plates, settled, unsure: unsure.length, left: pagesOf([...unsure, ...decoration.large].flatMap(({ numbers }) => numbers)), report };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LINES, make, type Print } from "../helpers/make-book.js";
-import { para, run } from "../helpers/make-idml.js";
+import { para, run, type ItemSpec } from "../helpers/make-idml.js";
 
 /** A number that is only smaller than the words around, on their line. */
 const small = (n: number | string): string => `</CharacterStyleRange><CharacterStyleRange PointSize="5"><Content>${n}</Content>${run("", "")}`;
@@ -55,6 +55,14 @@ describe.each([["across", false], ["upright", true]])("notes at the end of a cha
     expect((await chapters({ isVertical, marks: ["〔1〕", "〔2〕"], notes: NOTES.map((text, i) => `〔${i + 1}〕${text}`) })).links).toBe(2);
   });
 
+  it("take their title with them, over the first of each chapter, and it is no heading", async () => {
+    const { html, codes } = await chapters({ isVertical, title: "註釋", next: { marks: [1, 2], notes: ["1 船在湖邊。", "2 燈在門前。"] } });
+    expect(html.match(/<div class="endnote"><p class="note-title">註釋<\/p><div class="footnote"/g)).toHaveLength(2);
+    expect(html.match(/註釋/g)).toHaveLength(2);
+    for (const code of ["conservation-failed", "pdf-only-text"]) expect(codes).not.toContain(code);
+    expect((await chapters({ isVertical })).html).not.toContain("note-title");
+  });
+
   it("are so under a title", async () => {
     expect((await chapters({ isVertical, title: "註釋", notes: NOTES.map((text, i) => `${i + 1}${text}`) })).links).toBe(2);
   });
@@ -94,5 +102,58 @@ describe("notes at the end of a chapter", () => {
     expect(both.html).not.toMatch(/<sup[^>]*>\s*35/);
     // A small number alone is told of by nothing.
     expect((await chapters({ marks: [12, 80], notes: ["村口有一道木橋。"] })).codes).not.toContain("note-marks-unlinked");
+  });
+});
+
+describe("notes in small frames of their own with nothing between the number and the words", () => {
+  const NAMED = `<ParagraphStyle Self="ParagraphStyle/title" Name="title" PointSize="20"/><ParagraphStyle Self="ParagraphStyle/note" Name="note" PointSize="7"/><ParagraphStyle Self="ParagraphStyle/source" Name="source" PointSize="7"/>`;
+  const note = (text: string): string => para(text, { style: "note", size: 7 });
+  /** A page to each chapter, with its marks, and the frames of notes on each page. */
+  async function framed(marks: number[][], frames: Record<number, string[][]>, styleOf = (_: string[]): string => "note") {
+    const pages = marks.map((own, i) => {
+      const name = `第${"一二三四五六七八"[i]}章　山谷`;
+      const lines = own.length ? own : [null];
+      return {
+        story: para(name, { style: "title", size: 20 }) + lines.map((n, j) => para(n === null ? LINES[(i + j) % 4]! : marked((i + j) % 4, n))).join(""),
+        print: [[40, 80, name], ...lines.map((n, j): Print[number] => [40, 110 + 30 * j, n === null ? LINES[(i + j) % 4]! : plainLine((i + j) % 4, n)]), ...(frames[i] ?? []).flat().map((text, j): Print[number] => [40, 400 + 14 * j, text])] as Print,
+      };
+    });
+    const stories: Record<string, string> = {};
+    const items: ItemSpec[] = [];
+    for (const [page, own] of Object.entries(frames)) {
+      let y = 392;
+      own.forEach((texts, i) => {
+        stories[`n${page}_${i}`] = texts.map((text) => note(text).replaceAll("ParagraphStyle/note", `ParagraphStyle/${styleOf(texts)}`)).join("");
+        items.push({ page: Number(page), story: `n${page}_${i}`, box: [38, y, 360, y + 14 * texts.length] });
+        y += 14 * texts.length;
+      });
+    }
+    const { html, report } = await make(pages, { isThread: true, stories, items, styles: NAMED });
+    return { html, report, links: html.match(/epub:type="noteref"/g)?.length ?? 0 };
+  }
+
+  it("are known by the look they share, though a chapter has but one", async () => {
+    const { links, report } = await framed([[1], [1], [1, 2]], { 0: [["1橋在村口的東邊。"]], 1: [["1鐘在高高的塔上。"]], 2: [["1船在湖邊停泊。", "2燈在門前亮着。"]] });
+    expect(links).toBe(4);
+    expect(report.map(({ code }) => code)).not.toContain("conservation-failed");
+  });
+
+  it("may open with what looks like a day, or be some pages after the mark", async () => {
+    const { links, html } = await framed([[1, 2], [1, 2], [1], [], [], [], []], { 0: [["1橋在村口的東邊。", "2鐘在高高的塔上。"]], 1: [["1日本的船在湖邊。", "2燈在門前亮着。"]], 6: [["1山在遠遠的北方。"]] });
+    expect(links).toBe(5);
+    expect(html).toMatch(/<aside|epub:type="footnote"|id="note_/);
+  });
+
+  it("are told of where no mark is found", async () => {
+    const { links, report } = await framed([[1], [1], [1, 2], []], { 0: [["1橋在村口的東邊。"]], 1: [["1鐘在高高的塔上。"]], 2: [["1船在湖邊停泊。", "2燈在門前亮着。"]], 3: [["1山在遠遠的北方。"]] });
+    expect(links).toBe(4);
+    expect(report.some(({ level, pages }) => level === "yellow" && pages?.includes(4))).toBe(true);
+  });
+
+  it("come before a list of sources beside them, which keeps its numbers", async () => {
+    const { links, html } = await framed([[1, 2], [1, 2]], { 0: [["① 山谷舊事一卷", "② 木橋新編二卷"], ["1橋在村口的東邊。", "2鐘在高高的塔上。"]], 1: [["1船在湖邊停泊。", "2燈在門前亮着。"]] }, ([first]) => (first!.startsWith("①") ? "source" : "note"));
+    expect(links).toBe(4);
+    expect(html).toContain("① 山谷舊事一卷");
+    expect(html).toMatch(/id="note_1"[^>]*>(?:(?!<\/p>).)*橋在村口/);
   });
 });

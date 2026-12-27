@@ -173,10 +173,27 @@ function linesOfWay(runs: Run[], down: boolean): string[] {
   return parts.map((own) => own.replace(/[\u0000-\u0008\u000a-\u0020]+/g, " ").replace(/ *\t */g, "\t").replace(SPREAD_LABEL, "").replace(LOOSE, "").trim());
 }
 
+/** Words drawn again this near, in points, are the same ones made bold. */
+const AGAIN = 0.5;
+
+/** Tells of each text of a page, in their order, whether it is drawn over the same one drawn before. */
+export function drawnAgain(): (item: PdfText) => boolean {
+  const seen = new Map<string, number[][]>();
+  return ({ str, transform }) => {
+    if (!str.trim()) return false;
+    const same = seen.get(str) ?? [];
+    if (same.some((one) => one.every((value, i) => Math.abs(value - transform[i]!) <= AGAIN))) return true;
+    seen.set(str, [...same, transform]);
+    return false;
+  };
+}
+
 /** The lines of one page as they are written, read again as few pages are wanted so. */
 export async function printedLines(source: PdfSource, { number, view, left, top }: PrintedPage, size: { width: number; height: number }): Promise<string[]> {
   const { items } = await source.page(number);
+  const isAgain = drawnAgain();
   return linesOf(items.flatMap((item) => {
+    if (isAgain(item)) return [];
     if (!HAS_LETTERS.test(item.str) && !item.str.includes(UNNAMED)) return [];
     const x = item.transform[4]! - view[0]! - left;
     const y = view[3]! - item.transform[5]! - top;
@@ -202,6 +219,7 @@ export async function readPrint(source: PdfSource, size: { width: number; height
     const pages = halves.map((at): PrintedPage => ({ letters: "", x: [], y: [], before: [], number, view, left: at, top, dashes: [] }));
     const texts: string[][] = pages.map(() => []);
     let drawn = 0;
+    const isAgain = drawnAgain();
     for (const item of items) {
       const { transform } = item;
       const marked = lettersAndUnnamed(item.str);
@@ -210,6 +228,7 @@ export async function readPrint(source: PdfSource, size: { width: number; height
       if (!marked && !dashes.length) continue;
       const first = drawn;
       drawn += letters.length;
+      if (isAgain(item)) continue;
       const [across, down] = lengthOf(item);
       const x = transform[4]! - x0;
       const y = y1 - transform[5]! - top;
@@ -425,14 +444,14 @@ const excerpt = (text: string): string => `「${text.slice(0, EXCERPT).replaceAl
 export const repeatedWords = (leftOut: Pick<IdmlBook["leftOut"][number], "reason" | "text">[]): Set<string> => new Set(leftOut.filter(({ reason }) => reason === "running-head" || reason === "master").map(({ text }) => lettersOf(text)));
 
 /** What the file and the PDF say differently, `there` being the lines of the printed imprint. */
-export function compareWithPrint({ paragraphs, notes, leftOut, layout, print, match }: Pick<IdmlBook, "paragraphs" | "notes" | "leftOut" | "layout" | "print" | "match">, there: string[] = []): ReportItem[] {
+export function compareWithPrint({ paragraphs, notes, leftOut, layout, print, match, noteTitles = new Map() }: Pick<IdmlBook, "paragraphs" | "notes" | "leftOut" | "layout" | "print" | "match"> & Partial<Pick<IdmlBook, "noteTitles">>, there: string[] = []): ReportItem[] {
   const items: ReportItem[] = [];
   const printedOf = (page: number): number => print[page + match.offset]?.number ?? 0;
   const pageOf = (page: number): string => (printedOf(page) ? `PDF 第 ${printedOf(page)} 頁` : `INDD 第 ${layout.pages[page]?.label ?? "?"} 頁`);
   // What is kept apart in one paragraph is printed apart.
   const own = paragraphs.flatMap((para) => (para.cells ?? [para]).map((one) => ({ para, letters: lettersOf(textOf(one)) })));
   const bodies = [...notes.values()].flat().map((para) => lettersOf(textOf(para)));
-  const texts = [...own.map(({ letters }) => letters), ...bodies, ...leftOut.map(({ text }) => lettersOf(text))];
+  const texts = [...own.map(({ letters }) => letters), ...bodies, ...[...leftOut, ...new Set(noteTitles.values())].map(({ text }) => lettersOf(text))];
   const words = texts.join("");
   const printed = namedBy(print.map(({ letters, marked }) => marked ?? letters), words);
   // Text may run on over a page, with a folio in between.

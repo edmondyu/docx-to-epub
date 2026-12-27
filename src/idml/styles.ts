@@ -4,6 +4,7 @@ import { parseXml } from "../docx/xml.js";
 import type { Marks, PrintFont } from "./types.js";
 import { propertiesOf } from "./package.js";
 import { isSignFont } from "./signs.js";
+import { levelOf } from "./weights.js";
 
 type Properties = Map<string, string>;
 
@@ -17,14 +18,15 @@ export class IdmlStyles {
   private readonly resolved = new Map<string, Properties>();
 
   /** The font of the Chinese letters of each font made of others, by its name. */
-  private readonly composites: ReadonlyMap<string, string>;
+  private readonly composites: ReadonlyMap<string, { family: string; style: string }>;
 
   constructor(xml: string, fonts: string | null = null) {
     const root = parseXml(xml);
-    this.composites = new Map(fonts === null ? [] : Array.from(parseXml(fonts).getElementsByTagName("CompositeFont")).flatMap((font): [string, string][] => {
+    this.composites = new Map(fonts === null ? [] : Array.from(parseXml(fonts).getElementsByTagName("CompositeFont")).flatMap((font): [string, { family: string; style: string }][] => {
       // The first of its fonts is that of the letters.
       const [first] = Array.from(font.getElementsByTagName("AppliedFont"));
-      return first ? [[bareName(font.getAttribute("Name") ?? ""), first.textContent ?? ""]] : [];
+      const style = font.getElementsByTagName("CompositeFontEntry")[0]?.getAttribute("FontStyle") ?? "";
+      return first ? [[bareName(font.getAttribute("Name") ?? ""), { family: first.textContent ?? "", style }]] : [];
     }));
     for (const kind of ["ParagraphStyle", "CharacterStyle", "ObjectStyle"]) {
       for (const style of Array.from(root.getElementsByTagName(kind))) this.own.set(style.getAttribute("Self") ?? "", propertiesOf(style));
@@ -38,7 +40,15 @@ export class IdmlStyles {
 
   /** The name of a font, or of that of the Chinese letters for one made of others, whose own name is whatever its maker chose. */
   fontOf(name: string): string {
-    return this.composites.get(bareName(name)) ?? name;
+    return this.composites.get(bareName(name))?.family ?? name;
+  }
+
+  /** The font of the Chinese letters of a run and how heavy it is, as "300 Family", undefined where its name does not tell. */
+  weightOf(whole: Properties): string | undefined {
+    const name = whole.get("AppliedFont") ?? "";
+    const made = this.composites.get(bareName(name));
+    const level = levelOf(made?.style ?? whole.get("FontStyle") ?? "");
+    return level === null || !name ? undefined : `${level} ${made?.family ?? name}`;
   }
 
   /** What a style sets, by its Self. */
@@ -74,13 +84,16 @@ const BOLD_FAMILY = /bold|heavy|black/i;
 
 /** A line around letters in their own colour, this thick to their size or more, makes them bold. */
 const THICKENED = 0.015;
+/** What is drawn in every ink is as black as black is. */
+const ALL_INKS = "Color/Registration";
 const isThickened = (properties: Properties): boolean => {
-  const [fill, stroke] = [properties.get("FillColor"), properties.get("StrokeColor")];
+  const [fill, stroke] = ["FillColor", "StrokeColor"].map((name) => properties.get(name)?.replace(ALL_INKS, "Color/Black"));
   return !!stroke && fill !== NO_COLOUR && (stroke === fill || stroke === "Text Color") && Number(properties.get("StrokeWeight") ?? 1) >= THICKENED * (sizeOf(properties) ?? SIZE);
 };
 
 export const isBold = (properties: Properties): boolean => isThickened(properties) || BOLD.test(properties.get("FontStyle") ?? "") || BOLD_FAMILY.test(properties.get("AppliedFont") ?? "");
-const isItalic = (properties: Properties): boolean => ITALIC.test(properties.get("FontStyle") ?? "") || Number(properties.get("Skew") ?? 0) !== 0;
+/** Also for letters that are leant over, by any way or by that which is for Chinese ones. */
+const isItalic = (properties: Properties): boolean => ITALIC.test(properties.get("FontStyle") ?? "") || ["Skew", "ShataiMagnification"].some((name) => Number(properties.get(name) ?? 0) !== 0);
 
 export const sizeOf = (properties: Properties): number | null => Number(properties.get("PointSize")) || null;
 

@@ -25,6 +25,23 @@ describe("a picture with a caption", () => {
   });
 });
 
+describe("a line with a number right over a picture", () => {
+  const table = '<p class="align-center"><img data-table="1" class="fit table-picture" src="../Images/image_001.jpg" alt="表格：甲、乙"/></p>';
+
+  it("is its caption, and stays on its page", () => {
+    for (const [line, picture] of [["圖 1：木橋，來源：林溪", image(1)], ["表 1：堂數", table]] as const) {
+      const parts = [`<p class="indent-0">${line}</p>`, picture];
+      expect(alts(parts)).toEqual([line]);
+      expect(parts[0]).toBe(`<p class="indent-0 with-next">${line}</p>`);
+    }
+  });
+
+  it("is not where it is a sentence, or may be that of the picture above it", () => {
+    for (const line of ["圖 1指出木橋的長度", "圖 1：木橋很長。", "木橋"]) expect(alts([`<p>${line}</p>`, image(1)])).toEqual(["山谷來信　圖 1"]);
+    expect(alts([image(1), "<p>圖 1：木橋</p>", image(2)])).toEqual(["山谷來信　圖 1", "山谷來信　圖 2"]);
+  });
+});
+
 describe("a picture without a caption", () => {
   it("is called by the last title in the contents, and counted there among those without one", () => {
     const names = new PictureNames("山谷來信");

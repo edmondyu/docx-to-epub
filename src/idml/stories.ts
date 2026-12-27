@@ -2,7 +2,9 @@ import type { Element, Node } from "@xmldom/xmldom";
 import { hasHue, type readColours } from "./colours.js";
 import { childElements, parseXml } from "../docx/xml.js";
 import { FRAMES, SAME, drawnAs, isHidden, isItem, matrixWithin, placedFile, shapeOf, sourceOf, sizeOfItem, type Layout, type Matrix } from "./layout.js";
+import { isImprintLabel } from "./imprint-labels.js";
 import { append, mainOf } from "./lists.js";
+import { settleWeights } from "./weights.js";
 import { lookOf } from "./looks.js";
 import { Counter, runningLists, withMark, typed, unmarked } from "./marks.js";
 import { child, childrenOf, propertiesOf, runsDown, type IdmlPackage } from "./package.js";
@@ -187,6 +189,7 @@ class StoryReader {
       const root = this.roots.get(id);
       if (root && !this.found.paragraphs.has(id)) this.found.hidden.push(...this.story(id, root).map(({ inlines }) => textOf({ inlines: typed(inlines) })));
     }
+    settleWeights([...this.found.paragraphs.values(), ...this.found.notes.values(), this.found.outsideNotes].flat());
     return this.found;
   }
 
@@ -400,6 +403,7 @@ class StoryReader {
     const { marks, whole } = marksOf(draft.properties, this.styles.of(charStyle), run, link, (name) => this.styles.fontOf(name));
     const fill = whole.get("FillColor");
     if (hasHue(this.colours.get(fill ?? ""))) marks.fill = fill;
+    marks.weight = this.styles.weightOf(whole);
     const signs = withSigns(text, whole, this.found.vertical.has(cursor.story));
     if (signs.unknown.length) {
       const unknown = signs.unknown.map((letter) => `${whole.get("AppliedFont")} ${codeName(letter)}`);
@@ -475,7 +479,7 @@ class StoryReader {
       const unpainted = all.flatMap((para) => para.unpainted ?? []);
       const unseen = all.flatMap((para) => para.unseen ?? []);
       const among = row.filter((one) => one.paragraphs.length || columns.has(one.column)).map((one) => one.paragraphs.length > 0);
-      out.push({ ...own[0]![0]!, drawn: undefined, unseen: unseen.length ? unseen : undefined, ...(unpainted.length && { unpainted }), ...(all.some(({ isRestored }) => isRestored) && { isRestored: true }), inlines, table, blanks: 0, startsPage: false, align: null, ...(among.includes(false) && { cellsAmong: among }) });
+      out.push({ ...own[0]![0]!, drawn: undefined, unseen: unseen.length ? unseen : undefined, ...(unpainted.length && { unpainted }), ...(all.some(({ isRestored }) => isRestored) && { isRestored: true }), inlines, table, blanks: 0, startsPage: false, align: null, ...(all.length === 1 && all[0]!.align && { cellAlign: all[0]!.align }), ...(among.includes(false) && { cellsAmong: among }) });
     }
     cursor.blanks = 0;
     this.open(range, cursor).isRest = true;
@@ -624,7 +628,7 @@ function namedIn(piece: Element, range: Element): string {
   return own.replaceAll(UNCODED, (_, i: number) => signWithoutCode(before + own.slice(0, i), own.slice(i + 1) + after) ?? "");
 }
 
-const sameMarks = (a: Marks, b: Marks): boolean => a.fill === b.fill && (Object.keys(a) as (keyof Marks)[]).every((key) => a[key] === b[key]);
+const sameMarks = (a: Marks, b: Marks): boolean => a.fill === b.fill && a.weight === b.weight && (Object.keys(a) as (keyof Marks)[]).every((key) => a[key] === b[key]);
 
 /** Joins neighbouring text set alike, as InDesign splits runs for reasons that do not show. */
 export function joined(inlines: Inline[]): Inline[] {
@@ -655,7 +659,7 @@ const ENDS = /^(\s*)(\S{1,3})\s+(\S{1,3})\s*$/;
 function underLine(para: StoryPara, above: StoryPara | undefined): StoryPara {
   const [, line] = LINE_ALONE.exec(above ? textOf(above) : "") ?? [];
   const [, before, first, last] = ENDS.exec(textOf(para)) ?? [];
-  const [own, ...others] = para.inlines;
+  const [own, ...others] = joined(para.inlines.map((one) => (isRun(one) ? { ...one, marks: { ...one.marks, weight: undefined } } : one)));
   if (!line || !first || own?.kind !== "text" || others.length) return para;
   const { tab: _, columnsAt: __, ...rest } = para;
   return { ...rest, inlines: [{ ...own, text: `${before}${first}${"\u3000".repeat(Math.max(1, line.length - first.length - last!.length))}${last}` }] };
@@ -717,10 +721,13 @@ function labelsApart(paragraphs: StoryPara[]): StoryPara[] {
     // One whose lines all begin where its text does stands beside it as it is.
     else if (para.setInHere === undefined && label.length <= LABEL_CHARS && !LIST_MARK.test(label) && text.slice(para.tab).trim()) own.labelled.add(para);
   }
+  const named = new Map([...styles].map(([style, { labelled }]) => [style, [...labelled].filter((para) => isImprintLabel(textOf(para).slice(0, para.tab))).length]));
   return paragraphs.flatMap((para) => {
     const { labelled, under, folios } = styles.get(para.styleName)!;
     // Lines that end in page numbers are a list of contents.
     if (!labelled.has(para) || !under || folios * 2 > labelled.size + under) return [para];
+    // Each of an imprint is said with what it is of, and the lines under one have no more to them.
+    if (named.get(para.styleName)! * 2 > labelled.size) return [para];
     if (labelled.size < LABELS || under < Math.max(LABELS, labelled.size)) return [{ ...para, isLabelUnsure: !SECTION_NUMBER.test(textOf(para).slice(0, para.tab)) }];
     const [label, rest] = splitAt(para.inlines, para.tab!);
     // The tab after the label parts nothing now.

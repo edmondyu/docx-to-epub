@@ -93,3 +93,65 @@ describe("a picture with names on it", () => {
     expect(text(html)).toContain(LINES[1]);
   });
 });
+
+describe("a picture of the text in a table with its caption", () => {
+  const placed = (id: string, width = 180, height = 100): string => `<Rectangle Self="${id}" ItemTransform="1 0 0 1 20 -20"><Properties><PathGeometry><GeometryPathType PathOpen="false"><PathPointArray>${[[0, 0], [0, height], [width, height], [width, 0]].map(([x, y]) => `<PathPointType Anchor="${x} ${y}"/>`).join("")}</PathPointArray></GeometryPathType></PathGeometry></Properties><Image><Link LinkResourceURI="file:/${id}.psd"/></Image></Rectangle>`;
+  const cell = (row: number, own: string): string => `<Cell Name="0:${row}"><ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/body"><CharacterStyleRange>${own}</CharacterStyleRange></ParagraphStyleRange></Cell>`;
+  const figure = (id: string, said: string, height?: number): string => para(`<Table>${cell(0, placed(id, 180, height))}${cell(1, `<Content>${said}</Content>`)}</Table>`);
+  type Page = { figures: [id: string, said: string, y: number, height?: number][]; names: Name[] };
+  /** Two pages, each with its figures under a line of the text. */
+  async function pages(all: Page[], of: Record<string, string> = {}) {
+    const names = all.flatMap(({ names: own }, page) => own.map(([text, x, y], i) => ({ page, text, x, y, id: `n${page}${i}` })));
+    return make(all.map(({ figures, names: own }, page) => ({
+      story: (page ? "" : para("山谷", { style: "title", size: 20 })) + para(LINES[page]!) + figures.map(([id, said, , height]) => figure(id, said, height)).join("") + para(LINES[page + 2]!),
+      print: [...(page ? [] : [[40, 70, "山谷"] as Print[number]]), [40, 90, LINES[page]!], ...figures.map(([, said, y]): Print[number] => [120, y + 116, said]), ...own.flatMap(([said, x, y]) => said.split("</Content><Br/><Content>").map((line, i): Print[number] => [x, y + 12 * i, line])), [40, 500, LINES[page + 2]!]],
+    })), {
+      isThread: true, styles: `<ParagraphStyle Self="ParagraphStyle/title" Name="title" PointSize="20"/><ParagraphStyle Self="ParagraphStyle/mark" Name="mark" PointSize="10"/>`,
+      stories: Object.fromEntries(names.map(({ id, text }) => [id, para(text, { style: of[text] ?? "mark" })])),
+      items: names.map(({ page, id, x, y }) => ({ page, box: [x - 4, y - 12, x + 50, y + 6] as ItemSpec["box"], story: id })),
+      images: Object.fromEntries(all.map(({ figures }, page) => [page + 1, figures.map(([, , y, height = 100]) => ({ box: [80, y, 260, y + height] as ItemSpec["box"], size: [900, 500] as [number, number] }))])),
+    });
+  }
+  const pairs: Page[] = [{ figures: [["one", "圖一", 120]], names: [["祖父", 90, 150], ["父親", 200, 200]] }, { figures: [["two", "圖二", 120]], names: [["祖父", 200, 150], ["父親", 90, 200]] }];
+  const codes = ({ report }: Awaited<ReturnType<typeof pages>>): string[] => report.map(({ code }) => code);
+
+  it("is one with its names, however often these are said, and has the line under it for its caption", async () => {
+    const made = await pages(pairs);
+    expect(made.html.match(/alt="[^"]*"/g)).toEqual(['alt="圖一"', 'alt="圖二"']);
+    expect(text(made.html)).not.toMatch(/祖父|父親/);
+    expect(made.report.find(({ code }) => code === "labels-pictured")?.pages).toEqual([1, 2]);
+    expect(codes(made)).not.toContain("tables-as-text");
+    expect(codes(made)).not.toContain("conservation-failed");
+  });
+
+  it("takes in one name alone where it is set as those on the others are, and not where it may be a caption", async () => {
+    const one: Page[] = [pairs[0]!, { figures: [["two", "圖二", 120]], names: [["叔父", 200, 150]] }];
+    expect(text((await pages(one)).html)).not.toContain("叔父");
+    expect(text((await pages(one, { 叔父: "body" })).html)).toContain("叔父");
+  });
+
+  it("takes in a key of several short lines, and stays apart from a sentence set over it", async () => {
+    const key = "疏離的關係</Content><Br/><Content>非常緊密的關係</Content><Br/><Content>切斷了的關係</Content><Br/><Content>死亡";
+    const withKey = await pages([{ ...pairs[0]!, names: [...pairs[0]!.names, [key, 100, 170]] }, pairs[1]!]);
+    expect(withKey.report.find(({ code }) => code === "labels-pictured")?.pages).toContain(1);
+    const said = await pages([{ ...pairs[0]!, names: [...pairs[0]!.names, ["這一天，村裡的人都到橋上來了。", 100, 170]] }, pairs[1]!]);
+    expect(text(said.html)).toContain("村裡的人都到橋上來了。");
+  });
+
+  it("keeps with it what is said over it in the same table, set as it is there", async () => {
+    const over = cell(0, "<Content>安靜的山谷</Content>").replace("<ParagraphStyleRange ", '<ParagraphStyleRange Justification="CenterAlign" ').replace("<CharacterStyleRange>", '<CharacterStyleRange FontStyle="Bold">');
+    const made = await make([{
+      story: para("山谷", { style: "title", size: 20 }) + para(LINES[0]) + para(`<Table>${over}${cell(1, placed("one"))}${cell(2, "<Content>圖一</Content>")}</Table>`) + para(LINES[1]),
+      print: [[40, 70, "山谷"], [40, 90, LINES[0]], [140, 112, "安靜的山谷"], [120, 236, "圖一"], [40, 500, LINES[1]]],
+    }], { isThread: true, styles: '<ParagraphStyle Self="ParagraphStyle/title" Name="title" PointSize="20"/>', images: { 1: [{ box: [80, 120, 260, 220], size: [900, 500] }] } });
+    expect(made.html).toMatch(/<p class="align-center[^"]*with-next"><span class="bold">安靜的山谷<\/span><\/p><div class="figure">/);
+    expect(made.html).toMatch(/<p class="caption">圖一</);
+    expect(made.html).not.toMatch(/<h\d[^>]*>安靜的山谷/);
+  });
+
+  it("is told from others of its size by its caption, and found where print shows a little less of it", async () => {
+    const [a, b] = [["three", "圖三", 120], ["four", "圖四", 300]] as Page["figures"];
+    const made = await pages([pairs[0]!, { figures: [a!, b!], names: [] }]);
+    expect(made.html.match(/alt="[^"]*"/g)).toEqual(['alt="圖一"', 'alt="圖三"', 'alt="圖四"']);
+  });
+});

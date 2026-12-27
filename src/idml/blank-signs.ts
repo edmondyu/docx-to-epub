@@ -7,7 +7,7 @@ import type { ReportItem } from "../types.js";
 import { cropped } from "./capture.js";
 import { append, middleOf, pagesOf } from "./lists.js";
 import { child, openIdml, propertiesOf, type IdmlPackage } from "./package.js";
-import { runOf, type PrintedPage, type Run } from "./print.js";
+import { drawnAgain, runOf, type PrintedPage, type Run } from "./print.js";
 import type { BookPara } from "./read.js";
 import { codeName, isSignFont, signOf } from "./signs.js";
 import { hiddenConditions, isUnder, textOf } from "./stories.js";
@@ -192,7 +192,9 @@ const NARROW = 0.55;
 export async function readPage(pdf: PdfSource, number: number): Promise<Page> {
   const { view, items } = await pdf.page(number);
   const page: Page = { number, text: "", glyphs: [], runs: [] };
+  const isAgain = drawnAgain();
   for (const item of items) {
+    if (isAgain(item)) continue;
     const run = runOf(item, item.transform[4]! - view[0]!, view[3]! - item.transform[5]!);
     const letters = [...item.str];
     if (HAS_LETTERS.test(item.str)) page.runs.push(run);

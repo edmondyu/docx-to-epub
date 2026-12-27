@@ -435,6 +435,14 @@ describe("a running head said but once", () => {
     expect(item("margin-notes")).toBeUndefined();
   });
 
+  it("is one where it is in the frame of the others, though the title it says has one letter", async () => {
+    const spec = book("序", LEVEL);
+    spec.stories!.body = spec.stories!.body!.replace("後記：山谷仍在", "序");
+    const { texts, item } = await make(spec, fakePdf([...print("序", 30).slice(0, 3), [[40, 30, "序"], [40, 80, "序"], [40, 110, LINES[3]!]]]));
+    expect(texts.filter((text) => text === "序")).toHaveLength(1);
+    expect(item("left-out-running-head")?.detail).toContain("序");
+  });
+
   it.each([
     ["says something else", "舊橋", LEVEL, 30, 7],
     ["is not level with them", "後記", [40, 34, 200, 48], 44, 7],

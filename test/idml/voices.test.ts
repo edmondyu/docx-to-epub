@@ -45,6 +45,7 @@ describe("a line around letters", () => {
   const letters = (own: Record<string, string>): boolean => isBold(new Map(Object.entries({ PointSize: "10", FillColor: "Color/Black", ...own })));
   it("makes them bold in their own colour and at such a width only", () => {
     expect(letters({ StrokeColor: "Color/Black", StrokeWeight: "0.15" })).toBe(true);
+    expect(letters({ StrokeColor: "Color/Registration", StrokeWeight: "0.25" })).toBe(true);
     expect(letters({ StrokeColor: "Color/Black", StrokeWeight: "0.1" })).toBe(false);
     expect(letters({ StrokeColor: RED, StrokeWeight: "0.5" })).toBe(false);
     expect(letters({ StrokeColor: "Color/Black", FillColor: "Swatch/None", StrokeWeight: "0.5" })).toBe(false);

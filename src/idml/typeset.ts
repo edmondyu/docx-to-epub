@@ -123,6 +123,95 @@ export function breakAtTabs(paragraphs: BookPara[], { print, layout, match, upri
   }
 }
 
+/** A bracket that is still open at the end, and the words since; and one that closes before any other opens. */
+const OPEN = /[（(][^（()）。！？!?]{0,80}$/;
+const CLOSED = /^[^（()）。！？!?]{0,80}[)）]/;
+
+const isPlain = ({ align, table, isPicture, cells, isCaption }: BookPara): boolean => !align && table === null && !isPicture && !cells && !isCaption;
+
+/** Whether two paragraphs may be one that was parted. */
+const mayJoin = (para: BookPara, next: BookPara): boolean => isPlain(para) && isPlain(next) && para.story === next.story && para.size === next.size && !next.opensPage && next.tab === undefined && !next.columnsAt;
+
+/** Two paragraphs as the one that they were before they were parted. */
+function joinedTo(para: BookPara, next: BookPara): BookPara {
+  const head = [...para.inlines];
+  while (head.at(-1)?.kind === "break" || (isRun(head.at(-1)!) && !textOf({ inlines: head.slice(-1) }).trim())) head.pop();
+  const last = head.at(-1)!;
+  if (isRun(last)) head[head.length - 1] = { ...last, text: last.text.trimEnd() + (isBetweenWords(textOf(para).trimEnd(), textOf(next).trimStart()) ? " " : "") };
+  const rest = next.inlines.map((one, i) => (i === 0 && isRun(one) ? { ...one, text: one.text.trimStart() } : one));
+  // What is told of either is of both.
+  const told = (["unpainted", "unseen", "unknownSigns"] as const).flatMap((name) => (next[name] ? [[name, [...(para[name] ?? []), ...next[name]]]] : []));
+  return { ...para, ...(next.isRestored && { isRestored: true }), ...Object.fromEntries(told), inlines: [...head, ...rest], lineSizes: undefined };
+}
+
+/** Joins what was parted by hand within brackets, as where the rest of a sentence was sent to the next page by a new paragraph. */
+export function joinWithinBrackets(paragraphs: BookPara[]): void {
+  for (let index = paragraphs.length - 2; index >= 0; index -= 1) {
+    const [para, next] = [paragraphs[index]!, paragraphs[index + 1]!];
+    if (!mayJoin(para, next)) continue;
+    const [before, after] = [textOf(para).trimEnd(), textOf(next)];
+    if (/^\s{2}/.test(after) || !OPEN.test(before) || !CLOSED.test(after)) continue;
+    paragraphs.splice(index, 2, joinedTo(para, next));
+  }
+}
+
+/** Whether a paragraph begins further in than its other lines. */
+const isSetIn = (para: BookPara): boolean => /^\s{2}/.test(textOf(para)) || (para.look?.first ?? 0) > 0;
+
+/** Joins a paragraph that ends with a comma where its last line is full to the next, which begins on the line after and is not set in, as the two are one that was parted by hand. */
+export function joinCutSentences(paragraphs: BookPara[], { print, layout, match, upright }: Omit<Print, "body">): void {
+  for (let index = paragraphs.length - 2; index >= 0; index -= 1) {
+    const [para, next] = [paragraphs[index]!, paragraphs[index + 1]!];
+    if (!mayJoin(para, next) || para.styleName !== next.styleName || next.blanks || !isSetIn(para) || isSetIn(next) || para.look.left !== next.look.left || para.look.right !== next.look.right) continue;
+    const { place, size } = para;
+    const text = textOf(para).trimEnd();
+    if (!/[，、]$/.test(text) || !place || !next.place || !size || next.place.page !== place.page) continue;
+    const { x, y } = print[place.page]!;
+    const isUpright = upright.has(para.story);
+    const [along, across] = isUpright ? [y, x] : [x, y];
+    const [first, last] = [place.at, place.at + lettersOf(text).length - 1];
+    const frame = frameAt({ print, layout, match }, para, { page: place.page, at: last });
+    if (next.place.at !== last + 1 || !frame || (frame.columns ?? 1) > 1 || Math.abs(across[last]! - across[first]!) < size) continue;
+    if ((isUpright ? frame.box.y1 : frame.box.x1) - along[last]! > (FULL + 1) * size || Math.abs(across[last + 1]! - across[last]!) > 2 * size) continue;
+    paragraphs.splice(index, 2, joinedTo(para, next));
+  }
+}
+
+/** A line is no further from the one before it than this many times the size of its letters. */
+const LINE_STEP = 2.5;
+/** What a sentence has, and a title or a list of names has not. */
+const STOPPED = /[，。！？；]/;
+const LINE_END = /(?<=\p{Script=Han}) {2,}(?=\p{Script=Han})/gu;
+
+/** Takes out the spaces typed between two words of Chinese only to send the second to the next line. */
+export function closeLineEnds(paragraphs: BookPara[], print: PrintedPage[]): void {
+  for (const para of paragraphs) {
+    const { place, size, tab, columnsAt } = para;
+    if (!place || !size || tab !== undefined || columnsAt || !isPlain(para)) continue;
+    const text = textOf(para);
+    const gaps = text.match(LINE_END)?.length ?? 0;
+    if (!gaps || !STOPPED.test(text)) continue;
+    const reach = reachIn(print, place, para);
+    let [before, closed] = ["", 0];
+    const inlines = para.inlines.map((one) => {
+      const from = before;
+      before += textOf({ inlines: [one] });
+      if (!isRun(one)) return one;
+      return { ...one, text: one.text.replace(LINE_END, (spaces, at: number) => {
+        const end = endOf(print, place, reach, lettersOf(from + one.text.slice(0, at)));
+        if (!end) return spaces;
+        const { letters, x, y } = print[end.page]!;
+        const isFound = letters[end.at + 1] === one.text[at + spaces.length];
+        // Those in the next line are near, and those of another label may be anywhere.
+        const step = Math.min(Math.abs(x[end.at + 1]! - x[end.at]!), Math.abs(y[end.at + 1]! - y[end.at]!));
+        return isFound && step >= size && step <= LINE_STEP * size ? (closed += 1, "") : spaces;
+      }) };
+    });
+    // Those that part the items of a list are mostly within its lines.
+    if (closed * 2 > gaps) para.inlines = inlines;
+  }
+}
+
 /**
  * How far the lines of a paragraph go that end by themselves, among so many letters of a page from `from` on, but for those that end at `ends`.
  * Null where none does, as in a poem.
@@ -193,17 +282,20 @@ export function joinFullLines(paragraphs: BookPara[], notes: BookPara[], { print
       const frame = frameAt({ print, layout, match }, para, end);
       if (!frame || (frame.columns ?? 1) > 1) return null;
       const most = mostOn.get(end.page) ?? null;
-      const isFull = most !== null && most - (isUpright ? y : x) <= FULL * size;
+      // Only letters are measured, and the signs after the last one take room too.
+      const signs = /[\p{P}\p{S}\s]*$/u.exec(before)![0].trim().length;
+      const isFull = most !== null && most - (isUpright ? y : x) <= (FULL + signs) * size;
       if (isFull) return frame.page;
       if (!isOfText || /^\s/.test(after)) return null;
-      const signs = isQuoted ? /[\p{P}\p{S}\s]*$/u.exec(before)![0].trim().length : 0;
-      return (isUpright ? frame.box.y1 - y : frame.box.x1 - x) <= (FULL + signs) * size ? frame.page : null;
+      return (isUpright ? frame.box.y1 - y : frame.box.x1 - x) <= (FULL + (isQuoted ? signs : 0)) * size ? frame.page : null;
     };
     let isJoined = false;
+    /** Whether the page ends at a break, where a second one only sends the rest to the next. */
+    const isTurn = (index: number): boolean => ends.get(index)?.before === reach && reach < all;
     /** The breaks that go, counted from the first. */
     const joinedAt: number[] = [];
     para.inlines = inlines.flatMap((one, index): Inline[] => {
-      const page = one.kind === "break" ? fullOn(index) : null;
+      const page = one.kind !== "break" ? null : isJoined && isTurn(index) ? pages.at(-1)! : fullOn(index);
       if (page === null) {
         // The space that began a line stands within one now.
         const own = isJoined && isRun(one) ? [{ ...one, text: one.text.trimStart() }] : [one];

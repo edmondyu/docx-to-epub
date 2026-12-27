@@ -14,7 +14,7 @@ import { titleSizes, type TitleSizes } from "./sizes.js";
 import { unprovenItems } from "./broken-titles.js";
 import { NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, closedUp, isNextTitle, isNumber, gapAfter, joinedTitle, levelsOf, titleWords, type IdmlLabel, type Level } from "./headings.js";
 import type { FlowCaptions, PictureLabels } from "./flow-captions.js";
-import { PARTED, PictureNames, finishPictures, keptCss, keptWithNext, notePictureCss, pairCaptions, smallPictures, widthsCss, wordName } from "./figures.js";
+import { PARTED, PictureNames, finishPictures, keptCss, keptWithNext, notePictureCss, noteTitleCss, pairCaptions, smallPictures, widthsCss, wordName } from "./figures.js";
 import { findImprint, imprintTitle } from "./imprint.js";
 import { wordPicture, wordsCss } from "./word-pictures.js";
 import { AUTO, inlinesHtml, UNDERLINE, type InlineContext } from "./inline.js";
@@ -54,6 +54,8 @@ export interface IdmlOptions {
   splitLevels?: Level[];
   /** The deepest level in the table of contents, that of the printed one unless given, or 2 where there is none. */
   navLevel?: Level;
+  /** Whether the contents has the titles of signed pieces within that depth too. */
+  isSignedInNav?: boolean;
   /** The paragraphs, by `BlankLines.paragraph`, whose blank lines before them become a scene break. */
   sceneBreaks?: number[];
   pangu?: PanguOptions;
@@ -70,6 +72,8 @@ export interface IdmlOptions {
   /** The captions set in the running text, by the picture or the paragraph with one that they are of. */
   captions?: FlowCaptions["of"];
   labels?: PictureLabels;
+  /** The names cut out with the pictures of the text that they are on, by their positions. */
+  onPictures?: number[];
 }
 
 export interface IdmlChapters {
@@ -202,8 +206,11 @@ class Builder {
     this.levels = levelsOf(book, labels);
     const depths = (own: Iterable<number>): number[] => [...own].map((index) => this.levels[index]!).filter(Boolean);
     const listed = depths(book.listed);
+    // What is a title only by how it is set, or by whoever signed it, makes the contents no deeper.
+    const untold = new Set([...book.sections, ...book.repeated.flatMap(({ own }) => own)]);
+    const usual = listed.length ? Math.max(...listed) : Math.max(1, ...this.levels.filter((level, index) => level <= 2 && !untold.has(index)));
     // Never less than what the book has at its top.
-    this.navLevel = Math.max(opts.navLevel ?? (listed.length ? Math.max(...listed) : 2), this.levels.reduce<number>((least, level) => (level && level < least ? level : least), DEEPEST)) as Level;
+    this.navLevel = Math.max(opts.navLevel ?? usual, this.levels.reduce<number>((least, level) => (level && level < least ? level : least), DEEPEST)) as Level;
     this.designs = new Map((opts.designs ?? []).flatMap((one) => one.titles.map((index) => [book.paragraphs[index]!, one])));
     this.heads = this.largerLines();
     this.looks = lookPages(book.paragraphs);
@@ -213,7 +220,7 @@ class Builder {
     this.captions = new Map([...(opts.captions ?? [])].filter(([one]) => !this.ofNotes.has(one)));
     // The notes of a list of contents that goes are not numbered.
     const gone = new Set([...book.contents].flatMap((index) => notesOf(book.paragraphs[index]!)));
-    this.footnotes = new Footnotes(new Map([...book.notes].filter(([id]) => !gone.has(id)).map(([id, paragraphs]) => [id, [...this.note(paragraphs, id.startsWith(TYPED)), ...(this.inNotes.get(id) ?? []).map(notePicture)]])), this.shownNumbers);
+    this.footnotes = new Footnotes(new Map([...book.notes].filter(([id]) => !gone.has(id)).map(([id, paragraphs]) => [id, [...this.note(paragraphs, id.startsWith(TYPED)), ...(this.inNotes.get(id) ?? []).map(notePicture)]])), this.shownNumbers, book.noteTitles);
   }
 
   build(): IdmlChapters {
@@ -222,9 +229,10 @@ class Builder {
     const { plates = [], designs = [] } = this.opts;
     // What stands on a page that goes in as a picture is seen there.
     const onDesigns = designs.flatMap(({ pages, words }) => [...words, ...paragraphs.flatMap((para, index) => (pages.includes(para.page) && para.isPicture && this.levels[index] === 0 && !para.inlines.some((one) => one.kind === "graphic" && this.images.has(one.id)) ? [index] : []))]);
-    for (const { words } of designs) for (const index of words) this.leave("in-picture", paragraphs[index]!);
+    const { onPictures = [] } = this.opts;
+    for (const index of [...designs.flatMap(({ words }) => words), ...onPictures]) this.leave("in-picture", paragraphs[index]!);
     const bound = [...this.captions.values()].flat();
-    const moved = new Set([...plates.flatMap(({ caption, words }) => [...caption, ...words]), ...bound, ...(this.opts.labels?.rows ?? []), ...onDesigns, ...paragraphs.flatMap((para, index) => (this.ofNotes.has(para) ? [index] : []))]);
+    const moved = new Set([...plates.flatMap(({ caption, words }) => [...caption, ...words]), ...bound, ...(this.opts.labels?.rows ?? []), ...onDesigns, ...onPictures, ...paragraphs.flatMap((para, index) => (this.ofNotes.has(para) ? [index] : []))]);
     // The first row of a table keeps its place until all else is where it goes.
     const tables = new Map(plates.flatMap((plate) => (plate.isTable && !plate.isLoose ? [[plate.words[0]!, plate]] : [])));
     const order = this.joinNumbers(paragraphs.map((_, index) => [index]).filter(([index]) => !contents.has(index!) && (!moved.has(index!) || tables.has(index!))));
@@ -459,6 +467,7 @@ class Builder {
       widthsCss(small.values(), html),
       wordsCss(html),
       notePictureCss(html),
+      noteTitleCss(html),
       keptCss(html),
       this.titleSizes.css,
       ...this.titleColours.map((colour, i) => `.title-colour-${i + 1} { color: ${colour}; }\n`),
@@ -734,7 +743,7 @@ class Builder {
     } else {
       this.anchors += 1;
       id = ` id="nav${this.anchors}"`;
-      if (level <= this.navLevel && !this.isSection(at[0]!)) this.page().subnav.push({ id: id.slice(5, -1), title, level });
+      if (level <= this.navLevel && (!this.isSection(at[0]!) || (this.opts.isSignedInNav && this.book.signedTitles.has(at[0]!)))) this.page().subnav.push({ id: id.slice(5, -1), title, level });
     }
     // A number may be on such a page and its name on the next, and one page may have two titles, but goes in once.
     const own = paragraphs.map((para) => this.designs.get(para));
@@ -1013,6 +1022,7 @@ class Builder {
     }
     // It is under the end of the piece before.
     for (const para of paragraphs) if (para.isLabel) this.settings.get(para)?.classes.push("m-top-2em", KEPT);
+    for (const para of paragraphs) if (para.isOverPicture) this.settings.get(para)?.classes.push(KEPT);
     this.boxKinds = boxes.kinds;
     // A picture and its caption are in the box that goes on after them.
     let last: BookPara[] | null = null;

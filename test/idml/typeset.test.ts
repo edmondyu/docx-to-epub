@@ -21,8 +21,33 @@ async function make(lines: string[], { edge = 360, size = 10, widths = {} as Rec
   return { read, texts: read.paragraphs.map((one) => textOf(one)), codes: report.map(({ code }) => code) };
 }
 
+/** A paragraph as its file has it and as its lines are printed, on one page or over two. */
+async function printed(text: string, pages: string[][], edge: number): Promise<string> {
+  const pdf = fakePdf(pages.map((lines, page) => [
+    ...lines.flatMap((line, i) => [...line].map((letter, at): [number, number, string] => [40 + at * 10, 80 + i * 20, letter])),
+    ...(page === pages.length - 1 ? [[40, 300, REST] as [number, number, string]] : []),
+  ]));
+  const items = pages.map((_, page) => ({ page, id: `f${page}`, previous: page ? `f${page - 1}` : "n", next: page < pages.length - 1 ? `f${page + 1}` : "n", box: [40, 60, edge, 400] as [number, number, number, number], story: "body" }));
+  const read = await readIdml({ idml: await makeIdml({ pages: pages.length, stories: { body: para(text, { size: 10 }) + para(REST.repeat(9), { size: 10 }) }, items }), pdf });
+  return textOf(read.paragraphs[0]!);
+}
+
 describe("lines broken by hand", () => {
   const LINES = ["牧人趕着羊群慢慢走過村口的老木", "橋，孩子圍坐聽故事。"];
+
+  it("are joined where only signs fill the end of the line", async () => {
+    const lines = ["牧人趕着羊群慢慢走過村口的老木橋", "孩子圍坐在樹下聽老人說（故事〉），", "黃昏時分才慢慢回家去。"];
+    expect(await printed(`${lines[0]}${lines[1]}\u2028${lines[2]}`, [lines], 204)).toBe(lines.join(""));
+    const short = ["牧人趕着羊群慢慢走過村口的老木橋", "孩子圍坐在樹下聽，", "黃昏時分才慢慢回家去。"];
+    expect(await printed(`${short[0]}${short[1]}\u2028${short[2]}`, [short], 204)).toBe(`${short[0]}${short[1]}\n${short[2]}`);
+  });
+
+  it("are joined where two of them only send the rest to the next page, and not where they leave a line blank", async () => {
+    const lines = ["牧人趕着羊群慢慢走過村口的老木橋", "孩子圍坐在樹下聽老人慢慢地說故事", "黃昏時分才慢慢回家去。"];
+    const text = `${lines[0]}${lines[1]}\u2028\u2028${lines[2]}`;
+    expect(await printed(text, [lines.slice(0, 2), lines.slice(2)], 200)).toBe(lines.join(""));
+    expect(await printed(text, [[lines[0]!, lines[1]!, "", lines[2]!]], 200)).toContain("\n");
+  });
 
   it("are joined where the line is full, and told of", async () => {
     const { texts, codes } = await make(LINES, { edge: 192 });
@@ -246,5 +271,55 @@ describe("a dash of one sign", () => {
     const { texts, codes } = await read([lineOf("\u2e3a")], []);
     expect(texts).toEqual([lineOf("——")]);
     expect(codes).not.toContain("conservation-failed");
+  });
+});
+
+describe("a paragraph that ends within brackets", () => {
+  const read = async (one: string, other: string): Promise<string[]> => {
+    const spec = { pages: 1, stories: { body: para(one) + para(other) + para(REST) }, items: [{ page: 0, box: [40, 60, 360, 400] as [number, number, number, number], story: "body" }] };
+    const print = [one.replace("\u2028", ""), other, REST].map((line, i): [number, number, string] => [40, 80 + 20 * i, line]);
+    return (await readIdml({ idml: await makeIdml(spec), pdf: fakePdf([print]) })).paragraphs.map((one) => textOf(one));
+  };
+
+  it("goes on in the next where they close", async () => {
+    expect(await read("鐘聲比說話傳得更遠。（Bells \u2028", "are heard far away.）老人這樣說。")).toEqual(["鐘聲比說話傳得更遠。（Bells are heard far away.）老人這樣說。", REST]);
+  });
+
+  it.each([["none closes", "鐘聲（一", "老人這樣說。"], ["the next has its own", "鐘聲（一", "老人（這樣）說。"], ["it was closed", "鐘聲（一）", "老人）這樣說。"], ["the next is set in", "鐘聲（一", "　　老人）這樣說。"]])("is apart where %s", async (_, one, other) => {
+    expect(await read(one, other)).toHaveLength(3);
+  });
+});
+
+describe("a sentence that is cut by hand where its line is full", () => {
+  const LINES = ["　　牧人趕着羊群慢慢走過村口的橋", "孩子圍坐在樹下聽老人慢慢說故事，", "黃昏時分才慢慢回家去。"];
+  const read = async (story: string, lines: string[]): Promise<string[]> => {
+    const print = [...lines, REST].map((line, i): [number, number, string][] => [...line].flatMap((letter, at): [number, number, string][] => (/\s/.test(letter) ? [] : [[40 + at * 10, 80 + i * 20, letter]])));
+    const spec = { pages: 1, stories: { body: story + para(REST) }, items: [{ page: 0, box: [40, 60, 204, 400] as [number, number, number, number], story: "body" }] };
+    return (await readIdml({ idml: await makeIdml(spec), pdf: fakePdf([print.flat()]) })).paragraphs.map((one) => textOf(one));
+  };
+
+  it("goes on in the next paragraph, which is not set in", async () => {
+    expect(await read(para(LINES[0]! + LINES[1]!) + para(LINES[2]!), LINES)).toEqual([LINES.join(""), REST]);
+  });
+
+  it("ends there where the next is set in, or its last line has room", async () => {
+    expect(await read(para(LINES[0]! + LINES[1]!) + para(`　　${LINES[2]}`), [LINES[0]!, LINES[1]!, `　　${LINES[2]}`])).toHaveLength(3);
+    expect(await read(para(`${LINES[0]}孩子圍坐，`) + para(LINES[2]!), [LINES[0]!, "孩子圍坐，", LINES[2]!])).toHaveLength(3);
+    // Or is a block set in as a whole.
+    expect(await read(para(LINES[0]! + LINES[1]!) + para(LINES[2]!).replace("<ParagraphStyleRange ", '<ParagraphStyleRange LeftIndent="20" '), LINES)).toHaveLength(3);
+  });
+
+  it("has no spaces that were typed only to fill the line, and keeps those within one", async () => {
+    const line = "孩子圍坐在樹下聽故事。";
+    expect((await read(para(`${LINES[0]}   ${line}`), [LINES[0]!, line]))[0]).toBe(LINES[0] + line);
+    const within = "孩子圍坐   在樹下聽故事。";
+    expect((await read(para(LINES[0]! + within), [LINES[0]!, within]))[0]).toBe(LINES[0] + within);
+    // Names in a list stay apart, whichever line they are in.
+    const twice = ["孩子圍坐在樹下聽老人慢慢說", "故事"];
+    expect((await read(para([LINES[0], ...twice, "黃昏   時分回家去。"].join("   ")), [LINES[0]!, ...twice, "黃昏   時分回家去。"]))[0]).toBe(`${LINES[0]}${twice.join("")}黃昏   時分回家去。`);
+    const names = ["　　感謝陳大文   李小明   王小華，以及", "林溪   周山"];
+    expect((await read(para(names.join("   ")), names))[0]).toBe(names.join("   "));
+    // Two labels in one frame stand far apart.
+    expect((await read(para(`${LINES[0]}   ${line}`), [LINES[0]!, "", "", line]))[0]).toBe(`${LINES[0]}   ${line}`);
   });
 });

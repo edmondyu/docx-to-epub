@@ -1,5 +1,6 @@
 import type { Element } from "@xmldom/xmldom";
 import { childElements, isW, wAttr } from "../docx/xml.js";
+import { escapeHtml } from "../text/html.js";
 import type { RunContext } from "../types.js";
 import { runsHtml } from "./runs.js";
 
@@ -41,6 +42,13 @@ export function footnoteDiv(n: number, paras: string[], back = `back_note_${n}`,
   return `<div class="footnote" epub:type="footnote" id="note_${n}">${body}</div>`;
 }
 
+/** The class of what a list of notes is called, over the first of them. */
+export const NOTE_TITLE = "note-title";
+/** One for each list, as many may be called the same. */
+export interface NoteTitle {
+  text: string;
+}
+
 /** A reference made in the current chapter: the note's number, its w:id and the reference's own id. */
 export interface NoteUse {
   n: number;
@@ -56,9 +64,11 @@ export class Footnotes implements FootnoteCollector {
   private used: NoteUse[] = [];
   /** The file each note is listed in, which is the first to refer to it. */
   private readonly homes = new Map<number, string>();
+  /** Those that are in the book already, as one list may have the notes of several chapters. */
+  private readonly titled = new Set<NoteTitle>();
 
-  /** `printed` has the number each note is shown by, which is the one it is counted by unless given. */
-  constructor(private readonly notes: Map<string, string[]>, private readonly printed: ReadonlyMap<string, number> = new Map()) {}
+  /** `printed` has the number each note is shown by, which is the one it is counted by unless given, and `titles` what the list it is from is called, if anything. */
+  constructor(private readonly notes: Map<string, string[]>, private readonly printed: ReadonlyMap<string, number> = new Map(), private readonly titles: ReadonlyMap<string, NoteTitle> = new Map()) {}
 
   /** Adds a note that is not Word's own, by an id of the caller's. */
   add(id: string, paras: string[]): void {
@@ -111,10 +121,15 @@ export class Footnotes implements FootnoteCollector {
     for (const use of this.used) if (!first.has(use.n)) first.set(use.n, use);
     this.used = [];
     const divs: string[] = [];
+    let title: NoteTitle | undefined;
     for (const { n, id, anchor } of [...first.values()].sort((a, b) => a.n - b.n)) {
       const home = this.homes.get(n);
       if (home === undefined) {
         this.homes.set(n, file);
+        const own = this.titles.get(id);
+        if (own && own !== title) divs.push(`<p class="${NOTE_TITLE}"${this.titled.has(own) ? ' data-source="name"' : ""}>${escapeHtml(own.text)}</p>`);
+        if (own) this.titled.add(own);
+        title = own ?? title;
         divs.push(footnoteDiv(n, this.notes.get(id) ?? [], anchor, this.printed.get(id)));
       } else {
         for (let i = 0; i < parts.length; i++) parts[i] = parts[i]!.replaceAll(`href="#note_${n}"`, `href="${home}#note_${n}"`);

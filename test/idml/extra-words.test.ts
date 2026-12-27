@@ -53,6 +53,38 @@ describe("a letter that print has an empty box for", () => {
   });
 });
 
+/** Letters that are all of a paragraph, for each of which print has a box, the last perhaps without the side at its foot, and no name. */
+async function onLineOfOwn(text: string, { isOpen = false, named = "\ufffd".repeat(text.length), isDrawn = true } = {}) {
+  const pdf = fakePdf([[[40, 80, LINES[0]], [40, 110, named], [40, 140, LINES[1]]]]);
+  const render = pdf.render.bind(pdf);
+  pdf.render = async (number, scale) => {
+    const raster = await render(number, scale);
+    for (let i = 0; isDrawn && i < text.length; i += 1) {
+      const [x0, y0, x1, y1] = [41 + 10 * i, 102, 49 + 10 * i, 110].map((one) => one * scale) as [number, number, number, number];
+      for (let down = y0; down < y1; down += 1) for (let across = x0; across < x1; across += 1) {
+        if (across < x0 + 2 || across >= x1 - 2 || down < y0 + 2 || (down >= y1 - 2 && !isOpen)) raster.data.fill(0, (down * raster.width + across) * 4, (down * raster.width + across) * 4 + 3);
+      }
+    }
+    return raster;
+  };
+  const book = await readIdml({ idml: await makeIdml({ pages: 1, stories: { a: para(LINES[0]) + para(text) + para(LINES[1]) }, items: [{ page: 0, story: "a", box: FRAME }] }), pdf });
+  const { report } = await buildIdmlWith({ book, pdf, meta: { title: "測試書", author: "作者" } as Parameters<typeof buildIdmlWith>[0]["meta"] }, await nodeImageProcessor());
+  return { text: book.paragraphs.map(textOf).join("\n"), report };
+}
+
+describe("letters on a line of their own that print has empty boxes for", () => {
+  it.each([["＼＼", false], ["ａ", false], ["ａ", true]])("are not in the book, and told of: %s, with a side under what is below: %s", async (own, isOpen) => {
+    const { text, report } = await onLineOfOwn(own, { isOpen });
+    expect(text).not.toContain(own);
+    expect(report.find(({ code }) => code === "letters-missing")).toMatchObject({ pages: [1], detail: `PDF 第 1 頁：〔${own}〕自成一行` });
+    expect(report.map(({ code }) => code)).not.toContain("conservation-failed");
+  });
+
+  it.each([["print names them", { named: "ａ" }], ["nothing is drawn", { isDrawn: false }]])("stay where %s", async (_, options) => {
+    expect((await onLineOfOwn("ａ", options)).text).toContain("ａ");
+  });
+});
+
 describe("a running head in a frame of its own on each page", () => {
   const PAGES = [0, 1, 2, 3, 4, 5, 6, 7];
   /** What the book says, with a frame like that on some of its pages. */
