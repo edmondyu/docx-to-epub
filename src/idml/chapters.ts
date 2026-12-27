@@ -18,9 +18,10 @@ import { wordPicture, wordsCss } from "./word-pictures.js";
 import { AUTO, inlinesHtml, UNDERLINE, type InlineContext } from "./inline.js";
 import { TYPED } from "./foot.js";
 import { append, pagesOf } from "./lists.js";
+import { brokenAddresses } from "./addresses.js";
 import { titleAligns } from "./title-aligns.js";
 import { navNames, oneGap } from "./nav-names.js";
-import { tailItems, unmatchedItems } from "./structure.js";
+import { pageIn, tailItems, told, unmatchedItems } from "./structure.js";
 import { DEEPEST } from "./title-groups.js";
 import { titleColour, unkeptItems } from "./unkept.js";
 import { groundItems } from "./grounds.js";
@@ -256,6 +257,7 @@ class Builder {
       ...unmatchedItems(this.book, order.filter(isTitle)),
       ...named.report,
       ...aligned.report,
+      ...told("address-broken", "有些網址在印刷分成兩行，未能確定是否完整，所以沒有加連結，請核對", order.flatMap((group) => (isTitle(group) ? [] : group)).flatMap((index) => brokenAddresses(paragraphs[index]!.inlines).map((said) => ({ number: pageIn(this.book, index), said: `「${said}」` })))),
       ...tailItems(this.book, order, { title: isTitle, opener: (index) => this.openers.has(index), imprint, followed: (at) => placed.has(at) }),
     );
     this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint, boxes, moved), ...groundItems({ count: boxes.grounded.length, pages: this.printedPages(boxes.grounded.map(({ own }) => own[0]!)), notes: notesUnder.length, notePages: this.printedPages(notesUnder) }, boxes.isGroundDesign), ...this.titleSigns(order.filter(isTitle).flat()));

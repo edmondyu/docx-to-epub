@@ -12,7 +12,7 @@ import { LARGER, PROSE, TITLE_CHARS, authorAt, bodyLook, isEntry, isNumber, isTi
 import { pagedContents, type PagedContents } from "./toc.js";
 import { breakAtTabs, joinFullLines, widenDashes } from "./typeset.js";
 import { areaOf, around, clipped, fromPdf, overlap, readLayout, shifted, turned, type Layout } from "./layout.js";
-import { isAddress } from "./inline.js";
+import { isAddress } from "./addresses.js";
 import { anchoredPictures } from "./anchored.js";
 import { append, mainOf, middleOf, pagesOf } from "./lists.js";
 import { PLAIN_LOOK } from "./looks.js";
