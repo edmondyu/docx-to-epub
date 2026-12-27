@@ -57,17 +57,21 @@ export function joinTitles(book: Book, first: number, second: number): void {
   if (!isLatinGap(book.infos[last]!.text, book.infos[second]!.text) && (lineOf(book, last)?.share ?? 0) >= WIDE) book.gaps.set(second, "");
 }
 
-/** Parts a title again into the lines it was joined from, each a title where the first is, but for those joined `byHand`, which are what they were. */
+/**
+ * Parts a title again where lines were joined to it `byHand`, each of which is then what it was; without any, into the lines
+ * it was joined from, each a title where the first is.
+ */
 export function partTitle(book: Pick<Book, "infos" | "joined" | "gaps" | "parted" | "unproven">, first: number, byHand: ReadonlySet<number> = new Set()): void {
   const { infos, joined, gaps } = book;
   const chain = chainFrom(joined, first);
-  book.parted = new Set([...(book.parted ?? []), ...chain.slice(0, -1)]);
-  for (const at of chain) {
-    joined.delete(at);
-    book.unproven?.delete(at);
-    if (at === first) continue;
+  const links = chain.slice(1).map((at, i) => [chain[i]!, at] as const);
+  const added = links.filter(([, at]) => byHand.has(at));
+  for (const [before, at] of added.length ? added : links) {
+    joined.delete(before);
     gaps.delete(at);
-    if (!byHand.has(at)) infos[at]!.headingLevel ||= infos[first]!.headingLevel;
+    book.unproven?.delete(before);
+    book.parted = new Set([...(book.parted ?? []), before]);
+    if (!added.length) infos[at]!.headingLevel ||= infos[first]!.headingLevel;
   }
 }
 

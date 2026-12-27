@@ -102,4 +102,14 @@ describe("a title that print has on two lines", () => {
     for (const first of [...read.joined.keys()]) partTitle(read, first);
     expect(await reportOf(read)).toBeUndefined();
   });
+
+  it("is parted from what was joined to it by hand first, and only then into its own lines", async () => {
+    const read = await make(chapters((names) => [[names.join("|"), 60, 18]]));
+    const [first, third] = [0, 2];
+    joinTitles(read, first, third);
+    partTitle(read, first, new Set([third]));
+    expect(titles(read)).toEqual(JOINED);
+    partTitle(read, first, new Set());
+    expect(titles(read)).toEqual([...NAMES[0]!, ...JOINED.slice(1)]);
+  });
 });
