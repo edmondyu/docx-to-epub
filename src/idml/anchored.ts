@@ -38,22 +38,8 @@ function ofSize({ images, drawings, rules = [] }: PdfPictures, view: number[], {
   return groupsOf(boxes([...drawings, ...rules], isPart)).flatMap(({ box, count }) => (count > 1 && fits(box, WHITE) ? [box] : []));
 }
 
-/** What says from where to where a scale goes, no further before it than this many paragraphs. */
-const SCALE = /(\d{1,3})\s*(?:至|到|[-–—~～])\s*(\d{1,3})(?=[^。！？\n]{0,4}(?:評分|评分|打分|計分|计分))/;
-const SCALE_NEAR = 12;
-
-/** What to call a scale, by the words before it that say how to mark it. */
-function scaleName(paragraphs: Pick<StoryPara, "inlines">[], index: number): string | null {
-  for (let i = index - 1; i >= Math.max(0, index - SCALE_NEAR); i -= 1) {
-    const [, from, to] = SCALE.exec(textOf(paragraphs[i]!).normalize("NFKC")) ?? [];
-    if (from) return `${from} 至 ${to} 量尺`;
-  }
-  return null;
-}
-
 interface Wanted {
   one: Placed;
-  alt?: string;
   /** Where in print it may be, as it is counted there, the likeliest first. */
   pages: number[];
 }
@@ -78,8 +64,8 @@ function pagesIn(para: Pick<BookPara, "inlines" | "page" | "place">, print: Prin
  */
 export function anchoredPictures(paragraphs: Pick<BookPara, "inlines" | "page" | "place" | "cells">[], notes: ReadonlyMap<string, StoryPara[]>, { layout, print, match, isVertical }: { layout: Layout; print: PrintedPage[]; match: PageMatch; isVertical: boolean }, found: readonly (PdfPictures | undefined)[]): Graphic[] {
   const wanted = new Map<string, Wanted>();
-  const want = ({ one, pages, alt }: Wanted): void => {
-    if (!wanted.has(one.id)) wanted.set(one.id, { one, ...(alt && { alt }), pages: pages.filter((at) => print[at] && layout.pages[at - match.offset]) });
+  const want = ({ one, pages }: Wanted): void => {
+    if (!wanted.has(one.id)) wanted.set(one.id, { one, pages: pages.filter((at) => print[at] && layout.pages[at - match.offset]) });
   };
   /** Where the last or the first letter is printed of the nearest paragraph before or after that has any. */
   const besides = (index: number, step: 1 | -1): number | null => {
@@ -91,7 +77,7 @@ export function anchoredPictures(paragraphs: Pick<BookPara, "inlines" | "page" |
   };
   for (const [index, para] of paragraphs.entries()) {
     const at = para.place?.page ?? para.page + match.offset;
-    pagesIn(para, print, match.offset, placedIn([para]).length ? [besides(index, -1), besides(index, 1)] : []).forEach((own) => want({ ...own, alt: (own.one.isFigure && scaleName(paragraphs, index)) || undefined }));
+    pagesIn(para, print, match.offset, placedIn([para]).length ? [besides(index, -1), besides(index, 1)] : []).forEach(want);
     for (const one of placedIn(para.cells ?? [])) want({ one, pages: [at, at + 1] });
     for (const id of notesOf(para)) {
       const note = notes.get(id) ?? [];
@@ -125,12 +111,6 @@ export function anchoredPictures(paragraphs: Pick<BookPara, "inlines" | "page" |
     else alike.push({ size: sizeOf(one.one), own: [one] });
   }
   for (const { size, own } of alike) {
-    // A scale is the same wherever its file is placed, though only the first may be told how to mark.
-    for (const one of own) {
-      const { placed: { file, source }, isFigure } = one.one;
-      const alt = one.alt || !isFigure || !file ? undefined : own.find((other) => other.alt && other.one.placed.file === file && other.one.placed.source === source)?.alt;
-      if (alt) one.alt = alt;
-    }
     let left = own;
     // Looked for once on each page, until some are taken there.
     const seen = new Map<number, Box[]>();
@@ -150,8 +130,8 @@ export function anchoredPictures(paragraphs: Pick<BookPara, "inlines" | "page" |
         append(taken, at, ...boxes);
         seen.delete(at);
         boxes.sort((a, b) => byReading(a, b, isVertical)).forEach((box, i) => {
-          const { one: { id, placed, isFigure }, alt } = here[i]!;
-          out.push({ id, page, pages: [page], box: shifted(box, -x, -y), file: placed.file, ...(placed.source && { source: placed.source }), isInText: true, ...(isFigure && { isFigure }), ...(alt && { alt }) });
+          const { one: { id, placed, isFigure } } = here[i]!;
+          out.push({ id, page, pages: [page], box: shifted(box, -x, -y), file: placed.file, ...(placed.source && { source: placed.source }), isInText: true, ...(isFigure && { isFigure }) });
         });
         left = left.filter((one) => !here.includes(one));
         return true;

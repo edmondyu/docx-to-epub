@@ -290,6 +290,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const pictures = new Map([...single, ...inText].map((one) => [one.id, one]));
   const unsureCells = markCells(paragraphs, print);
   bindRows(paragraphs, pictures, layout);
+  bindSpots(paragraphs, pictures, layout);
   const numberOf = (page: number): number | null => print[page + match.offset]?.number ?? null;
   const typed = linkTypedNotes(paragraphs, stories.notes, { body: bodyLook(infosOf(paragraphs)).size, pageOf: (para, letter) => (pageAt(print, para, letter) ?? para.page + match.offset) - match.offset, nameOf: (page) => layout.pages[page]!.label, numberOf });
   leftOut.push(...typed.leftOut);
@@ -774,6 +775,33 @@ function bindRows(paragraphs: BookPara[], graphics: Map<string, Graphic>, layout
     }
     const joined = [...row.map(({ para }) => para), ...words].map((para, i) => Object.assign(para, { page: on, opensPage: !i && opensPage, isCaption: !para.isPicture }));
     paragraphs.splice(0, paragraphs.length, ...rest.slice(0, at), ...joined, ...rest.slice(at));
+  }
+}
+
+/** Puts what a caption that stands far from the pictures of its spread says of each by its place right after that one, where it tells of every one of them. */
+function bindSpots(paragraphs: BookPara[], graphics: Map<string, Graphic>, layout: Layout): void {
+  const isOf = (para: BookPara | undefined, first: BookPara): boolean => !!para && para.story === first.story && para.page === first.page && para.isPlaced && !para.isPicture && !para.isCaption;
+  for (const first of paragraphs.filter((para, at) => SPOT.test(textOf(para)) && isOf(para, para) && !isOf(paragraphs[at - 1], para))) {
+    const from = paragraphs.indexOf(first);
+    const lines = paragraphs.slice(from, paragraphs.findIndex((para, at) => at > from && !isOf(para, first)) >>> 0);
+    if (lines.length < 2 || !isShort({ paragraphs: lines })) continue;
+    const { spread } = layout.pages[first.page]!;
+    const pictures = paragraphs.flatMap((para, at): Placed[] => {
+      const [own] = para.inlines;
+      const graphic = para.isPicture && !paragraphs[at + 1]?.isCaption && own?.kind === "graphic" ? graphics.get(own.id) : undefined;
+      const page = graphic && layout.pages[graphic.page]!;
+      return page?.spread === spread ? [{ box: shifted(graphic!.box, page.left, page.top), paragraphs: [para] }] : [];
+    });
+    if (pictures.length < 2) continue;
+    const each = bySpot(lines, pictures);
+    if (each?.size !== pictures.length) continue;
+    const next = paragraphs[from + lines.length];
+    if (first.opensPage && next?.page === first.page) next.opensPage = true;
+    paragraphs.splice(from, lines.length);
+    for (const [{ paragraphs: [picture] }, own] of each) {
+      for (const para of own) Object.assign(para, { page: picture!.page, opensPage: false, isCaption: true });
+      paragraphs.splice(paragraphs.indexOf(picture!) + 1, 0, ...own);
+    }
   }
 }
 

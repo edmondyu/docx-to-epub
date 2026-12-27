@@ -424,7 +424,7 @@ describe("a book from InDesign", () => {
     const made = await make(book({ items: [{ page: 0, box: [100, 200, 300, 400], file: "a.jpg", id: "one" }] }), turned, undefined, { hasTextOpeners: true });
     expect(made.read.paragraphs.map(({ page }) => page)).toEqual([0, 0, 0, 0, 1, 1, 2, 2]);
     expect(made.built.counts).toMatchObject({ pictures: 1, skipped: 0 });
-    expect(made.codes).toEqual(["pictures-unnamed", "cover-missing"]);
+    expect(made.codes).toEqual(["cover-missing"]);
   });
 
   it("finds the same words again where they are printed again", async () => {
@@ -456,6 +456,18 @@ describe("a book from InDesign", () => {
     const swapped = para("右｜榕樹") + para("左｜木橋");
     const other = await make(book({ stories: { caption: swapped }, items }), fakePdf(print, { images: { 1: [{ box: [40, 200, 180, 340], size: [900, 900] }, { box: [200, 200, 340, 340], size: [900, 900] }] } }));
     expect(other.html[0]).toMatch(/image_001.*左｜木橋.*image_002.*右｜榕樹/s);
+  });
+
+  it("gives each picture of a spread what a caption far from them says of it by its place, where it tells of all", async () => {
+    const made = async (...lines: string[]): Promise<string> => {
+      const items = [{ page: 0, box: [40, 200, 180, 300], file: "a.jpg", id: "a" }, { page: 1, box: [200, 200, 340, 340], file: "b.jpg", id: "b" }, { page: 0, box: [40, 420, 340, 450], story: "caption" }] as BookSpec["items"];
+      const print = PRINT.map((own) => [...own]);
+      lines.forEach((line, i) => print[0]!.push([40, 430 + 14 * i, line]));
+      const spec = book({ stories: { caption: lines.map((line) => para(line)).join("") }, items });
+      return (await make({ ...spec, isFacing: true }, fakePdf(print, { images: { 1: [{ box: [40, 200, 180, 300], size: [900, 900] }], 2: [{ box: [200, 200, 340, 340], size: [900, 900] }] } }))).html.join("");
+    };
+    expect(await made("左｜木橋。", "右｜榕樹。")).toMatch(/alt="左｜木橋。"[^]*class="caption">左｜木橋。[^]*alt="右｜榕樹。"[^]*class="caption">右｜榕樹。/);
+    expect(await made("左｜木橋。", "上｜榕樹。")).not.toContain('class="caption"');
   });
 
   it("sees text that starts beside a picture and runs over it", async () => {

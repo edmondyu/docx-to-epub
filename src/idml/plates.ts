@@ -4,7 +4,7 @@ import { agreed, isLabelled, likeJudged, type Shown } from "./alike.js";
 import { OFTEN, type PageCandidates } from "./candidates.js";
 import { pagesOf } from "./lists.js";
 import { cutter, isPale, isPhotograph, isPlainPaper, pictureFile, picturesOn, scaled, type Without } from "./capture.js";
-import { isSame, captionsOf, describedIn, largerOf, partOf, settle, type Judged } from "./judge.js";
+import { isSame, captionsOf, largerOf, partOf, settle, type Judged } from "./judge.js";
 import { areaOf, around, clipped, grown, overlap, shifted } from "./layout.js";
 import { imprintOf } from "./imprint.js";
 import { isLetteringAt } from "./lettering.js";
@@ -15,8 +15,7 @@ import { byReading } from "./order.js";
 import { shownImages } from "./pictures.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { remembered } from "./remember.js";
-import { saidInPicture } from "./said.js";
-import { isStepped, saidInSteps } from "./steps.js";
+import { isStepped } from "./steps.js";
 import { textOf } from "./stories.js";
 import { isWithin, printedAt, type Mark } from "./untold.js";
 import type { Box } from "./types.js";
@@ -44,8 +43,6 @@ export interface Plate {
   caption: number[];
   /** The paragraphs drawn in it, which leave the running text for its alternative text. */
   words: number[];
-  /** What the model that chose it says it shows. */
-  description?: string;
   /** Whether it is a table, which stands where its rows did. */
   isTable?: boolean;
 }
@@ -59,8 +56,6 @@ export interface Plates {
   /** The pages with that, or with what is taken for decoration and is not small. */
   left: number[];
   report: ReportItem[];
-  /** What the model says of the pictures the book has already, by their ids. */
-  described: Map<string, string>;
 }
 
 const FULL = 0.6;
@@ -137,16 +132,12 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
   const cut = cutter(book, pdf, processor);
   const plates: Plate[] = [];
   const settled = new Set<number>();
-  const described = new Map<string, string>();
   const kept: number[] = [];
   // Before the first title and after an imprint that ends the text there are only a title page, the papers of the binding and such.
   const firstTitle = paragraphs.find((_, index) => titles.has(index))?.page ?? -1;
   const lastText = paragraphs.reduce((last, para) => (textOf(para).trim() ? Math.max(last, para.page) : last), -1);
   const isEnded = [...imprintOf(book)].some((index) => paragraphs[index]!.page === lastText);
   const papers: Row[] = [];
-  const isLarge = (page: number, box: Box): boolean => areaOf(box) >= FULL * layout.pages[page]!.width * layout.pages[page]!.height;
-  // Those InDesign has a frame for have no words either.
-  const wordless = (known.framed ?? []).filter(({ page, box }) => page < firstTitle && !isLarge(page, box)).map(({ page }) => print[page + match.offset]!.number);
   const pale: Row[] = [];
   const low: Row[] = [];
   const unsure: Row[] = [];
@@ -199,7 +190,6 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     const page = { ...offered, candidates };
     const [told, small] = [plates.length + noted, decoration.small.length];
     const result = settle(page, reply, isRefused);
-    for (const [id, text] of describedIn(candidates, reply)) if (!described.has(id)) described.set(id, text);
     const byId = new Map(candidates.map((one) => [one.id, one]));
     const doubt = (why: Why, ids: string[]): void => note(unsure, offered, ids, WHY[why]);
     settled.add(number);
@@ -224,7 +214,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     if (isBlankOutside && lines.length && result.judged.length) {
       const chosen = new Set(result.judged.flatMap(({ parts }) => parts));
       const all = candidates.filter(({ id, kind, box, isTaken }) => kind !== "text" && (chosen.has(id) || (!isTaken && areaOf(box) < FULL * pageArea)));
-      if (all.length) result.judged = [{ ...result.judged[0]!, kind: "logo", parts: all.map(({ id }) => id), box: all.map(({ box }) => box).reduce(around), caption: [], words: [], description: all.length === 1 ? result.judged[0]!.description : undefined }];
+      if (all.length) result.judged = [{ ...result.judged[0]!, kind: "logo", parts: all.map(({ id }) => id), box: all.map(({ box }) => box).reduce(around), caption: [], words: [] }];
       result.decoration = result.decoration.filter((id) => !all.some((one) => one.id === id));
       const isMerged = (ids: string[]): boolean => ids.every((id) => all.some((one) => one.id === id));
       result.unsure = result.unsure.filter(({ ids }) => !isMerged(ids));
@@ -345,8 +335,8 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       const { half, share } = shares.filter((one) => one.share > 0.5 * Math.max(...shares.map((other) => other.share))).sort((a, b) => a.half.at - b.half.at)[0]!;
       const { left, top } = half.printed;
       ready.set(one, (at) => ({
-        image: { ...pictureFile(at, data, isSteps ? saidInSteps(words.map((index) => paragraphs[index]!)) : saidInPicture(book, words.map((index) => paragraphs[index]!))), ...(words.length && { hasWords: true }), ...(isCode && { isCode, code }) },
-        page: half.at, box: shifted(box, -left, -top), isFull: share >= FULL, isImageOnly: without === "all-but-images", caption: under, words, ...(one.description && { description: one.description }),
+        image: { ...pictureFile(at, data), ...(words.length && { hasWords: true }), ...(isCode && { isCode, code }) },
+        page: half.at, box: shifted(box, -left, -top), isFull: share >= FULL, isImageOnly: without === "all-but-images", caption: under, words,
       }));
       return null;
     };
@@ -413,7 +403,6 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     for (const cutOut of result.judged.flatMap((one) => ready.get(one) ?? [])) {
       const plate = cutOut(count + plates.length + 1);
       plates.push(plate);
-      if (isOutside && (!plate.isFull || lines.length) && !plate.image.alt) wordless.push(number);
       kept.push(number);
     }
     // Words of a file are in no paragraph, so those of what is taken for decoration are nowhere else.
@@ -447,14 +436,13 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
   add("yellow", "pictures-alike", `有 ${differing.length} 幅圖在多頁重複出現，AI 在各頁的判斷不同，已統一處理，請核對`, differing.map(({ shown, isKept }) => ({ numbers: shown.map(({ page }) => page.number), text: isKept || keptAfterAll.has(shown) ? "全部當作圖片" : "全部當作裝飾" })));
   add("yellow", "pictures-outside", `有 ${papers.length} 頁在正文之前或版權頁之後，整頁幾乎是單一顏色而沒有文字，應是襯紙，沒有放入 EPUB；如需要，請自行補圖`, papers);
   add("green", "pictures-pale", `有 ${pale.length} 幅淡色的圖印在沒有正文的頁，應是襯底，沒有放入 EPUB；如需要，請自行補圖`, pale);
-  add("yellow", "pictures-wordless", `書名頁等位置有 ${wordless.length} 張圖可能是字樣，未能認出圖中文字，圖片說明沒有這些字，請自行補上`, counted(wordless));
   add("yellow", "pictures-unsure", `有 ${unsure.length} 個圖片沒有放入 EPUB，請按頁碼核對；如需要，請自行補圖`, unsure);
   add("yellow", "pictures-decoration", `AI 認為有 ${decoration.large.length} 個較大的圖案是裝飾，沒有放入 EPUB，請按頁碼核對`, decoration.large);
   add("yellow", "decoration-words", `有 ${wordy.length} 頁的圖案被 AI 當作裝飾，沒有放入 EPUB，但圖中有字，請核對；如需要，請自行補上`, wordy);
   add("yellow", "opener-decoration", `有 ${decoration.openers.length} 頁章名頁的插圖沒有放入 EPUB（AI 認為是裝飾），請按頁碼核對`, decoration.openers);
   if (decoration.small.length) report.push({ level: "green", code: "small-decoration", message: `AI 認為有 ${decoration.small.length} 個細小圖案是裝飾，沒有放入 EPUB`, detail: linesOf(counted(decoration.small)), pages: pagesOf(decoration.small) });
   add("yellow", "judged-low-resolution", `由 AI 判斷放入的圖片有 ${low.length} 張解像度偏低，放大會不清晰；如有原圖，請更換`, low);
-  return { plates, settled, unsure: unsure.length, left: pagesOf([...unsure, ...decoration.large].flatMap(({ numbers }) => numbers)), report, described };
+  return { plates, settled, unsure: unsure.length, left: pagesOf([...unsure, ...decoration.large].flatMap(({ numbers }) => numbers)), report };
 }
 
 /** Before which group of `order`, the paragraphs as they are read, a picture stands. */

@@ -1,10 +1,5 @@
 import type { Raster } from "../tables/pdf.js";
-import { trimUrl } from "../text/autolink.js";
-import { inLanguage } from "../text/language.js";
 import type { ImageRef } from "../types.js";
-import { lettersOf } from "./print.js";
-import type { IdmlBook } from "./read.js";
-import { textOf } from "./stories.js";
 import type { Box } from "./types.js";
 
 /** A code is nearly as wide as high, whatever little is printed beside it. */
@@ -18,7 +13,6 @@ const ACROSS = { least: 15, most: 120 } as const;
 const ALIKE = 0.25;
 /** The least share of the picture, along its longer side, that a code takes up: one with a code in its corner is something else. */
 const MOST = 0.5;
-const ADDRESS = /(?:https?:\/\/|www\.)[\w\-.~:/?#[\]@!$&'()*+,;=%]+/giu;
 
 interface Corner {
   x: number;
@@ -90,42 +84,4 @@ export interface PlacedImage {
   image: ImageRef;
   page: number;
   box: Box;
-}
-
-/** The one address printed within the width of a code from it, null where there is none, more, or one broken over lines. */
-function addressBy({ paragraphs, print, match }: Pick<IdmlBook, "paragraphs" | "print" | "match">, { page, box }: PlacedImage): string | null {
-  const printed = print[page + match.offset];
-  if (!printed) return null;
-  const reach = box.x1 - box.x0;
-  const near = { x0: box.x0 - reach, y0: box.y0 - reach, x1: box.x1 + reach, y1: box.y1 + reach };
-  const isNear = (address: string): boolean => {
-    const letters = lettersOf(address);
-    for (let at = printed.letters.indexOf(letters); at >= 0; at = printed.letters.indexOf(letters, at + 1)) {
-      const [x, y] = [printed.x[at]!, printed.y[at]!];
-      if (x >= near.x0 && x <= near.x1 && y >= near.y0 && y <= near.y1) return true;
-    }
-    return false;
-  };
-  const found = new Map<string, boolean>();
-  for (const para of paragraphs) {
-    if (para.page !== page) continue;
-    const text = textOf(para);
-    for (const { 0: match, index } of text.matchAll(ADDRESS)) {
-      const address = trimUrl(match);
-      if (isNear(address)) found.set(address, /^\s*\n\s*[\w/]/.test(text.slice(index + match.length)));
-    }
-  }
-  const [only] = found;
-  return found.size === 1 && !only![1] ? only![0] : null;
-}
-
-/** What a code is called, with the address it leads to where that is known. */
-export const codeName = (language = "zh", address: string | null = null): string => inLanguage(language, {
-  hant: `二維碼${address ? `，連結至 ${address}` : ""}`, hans: `二维码${address ? `，链接至 ${address}` : ""}`, ja: `QRコード${address ? `：${address}` : ""}`, other: `QR code${address ? `, to ${address}` : ""}`,
-});
-
-/** What the codes among a book's pictures are called, by their files. Which of two an address is of, nothing tells. */
-export function codeNames(book: Pick<IdmlBook, "paragraphs" | "print" | "match">, placed: PlacedImage[], language?: string): Map<string, string> {
-  const codes = placed.filter(({ image }) => image.isCode);
-  return new Map(codes.map((one) => [one.image.href, codeName(language, codes.some((other) => other !== one && other.page === one.page) ? null : addressBy(book, one))]));
 }

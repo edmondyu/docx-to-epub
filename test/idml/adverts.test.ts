@@ -20,17 +20,12 @@ const alts = (html: string): string[] => [...html.matchAll(/alt="([^"]*)"/g)].ma
 describe("an advertisement after the last chapter", () => {
   it("goes in whole where its text is over a picture, with its title put together", async () => {
     const { html, report, files } = await withLast([...PIECES, NOTE], [[0, 0, 400, 600]]);
-    expect(alts(html)).toEqual(["河邊的燈｜同一作者的前作《河邊的燈》，現已出版。"]);
+    expect(alts(html)).toEqual(["第二章　木橋　圖 1"]);
     expect(html.replace(/<[^>]*>/g, "")).not.toContain("前作");
     expect(files.get("nav.xhtml")).not.toContain("河邊");
     expect(report.find(({ code }) => code === "advert-pages")).toMatchObject({ level: "green", pages: [3] });
     expect(report.map(({ code }) => code)).not.toContain("advert-title-pieced");
     expect(report.map(({ code }) => code)).not.toContain("conservation-failed");
-  });
-
-  it("is told of where nothing else says its title", async () => {
-    const { report } = await withLast(PIECES, [[0, 0, 400, 600]]);
-    expect(report.find(({ code }) => code === "advert-title-pieced")).toMatchObject({ level: "yellow", detail: "PDF 第 3 頁：河邊的燈" });
   });
 
   it("stays text where it is a list with a small picture, or with none", async () => {

@@ -4,7 +4,7 @@ import { cutter, pictureFile, picturesOn } from "./capture.js";
 import { imprintPagesOf } from "./imprint.js";
 import { areaOf, clipped, holds, likeness, onTrimmed, overlap, shifted } from "./layout.js";
 import { pagesOf } from "./lists.js";
-import { CUT, onOneLine, wordsOn, type TitlePages } from "./openers.js";
+import { CUT, wordsOn, type TitlePages } from "./openers.js";
 import { lettersOf } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { notesOf, textOf } from "./stories.js";
@@ -35,29 +35,13 @@ function shareOf(boxes: Box[], { x1, y1 }: Box): number {
   return seen / STEPS ** 2;
 }
 
-interface Pieced {
-  /** The paragraphs that are its pieces, the first of them where it is said. */
-  own: number[];
-  text: string;
-  /** Whether the book says it elsewhere in one. */
-  isKnown: boolean;
-}
-
-/** A title whose letters are set apart from one another, put together again: one may stand in the space that another leaves. */
-function piecedTitle({ paragraphs, usual }: IdmlBook, all: number[]): Pieced | null {
+/** Whether a page has a title whose letters are set apart from one another. */
+function hasPiecedTitle({ paragraphs, usual }: IdmlBook, all: number[]): boolean {
   const large = all.filter((index) => (paragraphs[index]!.size ?? 0) >= LARGE * usual.size);
-  for (const first of large) {
+  return large.some((first) => {
     const own = large.filter((index) => paragraphs[index]!.size === paragraphs[first]!.size);
-    const pieces = own.map((index) => textOf(paragraphs[index]!).trim());
-    const isSmall = (text: string): boolean => lettersOf(text).length <= PIECE;
-    if (own.length < 2 || own.length > PIECES_MAX || new Set(own.map((index) => paragraphs[index]!.story)).size < own.length || !pieces.some(isSmall)) continue;
-    const gapped = pieces.findIndex((text) => /\p{Script=Han}(?:\s{2,}|\u3000)\p{Script=Han}/u.test(text));
-    const others = pieces.filter((_, i) => i !== gapped).join("");
-    const text = gapped >= 0 ? pieces[gapped]!.replace(/(?<=\p{Script=Han})(?:\s{2,}|\u3000)(?=\p{Script=Han})/u, others) : pieces.join("");
-    const said = lettersOf(text);
-    return { own, text: text.replace(/\s+/g, " "), isKnown: paragraphs.some((para, index) => !own.includes(index) && lettersOf(textOf(para)).includes(said)) };
-  }
-  return null;
+    return own.length >= 2 && own.length <= PIECES_MAX && new Set(own.map((index) => paragraphs[index]!.story)).size === own.length && own.some((index) => lettersOf(textOf(paragraphs[index]!)).length <= PIECE);
+  });
 }
 
 /** Whether the text of a page stands where that of another page does, as that of a chapter which goes on. */
@@ -88,12 +72,10 @@ export async function cutAdverts(book: IdmlBook, pdf: PdfSource, processor: Imag
   const { paragraphs, layout, print, match } = book;
   const out: TitlePages = { plates: [], alone: [], report: [] };
   const cut = cutter(book, pdf, processor);
-  const unsure: string[] = [];
   for (const [page, all] of pagesApart(book, titles, taken)) {
     const printed = print[page + match.offset];
-    const said = all.map((index) => onOneLine(paragraphs[index]!));
     const frames = layout.frames.filter((one) => one.page === page && all.some((index) => paragraphs[index]!.story === one.story)).map(({ box }) => box);
-    if (!printed || lettersOf(said.join("")).length > LETTERS || isInColumn(book, page, frames)) continue;
+    if (!printed || lettersOf(all.map((index) => textOf(paragraphs[index]!)).join("")).length > LETTERS || isInColumn(book, page, frames)) continue;
     const { number, left, top } = printed;
     const { width, height } = layout.pages[page]!;
     const trim = { x0: 0, y0: 0, x1: width, y1: height };
@@ -103,10 +85,9 @@ export async function cutAdverts(book: IdmlBook, pdf: PdfSource, processor: Imag
       const [high, share] = [(box.y1 - box.y0) / (box.x1 - box.x0), areaOf(box) / areaOf(trim)];
       return high >= COVER.high[0] && high <= COVER.high[1] && share >= COVER.least && share <= COVER.most;
     });
-    const pieced = piecedTitle(book, all);
     const signs = [
       frames.some((box) => images.some((image) => overlap(box, image) > OVER * areaOf(box))),
-      pieced !== null,
+      hasPiecedTitle(book, all),
       shareOf(images, trim) >= PICTURED,
       covers.some((box, i) => covers.some((other, at) => at > i && !overlap(box, other))),
     ];
@@ -114,15 +95,12 @@ export async function cutAdverts(book: IdmlBook, pdf: PdfSource, processor: Imag
     const box = { x0: CUT, y0: CUT, x1: width - CUT, y1: height - CUT };
     const { data } = await cut(number, shifted(box, left, top), undefined, "page");
     if (!data) continue;
-    const lines = all.flatMap((index, i) => (!pieced?.own.includes(index) ? [said[i]!] : index === pieced.own[0] ? [pieced.text] : []));
-    out.plates.push({ image: pictureFile(count + out.plates.length + 1, data, lines.join("｜")), page, box, isFull: true, isImageOnly: false, caption: [], words: all });
+    out.plates.push({ image: pictureFile(count + out.plates.length + 1, data), page, box, isFull: true, isImageOnly: false, caption: [], words: all });
     if (print.filter((one) => one.number === number).length === 1) out.alone.push(number);
-    if (pieced && !pieced.isKnown) unsure.push(`PDF 第 ${number} 頁：${pieced.text}`);
   }
   if (out.plates.length) {
     const pages = pagesOf(out.plates.map(({ page }) => print[page + match.offset]!.number));
-    out.report.push({ level: "green", code: "advert-pages", message: `有 ${pages.length} 頁廣告的文字和圖是一個整體，已保留整頁設計，文字已寫入圖片說明`, detail: `PDF 第 ${pages.join("、")} 頁`, pages });
+    out.report.push({ level: "green", code: "advert-pages", message: `有 ${pages.length} 頁廣告的文字和圖是一個整體，已保留整頁設計`, detail: `PDF 第 ${pages.join("、")} 頁`, pages });
   }
-  if (unsure.length) out.report.push({ level: "yellow", code: "advert-title-pieced", message: `有 ${unsure.length} 頁廣告的書名逐字分開，圖片說明已合成一個詞，請核對次序`, detail: unsure.join("\n") });
   return out;
 }

@@ -1,20 +1,62 @@
+import { isTitle, maybeCaption } from "../build/figures.js";
+import { isTablePicture } from "../build/images.js";
 import { withClass } from "../build/page-breaks.js";
 import { CAPTION, type Page } from "../build/pages.js";
-import { escapeHtml, stripTags } from "../text/html.js";
-import { inLanguage } from "../text/language.js";
+import { escapeHtml, stripTags, unescapeHtml } from "../text/html.js";
+import { fixText } from "../text/typo.js";
+import { inLanguage, isChinese, isJapanese } from "../text/language.js";
 import type { ImageRef } from "../types.js";
 import { bodyLook } from "./headings.js";
 import { mainOf } from "./lists.js";
 import type { Plate } from "./plates.js";
 import type { IdmlBook } from "./read.js";
 import { KEPT, lengthName } from "./setting.js";
+import { textOf } from "./stories.js";
 import type { Box } from "./types.js";
 
-/** What a picture is called that nothing tells of. */
-export const pictureName = (language = "zh"): string => inLanguage(language, { hant: "圖片", hans: "图片", ja: "画像", other: "Picture" });
+/** What stands for a word in a sentence, which nothing tells, is called. */
+export const wordName = (language = "zh"): string => inLanguage(language, { hant: "圖片", hans: "图片", ja: "画像", other: "Picture" });
+/** What a picture without a caption is called: by the title it is under and its place among those without one there, counted from 1. */
+const pictureName = (title: string, place: number, language: string): string => {
+  const number = `${inLanguage(language, { hant: "圖", hans: "图", ja: "図", other: "Image" })} ${place}`;
+  return title ? `${title}${isChinese(language) || isJapanese(language) ? "\u3000" : " "}${number}` : number;
+};
 
+/** Counts the pictures without a caption under each title of the contents, which may go on over several pages. */
+export class PictureNames {
+  private count = 0;
+
+  /** `title` is that of the book, for what is before the first of its own. */
+  constructor(private title: string, private readonly language = "zh") {}
+
+  under(title: string): void {
+    [this.title, this.count] = [title, 0];
+  }
+
+  next(): string {
+    this.count += 1;
+    return pictureName(this.title, this.count, this.language);
+  }
+}
+
+/** A caption without its marks and the numbers of its notes, on one line. */
+const plainCaption = (html: string): string => unescapeHtml(stripTags(html.replace(/<a [^>]*epub:type="noteref".*?<\/a>|<rt>.*?<\/rt>/gs, "").replace(/<br\s*\/?>/g, " "))).replace(/[ \t\n]+/g, " ").trim();
 /** 「圖 3」 or 「Figure 2.1」 at the head of a caption. */
 export const NUMBERED = /^[\s〈《【〔（(▲△▼▽◀▶]*((?:(?:譯者|作者|編者)?附?圖表?|照片|圖片|相片|Fig(?:ure|\.)?|Plate|Photo)\s*(?:\d+(?:[.\-–—－‧・]\d+)*|[一二三四五六七八九十]+)[a-z]?)/iu;
+/** What a caption of several begins with to name its own picture, as 左上｜ or 前頁｜. */
+const POSITION = /^\p{Script=Han}{1,3}\s*[｜|︱]/u;
+
+/** The caption of each of `count` pictures in one box: its own where as many are told apart by numbers or places, or else all there is. */
+function captionsOf(count: number, lines: string[]): string[] {
+  const own = lines.reduce<string[][]>((sum, line) => {
+    if (!sum.length || NUMBERED.test(line) || POSITION.test(line)) sum.push([line]);
+    else sum.at(-1)!.push(line);
+    return sum;
+  }, []);
+  const each = own.length === count && own.every(([head]) => NUMBERED.test(head!) || POSITION.test(head!)) ? own : Array.from({ length: count }, () => lines);
+  return each.map((said) => said.join(" "));
+}
+
 /** A picture narrower than this share of the text is shown as small as in print. */
 const SMALL = 0.5;
 /** Such a picture stands at a side when it is as near to it as this, and as far from the other, as shares of the text. */
@@ -35,7 +77,7 @@ export const keptWithNext = (part: string): string => (/^<p[ >]/.test(part) && !
 
 /** Words so few are those of a signature, a seal or a code, not of a diagram, which must stay legible. */
 const FEW_WORDS = 12;
-const fewWords = (alt: string): boolean => (alt.match(/[\p{L}\p{N}]/gu)?.length ?? 0) <= FEW_WORDS;
+const fewWords = (text: string): boolean => (text.match(/[\p{L}\p{N}]/gu)?.length ?? 0) <= FEW_WORDS;
 
 /** A code to scan is one by itself, whatever else its page has. */
 const CODE = /QR[\s_-]?code|(?<![a-z])QR(?![a-z])|二維碼|二维码/i;
@@ -54,9 +96,6 @@ function columnsOf({ layout, paragraphs, isVertical }: IdmlBook): { usual: numbe
   }
   return { usual: mainOf(widths) ?? 0, on: (page) => widest.get(page) ?? null };
 }
-
-/** The width most of the running text is set in, in points, 0 where there is none. */
-export const textWidth = (book: IdmlBook): number => columnsOf(book).usual;
 
 /**
  * How the small pictures are shown, by their files: signatures, seals and codes. What has many words in it is not made small,
@@ -83,11 +122,14 @@ export function smallPictures(book: IdmlBook, images: ReadonlyMap<string, ImageR
   const counts = new Map<number, number>();
   for (const page of pages) counts.set(page, (counts.get(page) ?? 0) + 1);
   const isAlone = (page: number): boolean => counts.get(page) === 1;
-  for (const [id, { href, alt, isCode }] of images) {
+  for (const [id, { href, isCode }] of images) {
     const graphic = book.pictures.get(id);
-    if (graphic && fewWords(alt) && graphic.pages.length === 1 && (graphic.isInText || isCode || CODE.test(graphic.file) || isAlone(graphic.page))) look(href, graphic.page, graphic.box, graphic.isFigure);
+    if (graphic && graphic.pages.length === 1 && (graphic.isInText || isCode || CODE.test(graphic.file) || isAlone(graphic.page))) look(href, graphic.page, graphic.box, graphic.isFigure);
   }
-  for (const { image, page, box, isFull } of own) if (!isFull && fewWords(image.alt) && (image.isCode || CODE.test(image.alt) || isAlone(page))) look(image.href, page, box);
+  for (const { image, page, box, isFull, words } of own) {
+    const said = words.map((index) => textOf(book.paragraphs[index]!)).join(" ");
+    if (!isFull && fewWords(said) && (image.isCode || CODE.test(said) || isAlone(page))) look(image.href, page, box);
+  }
   return out;
 }
 
@@ -101,20 +143,34 @@ export const widthsCss = (small: Iterable<Shown>, html: string): string =>
 const NOTE_PICTURE = "note-picture";
 export const notePictureCss = (html: string): string => (html.includes(NOTE_PICTURE) ? `div.footnote > p.${NOTE_PICTURE} { text-indent: 0; }\n` : "");
 
-/** Gives the pictures of a page their size and side in print, and those that say nothing what `named`, their caption or else `described` calls them. The files that nothing of the book tells of are returned. */
-export function finishPictures({ parts }: Page, small: ReadonlyMap<string, Shown>, unnamed: string, named: ReadonlyMap<string, string> = new Map(), described: ReadonlyMap<string, string> = new Map()): string[] {
-  const nameless: string[] = [];
+/** The line of a picture, with what is before it in a note, but for a table, which is described by its words. */
+const PICTURE_LINE = /<p class="(align-center|word-wrap-break-word)( [^"]*)?">(<a href="#back_note_[^>]*>[^<]*<\/a> )?<img class="([^"]*)" src="\.\.\/([^"]+)" alt="[^"]*"\/><\/p>/g;
+
+/** A table set as a picture, and what is no caption of one: where its facts are from, by itself. */
+const TABLE_ALT = /(<img data-table="[^>]* alt=")[^"]*(")/;
+const SOURCE = /^(?:資料|资料|圖片|图片|表格)?\s*(?:來源|来源|出處|出处|source)\s*[：:]/i;
+
+/** The table at `at` described by the caption in its box or by the title with a number right beside it, where it has one, and not by all its words. */
+function withTableCaption(parts: string[], at: number, inBox: string[]): string {
+  const beside = [at - 1, at + 1].flatMap((i) => (/^<p\b/.test(parts[i] ?? "") ? plainCaption(parts[i]!) : [])).find((text) => isTitle(text) && maybeCaption(text));
+  const said = inBox.some((line) => !SOURCE.test(line)) ? inBox.join(" ") : beside;
+  return said ? parts[at]!.replace(TABLE_ALT, (_, before: string, after: string) => `${before}${escapeHtml(said)}${after}`) : parts[at]!;
+}
+
+/** Gives the pictures of a page their size and side in print, and describes each by its caption, or else by the title it is under. */
+export function finishPictures({ parts, subnav }: Pick<Page, "parts" | "subnav">, small: ReadonlyMap<string, Shown>, names: PictureNames): void {
   let from = -1;
   const finish = (first: number, end: number, isFigure: boolean): void => {
-    const numbers = parts.slice(first, end).filter((part) => CAPTION.test(part.trim())).flatMap((part) => NUMBERED.exec(stripTags(part))?.[1] ?? []);
+    const own = parts.slice(first, end);
+    const lines = own.filter((part) => CAPTION.test(part.trim())).map(plainCaption).filter(Boolean);
+    const captions = lines.length ? captionsOf(own.reduce((sum, part) => sum + [...part.matchAll(PICTURE_LINE)].length, 0), lines) : [];
     let seen = 0;
     for (let at = first; at < end; at += 1) {
-      parts[at] = parts[at]!.replace(/<p class="(align-center|word-wrap-break-word)( [^"]*)?">(<a href="#back_note_[^>]*>[^<]*<\/a> )?<img class="([^"]*)" src="\.\.\/([^"]+)" alt="([^"]*)"\/><\/p>/g, (_, place: string, others: string | undefined, back: string | undefined, classes: string, href: string, alt: string) => {
+      if (isTablePicture(parts[at]!)) parts[at] = withTableCaption(parts, at, lines);
+      parts[at] = parts[at]!.replace(PICTURE_LINE, (_, place: string, others: string | undefined, back: string | undefined, classes: string, href: string) => {
         // One with a caption is something to look at.
         const shown = isFigure ? undefined : small.get(href);
-        const known = alt || escapeHtml(named.get(href) ?? numbers[Math.min(seen, numbers.length - 1)] ?? "");
-        if (!known) nameless.push(href);
-        const name = known || escapeHtml(described.get(href) ?? unnamed);
+        const name = escapeHtml(captions[seen] ?? names.next());
         seen += 1;
         if (shown?.isFigure && at > 0) parts[at - 1] = keptWithNext(parts[at - 1]!);
         // One of a note stands with its words.
@@ -125,6 +181,8 @@ export function finishPictures({ parts }: Page, small: ReadonlyMap<string, Shown
     }
   };
   for (let at = 0; at < parts.length; at += 1) {
+    const title = subnav.find(({ id }) => parts[at]!.includes(`id="${id}"`));
+    if (title) names.under(fixText(title.title).text);
     if (parts[at]!.startsWith("<div class=\"figure\"")) from = at;
     else if (from < 0) finish(at, at + 1, false);
     else if (parts[at] === "</div>") {
@@ -132,5 +190,4 @@ export function finishPictures({ parts }: Page, small: ReadonlyMap<string, Shown
       from = -1;
     }
   }
-  return nameless;
 }

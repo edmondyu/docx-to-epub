@@ -1,3 +1,4 @@
+import { isTitle, maybeCaption } from "../build/figures.js";
 import type { PdfSource } from "../tables/pdf.js";
 import type { ImageProcessor, ReportItem } from "../types.js";
 import { cutter, pictureFile, picturesOn } from "./capture.js";
@@ -95,6 +96,12 @@ function cutAt(inlines: Inline[], columnsAt: number[]): Inline[][] {
     from = to;
   }
   return out;
+}
+
+/** Whether a row is the title of a table, printed over the others: one cell, a merged one where most of them have more. */
+function isTitleRow(row: BookPara, under: BookPara[]): boolean {
+  const [text, isOne] = [textOf(row).trim(), (one: BookPara): boolean => saidIn(one, new Set()).length === 1];
+  return maybeCaption(text) && isOne(row) && (isTitle(text) || under.filter((one) => !isOne(one)).length * 2 > under.length);
 }
 
 /** The words of a row as they are said, cell by cell, those of one cell together whatever lines it has. */
@@ -400,9 +407,12 @@ export async function cutTables(book: IdmlBook, pdf: PdfSource, processor: Image
       if (data) images.push(data);
     }
     if (images.length < parts.length) continue;
+    // Its title over all the columns, which the parts of one on several pages share.
+    const [head, ...under] = rows;
+    const title = under.length && isTitleRow(head!, under) ? textOf(head!).replace(/\s+/g, " ").trim() : null;
     parts.forEach((part, i) => {
       const notes = notesOn(part.page);
-      const alt = `表格：${saidInRows(part.words.map((index) => saidIn(paragraphs[index]!, notes)))}`;
+      const alt = title ?? `表格：${saidInRows(part.words.map((index) => saidIn(paragraphs[index]!, notes)))}`;
       plates.push({ ...part, image: { ...pictureFile(count + plates.length + 1, images[i]!, alt), hasWords: true }, isFull: false, isImageOnly: false, caption: [], isTable: true });
     });
     const { number } = print[rows[0]!.page + match.offset]!;
