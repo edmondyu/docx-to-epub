@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { jacketChapters, jacketTexts, isPreface, withoutJacket, type JacketStory } from "../../src/idml/jacket.js";
+import { jacketChapters, jacketItems, jacketTexts, isPreface, namesIn, withoutJacket, type JacketStory } from "../../src/idml/jacket.js";
 import { textOf } from "../../src/idml/stories.js";
 import type { LeftOut, StoryPara } from "../../src/idml/types.js";
 import { LINES as SHORT } from "../helpers/make-book.js";
@@ -19,6 +19,16 @@ describe("the texts of a jacket", () => {
       story("known", 90, 120, [LINES[0]!]), story("author", 200, 240, ["林溪", LINES[1]!]),
     ], [LINES[0]!]);
     expect(found.map(({ id, page, text }) => [id, page, text])).toEqual([["author", "i", `林溪\n${LINES[1]}`]]);
+  });
+
+  it("are read down a column whose frames begin a little apart, and are no one text where they are far from another", () => {
+    const at = (x0: number, y0: number, y1: number) => ({ box: { x0, y0, x1: 200, y1 } });
+    expect(texts([story("low", 0, 0, [LINES[1]!], at(20, 200, 240)), story("high", 0, 0, [LINES[2]!], at(20.5, 0, 20))]).map(({ id }) => id)).toEqual(["high", "low"]);
+    expect(texts([story("low", 0, 0, [LINES[1]!], at(20, 22, 40)), story("high", 0, 0, [LINES[2]!], at(20.5, 0, 20))])[0]!.text).toBe(`${LINES[2]}\n${LINES[1]}`);
+  });
+
+  it("are offered without what a shop needs beside them", () => {
+    expect(texts([story("back", 0, 40, [LINES[1]!, "周岸", "定價：港幣 120 元"])])[0]!.text).toBe(`${LINES[1]}\n周岸`);
   });
 
   it("have the address under them that they send readers to", () => {
@@ -53,6 +63,19 @@ describe("the chapters of a jacket", () => {
     const said = (align: string | null): string => textOf(jacketChapters([{ id: "a", page: "i", text: "", paragraphs: [broken(align)] }], { a: "endorsement" })[0]!.parts[0]![0]!);
     expect(said(null)).toBe("山谷裡的人每天清早起來點燈，把山路照亮了才回家去。\n晚安");
     expect(said("align-center")).toBe("山谷裡的人每天清早起來點\n燈，把山路照亮了才回家去。\n晚安");
+  });
+
+  it("begin with the names of whom they tell of", () => {
+    expect(namesIn(paras("林溪", "Lin Xi", `${LINES[0]}。`))).toBe(2);
+    expect(namesIn(paras("林溪是作家。", LINES[0]!))).toBe(0);
+    expect(namesIn(paras("林溪"))).toBe(0);
+  });
+
+  it("are told of where they send readers to a code that is not in the book", () => {
+    const codes = (...lines: string[]) => { const own = [{ id: "a", page: "i", text: "", paragraphs: paras(...lines) }]; return jacketItems(jacketChapters(own, { a: "reading" }), own).map(({ code }) => code); };
+    expect(codes("請掃描二維碼查閱。")).toEqual(["jacket-added", "jacket-code-lost"]);
+    expect(codes("請掃描二維碼查閱。", "example.com/@valley")).toEqual(["jacket-added"]);
+    expect(codes("山谷的書。")).toEqual(["jacket-added"]);
   });
 
   it("are no longer left out, but for a second copy", () => {

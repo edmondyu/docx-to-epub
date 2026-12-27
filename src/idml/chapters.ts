@@ -41,7 +41,7 @@ import { excerpt, excerptOn, notesOf, replaced, runsOf, textOf, unbroken } from 
 import { OFTEN, lookPages } from "./candidates.js";
 import { setTitlePages } from "./title-page.js";
 import type { Inline, LeftOut, PrintFont, StoryPara } from "./types.js";
-import { addressIn, jacketChapters, jacketItems, isPreface, withoutJacket, type JacketChapter, type JacketKind } from "./jacket.js";
+import { addressIn, jacketChapters, jacketItems, isPreface, namesIn, withoutJacket, type JacketChapter, type JacketKind } from "./jacket.js";
 import type { Unplaced } from "./unplaced.js";
 
 export interface IdmlOptions {
@@ -315,7 +315,8 @@ class Builder {
       }
       return from;
     };
-    const jacket = jacketChapters(this.book.jacket, this.opts.jacket ?? {}, this.opts.language);
+    const ofJacket = this.book.jacket.filter(({ id }) => this.opts.jacket?.[id]);
+    const jacket = jacketChapters(ofJacket, this.opts.jacket ?? {}, this.opts.language);
     const reading = jacket.filter(({ kind }) => kind === "reading");
     // How to read the book is said before its first chapter, after the prefaces.
     const begins = order.find(([index]) => this.openers.has(index!) && !imprint.has(index!) && !isPreface(titleOf(paragraphs[index!]!)))?.[0];
@@ -363,7 +364,7 @@ class Builder {
     if (isImprint) this.closeImprint();
     this.endPage();
     for (const one of [...jacket.filter(({ kind }) => kind !== "reading"), ...reading]) this.jacketChapter(one);
-    this.report.push(...jacketItems(jacket));
+    this.report.push(...jacketItems(jacket, ofJacket));
 
     const blankLines = unusualBlankLines(spacings);
     if (!this.opts.sceneBreaks) {
@@ -498,10 +499,11 @@ class Builder {
     for (const [at, own] of parts.entries()) {
       const usual = usualFont(own);
       const ctx: InlineContext = { ...this.context(), isBoldUsual: isMostlyBold(own), dominantFont: usual === "f" ? "m" : usual, isFangsongUsual: usual === "f", note: () => "" };
+      const names = kind === "author" || kind === "translator" ? namesIn(own) : 0;
       own.forEach((para, i) => {
         const { inlines, align } = para;
         const address = addressIn(para);
-        const classes = [...(align ? [align, "indent-0"] : []), ...(at && !i ? ["m-top-2em"] : []), ...(align && i < own.length - 1 ? ["m-bottom-0"] : [])];
+        const classes = [...(align ? [align] : []), ...(align || i < names ? ["indent-0"] : []), ...(at && !i ? ["m-top-2em"] : []), ...(align && i < own.length - 1 ? ["m-bottom-0"] : [])];
         this.push(`<p${classes.length ? ` class="${classes.join(" ")}"` : ""}>${address ? `<a href="${escapeHtml(address)}">${escapeHtml(textOf(para).trim())}</a>` : inlinesHtml(inlines.filter((one) => one.kind !== "graphic"), ctx)}</p>`);
       });
     }

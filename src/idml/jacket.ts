@@ -35,6 +35,7 @@ const SAME = 0.8;
 /** Texts set alike and this near under one another, in lines, go on. */
 const NEAR = 1.2;
 const ALIGNED = 4;
+/** What a shop needs, which is no text to read; a sentence may well speak of a price. */
 const NO_TEXT = /ISBN|定\s*價|售\s*價|Price\s*[:：]|(?:建議|圖書)?分類\s*[:：]/i;
 /** An address on a line of its own, which goes with the text above that sends its readers there. */
 const ADDRESS = /^\s*(?:https?:\/\/|www\.)?[\w-]+(?:\.[\w-]+)+(?:\/\S*)?\s*$/i;
@@ -47,6 +48,12 @@ const CREDIT_MAX = 40;
 /** What a jacket calls such a text, on a line above it. */
 const TITLED = /^[\s【〔［[]*(?:(?:使用|閱讀|註釋|註解|編輯|版本)?說明|凡例|(?:各界|名家|專業|好評|聯合)*推薦(?:語|人|序)?|(?:作者|譯者|著者|繪者|編者)(?:簡介|介紹)|關於(?:作者|譯者|本書))[\s】〕］\]：:]*$/;
 
+/** A line that names someone, with nothing after it. */
+const HEAD_CHARS = 25;
+const CODE = /二維碼|二维码|QR\s*code|掃描|扫描/i;
+const HAS_ADDRESS = /https?:\/\/|www\.|[a-z\d-]+\.[a-z]{2,}(?:\/|\b)/i;
+
+const isForShop = (para: StoryPara): boolean => { const text = textOf(para); return NO_TEXT.test(text) && !/[。！？]/.test(text); };
 const saidIn = (paragraphs: StoryPara[]): StoryPara[] => paragraphs.filter((para) => lettersOf(textOf(para)));
 const wordsOf = (paragraphs: StoryPara[]): string => paragraphs.map((para) => textOf(para).trim()).join("\n");
 
@@ -54,20 +61,27 @@ const wordsOf = (paragraphs: StoryPara[]): string => paragraphs.map((para) => te
 export function jacketTexts(stories: JacketStory[], { pages }: Pick<Layout, "pages">, print: string[]): JacketText[] {
   const grams = gramsOf(print.join(""));
   const own = stories
-    .map((one) => ({ ...one, paragraphs: saidIn(one.paragraphs) }))
+    .map((one) => ({ ...one, paragraphs: saidIn(one.paragraphs).filter((para) => !isForShop(para)) }))
     .filter(({ paragraphs }) => {
       const text = wordsOf(paragraphs);
-      if (!paragraphs.length || NO_TEXT.test(text) || ADDRESS.test(text) || (text.length <= CREDIT_MAX && CREDIT.test(text))) return false;
+      if (!paragraphs.length || ADDRESS.test(text) || (text.length <= CREDIT_MAX && CREDIT.test(text))) return false;
       const letters = lettersOf(text);
       const missing = uncovered(letters, grams).reduce((sum, gap) => sum + gap.length, 0);
       return missing > (1 - SAME) * letters.length;
     })
-    .sort((a, b) => a.page - b.page || a.box.x0 - b.box.x0 || a.box.y0 - b.box.y0);
-  const joined: JacketStory[] = [];
+    .sort((a, b) => a.page - b.page || a.box.x0 - b.box.x0);
+  // Frames of one column may begin a little apart.
+  const columns: JacketStory[][] = [];
   for (const one of own) {
+    const first = columns.at(-1)?.[0];
+    if (first && first.page === one.page && one.box.x0 - first.box.x0 < ALIGNED) columns.at(-1)!.push(one);
+    else columns.push([one]);
+  }
+  const joined: JacketStory[] = [];
+  for (const one of columns.flatMap((column) => column.sort((a, b) => a.box.y0 - b.box.y0))) {
     const last = joined.at(-1);
     const size = one.paragraphs[0]!.size ?? 0;
-    const isOn = last && last.page === one.page && last.paragraphs.at(-1)!.size === size && Math.abs(last.box.x0 - one.box.x0) < ALIGNED && one.box.y0 - last.box.y1 < NEAR * size;
+    const isOn = last && last.page === one.page && last.paragraphs.at(-1)!.size === size && Math.abs(last.box.x0 - one.box.x0) < ALIGNED && Math.abs(one.box.y0 - last.box.y1) < NEAR * size;
     if (isOn) joined[joined.length - 1] = { ...last, box: { ...last.box, y1: one.box.y1 }, paragraphs: [...last.paragraphs, ...one.paragraphs] };
     else joined.push(one);
   }
@@ -160,13 +174,21 @@ export function jacketChapters(texts: JacketText[], chosen: Readonly<Record<stri
   });
 }
 
-/** Tells which texts of the jacket went in, and which of their titles are not in print. */
-export function jacketItems(chapters: JacketChapter[]): ReportItem[] {
+/** How many lines at the start of what is told of a person are the name, in print seldom set in as the text is. */
+export function namesIn(part: StoryPara[]): number {
+  const at = part.findIndex((para) => { const text = textOf(para).trim(); return text.length > HEAD_CHARS || /[\p{P}]$/u.test(text.replace(/[）)」』》]$/, "")); });
+  return Math.max(0, at);
+}
+
+/** Tells which texts of the jacket went in, `chosen` being them, and which of their titles are not in print. */
+export function jacketItems(chapters: JacketChapter[], chosen: JacketText[]): ReportItem[] {
   if (!chapters.length) return [];
   return [{
     level: "green", code: "jacket-added", message: `已按你的選擇放入書衣文字，共 ${chapters.length} 章`,
     detail: chapters.map(({ title, isPrinted, kind }) => `「${title}」${isPrinted ? "：標題照書衣" : kind === "other" ? "：頁上沒有標題，名稱只在目錄" : "：標題是加上的"}`).join("\n"),
-  }];
+  }, ...(chosen.some(({ paragraphs }) => { const text = wordsOf(paragraphs); return CODE.test(text) && !HAS_ADDRESS.test(text); }) ? [{
+    level: "yellow" as const, code: "jacket-code-lost", message: "書衣文字提到二維碼，但沒有收入二維碼或網址，讀者無從查閱，請補上網址或圖片。",
+  }] : [])];
 }
 
 /** What is left out of the book once these texts of the jacket are in; a second copy of one still is. */

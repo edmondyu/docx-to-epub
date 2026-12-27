@@ -22,6 +22,10 @@ describe("the room for an answer", () => {
     expect(after(run(["1. 你見過羊群嗎？", 0], ["2. 在哪裏？", 0], ["3. 山谷。", 0], ["4. 木橋。", 2]))).toEqual([]);
   });
 
+  it("is none after one with a number that only quotes a question", () => {
+    expect(after(run(["一、他問：「去哪裏？」然後走了。", 0], ["第二天。", 2]))).toEqual([]);
+  });
+
   it("is none before a line in bold, which begins something new", () => {
     expect(after(run(["1. 你見過羊群嗎？", 0], ["個案二", 3, true], ["2. 在哪裏？", 0], ["完。", 2]))).toEqual([3]);
   });

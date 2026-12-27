@@ -5,8 +5,8 @@ import type { ParaInfo } from "../../src/types.js";
 
 type Line = [text: string, set?: Partial<BookPara>, level?: number];
 const TEXT = "溪水流過山谷，燈籠在橋上亮了一整晚，天亮前沒有人經過。";
-const listed = (lines: Line[], isOut = (_: number): boolean => false): string[][] => {
-  const all: Line[] = [["第一章", { size: 16 }, 1], ...lines, [TEXT], [TEXT]];
+const listed = (lines: Line[], isOut = (_: number): boolean => false, level = 1): string[][] => {
+  const all: Line[] = [["第一章", { size: 16 }, level], ...lines, [TEXT], [TEXT]];
   const paragraphs = all.map(([text, set]) => ({ inlines: [{ kind: "text", text, marks: {} }], styleName: "內文", size: 10, bold: false, page: 0, align: null, table: null, look: { mark: null }, ...set }) as unknown as BookPara);
   const infos = all.map(([text], index) => ({ index, text, fontSizePt: paragraphs[index]!.size, bold: paragraphs[index]!.bold, headingLevel: all[index]![2] ?? 0 }) as ParaInfo);
   return possibleTitles(infos, paragraphs, isOut).map(({ own }) => own.map((at) => all[at]![0]));
@@ -15,6 +15,9 @@ const listed = (lines: Line[], isOut = (_: number): boolean => false): string[][
 describe("lines that may be titles", () => {
   it("are bold alone, larger, or called like a small part", () => {
     expect(listed([[TEXT], ["過橋的人", { bold: true }], [TEXT], ["燈籠", { size: 10.9 }], [TEXT], ["番外：山谷"], [TEXT]])).toEqual([["過橋的人"], ["燈籠"], ["番外：山谷"]]);
+  });
+  it("are any of the book where nothing is known to be a title", () => {
+    expect(listed([[TEXT], ["第二章", { size: 16 }], [TEXT]], undefined, 0)).toEqual([["第一章", "第二章"]]);
   });
   it("are one group where they are set alike", () => {
     expect(listed([["過橋", { bold: true }], [TEXT], ["提燈", { bold: true }]])).toEqual([["過橋", "提燈"]]);

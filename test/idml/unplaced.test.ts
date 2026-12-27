@@ -40,6 +40,10 @@ describe("the words of a picture that is not in the book", () => {
     expect(left([[text, box(140, 400, 260, 410), more]])).toEqual([]);
   });
 
+  it("are no text of the book that begins with the number of the picture", () => {
+    expect(left([...LABELS, ["圖 3 顯示了毒蛇的身體構造。牠的毒牙連着毒腺。", NAME[1], { size: 10, isPlaced: false }]])).toEqual([{ number: 7, labels: [0, 1, 2], caption: [] }]);
+  });
+
   it("are none where the picture is in the book, or the caption is nearer to one that is", () => {
     expect(left([...LABELS, NAME], { there: [box(100, 100, 300, 300)] })).toEqual([]);
     const next = box(100, 332, 300, 500);

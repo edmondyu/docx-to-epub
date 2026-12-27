@@ -99,11 +99,13 @@ export interface Named {
   /** When the ebook came out, such as 2026-12, or 2026-12-23 where the day is named; the date of the printed book is another. */
   date?: string;
 }
+/** What follows 出版 on a line that names no publisher: whoever is in charge, a place or a date. */
+const NOT_PUBLISHER = "(?!日\\s*期|時\\s*間|时\\s*间|年\\s*份|地\\s*[點点區区]|人\\s|[經经]\\s*理|[總总]\\s*[監监編编]|(?:19|20)\\d\\d|[〇零○一二三四五六七八九]{4}\\s*年)";
 const NAMES: Record<"title" | "author" | "publisher", RegExp> = {
   title: /^\s*書\s*名\s*(?:[：:｜|／/]|—+|\s)\s*(\S.*)$/,
   author: /^\s*(?:原\s*)?(?:作\s*者|著\s*者)\s*(?:[：:｜|／/]|—+|\s)\s*(\S.*)$/,
   // The record of a library has the place before a colon.
-  publisher: /^\s*出\s*版\s*(?:社|者|發\s*行|公\s*司)?\s*(?:[：:｜|／/]|—+|\s)\s*(?!日\s*期)([^\s：:][^：:]*)$/,
+  publisher: new RegExp(`^\\s*出\\s*版\\s*(?:社|者|發\\s*行|公\\s*司)?\\s*(?:[：:｜|／/]|—+|\\s)\\s*${NOT_PUBLISHER}([^\\s：:—][^：:]*)$`),
 };
 
 /** The month an ebook came out, on a line that says it is of one. */

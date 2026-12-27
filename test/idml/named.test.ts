@@ -10,6 +10,8 @@ describe("what an imprint calls its book", () => {
     expect(named("書　名：山谷晨霧", "作　　者 —— 林溪")).toEqual({ title: "山谷晨霧", author: "林溪" });
     expect(named("出版：山谷書屋", "電子版：2026年12月")).toEqual({ publisher: "山谷書屋", date: "2026-12" });
     expect(named("出版發行　山谷書屋", "出版: [北岸市] : 山谷書屋, 2026.12", "電子書出版日期：2026年3月5日")).toEqual({ publisher: "山谷書屋", date: "2026-03-05" });
+    for (const line of ["出版：2026年7月", "出版——2026年7月", "出版：二〇二六年七月", "出 版 人　林溪", "出 版 地 點 北岸市", "出版　總監 林溪"]) expect(named(line)).toEqual({});
+    expect(named("出版：人民書屋")).toEqual({ publisher: "人民書屋" });
     expect(named("作者｜林溪、周岸")).toEqual({ author: "林溪、周岸" });
     expect(named("作 者 林溪")).toEqual({ author: "林溪" });
   });

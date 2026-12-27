@@ -71,7 +71,9 @@ export function unplacedOn({ number, candidates }: PageCandidates, paragraphs: B
     if (!near?.to) continue;
     const isSmall = text.paragraphs.every((index) => (paragraphs[index]!.size ?? body) <= SMALLER * body);
     const isName = !near.to.caption.length && near.isUnder && text.text.length <= NAME_CHARS && !SENTENCE.test(text.text) && ((near.to.labels.length > 0 && isPlaced(text)) || isSmall);
-    if (isCaption(text) || NUMBERED.test(text.text) || isName) near.to.caption.push(text);
+    // The text may begin with the number of a picture that it tells of.
+    const isNumbered = NUMBERED.test(text.text) && (isSmall || (text.text.length <= NAME_CHARS && !SENTENCE.test(text.text)));
+    if (isCaption(text) || isNumbered || isName) near.to.caption.push(text);
   }
   const indexes = (own: Candidate[]): number[] => own.flatMap((one) => one.paragraphs).sort((a, b) => a - b);
   return found.filter(({ labels, caption }) => labels.length || caption.length).map(({ labels, caption }) => ({ number, labels: indexes(labels), caption: indexes(caption) }));

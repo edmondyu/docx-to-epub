@@ -27,8 +27,9 @@ const CALLED = /^(?:番外|後記|尾聲|楔子|附錄|編按)(?:篇|[〇零一�
 /** The lines of a book that may be titles nothing took for one, never to be made such unasked. `isOut` tells what is of no chapter or in a box. */
 export function possibleTitles(infos: ParaInfo[], paragraphs: BookPara[], isOut: (at: number) => boolean): PossibleTitles[] {
   const { size: body } = bodyLook(infos);
+  // With no title at all, each such line of the book may be one.
   const from = infos.findIndex(({ headingLevel }) => headingLevel > 0);
-  if (!body || from < 0) return [];
+  if (!body) return [];
   const isText = (at: number): boolean => !paragraphs[at]!.isPicture && textOf(paragraphs[at]!).trim() !== "";
   const texts = infos.flatMap(({ index }) => (index > from && isText(index) ? [index] : []));
   /** Where each title is, by its letters. */

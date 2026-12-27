@@ -7,7 +7,7 @@ export const ANSWER_SPACE = "m-top-1em50";
 const QUESTION = /[？?]\s*[）)]?\s*$/;
 const TO_FILL = /＿|_{3,}/;
 /** An entry with a number that asks for something, as 3. 請分享。 */
-const TASK = /^\s*[（(]?(?:\d{1,2}|[a-zA-Z]|[一二三四五六七八九十]{1,3})[）).．、]\s*(?:.*[？?]|[請请試试])/u;
+const TASK = /^\s*[（(]?(?:\d{1,2}|[a-zA-Z]|[一二三四五六七八九十]{1,3})[）).．、]\s*(?:.*[？?]\s*[）)]?\s*$|[請请試试])/u;
 /** Questions with no number are followed by a change of scene in a novel, but by room for answers where so many of the blank lines of a book are. */
 const SHARE = 1 / 3;
 const LEAST = 4;
