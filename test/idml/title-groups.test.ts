@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildIdmlWith } from "../../src/idml/build.js";
 import { readIdml } from "../../src/idml/read.js";
 import { textOf } from "../../src/idml/stories.js";
+import { partsOf } from "../../src/idml/title-groups.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
 import { fakePdf, makeIdml, para } from "../helpers/make-idml.js";
 
@@ -46,6 +47,10 @@ describe("titles that only their looks tell", () => {
     expect(book.contentsLevel).toBe(2);
     expect(book.titleGroups.map(({ level, own }) => [level, own.length])).toEqual([[1, 2], [2, 4], [3, 4], [4, 7]]);
     expect(book.parts.map(({ own, chapters }) => [own, ...chapters].map((at) => textOf(book.paragraphs[at]!)))).toEqual([["春之部", "木橋", "燈塔"], ["秋之部", "渡口", "石塔"]]);
+  });
+  it("make parts only of those whose titles open pages, not of a preface with sections", () => {
+    const infos = ([[1, true], [2, false], [2, false], [1, true], [2, true], [2, true], [2, false], [1, true]] as const).map(([headingLevel, pageBreakBefore], index) => ({ index, headingLevel, pageBreakBefore }));
+    expect(partsOf(infos as unknown as Parameters<typeof partsOf>[0], new Map())).toEqual([{ own: 3, chapters: [4, 5, 6] }]);
   });
   it("are none where they number a list, or name a passage", async () => {
     const listed = BOOK.map((lines) => lines.map((line) => line.replace(/^-.*(..)$/, "-1. $1的事")));

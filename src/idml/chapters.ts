@@ -18,6 +18,7 @@ import { wordPicture, wordsCss } from "./word-pictures.js";
 import { AUTO, inlinesHtml, UNDERLINE, type InlineContext } from "./inline.js";
 import { TYPED } from "./foot.js";
 import { append, pagesOf } from "./lists.js";
+import { titleAligns } from "./title-aligns.js";
 import { navNames, oneGap } from "./nav-names.js";
 import { tailItems, unmatchedItems } from "./structure.js";
 import { DEEPEST } from "./title-groups.js";
@@ -140,6 +141,7 @@ class Builder {
   private readonly boxed = new Map<BookPara, BookPara[]>();
   private boxKinds: BookBoxes["kinds"] = new Map();
   private navNames: ReadonlyMap<number, string> = new Map();
+  private titleAligns: ReturnType<typeof titleAligns>["aligns"] = new Map();
   /** The boxes with a picture among their text. */
   private readonly pictured = new Set<BookPara[]>();
   /** The box that is open, which may have lists in it. */
@@ -210,6 +212,8 @@ class Builder {
     const isTitle = ([index]: number[]): boolean => this.levels[index!]! > 0 && titleOf(paragraphs[index!]!) !== "";
     const named = navNames(this.book, order.filter(isTitle).map((own) => ({ own, text: joinedTitle(own.map((index) => ({ text: titleOf(paragraphs[index]!), gap: this.book.gaps.get(index) }))) })));
     this.navNames = named.names;
+    const aligned = titleAligns(this.book, order.filter(isTitle));
+    this.titleAligns = aligned.aligns;
     const boxes = this.setting(order.filter(([index]) => !tables.has(index!)), imprint, isTitle);
     const inOrder = new Set(order.filter((group) => !isTitle(group) && !imprint.has(group[0]!)).map(([index]) => paragraphs[index!]!));
     const ofTables = notesOfTables(this.book, [...tables.values()]);
@@ -251,6 +255,7 @@ class Builder {
     this.report.push(
       ...unmatchedItems(this.book, order.filter(isTitle)),
       ...named.report,
+      ...aligned.report,
       ...tailItems(this.book, order, { title: isTitle, opener: (index) => this.openers.has(index), imprint, followed: (at) => placed.has(at) }),
     );
     this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint, boxes, moved), ...groundItems({ count: boxes.grounded.length, pages: this.printedPages(boxes.grounded.map(({ own }) => own[0]!)), notes: notesUnder.length, notePages: this.printedPages(notesUnder) }, boxes.isGroundDesign), ...this.titleSigns(order.filter(isTitle).flat()));
@@ -640,7 +645,7 @@ class Builder {
       this.enter(paragraphs[0]!);
       for (const para of paragraphs) this.noteSigns(para, true);
     }
-    const align = paragraphs[0]!.align;
+    const align = this.titleAligns.has(at[0]!) ? this.titleAligns.get(at[0]!)! : paragraphs[0]!.align;
     // A number and its name may each have a colour of its own.
     const colours = paragraphs.map((para) => this.colourClass(para));
     const isOne = colours.every((name) => name === colours[0]);

@@ -183,6 +183,5 @@ export function partsOf(infos: ParaInfo[], joined: ReadonlyMap<number, number>):
     if (headingLevel === 1) parts.push({ own: index, chapters: [] });
     else if (headingLevel === 2) parts.at(-1)?.chapters.push(index);
   }
-  const chapters = parts.flatMap((part) => part.chapters);
-  return chapters.filter((at) => infos[at]!.pageBreakBefore).length * 2 > chapters.length ? parts.filter((part) => part.chapters.length) : [];
+  return parts.filter(({ chapters }) => chapters.filter((at) => infos[at]!.pageBreakBefore).length * 2 > chapters.length);
 }
