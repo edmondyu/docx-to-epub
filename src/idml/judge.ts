@@ -94,8 +94,8 @@ export function describedIn(candidates: PageCandidates["candidates"], reply: unk
   return (parsePictureResponse(reply, candidates)?.pictures ?? []).flatMap(({ parts, description }): [string, string][] => {
     const own = parts.map((id) => byId.get(id)!);
     const ids = new Set(own.flatMap(({ graphics = [] }) => graphics));
-    // Of several, it may be of the others.
-    return description && ids.size === 1 && own.every(({ isTaken, graphics }) => isTaken && graphics) ? [[[...ids][0]!, description]] : [];
+    // Of several, it may be of the others, and of one that goes on over the page, only of what is here.
+    return description && ids.size === 1 && own.every(({ isTaken, isCut, graphics }) => isTaken && !isCut && graphics) ? [[[...ids][0]!, description]] : [];
   });
 }
 

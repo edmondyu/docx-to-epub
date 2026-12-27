@@ -223,7 +223,7 @@ export async function pageCandidates(book: IdmlBook, source: PdfSource, number: 
 
   // Of a picture over both pages of a spread, one page alone may be meant.
   if (trims.length > 1) {
-    for (const one of pictures.filter(({ box }) => trims.every((half) => overlap(box, half) >= GROUND * areaOf(half)))) for (const half of trims) add({ ...one, box: clipped(one.box, half) });
+    for (const one of pictures.filter(({ box }) => trims.every((half) => overlap(box, half) >= GROUND * areaOf(half)))) for (const half of trims) add({ ...one, graphics: undefined, box: clipped(one.box, half) });
   }
 
   const byPlace = (a: { box: Box }, b: { box: Box }): number => a.box.y0 - b.box.y0 || a.box.x0 - b.box.x0;

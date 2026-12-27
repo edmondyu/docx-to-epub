@@ -1,13 +1,13 @@
 import type { ReportItem } from "../types.js";
 import { inLanguage, isChinese, isHans, isJapanese } from "../text/language.js";
-import { lettersOf } from "../text/letters.js";
+import { lettersOf, unspaced } from "../text/letters.js";
 import type { PlacedImage } from "./codes.js";
 import { imprintPagesOf } from "./imprint.js";
-import { append } from "./lists.js";
+import { append, pagesOf } from "./lists.js";
 import type { IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
 import { told } from "./structure.js";
-import { TITLE_PAGE_LETTERS } from "./title-page.js";
+import { TITLE_PAGE_LETTERS, mainTitle } from "./title-page.js";
 import { printedAt } from "./untold.js";
 
 type Book = Pick<IdmlBook, "paragraphs" | "print" | "match">;
@@ -48,17 +48,23 @@ export function describedItems(book: Book, placed: PlacedImage[], described: Rea
 
 /** The mark of a publisher takes no more of the width of the text than this. */
 const MARK = 1 / 3;
-/** What a publisher is called, or a line that says who it is. */
-const PUBLISHER = /出版(?:社|公司|集團|集团|有限公司|事業|事业)|書局|书局|書店|书店|出版\s*[：:]\s*\S|\bpress\b|\bpublish(?:er|ers|ing)\b|\bpublished by\b/iu;
+/** A line that is the name of a publisher, or says who that is, without the spaces that set its letters apart. */
+const PUBLISHER = /(?:出版(?:社|公司|集團|集团|事業|事业)?|書局|书局|書店|书店|press|publish(?:ers?|ing))(?:(?:股份)?有限公司|,?(?:ltd|limited|inc)\.?)?$|^(?:出版(?:社|者|發行|发行)?|publisher|publishedby)[：:—–|｜／/]+[^：:—–|｜／/]/iu;
+/** Whoever else may have a mark on such a page. */
+const OTHERS = /資助|资助|贊助|赞助|藝術發展局|艺术发展局|基金會|基金会|\bFSC\b|sponsor|funded|supported by/iu;
+/** What a model calls a mark. */
+const MARK_SAID = /標[誌志識]|标[志识]|徽|商標|商标|ロゴ|\blogo\b|\bmark\b|emblem/iu;
 
 const markName = (language = "zh"): string => inLanguage(language, { hant: "出版社標誌", hans: "出版社标志", ja: "出版社のロゴ", other: "Publisher’s logo" });
 
 /**
- * The small picture that is the mark of the publisher, by its file: the only one on a title page or an imprint that names a publisher.
+ * The small picture that is the mark of the publisher, by its file: the only one on an imprint, or on a page with the title of the book,
+ * that names a publisher and nobody else who may have one, unless `described` says that it is something else.
  * `first` is the page of the first title, before which the title pages are, and `width` that of the text.
  */
-export function publisherMarks(book: Book, placed: PlacedImage[], { first, width, language }: { first: number; width: number; language?: string }): Map<string, string> {
+export function publisherMarks(book: Book, placed: PlacedImage[], described: ReadonlyMap<string, string>, { title, first, width, language }: { title: string; first: number; width: number; language?: string }): Map<string, string> {
   const imprint = imprintPagesOf(book);
+  const name = lettersOf(mainTitle(title));
   const out = new Map<string, string>();
   const byPage = new Map<number, PlacedImage[]>();
   for (const one of placed) append(byPage, one.page, one);
@@ -66,8 +72,18 @@ export function publisherMarks(book: Book, placed: PlacedImage[], { first, width
     if (page >= first && !imprint.has(page)) continue;
     const [one, ...others] = own.filter(({ image }) => !image.isCode);
     if (!one || others.length || one.image.alt || one.box.x1 - one.box.x0 > width * MARK) continue;
+    const said = described.get(one.image.href);
+    if (said && !MARK_SAID.test(said)) continue;
     const text = book.paragraphs.filter((para) => para.page === page).map(textOf).join("\n");
-    if ((imprint.has(page) || lettersOf(text).length <= TITLE_PAGE_LETTERS) && PUBLISHER.test(text)) out.set(one.image.href, markName(language));
+    const letters = lettersOf(text);
+    const isOfBook = imprint.has(page) || (letters.length <= TITLE_PAGE_LETTERS && !!name && letters.includes(name));
+    if (isOfBook && !OTHERS.test(text) && text.split("\n").some((line) => PUBLISHER.test(unspaced(line)))) out.set(one.image.href, markName(language));
   }
   return out;
+}
+
+/** Tells which pictures were taken for that mark. */
+export function markItems(book: Book, placed: PlacedImage[], marks: ReadonlyMap<string, string>): ReportItem[] {
+  const pages = pagesOf(placed.flatMap((one) => (marks.has(one.image.href) ? [printedAt(book, one).number] : [])));
+  return pages.length ? [{ level: "green", code: "publisher-marks", message: `有 ${marks.size} 幅書名頁或版權頁的小圖當作出版社標誌，圖片說明寫「${[...marks.values()][0]}」；如不是，請更改`, detail: `PDF 第 ${pages.join("、")} 頁`, pages }] : [];
 }

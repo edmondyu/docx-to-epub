@@ -208,7 +208,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     if (isBlankOutside && lines.length && result.judged.length) {
       const chosen = new Set(result.judged.flatMap(({ parts }) => parts));
       const all = candidates.filter(({ id, kind, box, isTaken }) => kind !== "text" && (chosen.has(id) || (!isTaken && areaOf(box) < FULL * pageArea)));
-      if (all.length) result.judged = [{ ...result.judged[0]!, kind: "logo", parts: all.map(({ id }) => id), box: all.map(({ box }) => box).reduce(around), caption: [], words: [] }];
+      if (all.length) result.judged = [{ ...result.judged[0]!, kind: "logo", parts: all.map(({ id }) => id), box: all.map(({ box }) => box).reduce(around), caption: [], words: [], description: all.length === 1 ? result.judged[0]!.description : undefined }];
       result.decoration = result.decoration.filter((id) => !all.some((one) => one.id === id));
       const isMerged = (ids: string[]): boolean => ids.every((id) => all.some((one) => one.id === id));
       result.unsure = result.unsure.filter(({ ids }) => !isMerged(ids));

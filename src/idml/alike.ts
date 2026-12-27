@@ -181,7 +181,7 @@ function replyFor(page: PageCandidates, pairs: Map<Candidate, Candidate>, first:
       const words = isLabelled(picture.kind) && areWordsOwn(first, picture) ? [...new Set(parts.flatMap((id) => textsIn(page, boxes.get(id)!)))].filter((id) => !used.has(id)) : [];
       for (const id of parts) told.add(id);
       for (const id of words) used.add(id);
-      out.pictures.push({ parts, kind: picture.kind, caption: [], words, ...(mine.length === picture.parts.length && { description: picture.description }) });
+      out.pictures.push({ parts, kind: picture.kind, caption: [], words, ...(parts.length === picture.parts.length && { description: picture.description }) });
     }
   }
   for (const id of said.unsure) out.unsure.push(...(own.get(id) ?? []));
@@ -221,8 +221,8 @@ function settled({ page, one }: Shown, { pictures, decoration, unsure }: Picture
   const before = kind ? pictures.find(({ parts }) => parts.some((id) => own.has(id))) : undefined;
   const used = new Set(rest.flatMap(({ caption = [], words = [] }) => [...caption, ...words]));
   const caption = (before?.caption ?? []).filter((id) => !used.has(id));
-  // Of more than this one, what it says may be of the rest.
-  const description = before?.parts.every((id) => own.has(id)) ? before.description : undefined;
+  // Of more than this one, or only of what is in it, what it says may not be of all this.
+  const description = before?.parts.includes(one.id) && before.parts.every((id) => own.has(id)) ? before.description : undefined;
   const labels = kind && isLabelled(kind) && kept.areWordsOwn ? textsIn(page, one.box) : [];
   const words = [...new Set([...(before?.words ?? []), ...labels])].filter((id) => !used.has(id) && !caption.includes(id));
   return {

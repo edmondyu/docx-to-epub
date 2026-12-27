@@ -11,7 +11,7 @@ import { ADDED_BREAK, SCENE_BREAK, isOrnament, isSceneBreak } from "../text/sepa
 import type { BlankLines, Chapter, FontClass, ImageRef, NavPlace, PanguOptions, ReportItem } from "../types.js";
 import { titleSizes, type TitleSizes } from "./sizes.js";
 import { NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, closedUp, isNextTitle, isNumber, gapAfter, joinedTitle, levelsOf, titleWords, type IdmlLabel, type Level } from "./headings.js";
-import { describedItems, publisherMarks, usableDescription } from "./described.js";
+import { describedItems, markItems, publisherMarks, usableDescription } from "./described.js";
 import { finishPictures, keepSources, keptCss, pictureName, smallPictures, textWidth, widthsCss } from "./figures.js";
 import { codeNames, type PlacedImage } from "./codes.js";
 import { findImprint, imprintTitle } from "./imprint.js";
@@ -393,14 +393,15 @@ class Builder {
     }
     const { language } = this.opts;
     const first = this.book.paragraphs.find((_, index) => this.levels[index]! > 0)?.page ?? 0;
-    const told = new Map([...publisherMarks(this.book, shown, { first, width: textWidth(this.book), language }), ...codeNames(this.book, shown, language)]);
     const described = new Map([
       ...plates.map(({ image, description }) => [image.href, description] as const), ...[...this.images].map(([id, image]) => [image.href, this.opts.described?.get(id)] as const),
     ].flatMap(([href, text]) => { const said = usableDescription(text, language); return said ? [[href, said] as const] : []; }));
+    const marks = publisherMarks(this.book, shown, described, { title: this.bookTitle, first, width: textWidth(this.book), language });
+    const told = new Map([...marks, ...codeNames(this.book, shown, language)]);
     const unnamed = pictureName(language);
     const untold = new Set(this.pages.flatMap((page) => finishPictures(page, small, unnamed, told, described)));
     const nameless = new Set([...untold].filter((href) => !described.has(href)));
-    this.report.push(...describedItems(this.book, shown.filter(({ image }) => untold.has(image.href)), described));
+    this.report.push(...describedItems(this.book, shown.filter(({ image }) => untold.has(image.href)), described), ...markItems(this.book, shown, marks));
     if (nameless.size) {
       const pages = this.numbersOf(shown.filter(({ image }) => nameless.has(image.href)).map(({ page }) => page));
       this.report.push({ level: "green", code: "pictures-unnamed", message: `有 ${nameless.size} 幅圖沒有說明，圖片說明只寫「${unnamed}」；如需要，請自行補上`, detail: `PDF 第 ${pages.join("、")} 頁`, pages });
