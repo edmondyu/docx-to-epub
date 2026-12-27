@@ -405,7 +405,7 @@ describe("notes typed at the foot of the pages", () => {
     const all = await chapters(pages);
     expect(all.read.typedNotes.map(({ before, body }) => [before, body[0]])).toEqual([0, 1, 2, 3].map((i) => [LINES[i]!.slice(0, 6), ["1 橋在村口。", "2 鐘在塔上。", "1 船在湖邊。", "2 羊在山上。"][i]]));
     expect(loose(all.codes)).toEqual(["typed-notes-linked"]);
-    expect(all.html).not.toContain("註釋");
+    expect(all.html.match(/<p class="note-title">註釋</g)).toHaveLength(2);
     // Two short pieces may end on one page.
     const near = await chapters([[[[chapter("木橋", 0, "1 橋在村口。")[0], chapter("麥田", 2, "1 船在湖邊。")[0]].join("|"), 40, 40]]]);
     expect(new Set(near.read.notes.keys()).size).toBe(2);

@@ -127,11 +127,13 @@ export function breakAtTabs(paragraphs: BookPara[], { print, layout, match, upri
 const OPEN = /[（(][^（()）。！？!?]{0,80}$/;
 const CLOSED = /^[^（()）。！？!?]{0,80}[)）]/;
 
+const isPlain = ({ align, table, isPicture, cells, isCaption }: BookPara): boolean => !align && table === null && !isPicture && !cells && !isCaption;
+
 /** Joins what was parted by hand within brackets, as where the rest of a sentence was sent to the next page by a new paragraph. */
 export function joinWithinBrackets(paragraphs: BookPara[]): void {
   for (let index = paragraphs.length - 2; index >= 0; index -= 1) {
     const [para, next] = [paragraphs[index]!, paragraphs[index + 1]!];
-    if ([para, next].some(({ align, table, isPicture, cells, isCaption }) => align || table !== null || isPicture || cells || isCaption) || para.story !== next.story || para.size !== next.size || next.opensPage) continue;
+    if (!isPlain(para) || !isPlain(next) || para.story !== next.story || para.size !== next.size || next.opensPage) continue;
     const [before, after] = [textOf(para).trimEnd(), textOf(next)];
     if (/^\s{2}/.test(after) || !OPEN.test(before) || !CLOSED.test(after)) continue;
     const head = [...para.inlines];
@@ -140,6 +142,50 @@ export function joinWithinBrackets(paragraphs: BookPara[]): void {
     if (isRun(last)) head[head.length - 1] = { ...last, text: last.text.trimEnd() + (isBetweenWords(before, after.trimStart()) ? " " : "") };
     const rest = next.inlines.map((one, i) => (i === 0 && isRun(one) ? { ...one, text: one.text.trimStart() } : one));
     paragraphs.splice(index, 2, { ...para, inlines: [...head, ...rest], lineSizes: undefined });
+  }
+}
+
+/** Whether a paragraph begins further in than its other lines. */
+const isSetIn = (para: BookPara): boolean => /^\s{2}/.test(textOf(para)) || (para.look?.first ?? 0) > 0;
+
+/** Joins a paragraph that ends with a comma where its last line is full to the next, which begins on the line after and is not set in, as the two are one that was parted by hand. */
+export function joinCutSentences(paragraphs: BookPara[], { print, layout, match, upright }: Omit<Print, "body">): void {
+  for (let index = paragraphs.length - 2; index >= 0; index -= 1) {
+    const [para, next] = [paragraphs[index]!, paragraphs[index + 1]!];
+    if (!isPlain(para) || !isPlain(next) || para.story !== next.story || para.size !== next.size || para.styleName !== next.styleName || next.opensPage || next.blanks || !isSetIn(para) || isSetIn(next)) continue;
+    const { place, size } = para;
+    const text = textOf(para).trimEnd();
+    if (!/[，、]$/.test(text) || !place || !next.place || !size || next.place.page !== place.page) continue;
+    const { x, y } = print[place.page]!;
+    const isUpright = upright.has(para.story);
+    const [along, across] = isUpright ? [y, x] : [x, y];
+    const [first, last] = [place.at, place.at + lettersOf(text).length - 1];
+    const frame = frameAt({ print, layout, match }, para, { page: place.page, at: last });
+    if (next.place.at !== last + 1 || !frame || (frame.columns ?? 1) > 1 || Math.abs(across[last]! - across[first]!) < size) continue;
+    if ((isUpright ? frame.box.y1 : frame.box.x1) - along[last]! > (FULL + 1) * size || Math.abs(across[last + 1]! - across[last]!) > 2 * size) continue;
+    paragraphs.splice(index, 2, { ...para, inlines: [...para.inlines, ...next.inlines] });
+  }
+}
+
+/** Takes out the spaces typed between two words of Chinese only to send the second to the next line. */
+export function closeLineEnds(paragraphs: BookPara[], print: PrintedPage[]): void {
+  for (const para of paragraphs) {
+    const { place, size, tab, columnsAt } = para;
+    if (!place || !size || tab !== undefined || columnsAt || !isPlain(para)) continue;
+    const reach = reachIn(print, place, para);
+    let before = "";
+    para.inlines = para.inlines.map((one) => {
+      const from = before;
+      before += textOf({ inlines: [one] });
+      if (!isRun(one)) return one;
+      return { ...one, text: one.text.replace(/(?<=\p{Script=Han}) {2,}(?=\p{Script=Han})/gu, (spaces, at: number) => {
+        const end = endOf(print, place, reach, lettersOf(from + one.text.slice(0, at)));
+        if (!end) return spaces;
+        const { letters, x, y } = print[end.page]!;
+        const isFound = letters[end.at + 1] === one.text[at + spaces.length];
+        return isFound && Math.min(Math.abs(x[end.at + 1]! - x[end.at]!), Math.abs(y[end.at + 1]! - y[end.at]!)) >= size ? "" : spaces;
+      }) };
+    });
   }
 }
 

@@ -1,3 +1,4 @@
+import type { NoteTitle } from "../build/footnotes.js";
 import { noteMarks, noteStart } from "../text/note-marks.js";
 import type { ReportItem } from "../types.js";
 import { PROSE } from "./headings.js";
@@ -242,7 +243,7 @@ const FEET = 3;
  * Makes notes of the book of those typed at the foot of its pages or the end of its chapters, where each has one mark in the text and each mark one note.
  * Of those without one, the ones at the foot of a page go to the end of their chapter, as `isLooseNote`, and the others stay. All are told of.
  */
-export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryPara[]>, { body, pageOf, nameOf, numberOf }: { body: number; pageOf: (para: BookPara, letter: number) => number; nameOf: (page: number) => string; numberOf: (page: number) => number | null }): { leftOut: LeftOut[]; report: ReportItem[]; typedNotes: TypedNote[]; numbers: Map<string, number>; bodies: BookPara[] } {
+export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryPara[]>, { body, pageOf, nameOf, numberOf }: { body: number; pageOf: (para: BookPara, letter: number) => number; nameOf: (page: number) => string; numberOf: (page: number) => number | null }): { leftOut: LeftOut[]; report: ReportItem[]; typedNotes: TypedNote[]; numbers: Map<string, number>; titles: Map<string, NoteTitle>; bodies: BookPara[] } {
   const all = paragraphs.flatMap((para) => marksIn(para, pageOf));
   const isNear = (mark: Mark, page: number): boolean => mark.page <= page && mark.page >= page - BEHIND;
   const lists = noteLists(paragraphs);
@@ -334,11 +335,15 @@ export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryP
   const gone = new Set<BookPara>();
   const bodies: BookPara[] = [];
   const kept = lists.flatMap(({ notes: listNotes }) => listNotes.filter((note) => !linked.has(note)));
+  /** What print has over the notes, which goes with them. */
+  const titled = new Map<Note, NoteTitle>();
+  const titles = new Map<string, NoteTitle>();
   // Nothing is left under a title whose notes are all at their marks.
   for (const { title, notes: listNotes } of lists) {
     if (!title || !listNotes.every((note) => linked.has(note))) continue;
     gone.add(title);
-    leftOut.push({ reason: "note-title", text: textOf(title).trim(), page: nameOf(title.page) });
+    const own = { text: textOf(title).trim() };
+    for (const note of listNotes) titled.set(note, own);
   }
   // From the last on, as each takes letters out of its paragraph.
   pairs.sort((a, b) => b.mark.at - a.mark.at).forEach(({ note, mark }) => {
@@ -350,6 +355,7 @@ export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryP
     const own = [{ ...first!, inlines: replaced(first!.inlines, 0, note.prefix.length) }, ...rest];
     notes.set(id, own);
     numbers.set(id, note.n);
+    if (titled.has(note)) titles.set(id, titled.get(note)!);
     bodies.push(...own);
     const leave = (text: string, page: number): void => void leftOut.push({ reason: "note-number", text: text.trim(), page: nameOf(page) });
     leave(note.number ? textOf(note.number) : note.prefix, note.page);
@@ -419,5 +425,5 @@ export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryP
       detail: after.map((para) => excerptOn(numberOf(para.page), para)).join("\n"), pages: pagesOf(after.flatMap(({ page }) => numberOf(page) ?? [])),
     });
   }
-  return { leftOut, report, typedNotes, numbers, bodies };
+  return { leftOut, report, typedNotes, numbers, titles, bodies };
 }

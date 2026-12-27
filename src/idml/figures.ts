@@ -1,4 +1,5 @@
 import { isCaption, isPicture, isTitle, maybeCaption } from "../build/figures.js";
+import { NOTE_TITLE } from "../build/footnotes.js";
 import { isTablePicture } from "../build/images.js";
 import { withClass } from "../build/page-breaks.js";
 import { CAPTION, type Page } from "../build/pages.js";
@@ -166,6 +167,9 @@ export const widthsCss = (small: Iterable<Shown>, html: string): string =>
 /** A picture under the first line of a note, which stands where the later lines of its words do, as the first line hangs out to the left. */
 const NOTE_PICTURE = "note-picture";
 export const notePictureCss = (html: string): string => (html.includes(NOTE_PICTURE) ? `div.footnote > p.${NOTE_PICTURE} { text-indent: 0; }\n` : "");
+
+/** What print calls the notes, over them and no larger, and on the page of the first. */
+export const noteTitleCss = (html: string): string => (html.includes(`<p class="${NOTE_TITLE}"`) ? `div.endnote > p.${NOTE_TITLE} { font-weight: bold; text-indent: 0; padding: 0 0 0.2em; padding-inline-start: 0; padding-block-end: 0.2em; page-break-after: avoid; break-after: avoid; }\n` : "");
 
 /** The line of a picture, with what is before it in a note, but for a table, which is described by its words. */
 const PICTURE_LINE = /<p class="(align-center|word-wrap-break-word)( [^"]*)?">(<a href="#back_note_[^>]*>[^<]*<\/a> )?<img class="([^"]*)" src="\.\.\/([^"]+)" alt="[^"]*"\/><\/p>/g;

@@ -55,6 +55,14 @@ describe.each([["across", false], ["upright", true]])("notes at the end of a cha
     expect((await chapters({ isVertical, marks: ["〔1〕", "〔2〕"], notes: NOTES.map((text, i) => `〔${i + 1}〕${text}`) })).links).toBe(2);
   });
 
+  it("take their title with them, over the first of each chapter, and it is no heading", async () => {
+    const { html, codes } = await chapters({ isVertical, title: "註釋", next: { marks: [1, 2], notes: ["1 船在湖邊。", "2 燈在門前。"] } });
+    expect(html.match(/<div class="endnote"><p class="note-title">註釋<\/p><div class="footnote"/g)).toHaveLength(2);
+    expect(html.match(/註釋/g)).toHaveLength(2);
+    expect(codes).not.toContain("conservation-failed");
+    expect((await chapters({ isVertical })).html).not.toContain("note-title");
+  });
+
   it("are so under a title", async () => {
     expect((await chapters({ isVertical, title: "註釋", notes: NOTES.map((text, i) => `${i + 1}${text}`) })).links).toBe(2);
   });

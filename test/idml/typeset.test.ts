@@ -289,3 +289,26 @@ describe("a paragraph that ends within brackets", () => {
     expect(await read(one, other)).toHaveLength(3);
   });
 });
+
+describe("a sentence that is cut by hand where its line is full", () => {
+  const LINES = ["　　牧人趕着羊群慢慢走過村口的橋", "孩子圍坐在樹下聽老人慢慢說故事，", "黃昏時分才慢慢回家去。"];
+  const read = async (story: string, lines: string[]): Promise<string[]> => {
+    const print = [...lines, REST].map((line, i): [number, number, string][] => [...line].flatMap((letter, at): [number, number, string][] => (/\s/.test(letter) ? [] : [[40 + at * 10, 80 + i * 20, letter]])));
+    const spec = { pages: 1, stories: { body: story + para(REST) }, items: [{ page: 0, box: [40, 60, 204, 400] as [number, number, number, number], story: "body" }] };
+    return (await readIdml({ idml: await makeIdml(spec), pdf: fakePdf([print.flat()]) })).paragraphs.map((one) => textOf(one));
+  };
+
+  it("goes on in the next paragraph, which is not set in", async () => {
+    expect(await read(para(LINES[0]! + LINES[1]!) + para(LINES[2]!), LINES)).toEqual([LINES.join(""), REST]);
+  });
+
+  it("ends there where the next is set in, or its last line has room", async () => {
+    expect(await read(para(LINES[0]! + LINES[1]!) + para(`　　${LINES[2]}`), [LINES[0]!, LINES[1]!, `　　${LINES[2]}`])).toHaveLength(3);
+    expect(await read(para(`${LINES[0]}孩子圍坐，`) + para(LINES[2]!), [LINES[0]!, "孩子圍坐，", LINES[2]!])).toHaveLength(3);
+  });
+
+  it("has no spaces that were typed only to fill the line, and keeps those within one", async () => {
+    const line = "孩子圍坐   在樹下聽故事。";
+    expect((await read(para(`${LINES[0]}   ${line}`), [LINES[0]!, line]))[0]).toBe(LINES[0] + line);
+  });
+});
