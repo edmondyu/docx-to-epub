@@ -1,6 +1,6 @@
 import { PROSE, TITLE_CHARS } from "./headings.js";
 import { holds } from "./layout.js";
-import { append, middleOf } from "./lists.js";
+import { append, mainOf, middleOf } from "./lists.js";
 import { lettersOf, nearestPage, type PrintedPage } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
@@ -26,6 +26,8 @@ export interface Usual {
   hangs: Map<BookPara, number>;
   /** Those of one line in print, which their first line alone sets in. */
   alone: Set<BookPara>;
+  /** The lines of poems that print sets in as it does the first lines of the text, told by their letters. */
+  verses?: Set<BookPara>;
 }
 
 /** What tells a paragraph from the running text. */
@@ -46,6 +48,8 @@ const SET_IN = 0.9;
 const HALF = 0.5;
 /** A first line set in this far, in letters, is no usual one. */
 const FAR_IN = 2.5;
+/** Letters this much larger than those of the text tell the lines of a poem. */
+const VERSE_SIZE = 1.08;
 /** Lines this far apart, in letters, are not the same. */
 const NEXT_LINE = 0.7;
 /** So many paragraphs of a style tell how print sets it. */
@@ -131,16 +135,43 @@ export function usualOf(paragraphs: BookPara[], { print, layout, match, isVertic
   }
   const { look, size } = own[0] ?? { look: null, size: null };
   const letter = size || 10;
+  const isOneLine = (para: BookPara): boolean => !!para.place && !!para.size && linesOf(para, print[para.place.page]!, isVertical).length < 2 && nearestPage(print, lettersOf(textOf(para)), para.place.page) === para.place.page;
+  const verses = versesOf(paragraphs, own, letter, isOneLine);
   const colours = new Map<string, number>();
   for (const para of own) colours.set(para.look.colour, (colours.get(para.look.colour) ?? 0) + textOf(para).length);
   const pitch = (middleOf(pitches) || BLANK_LINE * letter) / letter;
   const blanks = middleOf(own.map((para) => para.blanks));
   return {
-    size: letter, left: look?.left ?? 0, right: look?.right ?? 0, pitch, extra, ends, hangs, alone,
+    size: letter, left: look?.left ?? 0, right: look?.right ?? 0, pitch, extra, ends, hangs, alone, verses,
     first: middleOf(own.map((para) => firstOf(para, extra))),
     gap: middleOf(own.map(({ look: { before, after } }) => before + after)) / letter + blanks * pitch,
     colour: [...colours].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "",
   };
+}
+
+/** The font of most of some paragraphs' letters. */
+function fontOfAll(paragraphs: BookPara[]): string | undefined {
+  const counts = new Map<string, number>();
+  for (const { inlines } of paragraphs) for (const one of inlines) if (one.kind === "text") counts.set(one.marks.font, (counts.get(one.marks.font) ?? 0) + one.text.length);
+  return mainOf(counts);
+}
+
+/** The lines of poems, each a paragraph that begins where those of the text do: two or more together in other letters than the text's, and none of more than a line. */
+function versesOf(paragraphs: BookPara[], text: BookPara[], size: number, isOneLine: (para: BookPara) => boolean): Set<BookPara> {
+  const font = fontOfAll(text);
+  const isOther = (para: BookPara): boolean => isRunning(para) && para.look.first >= SET_IN * (para.size || size) && textOf(para).trim() !== "" && ((para.size ?? 0) >= VERSE_SIZE * size || fontOfAll([para]) !== font);
+  const verses = new Set<BookPara>();
+  let group: BookPara[] = [];
+  const close = (): void => {
+    if (group.length > 1 && group.every((para) => keyOf(para) === keyOf(group[0]!) && isOneLine(para))) for (const para of group) verses.add(para);
+    group = [];
+  };
+  for (const para of paragraphs) {
+    if (!isOther(para) || (group.length && group[0]!.story !== para.story)) close();
+    if (isOther(para)) group.push(para);
+  }
+  close();
+  return verses;
 }
 
 /** The classes that say how far paragraphs are apart. */
@@ -174,7 +205,7 @@ function settingOf(para: BookPara, usual: Usual): Setting {
   const letter = size || usual.size;
   const classes: string[] = align ? [align] : [];
   // The first line of a paragraph of one is all of it.
-  const isWhole = usual.alone.has(para) && look.first >= FAR_IN * letter && look.first - usual.first * usual.size >= SET_IN * usual.size;
+  const isWhole = usual.verses?.has(para) || (usual.alone.has(para) && look.first >= FAR_IN * letter && look.first - usual.first * usual.size >= SET_IN * usual.size);
   const own = isWhole ? 0 : firstOf(para, usual.extra);
   const here = usual.hangs.get(para);
   const isHanging = here !== undefined || (look.first <= -HALF * letter && look.left >= HALF * letter);
@@ -275,6 +306,16 @@ export function settingsOf(runs: BookPara[][], usual: Usual, designed = new Set<
       else last.classes.push(gap < SAME_GAP ? "m-bottom-0" : `m-bottom-${lengthName(inSteps(gap, 0.25, 0.25, 2))}`);
     });
   }
+  for (const run of runs) run.forEach((para, at) => {
+    if (!usual.verses?.has(para)) return;
+    const { classes } = settings.get(para)!;
+    const isNear = (other: BookPara | undefined): boolean => other !== undefined && usual.verses!.has(other) && other.story === para.story;
+    const has = (side: string, own: string[]): boolean => own.some((name) => name.startsWith(side));
+    const [before, after] = [run[at - 1], run[at + 1]];
+    if (!isNear(before)) { if (before && !has("m-top", classes)) classes.push("m-top-1em"); }
+    else if (usual.gap >= SAME_GAP && !has("m-bottom", settings.get(before!)!.classes)) settings.get(before!)!.classes.push("m-bottom-0");
+    if (!isNear(after) && after && !has("m-bottom", classes)) classes.push("m-bottom-1em");
+  });
   const signed = runs.flatMap((run) => signedIn(run, settings) ?? []);
   const lookOf = (para: BookPara): string => `${para.styleName}|${para.size}`;
   const sure = signed.filter(({ isSure }) => isSure).map(({ own }) => lookOf(own.at(-1)!));

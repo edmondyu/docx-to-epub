@@ -127,6 +127,17 @@ describe("how paragraphs are set", () => {
     expect(classOf(made, "差不多大") ?? "").not.toMatch(/font-/);
   });
 
+  it("sets in all of the lines of a poem that begin as the text does, told by their letters", async () => {
+    const first = 'FirstLineIndent="20"';
+    const poem = (size: number, second = "鐘聲在遠處"): ReturnType<typeof make> => make([[LONG, first], ["晨光照在橋上", first, size], [second, first, size], [LONG, first]]);
+    const made = await poem(11);
+    expect(classOf(made, "晨光照在橋上")).toBe("m-left-010per indent-0 m-top-1em");
+    expect(classOf(made, "鐘聲在遠處")).toBe("m-left-010per indent-0 m-bottom-1em");
+    // Talk in the letters of the text and one line by itself are none.
+    expect(classOf(await poem(10), "晨光照在橋上") ?? "").not.toContain("m-left");
+    expect(classOf(await make([[LONG, first], ["晨光照在橋上", first, 11], [LONG, first]]), "晨光照在橋上") ?? "").not.toContain("m-left");
+  });
+
   it("sets in a line of a poem by the spaces it begins with, in a paragraph of its own or not", async () => {
     const verse = 'LeftIndent="20"';
     const made = await make([[LONG], ["晨光照在橋上", verse], ["\u2003鐘聲在遠處", verse], ["\u2003細雨\u2028\u2003\u2003落在河邊", verse], [LONG]]);
