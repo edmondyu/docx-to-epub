@@ -29,6 +29,13 @@ const [KNOWN, ONE_LEVEL] = [3, 0.8];
 const ENDS = /[。，、；：,;:.…⋯]$/;
 /** What begins a line of a list, or tells who is quoted. */
 const STARTS = /^(?:[—–―─]|[•·●○▪■◆◎※*＊✧])/;
+const DIGITS = "[\\d０-９〇零○一二三四五六七八九十廿卅百]";
+/** A day without its year, or one of a week. */
+const DAY = new RegExp(`^(?:${DIGITS}{1,4}\\s*年)?\\s*(?:${DIGITS}{1,3}\\s*月)?\\s*(?:${DIGITS}{1,3}\\s*[日號])?\\s*[（(]?(?:(?:星期|週|周|禮拜)[一二三四五六日天])?[）)]?$`);
+/** Where in the Bible a passage is, its numbers in Chinese, as 約翰福音三章一節. */
+const VERSE = new RegExp(`^\\p{Script=Han}{1,8}?${DIGITS}{1,4}\\s*[章篇]\\s*(?:${DIGITS}+(?:[\\s~～\\-–—,，、至到]*${DIGITS}+)*\\s*節?\\s*[上下]?)?$`, "u");
+/** Fewer of the lines of a group than this say what no other does where they are the names of who speaks. */
+const DISTINCT = 0.5;
 const PAIRS = ["「」", "『』", "（）", "()", "《》", "〈〉", "“”", "【】"];
 const isPaired = (text: string): boolean => PAIRS.every(([open, close]) => text.split(open!).length === text.split(close!).length);
 
@@ -101,7 +108,7 @@ export function settleRepeatedTitles(infos: ParaInfo[], paragraphs: BookPara[], 
     const para = paragraphs[at]!;
     const text = textOf(para).trim();
     if (at < from || para.isPicture || para.isCaption || para.isByline || para.isUnderTitle || para.isLabel || para.table !== null || para.look.mark !== null || para.align === "align-right" || isOut(at)) return false;
-    return [...text].length <= MOST && !text.includes("\n") && !ENDS.test(text) && !STARTS.test(text) && isPaired(text) && /\p{L}/u.test(text) && !DATE.test(text) && !PASSAGE.test(text);
+    return [...text].length <= MOST && !text.includes("\n") && !ENDS.test(text) && !STARTS.test(text) && isPaired(text) && /\p{L}/u.test(text) && !DATE.test(text) && !DAY.test(text) && !PASSAGE.test(text) && !VERSE.test(text);
   };
   const looks = new Map<string, number[]>();
   const groups = new Map<string, number[]>();
@@ -138,6 +145,7 @@ export function settleRepeatedTitles(infos: ParaInfo[], paragraphs: BookPara[], 
   const isTitled = (at: number): boolean => levelAt(at) > 0 || lines.has(at);
   const isSet = (own: number[], all: number[], room: number): boolean => {
     if (!own.length || own.length < SHARE * all.length) return false;
+    if (new Set(own.map((at) => lettersOf(textOf(paragraphs[at]!)))).size < DISTINCT * own.length) return false;
     const isIn = new Set(all);
     if (own.some((at) => isIn.has(texts[place.get(at)! + 1]!) || isIn.has(texts[place.get(at)! - 1]!))) return false;
     const under = own.filter((at) => {

@@ -50,6 +50,18 @@ describe("lines set alike all through a book", () => {
     }
   });
 
+  it("are none where they are names of who speaks, passages or days", async () => {
+    const pages = (...lines: string[]): string[][] => ["山谷", "木橋", "鐘聲"].map((title, i) => [`#${title}`, "", ...lines.slice(i * 2, i * 2 + 2).flatMap((line) => [`*${line}`, ""])]);
+    const lists = [["阿明", "小雲", "阿明", "小雲", "阿明", "小雲"], ["約翰福音三章一節", "詩篇二十三篇", "路加福音十章二十五至三十七節", "羅馬書八章一節上", "創世記一章", "馬可福音二章三、四節"], ["三月一日", "3月2日", "三月", "四月五日（星期三）", "星期一", "十二月三十一號"]];
+    for (const lines of lists) {
+      const { read } = await make(pages(...lines));
+      expect([titles(read), groups(read)]).toEqual([[], []]);
+      expect(read.possible.flatMap(({ own }) => own).length).toBeGreaterThan(0);
+    }
+    // Some that many chapters have are among others all the same.
+    expect(groups((await make(pages("引言", "結語", "三月的雨", "結語", "二章書", "結語"))).read)).toEqual([[2, 6]]);
+  });
+
   it("make the contents no deeper where there are no others of their level", async () => {
     const { read, pdf } = await make(book("*漁網", "", "*燈塔", ""));
     expect(groups(read)).toEqual([[2, 6]]);
