@@ -416,14 +416,21 @@ export function signedEntry(entry: string): { title: string; author: string } | 
   const [, title, author = ""] = SIGNED_ENTRY.exec(entry.trim()) ?? [];
   return title && NAMES.test(author) && !isNumber(title) ? { title, author } : null;
 }
+/** What may stand with a name that signs a piece: what they did, and when. */
+const WITH_NAME = /^(?:作者|撰文|[文撰著筆])?[\d〇○零一二三四五六七八九十年月日]*$/u;
+/** So many lines after a title may name someone in whatever words. */
+const NAME_REACH = 4;
 /** Whether the book names someone by a title, before it or up to the next, as whoever signs a piece does at its end. */
 export function isNamedBeside({ infos, contents }: { infos: Pick<ParaInfo, "index" | "text" | "headingLevel">[]; contents: ReadonlySet<number> }, title: number[], author: string): boolean {
   const name = lettersOf(author).toLowerCase();
   const last = title.at(-1)!;
+  const level = infos[title[0]!]!.headingLevel || Infinity;
   for (let at = Math.max(0, title[0]! - 1); at < infos.length; at += 1) {
     const { index, text, headingLevel } = infos[at]!;
-    if (at > last && headingLevel > 0) return false;
-    if (!contents.has(index) && text.length <= TITLE_CHARS && lettersOf(text).toLowerCase().includes(name)) return true;
+    if (at > last && headingLevel > 0 && headingLevel <= level) return false;
+    if (contents.has(index) || text.length > TITLE_CHARS) continue;
+    const said = lettersOf(text).toLowerCase();
+    if (said.includes(name) && (at <= last + NAME_REACH || WITH_NAME.test(said.replace(name, "")))) return true;
   }
   return false;
 }

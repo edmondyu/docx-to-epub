@@ -50,7 +50,7 @@ export function possibleTitles(infos: ParaInfo[], paragraphs: BookPara[], isOut:
   const from = infos.findIndex(({ headingLevel }) => headingLevel > 0);
   if (!body) return [];
   const isText = (at: number): boolean => !paragraphs[at]!.isPicture && textOf(paragraphs[at]!).trim() !== "";
-  const texts = infos.flatMap(({ index }) => (index > from && isText(index) ? [index] : []));
+  const texts = infos.flatMap(({ index }) => ((index > from || plain.has(index)) && isText(index) ? [index] : []));
   const again = titlesAgain(infos);
   const looks = new Map<string, number[]>();
   const fonts = new Map(texts.map((at) => [at, fontOf(paragraphs[at]!)]));
@@ -66,13 +66,16 @@ export function possibleTitles(infos: ParaInfo[], paragraphs: BookPara[], isOut:
     const text = textOf(para).trim();
     const isOther = !infos[at]!.headingLevel && fonts.get(at) !== bodyFont;
     if (isOther) append(faces, faceOf(at), at);
-    if (infos[at]!.headingLevel || para.isCaption || para.isByline || para.isUnderTitle || para.table !== null || para.look.mark !== null || para.align === "align-right") continue;
-    if ([...text].length > MOST || text.includes("\n") || (ENDS.test(text) && !plain.has(at)) || STARTS.test(text) || DATE.test(text) || !/\p{L}/u.test(text)) continue;
+    if (infos[at]!.headingLevel) continue;
+    // What was a title by its style is offered whatever it looks like, not to be lost unseen.
+    const isPlain = plain.has(at);
+    if (!isPlain && (para.isCaption || para.isByline || para.isUnderTitle || para.table !== null || para.look.mark !== null || para.align === "align-right")) continue;
+    if (!isPlain && ([...text].length > MOST || text.includes("\n") || ENDS.test(text) || STARTS.test(text) || DATE.test(text) || !/\p{L}/u.test(text))) continue;
     const besides = [texts[i - 1], texts[i + 1]].filter((one) => one !== undefined);
-    const isTitleLike = plain.has(at) || (para.bold && besides.every((one) => !paragraphs[one]!.bold)) || (para.size ?? 0) >= LARGER * body || CALLED.test(text);
+    const isTitleLike = isPlain || (para.bold && besides.every((one) => !paragraphs[one]!.bold)) || (para.size ?? 0) >= LARGER * body || CALLED.test(text);
     // Two together are of a letter or a poem.
     const isAlone = !isTitleLike && isOther && besides.every((one) => infos[one]!.headingLevel || faceOf(one) !== faceOf(at));
-    if ((!isTitleLike && !isAlone) || (!plain.has(at) && (again.has(at) || isOut(at)))) continue;
+    if ((!isTitleLike && !isAlone) || (!isPlain && (again.has(at) || isOut(at)))) continue;
     if (isTitleLike) append(looks, `${para.styleName}|${para.size}|${para.bold}`, at);
     else alone.add(at);
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nameAfterNumber, suggestTitles } from "../../src/idml/headings.js";
+import { isNamedBeside, nameAfterNumber, suggestTitles } from "../../src/idml/headings.js";
 import { LINES, chapter, make, plain, type Print } from "../helpers/make-book.js";
 import { para, type ItemSpec } from "../helpers/make-idml.js";
 
@@ -244,6 +244,19 @@ describe("a title set as a preface is", () => {
 
   it("stays as it is where nothing tells where the front matter ends", () => {
     expect(levels([]).slice(1)).toEqual([2, 1, 2, 1, 1]);
+  });
+});
+
+describe("whoever wrote a piece", () => {
+  const isNamed = (...lines: [text: string, level?: number][]): boolean => isNamedBeside({ infos: lines.map(([text, headingLevel = 0], index) => ({ index, text, headingLevel })), contents: new Set() }, [0], "王小明");
+  const text = Array.from({ length: 6 }, (): [string] => [LINES[0]!]);
+  it("is found past a subtitle or the numbers of sections, up to the next piece", () => {
+    expect(isNamed(["山谷的燈", 1], ["燈下的人", 2], ["王小明"])).toBe(true);
+    expect(isNamed(["山谷的燈", 1], ["1", 2], ...text, ["2", 2], ...text, ["王小明 二〇二〇年三月"])).toBe(true);
+    expect(isNamed(["山谷的燈", 1], ...text, ["石塔", 1], ["王小明"])).toBe(false);
+  });
+  it("is not whoever the text speaks of", () => {
+    expect(isNamed(["山谷的燈", 1], ...text, ["他遇見了王小明。"])).toBe(false);
   });
 });
 

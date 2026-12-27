@@ -53,7 +53,7 @@ export function settleSectionNumbers(infos: ParaInfo[], paragraphs: BookPara[], 
     return number && table === null && !look.mark && align !== "align-right" && !isByline && !isLabel && !isOut(at) ? number : null;
   };
   const isText = (info: ParaInfo | undefined): boolean => !!info && !info.headingLevel && !info.inTable && !isOut(info.index) && numberAt(info.index) === null && Math.abs((info.fontSizePt ?? body) - body) <= NEAR_TEXT * body && String(info.bold) === bold;
-  type Run = { at: number; n: number; way: string; level: Level; isAsked: boolean }[];
+  type Run = { at: number; n: number; way: string; level: Level; isAsked: boolean; isOverText: boolean }[];
   const runs: Run[] = [];
   /** The titles that a line is under, each with the numbers under it by how they are written. */
   const over: { level: number; own: Map<string, Run> }[] = [];
@@ -68,23 +68,29 @@ export function settleSectionNumbers(infos: ParaInfo[], paragraphs: BookPara[], 
       return;
     }
     const next = texts[i + 1];
-    if (!over.length || !isText(next) || (isPlain(at) && !headingLevel)) return;
+    if (!over.length || (isPlain(at) && !headingLevel)) return;
+    const isOverText = isText(next);
     // A section may have titles of its own before the next number.
     const parent = [...over].reverse().find(({ own }) => own.get(number.way)?.at(-1)!.n === number.n - 1) ?? over.at(-1)!;
+    // One over an epigraph or a title counts too, where it is the next.
+    if (!isOverText && number.n !== (parent.own.get(number.way)?.at(-1)!.n ?? 0) + 1) return;
     let run = parent.own.get(number.way);
     if (!run) {
       run = [];
       parent.own.set(number.way, run);
       runs.push(run);
     }
-    run.push({ at, ...number, level: Math.min(DEEPEST, parent.level + 1) as Level, isAsked: /[？?]\s*$/.test(next!.text) });
+    run.push({ at, ...number, level: Math.min(DEEPEST, parent.level + 1) as Level, isAsked: /[？?]\s*$/.test(next?.text ?? ""), isOverText });
   });
   const sections = new Set<number>();
   const unsure: number[] = [];
   /** The runs that go on from one chapter to the next, by how they are written. */
   const latest = new Map<string, Run>();
   const chains: Run[] = [];
-  for (const own of runs) {
+  for (const all of runs) {
+    const sure = all.filter(({ isOverText }) => isOverText);
+    const own = sure.length * 2 > all.length ? all : sure;
+    if (!own.length) continue;
     if (own.filter(({ isAsked }) => isAsked).length > own.length * ASKED) continue;
     const key = `${own[0]!.way}|${own[0]!.level}`;
     const chain = latest.get(key);
@@ -99,9 +105,13 @@ export function settleSectionNumbers(infos: ParaInfo[], paragraphs: BookPara[], 
     // Those that open pages of their own are the chapters of a part.
     const isChapters = own.filter(({ at }) => infos[at]!.pageBreakBefore).length * 2 > own.length;
     for (const { at, level } of own) {
-      infos[at]!.headingLevel = isInOrder ? level : 0;
-      if (!isInOrder) unsure.push(at);
-      else if (!isChapters) sections.add(at);
+      // One that is a title by how it is set stays so, whatever the others are.
+      if (!isInOrder) {
+        if (!infos[at]!.headingLevel) unsure.push(at);
+        continue;
+      }
+      infos[at]!.headingLevel = level;
+      if (!isChapters) sections.add(at);
     }
   }
   return { sections, unsure: unsure.sort((a, b) => a - b) };

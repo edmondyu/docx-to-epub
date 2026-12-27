@@ -41,12 +41,13 @@ export function dropPlainTitles(infos: ParaInfo[], paragraphs: BookPara[], liste
   const isPlain = plainness(infos, paragraphs);
   const { size: body, bold } = bodyLook(infos);
   const inJoined = new Set([...joined].flat());
+  const hasRoomUnder = (at: number): boolean => paragraphs[at]!.look.after > NO_ROOM || (paragraphs[at + 1]?.blanks ?? 0) > 0 || (paragraphs[at + 1]?.look.before ?? 0) > NO_ROOM;
   const maybe = new Set<number>();
   for (const { index: at, headingLevel, styleName, text, pageBreakBefore } of infos) {
     if (!headingLevel || pageBreakBefore || listed.has(at) || inJoined.has(at) || !isTitleStyle(styleName) || !textOf(paragraphs[at]!).trim()) continue;
     const { size, bold: isBold } = paragraphs[at]!;
     const isSentence = SENTENCE.test(text) && (size ?? body) <= body * (1 + SAME_SIZE) && (!isBold || bold === "true");
-    const isAsText = isPlain(at) && !paragraphs[at + 1]?.blanks && !isMatter({ text }) && !isNumber(text) && !isNumberedTitle(text);
+    const isAsText = isPlain(at) && !hasRoomUnder(at) && !isMatter({ text }) && !isNumber(text) && !isNumberedTitle(text);
     if (!isSentence && !isAsText) continue;
     infos[at]!.headingLevel = 0;
     loose.delete(at);
