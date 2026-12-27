@@ -11,6 +11,7 @@ import { HAS_LETTERS } from "../text/letters.js";
 import { codeName, GLYPH, signWithoutCode, UNCODED, withSigns } from "./signs.js";
 import type { Inline, Marks, StoryPara } from "./types.js";
 import { UNSEEN } from "./unseen.js";
+import { dotOf } from "./word-pictures.js";
 
 export interface Stories {
   /** The paragraphs with something in them, by story, those of a table's rows and of anchored frames where they are read. */
@@ -498,8 +499,9 @@ class StoryReader {
     }
     if (file !== null || node.localName === "Polygon") {
       const { width, height } = sizeOfItem(node, outer);
+      const dot = file === null && drawnAs(node, this.styles).fill !== undefined ? dotOf(node) : null;
       const isFigure = width > FIGURE.wide * this.columnOf(cursor.story) || height > FIGURE.high * (sizeOf(draft.properties) ?? 10);
-      draft.inlines.push({ kind: "graphic", id, ornament: ornamentOf(node, file), ...(isFigure && { isFigure }), ...(file !== null && { placed: { file, ...(file && { source: sourceOf(node) }), ...sizeOfItem(node, outer) } }) });
+      draft.inlines.push({ kind: "graphic", id, ornament: ornamentOf(node, file), ...(isFigure && { isFigure }), ...(dot && { dot }), ...(file !== null && { placed: { file, ...(file && { source: sourceOf(node) }), ...sizeOfItem(node, outer) } }) });
     } else if (node.localName !== "Group" && !childElements(node).some(isItem) && drawnAs(node, this.styles).colour) {
       const { width, height } = shapeOf(node);
       const look = [node.localName, width, height].join("|");

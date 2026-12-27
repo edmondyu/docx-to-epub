@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vitest";
+import { buildIdmlWith } from "../../src/idml/build.js";
+import { readIdml } from "../../src/idml/read.js";
+import { nodeImageProcessor } from "../../src/image/node.js";
+import type { PdfSource } from "../../src/tables/pdf.js";
+import { fakePdf, makeIdml, paintedRender, PAGE, para, type BookSpec } from "../helpers/make-idml.js";
+import { unzip } from "../helpers/book.js";
+import { FRAME, LINES, TITLE } from "../helpers/make-book.js";
+
+type Corner = [number, number];
+const corners = (points: Corner[], curve = 0): string =>
+  `<Properties><PathGeometry><GeometryPathType><PathPointArray>${points.map(([x, y]) => `<PathPointType Anchor="${x} ${y}" LeftDirection="${x} ${y - curve}" RightDirection="${x} ${y + curve}"/>`).join("")}</PathPointArray></GeometryPathType></PathGeometry></Properties>`;
+const box = (width: number, height: number): Corner[] => [[0, 0], [0, height], [width, height], [width, 0]];
+const shape = (id: string, points: Corner[], curve = 0): string => `<Polygon Self="${id}" FillColor="Color/Black" ItemTransform="1 0 0 1 0 0">${corners(points, curve)}</Polygon>`;
+const word = (before: string, shapes: string, after: string): string => `<Content>${before}</Content><Group Self="g" ItemTransform="1 0 0 1 0 0">${shapes}</Group><Content>${after}</Content>`;
+
+/** A page whose drawings stand at these places, as [left, top, right, bottom]. */
+function withDrawings(pdf: PdfSource, drawings: number[][], rules: number[][] = []): PdfSource {
+  const up = ([x0, y0, x1, y1]: number[]): number[] => [x0!, PAGE.height - y1!, x1!, PAGE.height - y0!];
+  return { ...pdf, pictures: async (number) => ({ images: [], drawings: number === 1 ? drawings.map(up) : [], rules: number === 1 ? rules.map(up) : [] }) };
+}
+
+async function make(stories: string, print: Parameters<typeof fakePdf>[0], drawings: number[][], rules?: number[][]): Promise<{ html: string; css: string; codes: string[]; item(code: string): { detail?: string; pages?: number[] } | undefined }> {
+  const spec: BookSpec = { pages: print.length, stories: { body: stories }, styles: TITLE, items: print.map((_, page) => ({ page, id: `f${page}`, previous: page ? `f${page - 1}` : "n", next: page < print.length - 1 ? `f${page + 1}` : "n", story: "body", box: FRAME })) };
+  const pdf = { ...withDrawings(fakePdf(print), drawings, rules), render: paintedRender((x, y) => (Math.floor(x) + Math.floor(y)) % 4 < 2 ? [0, 0, 0] : [255, 255, 255]) };
+  const book = await readIdml({ idml: await makeIdml(spec), pdf });
+  const { epub, report } = await buildIdmlWith({ book, pdf, meta: { title: "山谷晨霧", author: "林溪" } as never }, await nodeImageProcessor());
+  const zip = await unzip(epub);
+  const pages = await Promise.all([1, 2, 3].map((n) => zip(`OEBPS/Text/chapter_00${n}.xhtml`).catch(() => "")));
+  return { html: pages.join("\n"), css: await zip("OEBPS/Styles/3ook-extra.css").catch(() => ""), codes: report.map(({ code }) => code), item: (code) => report.find((one) => one.code === code) };
+}
+
+describe("small drawings among words", () => {
+  const LETTERS = shape("a", box(6, 7)) + shape("b", box(4, 9)) + shape("c", box(2, 2));
+  const text = para(word("山谷的名字是", LETTERS, "，沒有人記得。")) + para(LINES[1]);
+  const print: Parameters<typeof fakePdf>[0] = [[[40, 80, "山谷的名字是"], [130, 80, "，沒有人記得。"], [40, 110, LINES[1]]]];
+  const drawn = [[101, 72, 107, 79], [108, 71, 112, 80]];
+
+  it("stand in the line as print has them, as high beside its letters", async () => {
+    const { html, css, codes, item } = await make(text, print, [...drawn, [113, 78, 115, 80]]);
+    expect(html).toMatch(/山谷的名字是<img class="word-\d+-\d+" src="[^"]+" alt="圖片"\/>，沒有人記得。/);
+    expect(css).toMatch(/img\.word-\d+-\d+ \{ display: inline;[^}]*height: 1[^}]*em;/);
+    expect(item("word-pictures")).toMatchObject({ detail: "PDF 第 1 頁「山谷的名字是〔圖〕，沒有人記得。」", pages: [1] });
+    expect(codes).not.toContain("picture-in-text");
+    expect(codes).not.toContain("conservation-failed");
+  });
+
+  it("may have a plain box among them", async () => {
+    expect((await make(text, print, drawn, [[113, 78, 115, 80]])).codes).toContain("word-pictures");
+  });
+
+  it.each([["are not drawn", []], ["are drawn in two places", [...drawn, [113, 78, 115, 80], [201, 72, 207, 79], [208, 71, 212, 80], [213, 78, 215, 80]]]])("are told of where they %s", async (_, drawings) => {
+    const { html, codes } = await make(text, print, drawings);
+    expect(html).not.toContain("<img");
+    expect(codes).toContain("picture-in-text");
+  });
+
+  it("are the letters that the list of contents has in a title", async () => {
+    const contents = para("目錄", { style: "title", size: 20 }) + ["一 河邊的小村 2", "二 沉睡的木橋 3", "三 遠方的鐘聲 4"].map((line) => para(line)).join("");
+    const body = para("一 河邊的小村", { style: "title", size: 20 }) + para(LINES[0]) + para(word("二 ", shape("a", box(15, 15)), "睡的木橋"), { style: "title", size: 20 }) + para(LINES[2]) + para("三 遠方的鐘聲", { style: "title", size: 20 }) + para(LINES[3]);
+    const { html, item } = await make(contents + body, [
+      [[40, 80, "目錄"], [40, 110, "一 河邊的小村 2"], [40, 140, "二 沉睡的木橋 3"], [40, 170, "三 遠方的鐘聲 4"]],
+      [[40, 80, "一 河邊的小村"], [40, 110, LINES[0]]],
+      [[40, 80, "二 "], [100, 80, "睡的木橋"], [40, 110, LINES[2]]],
+      [[40, 80, "三 遠方的鐘聲"], [40, 110, LINES[3]]],
+    ], []);
+    expect(html.replace(/<[^>]*>/g, "")).toMatch(/二\s*沉睡的木橋/);
+    expect(item("title-letters-restored")).toMatchObject({ pages: [3] });
+  });
+
+  const round: Corner[] = [[0, 1.5], [1.5, 0], [3, 1.5], [1.5, 3]];
+  it.each([["round", round, 0.8, "•"], ["square", box(3, 3), 0, "■"], ["on its corner", round, 0, "◆"]] as const)("make a list where they are dots before its lines: %s", async (_, points, curve, sign) => {
+    const line = (id: string, said: string): string => para(`${shape(id, [...points], curve)}<Content> ${said}</Content>`);
+    const { html, codes } = await make(para(LINES[0]) + line("a", LINES[1]) + line("b", LINES[2]) + para(LINES[3]), [[[40, 80, LINES[0]], [50, 110, LINES[1]], [50, 140, LINES[2]], [40, 170, LINES[3]]]], []);
+    expect(codes).toContain("drawn-dots");
+    expect(codes).not.toContain("conservation-failed");
+    expect(html).toMatch(sign === "•" ? /<ul>\s*<li>/ : /<ul|■|◆/);
+  });
+});

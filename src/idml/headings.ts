@@ -25,6 +25,8 @@ export interface Titles {
   loose: Map<number, Level>;
   /** The deepest level that the printed contents goes to, null where none was read. */
   contentsLevel: Level | null;
+  /** The titles that the book has in another place among the others than the printed contents does. */
+  moved: number[];
 }
 
 /** The levels of the paragraphs of a book, 0 for text, as whoever settles the titles has them; one set in two is one to them. */
@@ -474,6 +476,8 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
     const [{ at, own: chain }] = chains.sort((a, b) => b.isExact - a.isExact || sizeAt(b.at) - sizeAt(a.at) || a.at - b.at) as [(typeof chains)[number]];
     return { at, own: chain, ...entries.get(key)! };
   });
+  const listedAt = new Map([...new Set(entries.values())].map((entry, i) => [entry.text, i]));
+  const moved = outOfOrder(places.map(({ at, text }) => ({ at, listed: listedAt.get(text)! })));
   /** The size in the book of the last title at the top that smaller ones on the list are under. */
   let above: number | null = null;
   /** The looks of the titles at the top. One as large as that has its place there too, where the list has it smaller. */
@@ -615,7 +619,26 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
       loose.delete(at);
     }
   });
-  return { contents, joined, gaps, loose, contentsLevel };
+  return { contents, joined, gaps, loose, contentsLevel, moved };
+}
+
+/** The fewest of some titles that have to go elsewhere for the others to be in the order they are listed in. */
+function outOfOrder(titles: { at: number; listed: number }[]): number[] {
+  const sorted = [...titles].sort((a, b) => a.at - b.at);
+  /** The longest run in order that ends at each, by where the one before it is. */
+  const runs: { length: number; before: number }[] = [];
+  sorted.forEach(({ listed }, i) => {
+    let best = { length: 1, before: -1 };
+    for (let one = 0; one < i; one += 1) if (sorted[one]!.listed <= listed && runs[one]!.length >= best.length) best = { length: runs[one]!.length + 1, before: one };
+    runs.push(best);
+  });
+  const kept = new Set<number>();
+  let last = runs.findIndex(({ length }) => length === Math.max(...runs.map((one) => one.length)));
+  while (last >= 0) {
+    kept.add(last);
+    last = runs[last]!.before;
+  }
+  return sorted.flatMap(({ at }, i) => (kept.has(i) ? [] : [at]));
 }
 
 /** The other name of a title set on two lines, as ／德國 beside Germany. */

@@ -13,6 +13,7 @@ import { titleSizes, type TitleSizes } from "./sizes.js";
 import { NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, closedUp, isNextTitle, isNumber, gapAfter, joinedTitle, levelsOf, titleWords, type IdmlLabel, type Level } from "./headings.js";
 import { finishPictures, hasKept, KEPT_CSS, pictureName, smallPictures, widthsCss } from "./figures.js";
 import { findImprint, imprintTitle } from "./imprint.js";
+import { wordPicture, wordsCss } from "./word-pictures.js";
 import { AUTO, inlinesHtml, UNDERLINE, type InlineContext } from "./inline.js";
 import { TYPED } from "./foot.js";
 import { append, pagesOf } from "./lists.js";
@@ -146,6 +147,8 @@ class Builder {
   private readonly signs: { page: number; text: string; isTitle: boolean }[] = [];
   /** Lines with an arrow that the file has as a drawing, which is written as a sign. */
   private readonly arrows: { page: number; text: string }[] = [];
+  /** The small pictures that stand in a line for a letter. */
+  private readonly wordSigns: { page: number; text: string }[] = [];
   /** The pages that each plain shape drawn in the text is on. */
   private readonly looks: Map<string, Set<number>>;
 
@@ -346,6 +349,13 @@ class Builder {
         pages: [...new Set(among.map(({ page }) => page))],
       });
     }
+    if (this.wordSigns.length) {
+      this.report.push({
+        level: "yellow", code: "word-pictures", message: `有 ${this.wordSigns.length} 處文字中間的小圖代替了字或符號，已由 PDF 擷取放回原位，不能搜尋或朗讀；如知道是甚麼字，請自行改成文字`,
+        detail: this.wordSigns.map(({ page, text }) => `PDF 第 ${page} 頁${text}`).join("\n"),
+        pages: [...new Set(this.wordSigns.map(({ page }) => page))],
+      });
+    }
     if (this.arrows.length) {
       this.report.push({
         level: "yellow", code: "drawn-arrows", message: `有 ${this.arrows.length} 處文字中間的箭咀在 INDD 是圖形，已寫成符號，請核對`,
@@ -368,7 +378,7 @@ class Builder {
     for (const page of this.pages) finishPictures(page, small, pictureName(this.opts.language));
     // Those in the contents have the apostrophes of the text.
     const chapters = this.pages.map(({ untitled: _untitled, parts, title, subnav, ...page }) => ({ ...page, nav: page.nav && page.level <= this.navLevel, title: fixText(title).text, subnav: subnav.map((one) => ({ ...one, title: fixText(one.title).text })), html: parts.join("\n") }));
-    return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image), ...designs.map(({ image }) => image)], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, nav: this.navPlace(), css: usualCss(this.book.usual, this.settings.values(), [...this.boxed.keys()].flatMap((para) => this.settings.get(para) ?? [])) + (chapters.some(({ html }) => html.includes(`<u class="${UNDERLINE}"`)) ? UNDERLINE_CSS : "") + boxCss([...this.boxKinds.values()]) + widthsCss(small.values(), chapters.map(({ html }) => html).join("")) + (chapters.some(({ html }) => hasKept(html)) ? KEPT_CSS : "") + this.titleSizes.css + this.titleColours.map((colour, i) => `.title-colour-${i + 1} { color: ${colour}; }\n`).join(""), report: this.report };
+    return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image), ...designs.map(({ image }) => image)], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, nav: this.navPlace(), css: usualCss(this.book.usual, this.settings.values(), [...this.boxed.keys()].flatMap((para) => this.settings.get(para) ?? [])) + (chapters.some(({ html }) => html.includes(`<u class="${UNDERLINE}"`)) ? UNDERLINE_CSS : "") + boxCss([...this.boxKinds.values()]) + widthsCss(small.values(), chapters.map(({ html }) => html).join("")) + wordsCss(chapters.map(({ html }) => html).join("")) + (chapters.some(({ html }) => hasKept(html)) ? KEPT_CSS : "") + this.titleSizes.css + this.titleColours.map((colour, i) => `.title-colour-${i + 1} { color: ${colour}; }\n`).join(""), report: this.report };
   }
 
   private begins(index: number): void {
@@ -543,7 +553,7 @@ class Builder {
   }
 
   private context(isHeading = false): InlineContext {
-    return { dominantFont: this.dominantFont, isFangsongUsual: this.isFangsongUsual, isBoldUsual: this.isBoldUsual, pangu: this.opts.pangu, note: (id) => this.footnotes.ref(id), isHeading };
+    return { dominantFont: this.dominantFont, isFangsongUsual: this.isFangsongUsual, isBoldUsual: this.isBoldUsual, pangu: this.opts.pangu, note: (id) => this.footnotes.ref(id), picture: ({ id, inLine }) => (inLine && this.images.has(id) ? wordPicture(this.images.get(id)!.href, pictureName(this.opts.language), inLine) : ""), isHeading };
   }
 
   /** The paragraphs of a note, without the number it was typed with unless that is gone already. */
@@ -559,7 +569,7 @@ class Builder {
   }
 
   private picturesIn({ inlines }: Pick<StoryPara, "inlines">): ImageRef[] {
-    return inlines.flatMap((one) => (one.kind === "graphic" ? (this.images.get(one.id) ?? []) : []));
+    return inlines.flatMap((one) => (one.kind === "graphic" && !one.inLine ? (this.images.get(one.id) ?? []) : []));
   }
 
   private withoutNumber(inlines: Inline[]): Inline[] {
@@ -671,6 +681,7 @@ class Builder {
     else for (const i of missing) this.signs.push({ ...this.around(para, i, "〔圖〕"), isTitle });
     para.inlines.forEach((one, i) => {
       if (one.kind === "text" && one.isArrow) this.arrows.push(this.around(para, i, one.text));
+      else if (one.kind === "graphic" && one.inLine && !isMissing(one)) this.wordSigns.push(this.around(para, i, "〔圖〕"));
     });
   }
 

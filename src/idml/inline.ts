@@ -14,6 +14,8 @@ export interface InlineContext {
   isAllBold?: boolean;
   pangu?: PanguOptions;
   note(id: string): string;
+  /** The picture that stands in the line for a letter, nothing for any other. */
+  picture?(one: Extract<Inline, { kind: "graphic" }>): string;
   /** Whether links are left out, as in a heading, which the table of contents repeats. */
   isHeading?: boolean;
 }
@@ -63,6 +65,7 @@ export function inlinesHtml(inlines: Inline[], ctx: InlineContext): string {
       if (one.kind === "break") html += "<br/>";
       else if (one.kind === "gap") html += "\u3000";
       else if (one.kind === "note") html += ctx.note(one.id);
+      else html += ctx.picture?.(one) ?? "";
       if (one.kind !== "graphic") previous = "";
       continue;
     }

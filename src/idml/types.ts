@@ -35,7 +35,7 @@ export type Inline =
   /** Where the text refers to a note, by the note's id. */
   | { kind: "note"; id: string }
   /** A picture anchored in the text, by its `Graphic.id`; `ornament` is alike for the same small shape or file. */
-  | { kind: "graphic"; id: string; ornament: string | null; /** For one that is there to be read, as a scale to mark a score on is, however small it is and however often it is there. */ isFigure?: true; /** The file it was placed from and how large it is, in points. */ placed?: { file: string; source?: string; width: number; height: number } }
+  | { kind: "graphic"; id: string; ornament: string | null; /** For one that is there to be read, as a scale to mark a score on is, however small it is and however often it is there. */ isFigure?: true; /** The file it was placed from and how large it is, in points. */ placed?: { file: string; source?: string; width: number; height: number }; /** The sign of a list that it may be, for a plain dot. */ dot?: string; /** For one that stands for a letter: how high its picture is and how far under the foot of the line, in hundredths of the letters. */ inLine?: { high: number; under: number } }
   /** The end of a table's cell, or with `isWithin` of a paragraph in one, which keeps its words apart from the next. */
   | { kind: "gap"; isWithin?: true };
 
