@@ -89,25 +89,37 @@ export const imprintOf = ({ paragraphs }: { paragraphs: BookPara[] }): Set<numbe
 /** The pages it is on. */
 export const imprintPagesOf = (book: { paragraphs: BookPara[] }): Set<number> => new Set([...imprintOf(book)].map((index) => book.paragraphs[index]!.page));
 
-/** What an imprint calls the book and whoever wrote it, by the words before each on its line. */
+/** What an imprint calls the book, whoever wrote it and its publisher, by the words before each on its line. */
 export interface Named {
   title?: string;
   author?: string;
+  publisher?: string;
+  /** When the ebook came out, such as 2026-12, or 2026-12-23 where the day is named; the date of the printed book is another. */
+  date?: string;
 }
-const NAMES: Record<keyof Named, RegExp> = {
+const NAMES: Record<Exclude<keyof Named, "date">, RegExp> = {
   title: /^\s*書\s*名\s*(?:[：:｜|／/]|—+|\s)\s*(\S.*)$/,
   author: /^\s*(?:原\s*)?(?:作\s*者|著\s*者)\s*(?:[：:｜|／/]|—+|\s)\s*(\S.*)$/,
+  // The record of a library has the place before a colon.
+  publisher: /^\s*出\s*版\s*(?:社|者|發\s*行|公\s*司)?\s*(?:[：:｜|／/]|—+|\s)\s*(?!日\s*期)([^\s：:][^：:]*)$/,
 };
 
-/** The title and the author of a book as its imprint labels them, none of what it does not say or says in two ways. */
+/** The month an ebook came out, on a line that says it is of one. */
+const EBOOK = /^\s*電\s*子\s*(?:書|版)[^\d：:]{0,8}[：:｜|／/—\s]*((?:19|20)\d\d)\s*[年./-]\s*(1[0-2]|0?[1-9])(?!\d)(?:\s*[月./-]\s*(3[01]|[12]\d|0?[1-9])(?!\d))?/;
+
+/** What a book is called, by whom and from where, as its imprint labels them, none of what it does not say or says in two ways. */
 export function namedIn(book: { paragraphs: BookPara[] }): Named {
   const lines = [...imprintOf(book)].flatMap((index) => textOf(book.paragraphs[index]!).split("\n"));
   const said = (sign: RegExp): string | undefined => {
     const [one, ...others] = new Set(lines.flatMap((line) => sign.exec(line)?.[1]?.trim() ?? []));
     return others.length ? undefined : one;
   };
-  const [title, author] = [said(NAMES.title), said(NAMES.author)];
-  return { ...(title && { title }), ...(author && { author }) };
+  const [title, author, publisher] = [said(NAMES.title), said(NAMES.author), said(NAMES.publisher)];
+  const [date, ...dates] = new Set(lines.flatMap((line) => {
+    const [, year, ...rest] = EBOOK.exec(line) ?? [];
+    return year ? [[year, ...rest.flatMap((part) => part?.padStart(2, "0") ?? [])].join("-")] : [];
+  }));
+  return { ...(title && { title }), ...(author && { author }), ...(publisher && { publisher }), ...(date && !dates.length && { date }) };
 }
 
 /** What the chapter is called in the contents, as print seldom gives the page a title. */
