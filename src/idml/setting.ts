@@ -1,3 +1,4 @@
+import { ANSWER_SPACE, answered } from "./answers.js";
 import { PROSE, TITLE_CHARS } from "./headings.js";
 import { holds } from "./layout.js";
 import { append, mainOf, middleOf } from "./lists.js";
@@ -44,6 +45,8 @@ export interface Setting {
   isApart: boolean;
   /** What it begins with that is apart from the rest of it, as the name of whoever says it. */
   label?: Label;
+  /** Whether the space above it is room for an answer. */
+  isAnswered?: boolean;
 }
 
 /** Set in by this many letters or more, a paragraph is no longer running text; as sizes are rounded, a little under one. */
@@ -300,6 +303,7 @@ export const isSource = (para: BookPara, own: Setting): boolean => {
  */
 export function settingsOf(runs: BookPara[][], usual: Usual, designed = new Set<number>()): Map<BookPara, Setting> {
   const settings = new Map<BookPara, Setting>();
+  const afterAnswers = answered(runs);
   for (const run of runs) {
     run.forEach((para, at) => {
       const own = settingOf(para, usual);
@@ -309,6 +313,11 @@ export function settingsOf(runs: BookPara[][], usual: Usual, designed = new Set<
       const last = settings.get(before)!;
       const gap = gapBetween(before, para, usual);
       if (Math.abs(gap - usual.gap) < SAME_GAP) return;
+      if (gap > usual.gap && afterAnswers.has(para)) {
+        own.classes.push(ANSWER_SPACE);
+        own.isAnswered = true;
+        return;
+      }
       // The larger of the two margins is what a reader shows.
       // Items of a list have no room of their own above them.
       if (gap > usual.gap && para.look.mark && !before.look.mark) last.classes.push(`m-bottom-${lengthName(inSteps(gap, 0.25, 0.25, 2))}`);

@@ -1,3 +1,4 @@
+import { escapeHtml } from "../text/html.js";
 import { blankLinesDetail, unusualBlankLines, type Spacing } from "../build/blank-lines.js";
 import { groupFigures } from "../build/figures.js";
 import { Footnotes } from "../build/footnotes.js";
@@ -41,6 +42,8 @@ import { excerpt, excerptOn, notesOf, replaced, runsOf, textOf, unbroken } from 
 import { OFTEN, lookPages } from "./candidates.js";
 import { setTitlePages } from "./title-page.js";
 import type { Inline, LeftOut, PrintFont, StoryPara } from "./types.js";
+import { addressIn, jacketChapters, jacketItems, isPreface, namesIn, withoutJacket, type JacketChapter, type JacketKind } from "./jacket.js";
+import type { Unplaced } from "./unplaced.js";
 
 export interface IdmlOptions {
   /** Whether addresses in the text become links; on unless false. */
@@ -60,6 +63,10 @@ export interface IdmlOptions {
   designs?: Opener[];
   /** What a model says is shown by the pictures the book has, by their ids. */
   described?: ReadonlyMap<string, string>;
+  /** What each text of the jacket that goes in is, by its id. */
+  jacket?: Readonly<Record<string, JacketKind>>;
+  /** The words of the pictures that are not in the book. */
+  unplaced?: Unplaced[];
 }
 
 export interface IdmlChapters {
@@ -175,7 +182,7 @@ class Builder {
     private readonly opts: IdmlOptions,
   ) {
     this.splitLevels = new Set((opts.splitLevels ?? [1]).filter((level) => level <= 2));
-    this.leftOut = [...book.leftOut];
+    this.leftOut = withoutJacket(book.leftOut, book.jacket.filter(({ id }) => opts.jacket?.[id]));
     this.levels = levelsOf(book, labels);
     const depths = (own: Iterable<number>): number[] => [...own].map((index) => this.levels[index]!).filter(Boolean);
     const listed = depths(book.listed);
@@ -221,6 +228,13 @@ class Builder {
     this.navNames = named.names;
     const aligned = titleAligns(this.book, order.filter(isTitle));
     this.titleAligns = aligned.aligns;
+    for (const { labels, caption } of this.opts.unplaced ?? []) if (labels.length && caption.length) {
+      // What a picture is of comes after the names of its parts.
+      const at = (index: number): number => order.findIndex(([one]) => one === index);
+      const own = caption.filter((index) => at(index) >= 0);
+      const last = Math.max(...labels.map(at));
+      if (last >= 0 && own.some((index) => at(index) < last)) this.moveAfter(order, own.map((index) => paragraphs[index]!), paragraphs[order[last]![0]!]!);
+    }
     const boxes = this.setting(order.filter(([index]) => !tables.has(index!)), imprint, isTitle);
     const inOrder = new Set(order.filter((group) => !isTitle(group) && !imprint.has(group[0]!)).map(([index]) => paragraphs[index!]!));
     const ofTables = notesOfTables(this.book, [...tables.values()]);
@@ -302,8 +316,14 @@ class Builder {
       }
       return from;
     };
+    const ofJacket = this.book.jacket.filter(({ id }) => this.opts.jacket?.[id]);
+    const jacket = jacketChapters(ofJacket, this.opts.jacket ?? {}, this.opts.language);
+    const reading = jacket.filter(({ kind }) => kind === "reading");
+    // How to read the book is said before its first chapter, after the prefaces.
+    const begins = order.find(([index]) => this.openers.has(index!) && !imprint.has(index!) && !isPreface(titleOf(paragraphs[index!]!)))?.[0];
     order.forEach(([index, ...joined], at) => {
       const para = paragraphs[index!]!;
+      if (index === begins) for (const one of reading.splice(0)) this.jacketChapter(one);
       if (this.box !== (this.boxed.get(para) ?? null)) this.closeBox();
       const from = plate(at, para.page);
       const level = this.levels[index!]!;
@@ -325,7 +345,7 @@ class Builder {
         // No scene ends in an imprint or a caption.
         // Nor where the space is of a quotation or a name set apart.
         const isApart = [before, para].some((one) => one && this.settings.get(one)?.isApart);
-        if (before && before.story === para.story && !isImprint && !para.isCaption && !isApart && !partsScenes(para) && !partsScenes(before)) {
+        if (before && before.story === para.story && !isImprint && !para.isCaption && !isApart && !this.settings.get(para)?.isAnswered && !partsScenes(para) && !partsScenes(before)) {
           const { blanks } = para;
           spacings.push({ paragraph: index!, blanks, at: excerpt(textOf(para).trim()), chapter: this.pages.length });
           if (blanks && this.opts.sceneBreaks?.includes(index!)) this.push(ADDED_BREAK);
@@ -344,6 +364,8 @@ class Builder {
     plate(order.length);
     if (isImprint) this.closeImprint();
     this.endPage();
+    for (const one of [...jacket.filter(({ kind }) => kind !== "reading"), ...reading]) this.jacketChapter(one);
+    this.report.push(...jacketItems(jacket, ofJacket));
 
     const blankLines = unusualBlankLines(spacings);
     if (!this.opts.sceneBreaks) {
@@ -466,6 +488,27 @@ class Builder {
     this.cur = { ...this.newPage(title, 1, true), hidden: true };
     this.push(`<h1 class="displaynone" data-source="name">${title}</h1>`);
     this.push("<div class=\"copyright\">");
+  }
+
+  /** A chapter of what the jacket says, whose title is print's or is added. */
+  private jacketChapter({ kind, title, isPrinted, parts }: JacketChapter): void {
+    this.endPage();
+    const isUntitled = kind === "other" && !isPrinted;
+    this.cur = { ...this.newPage(title, 1, true), hidden: isUntitled };
+    this.push(isUntitled ? `<h1 class="displaynone" data-source="name">${title}</h1>` : `<h1>${isPrinted ? title : `<span class="${AUTO}">${title}</span>`}</h1>`);
+    // Small letters on a jacket are often all bold, which then marks none of them.
+    for (const [at, own] of parts.entries()) {
+      const usual = usualFont(own);
+      const ctx: InlineContext = { ...this.context(), isBoldUsual: isMostlyBold(own), dominantFont: usual === "f" ? "m" : usual, isFangsongUsual: usual === "f", note: () => "" };
+      const names = kind === "author" || kind === "translator" ? namesIn(own) : 0;
+      own.forEach((para, i) => {
+        const { inlines, align } = para;
+        const address = addressIn(para);
+        const classes = [...(align ? [align] : []), ...(align || i < names ? ["indent-0"] : []), ...(at && !i ? ["m-top-2em"] : []), ...(align && i < own.length - 1 ? ["m-bottom-0"] : [])];
+        this.push(`<p${classes.length ? ` class="${classes.join(" ")}"` : ""}>${address ? `<a href="${escapeHtml(address)}">${escapeHtml(textOf(para).trim())}</a>` : inlinesHtml(inlines.filter((one) => one.kind !== "graphic"), ctx)}</p>`);
+      });
+    }
+    this.endPage();
   }
 
   private closeImprint(): void {
@@ -877,6 +920,14 @@ class Builder {
     }
     const titles = new Set(paragraphs.filter((_, index) => this.levels[index]! > 0));
     const boxes = boxesOf(this.book, inChapters, (para) => titles.has(para));
+    for (const { labels, caption } of this.opts.unplaced ?? []) if (labels.length) {
+      const words = new Set([...labels, ...caption].map((index) => paragraphs[index]!));
+      // The words of a picture that is not there end the box around it, but do not part one that goes on.
+      for (const own of boxes.made) {
+        const from = own.findIndex((para) => words.has(para));
+        if (from > 0 && own.slice(from).every((para) => words.has(para))) own.splice(from);
+      }
+    }
     for (const own of boxes.made) {
       for (const para of own) this.boxed.set(para, own);
       if (own.some((para) => para.isPicture)) this.pictured.add(own);

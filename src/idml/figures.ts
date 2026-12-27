@@ -14,7 +14,7 @@ import type { Box } from "./types.js";
 export const pictureName = (language = "zh"): string => inLanguage(language, { hant: "圖片", hans: "图片", ja: "画像", other: "Picture" });
 
 /** 「圖 3」 or 「Figure 2.1」 at the head of a caption. */
-const NUMBERED = /^[\s〈《【〔（(▲△▼▽◀▶]*((?:(?:譯者|作者|編者)?附?圖表?|照片|圖片|相片|Fig(?:ure|\.)?|Plate|Photo)\s*(?:\d+(?:[.\-–—－‧・]\d+)*|[一二三四五六七八九十]+)[a-z]?)/iu;
+export const NUMBERED = /^[\s〈《【〔（(▲△▼▽◀▶]*((?:(?:譯者|作者|編者)?附?圖表?|照片|圖片|相片|Fig(?:ure|\.)?|Plate|Photo)\s*(?:\d+(?:[.\-–—－‧・]\d+)*|[一二三四五六七八九十]+)[a-z]?)/iu;
 /** A picture narrower than this share of the text is shown as small as in print. */
 const SMALL = 0.5;
 /** Such a picture stands at a side when it is as near to it as this, and as far from the other, as shares of the text. */
