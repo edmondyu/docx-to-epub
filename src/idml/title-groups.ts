@@ -1,5 +1,5 @@
 import type { ParaInfo } from "../types.js";
-import { DATE, SECTION, bodyLook, type Level } from "./headings.js";
+import { DATE, SECTION, bodyLook, isMatter, type Level } from "./headings.js";
 import { append, mainOf } from "./lists.js";
 import type { BookPara } from "./read.js";
 import { textOf } from "./stories.js";
@@ -174,6 +174,12 @@ export interface BookPart {
   chapters: number[];
 }
 
+/** Whether a title is of a preface or an afterword, whose sections are no chapters, unlike those of 序章 and 附錄. */
+const isAside = (info: ParaInfo): boolean => {
+  const name = info.text.trim().split(/[\s：:]/)[0]!;
+  return (isMatter(info) || /(?:前言|[後后][記记])$/.test(name)) && !/附[錄录]|[章部卷]/.test(name);
+};
+
 /** The titles at the top that hold chapters: those under them open pages of their own, as sections of a chapter do not. */
 export function partsOf(infos: ParaInfo[], joined: ReadonlyMap<number, number>): BookPart[] {
   const seconds = new Set(joined.values());
@@ -183,5 +189,5 @@ export function partsOf(infos: ParaInfo[], joined: ReadonlyMap<number, number>):
     if (headingLevel === 1) parts.push({ own: index, chapters: [] });
     else if (headingLevel === 2) parts.at(-1)?.chapters.push(index);
   }
-  return parts.filter(({ chapters }) => chapters.filter((at) => infos[at]!.pageBreakBefore).length * 2 > chapters.length);
+  return parts.filter(({ own, chapters }) => !isAside(infos[own]!) && chapters.filter((at) => infos[at]!.pageBreakBefore).length * 2 > chapters.length);
 }

@@ -91,7 +91,8 @@ const FANGSONG = /fang[\s_-]*song|[仿倣]\s*宋/i;
 const KAISEI = /^kaisei/i;
 /** Other families by names that do not tell. */
 const OTHERS: [RegExp, PrintFont][] = [[FANGSONG, "f"], [KAISEI, "m"], [/simsun|ryumin|sung/i, "m"], [/ping\s*fang|[蘋苹]方/i, "g"]];
-const knownFont = (name: string): PrintFont | null => OTHERS.find(([pattern]) => pattern.test(name))?.[1] ?? knownFamilyClass(name);
+/** The class of a font whose name tells it, null for any other. */
+export const knownFont = (name: string): PrintFont | null => OTHERS.find(([pattern]) => pattern.test(name))?.[1] ?? knownFamilyClass(name);
 /** Whether a font has a look of its own, which the book cannot show. */
 export const isOddFont = (name: string): boolean => !!name && !WEIGHT.test(name) && !knownFont(name);
 /** All that some fonts put together by hand are called, which tells of no look. */

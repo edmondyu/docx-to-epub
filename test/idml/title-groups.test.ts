@@ -49,8 +49,15 @@ describe("titles that only their looks tell", () => {
     expect(book.parts.map(({ own, chapters }) => [own, ...chapters].map((at) => textOf(book.paragraphs[at]!)))).toEqual([["春之部", "木橋", "燈塔"], ["秋之部", "渡口", "石塔"]]);
   });
   it("make parts only of those whose titles open pages, not of a preface with sections", () => {
-    const infos = ([[1, true], [2, false], [2, false], [1, true], [2, true], [2, true], [2, false], [1, true]] as const).map(([headingLevel, pageBreakBefore], index) => ({ index, headingLevel, pageBreakBefore }));
+    const infos = ([[1, true], [2, false], [2, false], [1, true], [2, true], [2, true], [2, false], [1, true]] as const).map(([headingLevel, pageBreakBefore], index) => ({ index, headingLevel, pageBreakBefore, text: "渡口" }));
     expect(partsOf(infos as unknown as Parameters<typeof partsOf>[0], new Map())).toEqual([{ own: 3, chapters: [4, 5, 6] }]);
+  });
+  it("are no prefaces or afterwords, though their sections open pages, but 序章 and 附錄 are", () => {
+    const own = (text: string): number => {
+      const infos = [text, "渡口", "石塔"].map((one, index) => ({ index, text: one, headingLevel: index ? 2 : 1, pageBreakBefore: true }));
+      return partsOf(infos as unknown as Parameters<typeof partsOf>[0], new Map()).length;
+    };
+    expect(["前言", "譯者後記", "自序　山谷", "序章：山谷", "附錄", "春之部"].map(own)).toEqual([0, 0, 0, 1, 1, 1]);
   });
   it("are none where they number a list, or name a passage", async () => {
     const listed = BOOK.map((lines) => lines.map((line) => line.replace(/^-.*(..)$/, "-1. $1的事")));

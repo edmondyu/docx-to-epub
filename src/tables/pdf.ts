@@ -15,6 +15,8 @@ export interface PdfText {
   /** Its length where it is set vertically, which `dir` "ttb" tells. */
   height?: number;
   dir?: string;
+  /** What `PdfPictures.fonts` has the name of its font by. */
+  fontName?: string;
 }
 
 export interface PdfPage {
@@ -49,6 +51,8 @@ export interface PdfPictures {
   hasDrawnText?: boolean;
   /** Whether shapes or text mask something, which goes with them when they are left out. */
   hasDrawnMask?: boolean;
+  /** The names of the fonts the page draws with, by `PdfText.fontName`. */
+  fonts?: Record<string, string>;
 }
 
 /** A PDF opened by the caller, as this package brings no PDF reader. */
