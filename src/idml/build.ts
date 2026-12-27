@@ -81,10 +81,11 @@ const LINE = 60;
 const LETTER_MAX = 24;
 
 /** The pictures that went in with the names on them. */
-function labelItems({ print, match }: IdmlBook, diagrams: Plate[]): ReportItem[] {
+function labelItems({ print, match, paragraphs, diagrams: known }: IdmlBook, diagrams: Plate[]): ReportItem[] {
   if (!diagrams.length) return [];
   const pages = pagesOf(diagrams.map(({ page }) => print[page + match.offset]!.number));
-  return [{ level: "green", code: "labels-pictured", message: `有 ${diagrams.length} 幅圖，圖上的標籤是另外的文字，已連標籤從 PDF 擷取成一張圖片`, detail: pages.map((number) => `PDF 第 ${number} 頁`).join("\n"), pages }];
+  const wordsOn = (number: number): string => known.filter(({ page }) => print[page + match.offset]!.number === number).flatMap(({ words }) => words.flatMap((index) => paragraphs[index]!.cells ?? [paragraphs[index]!])).map((para) => textOf(para).trim().replace(/\s+/g, " ")).filter(Boolean).join("｜");
+  return [{ level: "green", code: "labels-pictured", message: `有 ${diagrams.length} 幅圖，圖上的標籤是另外的文字，已連標籤從 PDF 擷取成一張圖片`, detail: pages.map((number) => `PDF 第 ${number} 頁：${wordsOn(number)}`).join("\n"), pages }];
 }
 
 function leftOutItems(all: LeftOut[], whole: ReadonlySet<string>): ReportItem[] {

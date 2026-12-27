@@ -36,9 +36,19 @@ const SAID = /^\s*[〈《【（(▲△▼]?\s*(?:[附]?[圖图図表]\s*[\d一�
 interface Name {
   indexes: number[];
   box: Box;
-  /** What it is in: a frame, or a cell. */
-  frames: number;
+  /** Where each of its words stand, by what they are in: a frame, or a cell. */
+  spots: Box[];
   isCaption: boolean;
+}
+
+/** Whether some of a few names stand apart from each other both across the page and down it; a list or a verse has them all in one row. */
+function areSpread(spots: Box[]): boolean {
+  const apart = (from: (box: Box) => number, to: (box: Box) => number): number => {
+    let [count, end] = [0, -Infinity];
+    for (const one of [...spots].sort((a, b) => to(a) - to(b))) if (from(one) >= end) [count, end] = [count + 1, to(one)];
+    return count;
+  };
+  return apart(({ x0 }) => x0, ({ x1 }) => x1) > 1 && apart(({ y0 }) => y0, ({ y1 }) => y1) > 1;
 }
 
 /** Finds the drawings and images that have names on and around them, on pages where nothing else stands among those. */
@@ -65,7 +75,7 @@ export function diagramsIn({ paragraphs, layout, print, offset, body, isVertical
     const names = namesOn(page);
     // What is said again on other pages is a list of what is there.
     if (names.filter(({ indexes }) => indexes.some((index) => isElsewhere(index))).length > 1) continue;
-    if (names.reduce((sum, { frames }) => sum + frames, 0) < NAMES) continue;
+    if (names.flatMap(({ spots }) => spots).length < NAMES) continue;
     const whole = { x0: 0, y0: 0, x1: size.width, y1: size.height };
     const here = (box: Box): Box => clipped(shifted(box, -printed.left, -printed.top), whole);
     const isThere = (box: Box): boolean => box.x1 >= box.x0 && box.y1 >= box.y0 && box.x1 - box.x0 + box.y1 - box.y0 > 1 && areaOf(box) < GROUND * areaOf(whole);
@@ -78,13 +88,14 @@ export function diagramsIn({ paragraphs, layout, print, offset, body, isVertical
       const near = names.filter((one) => !taken.has(one) && overlap(one.box, grown(drawn, BESIDE)) > 0);
       // A caption stands clear of what it is of.
       const on = near.filter(({ box, isCaption }) => !isCaption || overlap(box, drawn) > 0.5 * areaOf(box));
-      if (on.reduce((sum, { frames }) => sum + frames, 0) < NAMES || !on.some(({ box }) => overlap(box, drawn) > 0)) continue;
+      if (on.flatMap(({ spots }) => spots).length < NAMES || !on.some(({ box }) => overlap(box, drawn) > 0)) continue;
       // Where all the others are on it, the one line right under or over it that is set another way is its caption.
       const outside = on.filter((one) => overlap(one.box, drawn) <= 0.5 * areaOf(one.box));
       const [line] = outside;
       const caption = line && outside.length === 1 && !on.some((one) => one !== line && lookOf(one) === lookOf(line)) && (line.box.y0 >= drawn.y1 - BESIDE / 2 || line.box.y1 <= drawn.y0 + BESIDE / 2) ? line : undefined;
       if (caption) on.splice(on.indexOf(caption), 1);
-      if (on.reduce((sum, { frames }) => sum + frames, 0) < NAMES) continue;
+      const spots = on.flatMap((one) => one.spots);
+      if (spots.length < NAMES || !areSpread(spots)) continue;
       const box = clipped(on.map((one) => one.box).reduce(around, drawn), whole);
       const words = on.flatMap(({ indexes }) => indexes).sort((a, b) => a - b);
       const mine = new Set([...words, ...(caption?.indexes ?? [])]);
@@ -131,13 +142,13 @@ export function diagramsIn({ paragraphs, layout, print, offset, body, isVertical
       const frame = layout.frames.find((one) => one.page === page && one.story === story)?.box;
       const spots = paras.flatMap((para) => spot(para) ?? []);
       const box = spots.length ? spots.reduce(around) : frame;
-      if (box) names.push({ indexes, box, frames: 1, isCaption: paras.some(({ isCaption }) => isCaption) });
+      if (box) names.push({ indexes, box, spots: [box], isCaption: paras.some(({ isCaption }) => isCaption) });
     }
     for (const indexes of tables.values()) {
       const cells = indexes.flatMap((index) => paragraphs[index]!.cells ?? []).filter((cell) => textOf(cell).trim());
       if (!cells.length || !cells.every((cell) => isName(textOf(cell))) || indexes.some(isOther)) continue;
       const spots = cells.flatMap((cell) => spot(cell) ?? []);
-      if (spots.length) names.push({ indexes, box: spots.reduce(around), frames: cells.length, isCaption: false });
+      if (spots.length) names.push({ indexes, box: spots.reduce(around), spots, isCaption: false });
     }
     return names;
   }

@@ -59,8 +59,23 @@ describe("where a picture goes among the text", () => {
 
   it("goes by lines read from the right where they are upright", () => {
     const upright: Spot[] = [["甲", 340, 50], ["乙", 240, 50], ["丙", 100, 50]];
-    expect(settled(page(upright, undefined, { isVertical: true }), { p: box(60, 300, 200, 500) })).toBe("甲 乙 [p] 丙");
+    expect(settled(page(upright, undefined, { isVertical: true }), { p: box(120, 300, 200, 500) })).toBe("甲 乙 [p] 丙");
     expect(settled(page(upright, [box(40, 300, 360, 560)], { isVertical: true }), { p: box(60, 50, 340, 280) })).toBe("[p] 甲 乙 丙");
+  });
+
+  it("is read after all that begins over it where the lines are upright, unless the last goes on over the page or leads to it", () => {
+    const upright = (last: string): Spot[] => [["甲", 340, 50], ["乙", 240, 50], [last, 100, 50]];
+    const p = box(60, 300, 260, 500);
+    expect(settled(page(upright("丙"), undefined, { isVertical: true }), { p })).toBe("甲 乙 丙 [p]");
+    expect(settled(page(upright("丙："), undefined, { isVertical: true }), { p })).toBe("甲 乙 [p] 丙：");
+    const over = page(upright("丙丁戊己"), undefined, { isVertical: true });
+    over.printed.print.push({ ...over.printed.print[0]!, number: 2, letters: "甲子丁戊己", x: [], y: [] });
+    expect(settled(over, { p })).toBe("甲 乙 [p] 丙丁戊己");
+  });
+
+  it("is read before the first that begins under it where the lines are upright", () => {
+    const upright: Spot[] = [["甲", 340, 300], ["乙", 240, 300], ["丙", 100, 300]];
+    expect(settled(page(upright, undefined, { isVertical: true }), { p: box(60, 50, 260, 280) })).toBe("甲 [p] 乙 丙");
   });
 
   it("goes by lines across the page on one that is so in a book of upright ones", () => {

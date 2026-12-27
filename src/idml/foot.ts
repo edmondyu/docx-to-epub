@@ -17,6 +17,8 @@ const AROUND = 10;
 const NAMED = /[註注]/;
 /** A number that nothing parts from the words after it, as in 3個, which is one of them. */
 const JOINED = /[0-9０-９]$/;
+/** So many numbers to a paragraph, one after another, are of verses. */
+const VERSES = 3;
 /** What a number after it is no mark of a note for: a power, the page in a list, or the verses of a scripture that opens with one. */
 const NO_MARK = /[0-9A-Za-z.．…⋯·]\s*$|^\s*[0-9０-９]/;
 /** The title of the notes at the end of a chapter. */
@@ -281,7 +283,9 @@ export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryP
     else sum.push([mark]);
     return sum;
   }, []);
-  const unlinked = rowsUp.filter((row) => row.length > 1 && row[0]!.n === 1).flat();
+  // Verses are numbered closer than notes are called for.
+  const areVerses = (row: Mark[]): boolean => row.length >= VERSES * new Set(row.map(({ para }) => para)).size;
+  const unlinked = rowsUp.filter((row) => row.length > 1 && row[0]!.n === 1 && !areVerses(row)).flat();
 
   const leftOut: LeftOut[] = [];
   const typedNotes = pairs.map(({ note, mark }): TypedNote => ({

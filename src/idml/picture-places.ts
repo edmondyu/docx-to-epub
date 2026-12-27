@@ -1,6 +1,6 @@
 import { append } from "./lists.js";
 import { around, overlap, type Layout } from "./layout.js";
-import { lettersOf, type PrintedPage } from "./print.js";
+import { lettersOf, reachIn, type PrintedPage } from "./print.js";
 import type { BookPara } from "./read.js";
 import { textOf } from "./stories.js";
 import { byReading } from "./order.js";
@@ -29,6 +29,9 @@ const LARGER = 1.1;
 const TITLE_LETTERS = 30;
 /** One lower than so many lines is no letter or sign among the words. */
 const TALL = 2.5;
+
+/** So many letters tell where a paragraph ends. */
+const LAST = 4;
 
 type Range = [from: number, to: number];
 const shared = (a: Range, b: Range): number => Math.min(a[1], b[1]) - Math.max(a[0], b[0]);
@@ -114,6 +117,14 @@ export function slotOf(box: Box, page: number, paragraphs: BookPara[], printed: 
   }
   // One in the margin goes by all the lines beside it.
   const starts = over.length ? over : all;
+  const isUnder = isVertical ? isUnderText(box, page, starts, printed) : null;
+  // Upright lines are read down to a picture under them before it is seen, and one over them is seen first.
+  const within = starts.filter(({ line }) => line > from && line < to).sort((a, b) => a.index - b.index);
+  if (within.length && isUnder !== null) {
+    if (!isUnder) return within[0]!.index;
+    const { index } = within.at(-1)!;
+    return goesOn(paragraphs[index]!, page, printed) ? index : index + 1;
+  }
   const before = starts.filter(({ line, size }) => line < from + LEVEL * size);
   if (!before.length) return first(starts);
   const last = Math.max(...before.map(({ index }) => index));
@@ -121,6 +132,30 @@ export function slotOf(box: Box, page: number, paragraphs: BookPara[], printed: 
   // It does not part a title from the text that begins beside it.
   const isBeside = starts.some(({ index, line }) => index === last + 1 && line < to);
   return isBeside && isOver(title, next!) ? last + 2 : last + 1;
+}
+
+/**
+ * Whether some of the upright lines within the width of a picture stand over it, or else under it, by where there are more letters; null where there are none.
+ */
+function isUnderText(box: Box, page: number, starts: Start[], { print, offset }: Printed): boolean | null {
+  const { x, y } = print[page + offset]!;
+  let [over, under] = [0, 0];
+  y.forEach((at, i) => {
+    if (x[i]! <= box.x0 || x[i]! >= box.x1 || !starts.some(({ frame }) => x[i]! > frame.x0 - OUT && x[i]! < frame.x1 + OUT && at > frame.y0 - OUT && at < frame.y1 + OUT)) return;
+    if (at < box.y0) over += 1;
+    else if (at > box.y1) under += 1;
+  });
+  return over || under ? over >= under : null;
+}
+
+/** Whether a paragraph leads on to what is after it, by its last sign or as it goes on over the page. */
+function goesOn(para: BookPara, page: number, { print, offset }: Printed): boolean {
+  const { place } = para;
+  if (/[：:]\s*$/.test(textOf(para))) return true;
+  if (place?.page !== page + offset) return false;
+  const text = lettersOf(textOf(para));
+  // Some letters within it may not be those of print, so its last ones tell.
+  return reachIn(print, place, para) < text.length && !print[place.page]!.letters.includes(text.slice(-LAST), place.at);
 }
 
 /** A picture, or several with one caption, and that caption. */

@@ -50,6 +50,19 @@ describe("a picture with names on it", () => {
     expect(text(html)).not.toContain("孫兒");
   });
 
+  it("says which words went into it", async () => {
+    expect((await page(NAMES)).report.find(({ code }) => code === "labels-pictured")?.detail).toBe("PDF 第 1 頁：祖父｜父親｜叔父");
+  });
+
+  it.each([
+    ["a verse", ["山中有寺", "寺中有鐘", "鐘聲入夢"]], ["points", ["早睡早起", "多喝開水", "常到戶外走走"]],
+    ["steps", ["1 洗淨雙手", "2 量度體溫", "3 記錄結果"]], ["blanks to fill in", ["姓名：", "日期：", "我的感想："]],
+  ])("keeps the words of %s, which stand in a row under each other", async (_, lines) => {
+    const { html, codes } = await page(lines.map((line, i): Name => [line, 110, 230 + 30 * i])).then((made) => ({ ...made, codes: made.report.map(({ code }) => code) }));
+    for (const line of lines) expect(text(html)).toContain(line.replace(/^\d /, ""));
+    expect(codes).not.toContain("labels-pictured");
+  });
+
   it("stays as it was with fewer names, or with those of a list that is said elsewhere", async () => {
     expect(text((await page(NAMES.slice(0, 2))).html)).toContain("祖父");
     const listed = await page([["第二章　鐘聲", 180, 230], [LINES[2], 110, 260], ["叔父", 250, 300]]);

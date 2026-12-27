@@ -82,6 +82,10 @@ describe("notes at the end of a chapter", () => {
     const verses = para(`${small(1)}<Content>${LINES[0]}</Content>${small(2)}<Content>${LINES[1]}</Content>${small(3)}<Content>${LINES[2]}</Content>`);
     const scripture = await make([{ story: verses, print: [[40, 80, `1${LINES[0]}2${LINES[1]}3${LINES[2]}`]] }, { story: para(LINES[3]), print: [[40, 80, LINES[3]]] }], { isThread: true });
     expect(scripture.report.map(({ code }) => code)).not.toContain("note-marks-unlinked");
+    const within = para(`<Content>${LINES[0]!.slice(0, 6)}</Content>${small(1)}<Content>${LINES[1]}</Content>${small(2)}<Content>${LINES[2]}</Content>${small(3)}<Content>${LINES[4]}</Content>`);
+    const quoted = await make([{ story: within, print: [[40, 80, `${LINES[0]!.slice(0, 6)}1${LINES[1]}2${LINES[2]}3${LINES[4]}`]] }, { story: para(LINES[3]), print: [[40, 80, LINES[3]]] }], { isThread: true });
+    expect(quoted.report.map(({ code }) => code)).not.toContain("note-marks-unlinked");
+    expect(quoted.html).not.toContain("<sup");
     // A small number alone is told of by nothing.
     expect((await chapters({ marks: [12, 80], notes: ["村口有一道木橋。"] })).codes).not.toContain("note-marks-unlinked");
   });
