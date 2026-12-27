@@ -338,6 +338,8 @@ export async function cutOpeners(book: IdmlBook, pdf: PdfSource, processor: Imag
   const hasLetters = (index: number): boolean => lettersOf(textOf(paragraphs[index]!)) !== "";
   // What is in one story with its title is the text it stands over, not an epigraph.
   const isOverText = ({ titles, words }: Bare): boolean => words.some((word) => titles.some((title) => paragraphs[word]!.story === paragraphs[title]!.story));
+  /** The title of the book and what is under it, as every page between the parts has them. */
+  const titled = new Map<number, Set<number>>();
   const found: { bare: Bare; level: number; look: Look; isDrawn: boolean; isOverText: boolean }[] = [];
   const repeated = [...repeatedWords(book.leftOut.filter(({ size = 0 }) => size >= SHOWN * book.usual.size))];
   const bares = barePages(book, levels, bookTitle).map((bare) => ({ ...bare, level: Math.min(...bare.titles.map((index) => levels[index]!)), shown: shownOn(book, bare, repeated) }));
@@ -349,6 +351,7 @@ export async function cutOpeners(book: IdmlBook, pdf: PdfSource, processor: Imag
     const isTitled = again.some(({ said }) => title.includes(said) || (name.length > 1 && said.includes(name)));
     if (isTitled) {
       const own = new Set(again.flatMap((one) => one.own));
+      titled.set(bare.page, own);
       bare.heads = bare.heads.filter((i) => !own.has(i));
       bare.loose = [...new Set([...bare.loose, ...own])].sort((a, b) => a - b);
     }
@@ -395,7 +398,7 @@ export async function cutOpeners(book: IdmlBook, pdf: PdfSource, processor: Imag
     }
     // Print may say a title twice in one place.
     const known = lettersOf([...bare.titles, ...bare.words].map((index) => textOf(paragraphs[index]!)).join(""));
-    const loose = saidAt(print[bare.page + match.offset]!, bare.loose).split(" ").filter((one) => !known.includes(lettersOf(one))).join(" ");
+    const loose = saidAt(print[bare.page + match.offset]!, bare.loose.filter((i) => !titled.get(bare.page)?.has(i))).split(" ").filter((one) => !known.includes(lettersOf(one))).join(" ");
     if (isDrawn) told.push(number);
     openers.push({ image: pictureFile(count + openers.length + 1, data), pages, number, box, titles: bare.titles, words: bare.words, loose, isAlone });
   }
