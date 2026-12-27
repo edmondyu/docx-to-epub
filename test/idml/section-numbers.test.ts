@@ -60,7 +60,29 @@ describe("numbers alone over the sections of a chapter", () => {
   it("stay titles where they are set as such, though one is missing", async () => {
     const { read } = await make(book("+1", "+2", "+4"));
     expect(titles(read).slice(0, 4)).toEqual(["1 山谷的燈", "2 1", "2 2", "2 4"]);
-    expect(warned(read)).toBeUndefined();
+    expect([read.sections.size, warned(read)]).toEqual([9, expect.stringContaining("4")]);
+  });
+
+  it("are in no contents and told of where a chapter goes on from the one before with one missing", async () => {
+    const pages = [["#山谷的燈", "+1", LINES[0]!, "+燈下的人", LINES[1]!, "+2", LINES[2]!], ["#渡口與漁網", "+4", LINES[0]!, "+船上的人", LINES[1]!, "+5", LINES[2]!], ["#石塔之夜", LINES[0]!]];
+    const { read, pdf } = await make(pages);
+    expect(titles(read)).toEqual(["1 山谷的燈", "2 1", "2 燈下的人", "2 2", "1 渡口與漁網", "2 4", "2 船上的人", "2 5", "1 石塔之夜"]);
+    expect(warned(read)?.split("\n").map((line) => line.at(-1))).toEqual(["4", "5"]);
+    const { contents } = await buildIdmlWith({ book: read, pdf, meta: { title: "書", author: "甲" } as never, options: { splitLevels: [1, 2], navLevel: 2 } }, await nodeImageProcessor());
+    expect(contents.map(({ title }) => title)).toEqual(["山谷的燈", "燈下的人", "渡口與漁網", "船上的人", "石塔之夜"]);
+  });
+
+  it("are chapters and told of where each opens a page and one is missing", async () => {
+    const parts = ["春之部", "秋之部", "冬之部"];
+    const { read } = await make([["目錄", ...parts.map((name, i) => `${name} ${i * 4 + 2}`)], ...parts.flatMap((name) => [[`#${name}`], ["+1", LINES[0]!], ["+2", LINES[1]!], ["+4", LINES[2]!]])]);
+    expect(titles(read).slice(0, 4)).toEqual(["1 春之部", "2 1", "2 2", "2 4"]);
+    expect([read.sections.size, warned(read)]).toEqual([0, expect.stringContaining("4")]);
+  });
+
+  it("are one title with the name right after them, though one is missing", async () => {
+    const { read, pdf } = await make(["山谷的燈", "渡口與漁網", "石塔之夜"].map((name) => [`#${name}`, "+1", LINES[0]!, "+2", LINES[1]!, "+4", "+燈下的人", LINES[2]!]));
+    const { contents } = await buildIdmlWith({ book: read, pdf, meta: { title: "書", author: "甲" } as never, options: { navLevel: 2 } }, await nodeImageProcessor());
+    expect(contents.slice(0, 2).map(({ title }) => title)).toEqual(["山谷的燈", "4\u3000燈下的人"]);
   });
 
   it("are text with a warning where one is missing or it is alone", async () => {
