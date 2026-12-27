@@ -647,6 +647,14 @@ describe("a book from InDesign", () => {
       expect(made.codes).not.toContain("conservation-failed");
     });
 
+    it("is told for one though the name of the book over it is set as the titles are", async () => {
+      const { spec, pdf } = at(3, IMPRINT);
+      spec.stories.imprint = spec.stories.imprint!.replace(para(IMPRINT[0]!), para(IMPRINT[0]!, { style: "title", size: 20 }));
+      const made = await make(spec, pdf);
+      expect(made.built.outline.map(({ title }) => title)).toEqual(["第一章\u3000山谷", "第二章\u3000鐘聲", "第三章\u3000細雨", "版權頁"]);
+      expect(made.html.at(-1)).toContain("山谷的書</");
+    });
+
     it("knows its number in wide letters set apart", async () => {
       const { spec, pdf } = at(3, IMPRINT.map((line) => line.replace("國際書號　ISBN", "I Ｓ Ｂ Ｎ ——")));
       expect((await make(spec, pdf)).built.outline.at(-1)!.title).toBe("版權頁");

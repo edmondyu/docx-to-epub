@@ -70,6 +70,8 @@ export interface IdmlOptions {
   /** The captions set in the running text, by the picture or the paragraph with one that they are of. */
   captions?: FlowCaptions["of"];
   labels?: PictureLabels;
+  /** The names cut out with the pictures of the text that they are on, by their positions. */
+  onPictures?: number[];
 }
 
 export interface IdmlChapters {
@@ -222,9 +224,10 @@ class Builder {
     const { plates = [], designs = [] } = this.opts;
     // What stands on a page that goes in as a picture is seen there.
     const onDesigns = designs.flatMap(({ pages, words }) => [...words, ...paragraphs.flatMap((para, index) => (pages.includes(para.page) && para.isPicture && this.levels[index] === 0 && !para.inlines.some((one) => one.kind === "graphic" && this.images.has(one.id)) ? [index] : []))]);
-    for (const { words } of designs) for (const index of words) this.leave("in-picture", paragraphs[index]!);
+    const { onPictures = [] } = this.opts;
+    for (const index of [...designs.flatMap(({ words }) => words), ...onPictures]) this.leave("in-picture", paragraphs[index]!);
     const bound = [...this.captions.values()].flat();
-    const moved = new Set([...plates.flatMap(({ caption, words }) => [...caption, ...words]), ...bound, ...(this.opts.labels?.rows ?? []), ...onDesigns, ...paragraphs.flatMap((para, index) => (this.ofNotes.has(para) ? [index] : []))]);
+    const moved = new Set([...plates.flatMap(({ caption, words }) => [...caption, ...words]), ...bound, ...(this.opts.labels?.rows ?? []), ...onDesigns, ...onPictures, ...paragraphs.flatMap((para, index) => (this.ofNotes.has(para) ? [index] : []))]);
     // The first row of a table keeps its place until all else is where it goes.
     const tables = new Map(plates.flatMap((plate) => (plate.isTable && !plate.isLoose ? [[plate.words[0]!, plate]] : [])));
     const order = this.joinNumbers(paragraphs.map((_, index) => [index]).filter(([index]) => !contents.has(index!) && (!moved.has(index!) || tables.has(index!))));

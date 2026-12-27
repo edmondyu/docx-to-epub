@@ -155,6 +155,8 @@ export interface Graphic {
   isInText?: boolean;
   /** Whether it stands for a letter, whose size and foot in the line are those of its box, so that it is cut out as that is. */
   isLetter?: true;
+  /** Whether names in frames of their own are on it, so that it is cut out with them. */
+  hasNames?: true;
   /** Whether it is there to be marked, as a scale is, so that it goes with what it asks. */
   isFigure?: true;
   /** The name of the file it was placed from. */

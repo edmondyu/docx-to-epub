@@ -4,13 +4,13 @@ import { runningLines } from "./capture.js";
 import { byLook } from "./repeats.js";
 import { CAPTION_GAP, byCaption, captionOf, isShort, wayOf, shownImages, sortPictures, strayPictures, type SkippedPicture, type Stray } from "./pictures.js";
 import { linkTypedNotes } from "./foot.js";
-import { imprintOf, namedIn, type Named } from "./imprint.js";
+import { findImprint, imprintOf, namedIn, type Named } from "./imprint.js";
 import { jacketTexts, type JacketStory, type JacketText } from "./jacket.js";
 import { boxesOf } from "./boxes.js";
 import { printedBoxes, type PrintedBox } from "./print-boxes.js";
 import { boxedAmong, partsOf, settleLooseTitles, titleGroups, type BookPart, type TitleGroup } from "./title-groups.js";
 import { LARGER, PROSE, TITLE_CHARS, authorAt, bodyLook, isEntry, isNumber, isTitleStyle, printedContents, suggestTitles, type Entry, type Titles } from "./headings.js";
-import { diagramsIn, type Diagram } from "./diagrams.js";
+import { diagramsIn, SAID, type Diagram } from "./diagrams.js";
 import { settlePictures } from "./picture-places.js";
 import { pagedContents, type PagedContents } from "./toc.js";
 import { breakAtTabs, joinFullLines, widenDashes } from "./typeset.js";
@@ -302,6 +302,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
     hidden.set(page, own);
     return own(i);
   };
+  unboxFigures(said);
   // They stand where their text does, and are of no frame.
   const inText = anchoredPictures(said, stories.notes, { layout, print, match, isVertical }, found);
   const { single: sorted, skipped } = sortPictures({ layout, print, offset: match.offset, stories, flow: flows.flat(), isHidden, isInCaption: (page, i) => !!captions.get(page)?.has(i) && !foundOn(page)?.hasDrawnMask, isPhoto });
@@ -333,7 +334,8 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   for (const at of paged.labels) paragraphs[at]!.isLabel = true;
   // Names on a picture are read there, and are no titles.
   const matchedAt = new Set(paged.titles.flatMap(({ own }) => own));
-  const diagrams = diagramsIn({ paragraphs, layout, print, offset: match.offset, body: body ?? 10, isVertical, isOther: (at) => paged.paragraphs.has(at) || paged.labels.has(at) || matchedAt.has(at) }, found);
+  const diagrams = diagramsIn({ paragraphs, layout, print, offset: match.offset, body: body ?? 10, isVertical, pictures, isOther: (at) => paged.paragraphs.has(at) || paged.labels.has(at) || matchedAt.has(at) }, found);
+  for (const { picture, box } of diagrams) if (picture) pictures.set(picture, { ...pictures.get(picture)!, box, hasNames: true });
   const { contents, joined, gaps, loose, contentsLevel, listed: onList, moved } = suggestTitles(infos, pagesNow(), paged, new Set(paragraphs.flatMap((para, at) => (para.isByline || para.isUnderTitle || signed.has(para) ? [at] : [])).concat(diagrams.flatMap(({ words, caption }) => [...words, ...caption]))), paragraphs.map(({ charStyle, isCaption }) => (isCaption ? undefined : charStyle)));
   const framed = isVertical ? [] : printedBoxes({ layout, print, offset: match.offset, size: body }, (page) => foundOn(page)?.rules ?? []);
   // A small title within a box is of that, not of the book.
@@ -372,6 +374,8 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const ruled = new Set(found.flatMap(({ rules }, i) => ((rules?.length ?? 0) >= RULES_LEAST ? [i + 1] : [])));
   const book = { ruled, paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical, upright: stories.vertical, diagrams, colours, grounds, framed, cleared, running: runningLines(drawn), usual: usualOf(paragraphs, { print, layout, match, isVertical }) };
   const named = namedIn(book);
+  // The name of the book in larger letters over its imprint is no title, and would else keep that from being told for one.
+  for (const at of findImprint(paragraphs, (one) => infos[one]!.headingLevel > 0 || contents.has(one)).own ?? []) if (!onList.has(at)) infos[at]!.headingLevel = 0;
   for (const at of bookTitlesIn({ paragraphs, contents }, infos.map(({ headingLevel }) => headingLevel), named)) infos[at]!.headingLevel = 0;
   const only = await strayPictures({ layout, print, offset: match.offset, paragraphs, found, split: byLook(pdf) });
   const matched = new Set(paged.titles.flatMap(({ own }) => own));
@@ -826,6 +830,17 @@ function bindCaptions(own: BookPara[], apart: Placed[], body: number): void {
     if (each) for (const [picture, lines] of each) own.splice(own.indexOf(picture.paragraphs[0]!) + 1, 0, ...lines);
     else own.splice(last + 1, 0, ...caption.paragraphs);
     for (const para of caption.paragraphs) para.isCaption = true;
+  }
+}
+
+/** Takes the pictures of the text out of tables that only keep each with its caption, or with what is said over it, one under the other. */
+function unboxFigures(paragraphs: BookPara[]): void {
+  const rows = new Map<number, BookPara[]>();
+  for (const para of paragraphs) if (para.table !== null) append(rows, para.table, para);
+  const isPicture = (para: BookPara): boolean => !lettersOf(textOf(para)) && para.inlines.some(({ kind }) => kind === "graphic");
+  for (const own of rows.values()) {
+    if (own.some((para) => para.cells) || !own.some((para, at) => isPicture(para) && SAID.test(textOf(own[at + 1] ?? para))) || !isShort({ paragraphs: own })) continue;
+    for (const [at, para] of own.entries()) Object.assign(para, { table: null, isCaption: at > 0 && isPicture(own[at - 1]!) && !isPicture(para) });
   }
 }
 

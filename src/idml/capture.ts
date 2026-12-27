@@ -463,7 +463,7 @@ export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor:
   /** Whether words or signs of the text reach into a picture that is pixels alone, as a long dash does: "apart" where it can be drawn without them, "mixed" where print has them as one. */
   const besideText = async (graphic: Graphic): Promise<"apart" | "mixed" | null> => {
     const on = (page: number): Box => boxOn(book.layout, graphic, page);
-    if (!PIXELS.test(graphic.file) || !pdf.renderWithout || !graphic.pages.some((page) => book.layout.frames.some((frame) => frame.page === page && overlap(frame.box, on(page)) > 0))) return null;
+    if (graphic.hasNames || !PIXELS.test(graphic.file) || !pdf.renderWithout || !graphic.pages.some((page) => book.layout.frames.some((frame) => frame.page === page && overlap(frame.box, on(page)) > 0))) return null;
     for (const page of graphic.pages) {
       const printed = book.print[page + book.match.offset];
       if (!printed) continue;
@@ -482,14 +482,14 @@ export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor:
     onPicture?.(done += 1, book.pictures.size);
     const page = book.print[graphic.page + book.match.offset]!;
     const beside = graphic.isUnderCaption ? "apart" : await besideText(graphic);
-    const { data, low: size, isCode: isOne, code } = await cut(piecesOf(book, graphic), beside === "apart" ? "all-but-images" : undefined, graphic.isLetter ? "page" : "picture");
+    const { data, low: size, isCode: isOne, code } = await cut(piecesOf(book, graphic), beside === "apart" ? "all-but-images" : undefined, graphic.isLetter ? "page" : graphic.hasNames ? "labelled" : "picture");
     if (!data) {
       flaws.set(id, { number: page.number, isBlank: true });
       continue;
     }
     const isLettered = beside === "mixed";
     if (size || isLettered) flaws.set(id, { number: page.number, ...(size && { size }), ...(isLettered && { isLettered }) });
-    images.set(id, { ...pictureFile(images.size + 1, data), ...(isOne && { isCode: true, code }) });
+    images.set(id, { ...pictureFile(images.size + 1, data), ...(isOne && { isCode: true, code }), ...(graphic.hasNames && { hasWords: true }) });
   }
   return { images, flaws };
 }
