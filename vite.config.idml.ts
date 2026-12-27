@@ -12,7 +12,7 @@ export default defineConfig({
       fileName: (format) => (format === "es" ? "idml.js" : "idml.cjs"),
     },
     rollupOptions: {
-      external: ["jszip", "@xmldom/xmldom", "@likecoin/epubcheck-ts"],
+      external: ["jsqr", "jszip", "@xmldom/xmldom", "@likecoin/epubcheck-ts"],
     },
     sourcemap: true,
     emptyOutDir: false,

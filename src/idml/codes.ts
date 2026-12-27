@@ -68,6 +68,23 @@ export function isCode({ data, width, height }: Raster): boolean {
   })));
 }
 
+/** The paper a code needs around it to be read, as a share of its width. */
+const QUIET = 0.15;
+/** What a code says, null where it cannot be read. Its reader is large, and is loaded only for a book that has codes. */
+export async function codeText({ data, width, height }: Raster): Promise<string | null> {
+  const edge = Math.ceil(QUIET * Math.max(width, height));
+  const [across, down] = [width + 2 * edge, height + 2 * edge];
+  const paper = new Uint8ClampedArray(across * down * 4).fill(255);
+  for (let y = 0; y < height; y += 1) paper.set(data.subarray(y * width * 4, (y + 1) * width * 4), ((y + edge) * across + edge) * 4);
+  // The book is as good without what it says.
+  try {
+    const { default: jsQR } = await import("jsqr");
+    return jsQR(paper, across, down, { inversionAttempts: "dontInvert" })?.data.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 /** A picture where its page has it. */
 export interface PlacedImage {
   image: ImageRef;

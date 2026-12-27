@@ -726,11 +726,12 @@ function labelsApart(paragraphs: StoryPara[]): StoryPara[] {
   });
 }
 
-export function splitAt(inlines: Inline[], at: number): [Inline[], Inline[]] {
+/** Some runs cut where so many letters are before, by what each counts for. */
+export function splitAt(inlines: Inline[], at: number, lengthOf = (one: Inline): number => textOf({ inlines: [one] }).length): [Inline[], Inline[]] {
   const [before, after]: [Inline[], Inline[]] = [[], []];
   let left = at;
   for (const one of inlines) {
-    const { length } = textOf({ inlines: [one] });
+    const length = lengthOf(one);
     if (one.kind === "text" && left > 0 && length > left) {
       before.push({ ...one, text: one.text.slice(0, left) });
       after.push({ ...one, text: one.text.slice(left) });

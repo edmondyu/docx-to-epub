@@ -18,7 +18,7 @@ describe("a picture that stands in a note", () => {
   it("comes after the words of its note, as small as in print, and is told of nowhere as missing", async () => {
     const { html, report, css } = await read(noteWith(NOTE, placed("code", 57, 57)), [image(300, 470, 57, 57)]);
     expect(html.match(/<img /g)).toHaveLength(1);
-    expect(html).toMatch(/<div class="footnote"[^>]*>.*見木橋的網頁。<\/p><p class="word-wrap-break-word"><img class="fit wide-[^"]+" src="[^"]+" alt="[^"]+"\/><\/p><\/div>/);
+    expect(html).toMatch(/<div class="footnote"[^>]*>.*見木橋的網頁。<\/p><p class="word-wrap-break-word note-picture"><img class="fit wide-[^"]+" src="[^"]+" alt="[^"]+"\/><\/p><\/div>/);
     expect(css).toMatch(/img\.fit\.wide-\S+ \{ width: 5\.5em/);
     expect(withoutPictures(report)).toEqual([]);
   });
@@ -132,8 +132,8 @@ describe("where a picture in the text goes", () => {
     const ruled = '<ParagraphStyleRange ParagraphBorderOn="true" ParagraphBorderLeftLineWeight="2" LeftIndent="10" ';
     const words = [0, 1, 2].map((i) => para(`${i === 1 ? placed("a", 90, 60) : ""}<Content>${LINES[i + 1]}</Content>`).replace("<ParagraphStyleRange ", ruled));
     const { html } = await make([{ story: title + para(LINES[0]) + words.join(""), print: [[40, 80, "山谷"], plain(LINES[0]), ...[1, 2, 3].map((i) => plain(LINES[i]!, i))] }], { images: { 1: [image(60, 400, 90, 60)] } });
-    expect(html.match(/<div class="quote/g)).toHaveLength(1);
-    expect(/<div class="quote[^]*?<\/div>/.exec(html)![0]).toContain("<img ");
+    expect(html.match(/<div class="box box-left/g)).toHaveLength(1);
+    expect(/<div class="box box-left[^]*?<\/div>/.exec(html)![0]).toContain("<img ");
   });
 
   it("stays on the page of the line that tells where it is from", async () => {

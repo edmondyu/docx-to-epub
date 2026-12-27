@@ -43,8 +43,9 @@ function titlesAgain(infos: ParaInfo[]): Set<number> {
 /** The lines of a book that may be titles nothing took for one, never to be made such unasked. `isOut` tells what is of no chapter or in a box. */
 export function possibleTitles(infos: ParaInfo[], paragraphs: BookPara[], isOut: (at: number) => boolean): PossibleTitles[] {
   const { size: body } = bodyLook(infos);
+  // With no title at all, each such line of the book may be one.
   const from = infos.findIndex(({ headingLevel }) => headingLevel > 0);
-  if (!body || from < 0) return [];
+  if (!body) return [];
   const isText = (at: number): boolean => !paragraphs[at]!.isPicture && textOf(paragraphs[at]!).trim() !== "";
   const texts = infos.flatMap(({ index }) => (index > from && isText(index) ? [index] : []));
   const again = titlesAgain(infos);

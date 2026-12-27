@@ -61,7 +61,7 @@ function endOf(print: PrintedPage[], { page, at }: Place, reach: number, letters
 const isListed = (lines: string[], at: number): boolean => NUMBERED.test(lines[at]!) && [at - 1, at + 1].some((near) => NUMBERED.test(lines[near] ?? ""));
 
 /** Whether what a line break stood between are words of Latin script, which need a space for it but after a hyphen. */
-const isBetweenWords = (before: string, after: string): boolean => /[!-\u024f–—][“”‘’]*$/.test(before) && /^[“”‘’]*[!-\u024f]/.test(after) && !/(?:\S[-–—]|\/)$|(?:\/\/|www\.)\S*$/.test(before);
+export const isBetweenWords = (before: string, after: string): boolean => /[!-\u024f–—][“”‘’]*$/.test(before) && /^[“”‘’]*[!-\u024f]/.test(after) && !/(?:\S[-–—]|\/)$|(?:\/\/|www\.)\S*$/.test(before);
 /** What a word is in another language, within a sentence that goes on after it. */
 const GLOSS = /^ ?[（(](?=[^（）()\n]*\p{Script=Latin})[^（）()\n]*[）)][\p{Script=Han}，、]/u;
 /** Whether lines of Latin script go on in the middle of a sentence, each broken by hand. */

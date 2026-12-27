@@ -14,7 +14,7 @@ export default defineConfig({
       fileName: (format) => (format === "es" ? "node.js" : "node.cjs"),
     },
     rollupOptions: {
-      external: ["jszip", "@xmldom/xmldom", "@likecoin/epubcheck-ts", "sharp", /^node:/],
+      external: ["jsqr", "jszip", "@xmldom/xmldom", "@likecoin/epubcheck-ts", "sharp", /^node:/],
     },
     sourcemap: true,
     emptyOutDir: false,

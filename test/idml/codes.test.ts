@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { codeNames, isCode } from "../../src/idml/codes.js";
+import { codeNames, codeText, isCode } from "../../src/idml/codes.js";
 import { lettersOf } from "../../src/idml/print.js";
 import type { Raster } from "../../src/tables/pdf.js";
 import type { ImageRef } from "../../src/types.js";
@@ -34,6 +34,14 @@ describe("a QR code", () => {
   it("is no picture that has one in its corner", () => {
     const poster = drawn((x, y) => x < SQUARES && y < SQUARES && code(ALL)(x, y), 4, 60);
     expect(isCode(poster)).toBe(false);
+  });
+
+  it("is read, though nothing of the paper around it is in the picture", async () => {
+    const rows = "18qkf mvk1 wrx9 wrbx wtb1 mts1 18prz 2dc 16lr1 48q9 mx4c wdqw 161n4 4uq 18nai mw0f wpqj wrsq wtn4 mz54 18rse".split(" ").map((row) => parseInt(row, 36));
+    const real = drawn((x, y) => ((rows[y]! >> (20 - x)) & 1) === 1, 4, 21);
+    expect(isCode(real)).toBe(true);
+    expect(await codeText(real)).toBe("HTTPS://A.HK/1");
+    expect(await codeText(drawn(code(ALL)))).toBeNull();
   });
 
   const box = { x0: 100, y0: 100, x1: 160, y1: 160 };

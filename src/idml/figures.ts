@@ -14,7 +14,7 @@ import type { Box } from "./types.js";
 export const pictureName = (language = "zh"): string => inLanguage(language, { hant: "圖片", hans: "图片", ja: "画像", other: "Picture" });
 
 /** 「圖 3」 or 「Figure 2.1」 at the head of a caption. */
-const NUMBERED = /^[\s〈《【〔（(▲△▼▽◀▶]*((?:(?:譯者|作者|編者)?附?圖表?|照片|圖片|相片|Fig(?:ure|\.)?|Plate|Photo)\s*(?:\d+(?:[.\-–—－‧・]\d+)*|[一二三四五六七八九十]+)[a-z]?)/iu;
+export const NUMBERED = /^[\s〈《【〔（(▲△▼▽◀▶]*((?:(?:譯者|作者|編者)?附?圖表?|照片|圖片|相片|Fig(?:ure|\.)?|Plate|Photo)\s*(?:\d+(?:[.\-–—－‧・]\d+)*|[一二三四五六七八九十]+)[a-z]?)/iu;
 /** A picture narrower than this share of the text is shown as small as in print. */
 const SMALL = 0.5;
 /** Such a picture stands at a side when it is as near to it as this, and as far from the other, as shares of the text. */
@@ -97,6 +97,10 @@ const className = (width: number): string => `wide-${lengthName(width)}`;
 export const widthsCss = (small: Iterable<Shown>, html: string): string =>
   [...new Set([...small].map(({ width }) => width))].filter((width) => html.includes(`${className(width)}"`)).sort((a, b) => a - b).map((width) => `img.fit.${className(width)} { width: ${width}em; height: auto; }\n`).join("");
 
+/** A picture under the first line of a note, which stands where the later lines of its words do, as the first line hangs out to the left. */
+const NOTE_PICTURE = "note-picture";
+export const notePictureCss = (html: string): string => (html.includes(NOTE_PICTURE) ? `div.footnote > p.${NOTE_PICTURE} { text-indent: 0; }\n` : "");
+
 /** Gives the pictures of a page their size and side in print, and those that say nothing what `named`, their caption or else `described` calls them. The files that nothing of the book tells of are returned. */
 export function finishPictures({ parts }: Page, small: ReadonlyMap<string, Shown>, unnamed: string, named: ReadonlyMap<string, string> = new Map(), described: ReadonlyMap<string, string> = new Map()): string[] {
   const nameless: string[] = [];
@@ -115,7 +119,8 @@ export function finishPictures({ parts }: Page, small: ReadonlyMap<string, Shown
         if (shown?.isFigure && at > 0) parts[at - 1] = keptWithNext(parts[at - 1]!);
         // One of a note stands with its words.
         const align = shown?.side && place === "align-center" ? `align-${shown.side}` : place;
-        return `<p class="${align}${others ?? ""}">${back ?? ""}<img class="${classes}${shown ? ` ${className(shown.width)}` : ""}" src="../${href}" alt="${name}"/></p>`;
+        const inNote = place === "word-wrap-break-word" && !back ? ` ${NOTE_PICTURE}` : "";
+        return `<p class="${align}${others ?? ""}${inNote}">${back ?? ""}<img class="${classes}${shown ? ` ${className(shown.width)}` : ""}" src="../${href}" alt="${name}"/></p>`;
       });
     }
   };

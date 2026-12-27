@@ -2,7 +2,7 @@ import { encodePng } from "../tables/png.js";
 import type { PdfPictures, PdfSource, Raster } from "../tables/pdf.js";
 import { IMAGE_BOX, WORDS_BOX } from "../image/processor.js";
 import type { ImageBox, ImageProcessor, ImageRef, ReportItem } from "../types.js";
-import { isCode } from "./codes.js";
+import { codeText, isCode } from "./codes.js";
 import { areaOf, around, boxOn, clipped, fromPdf, holds, overlap, shifted } from "./layout.js";
 import { usualSize, type PrintedPage } from "./print.js";
 import type { IdmlBook } from "./read.js";
@@ -227,6 +227,27 @@ export function isPlainPaper(page: Raster, box: Box): boolean {
   });
 }
 
+/** How light all but the darkest of a pale picture is, to white, and how much that darkest is of it. */
+const LIGHT = 0.8;
+const DARKEST = 0.01;
+/** What is lighter than this is paper with nothing on it. */
+const BLANK = 0.985;
+
+const lightAt = (data: Raster["data"], i: number): number => 0.3 * data[i * 4]! + 0.59 * data[i * 4 + 1]! + 0.11 * data[i * 4 + 2]!;
+
+/** Whether what a box shows is pale all over, as a picture printed as a ground is, and is there at all. */
+export function isPale(page: Raster, box: Box): boolean {
+  const { data, width, height } = cropped(page, box);
+  const count = width * height;
+  let [dark, seen] = [0, 0];
+  for (let i = 0; i < count; i += 1) {
+    const light = lightAt(data, i);
+    if (light < LIGHT * 255) dark += 1;
+    if (light < BLANK * 255) seen += 1;
+  }
+  return seen > DARKEST * count && dark <= DARKEST * count;
+}
+
 /** A photograph has at least so many tones besides that of its ground, each in so much of the rest, and most of the rest passes from one into the next. */
 const TONES = 8;
 const TONE_SHARE = 0.015;
@@ -257,7 +278,7 @@ export function isPhotograph(page: Raster, box: Box): boolean {
   const { data, width, height } = shown;
   if (!width || !height || isEven(shown)) return false;
   const light = new Float32Array(width * height);
-  for (let i = 0; i < light.length; i += 1) light[i] = 0.3 * data[i * 4]! + 0.59 * data[i * 4 + 1]! + 0.11 * data[i * 4 + 2]!;
+  for (let i = 0; i < light.length; i += 1) light[i] = lightAt(data, i);
   const toneOf = (value: number): number => Math.floor(value / LEVELS);
   const tones = new Array<number>(256 / LEVELS).fill(0);
   for (const value of light) tones[toneOf(value)]! += 1;
@@ -296,6 +317,7 @@ export interface Cut {
   low: string | null;
   /** Whether it is a QR code. */
   isCode?: boolean;
+  code?: string;
 }
 
 /** What was read of the pictures on a book's pages, as reading a page takes long. */
@@ -366,7 +388,8 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
     // The grounds of a table may sort it by colours as faint as the cast of black ink.
     const { data } = await processor.toSrgbJpeg(await encodePng(kind === "table" ? picture : untinted(picture)));
     const isLow = measured !== null && (measured.main < SCALE_LOW || Math.max(width, height) * measured.main < EDGE_LOW);
-    return { data, low: isLow ? `${Math.round(width * measured.main)} × ${Math.round(height * measured.main)}` : null, ...(kind === "picture" && isCode(picture) && { isCode: true }) };
+    const code = kind === "picture" && isCode(picture) ? { isCode: true, code: (await codeText(picture)) ?? undefined } : {};
+    return { data, low: isLow ? `${Math.round(width * measured.main)} × ${Math.round(height * measured.main)}` : null, ...code };
   };
 }
 
@@ -459,14 +482,14 @@ export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor:
     onPicture?.(done += 1, book.pictures.size);
     const page = book.print[graphic.page + book.match.offset]!;
     const beside = graphic.isUnderCaption ? "apart" : await besideText(graphic);
-    const { data, low: size, isCode: isOne } = await cut(piecesOf(book, graphic), beside === "apart" ? "all-but-images" : undefined);
+    const { data, low: size, isCode: isOne, code } = await cut(piecesOf(book, graphic), beside === "apart" ? "all-but-images" : undefined);
     if (!data) {
       flaws.set(id, { number: page.number, isBlank: true });
       continue;
     }
     const isLettered = beside === "mixed";
     if (size || isLettered) flaws.set(id, { number: page.number, ...(size && { size }), ...(isLettered && { isLettered }) });
-    images.set(id, { ...pictureFile(images.size + 1, data, graphic.alt), ...(isOne && { isCode: true }) });
+    images.set(id, { ...pictureFile(images.size + 1, data, graphic.alt), ...(isOne && { isCode: true, code }) });
   }
   return { images, flaws };
 }

@@ -5,13 +5,14 @@ import { byLook } from "./repeats.js";
 import { CAPTION_GAP, byCaption, captionOf, isShort, wayOf, shownImages, sortPictures, strayPictures, type SkippedPicture, type Stray } from "./pictures.js";
 import { linkTypedNotes } from "./foot.js";
 import { imprintOf, namedIn, type Named } from "./imprint.js";
+import { jacketTexts, type JacketStory, type JacketText } from "./jacket.js";
 import { boxesOf } from "./boxes.js";
 import { printedBoxes, type PrintedBox } from "./print-boxes.js";
 import { boxedAmong, partsOf, settleLooseTitles, titleGroups, type BookPart, type TitleGroup } from "./title-groups.js";
 import { LARGER, PROSE, TITLE_CHARS, authorAt, bodyLook, isEntry, isNumber, isTitleStyle, printedContents, suggestTitles, type Entry, type Titles } from "./headings.js";
 import { pagedContents, type PagedContents } from "./toc.js";
 import { breakAtTabs, joinFullLines, widenDashes } from "./typeset.js";
-import { areaOf, around, clipped, fromPdf, overlap, readLayout, shifted, turned, type Layout } from "./layout.js";
+import { areaOf, around, clipped, fromPdf, holds, overlap, readLayout, shifted, turned, type Layout } from "./layout.js";
 import { isAddress } from "./addresses.js";
 import { anchoredPictures } from "./anchored.js";
 import { append, mainOf, middleOf, pagesOf } from "./lists.js";
@@ -19,7 +20,7 @@ import { PLAIN_LOOK } from "./looks.js";
 import { TOUCH, betweenArrows, inReadingOrder, joinedByLines, printedBox, type Placed } from "./order.js";
 import { originsOf } from "./origins.js";
 import { oversetFrom } from "./overset.js";
-import { markCells, typed as typedRuns, unmarked, writeNumbers } from "./marks.js";
+import { markCells, typed as typedRuns, unmarked, writeCharges, writeNumbers } from "./marks.js";
 import { possibleTitles, type PossibleTitles } from "./possible.js";
 import { settleColours } from "./voices.js";
 import { printFontItems } from "./print-font.js";
@@ -76,6 +77,8 @@ export interface IdmlBook {
   notes: Map<string, StoryPara[]>;
   /** Text of the file that is not in the book. */
   leftOut: LeftOut[];
+  /** What the jacket says and the pages do not, all in `leftOut` unless someone asks for it. */
+  jacket: JacketText[];
   /** What became of notes typed at the foot of the pages, for the check to look up in the file. */
   typedNotes: TypedNote[];
   /** The number each of these is typed with, by its id. */
@@ -190,6 +193,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   for (const id of repeatedTitle(printed, (page) => print[page + match.offset]?.letters.length ?? Infinity)) heads.add(id);
 
   const flows: BookPara[][] = [];
+  const jacket: JacketStory[] = [];
   const set: { all: BookPara[]; end: number; own: TextFrame[]; isFlow: boolean }[] = [];
   const missing = new Set(printed.filter(({ own }) => own.length >= FLOW_FRAMES).flatMap(({ own }) => own.map(({ page }) => page)).filter((page) => !isPrinted(page))).size;
   // Of the pages the PDF lacks, only a jacket or a cover is left out, which has a spine or a flap in its spread. Where a running text goes on, or the files are of two versions, even those may be of the book.
@@ -201,6 +205,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const placed = new Map<number, Placed[]>();
   for (const { id, paragraphs, own } of printed) {
     if (own.every(({ page }) => isJacket(page))) {
+      jacket.push({ id, page: own[0]!.page, box: own[0]!.box, paragraphs });
       leave("not-in-pdf", paragraphs, own[0]!.page);
       continue;
     }
@@ -327,6 +332,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const fontItems = await printFontItems(pdf, drawn, text, body, numberOf);
   const inJoined = new Set([...joined].flat());
   const possible = possibleTitles(infos, paragraphs, (at) => contents.has(at) || imprint.has(at) || inJoined.has(at) || inBoxes().has(paragraphs[at]!));
+  writeCharges([...paragraphs.flatMap((para) => [para, ...(para.cells ?? [])]), ...[...stories.notes.values()].flat()]);
   const book = { paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical, colours, grounds, framed, cleared, running: runningLines(drawn), usual: usualOf(paragraphs, { print, layout, match, isVertical }) };
   const only = await strayPictures({ layout, print, offset: match.offset, paragraphs, found, split: byLook(pdf) });
   const matched = new Set(paged.titles.flatMap(({ own }) => own));
@@ -336,7 +342,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const imprintLines = (await Promise.all(imprintPages.map((page) => printedLines(pdf, page, usualSize(own.pages))))).flat();
   const differ = versionItems(versions, { missing, kept: [...unprinted].sort((a, b) => a - b).map((page) => layout.pages[page]!.label) }, paragraphs.map(textOf), print, numberOf);
   const report = [...filePairItems(files), ...differ, ...fileEndItems(paragraphs, infos.map(({ headingLevel }) => headingLevel), files, numberOf), ...oversetItems(overset, numberOf), ...paraItem(moved.map((at) => paragraphs[at]!), [], numberOf, { level: "yellow", code: "contents-order", message: `印刷目次有 ${moved.length} 項的次序和正文不同，EPUB 照正文的次序，請核對` }), ...typed.report, ...fontItems, ...colourItems, ...numbered, ...words.report, ...adornItems(adorning.map((at) => paragraphs[at]!), numberOf), ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...privateItems(paragraphs.filter((_, index) => !contents.has(index)), [...stories.notes.values()].flat(), stories.unknownSigns, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...marginItems(book, contents, numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...unseenItems(paragraphs, [...stories.notes.values()].flat(), gone, print, match.offset, numberOf), ...unsureSignItems(unsureSigns, paragraphs, [...stories.notes.values()].flat(), numberOf), ...compareWithPrint(book, imprintLines).filter(({ code }) => !differ.length || code !== "pages-unsure")];
-  return { data: idml, files, ...book, typedNotes: typed.typedNotes, typedNumbers: typed.numbers, infos, contents, contentsLevel, listed: onList, named: namedIn(book), joined, gaps, titleGroups: titleGroups(infos, paragraphs, joined), possible, parts: partsOf(infos, joined), pictures, skipped, ...only, report };
+  return { data: idml, files, jacket: jacketTexts(jacket, layout, print.map(({ letters }) => letters)), ...book, typedNotes: typed.typedNotes, typedNumbers: typed.numbers, infos, contents, contentsLevel, listed: onList, named: namedIn(book), joined, gaps, titleGroups: titleGroups(infos, paragraphs, joined), possible, parts: partsOf(infos, joined), pictures, skipped, ...only, report };
 }
 
 /** About as wide and as high as a letter of a caption. */
@@ -586,6 +592,11 @@ function onPages(paragraphs: BookPara[], frames: TextFrame[]): Map<number, Place
   return out;
 }
 
+/** So many lines of the text beside a picture show that it runs around it. */
+const LINES_BESIDE = 3;
+/** So much larger than the text, a line is a title. */
+const OVER_TEXT = 1.1;
+
 /** All paragraphs in the order the book is read, those in frames of their own put into the running text by their places. */
 function inOrder(flows: BookPara[][], placed: Map<number, Placed[]>, layout: Layout, isVertical: boolean, print: PrintedPage[]): { paragraphs: BookPara[]; unsure: number[] } {
   const running = new Map<number, BookPara[]>();
@@ -596,6 +607,7 @@ function inOrder(flows: BookPara[][], placed: Map<number, Placed[]>, layout: Lay
   /** How high the running text of a page begins, or how far to the right. */
   const starts = new Map<number, number>();
   const flowStories = new Set(flows.map((flow) => flow[0]!.story));
+  const body = commonSize(flows.map((paragraphs) => ({ paragraphs })));
   for (const { story, page, box } of layout.frames) {
     if (!flowStories.has(story)) continue;
     if (!boxes.has(page)) boxes.set(page, box);
@@ -624,8 +636,8 @@ function inOrder(flows: BookPara[][], placed: Map<number, Placed[]>, layout: Lay
           if (box.y0 >= flow.y1 - TOUCH) return text.length;
         }
       }
-      // A picture the text runs around comes after the paragraphs of its page, so as not to part them.
-      if (first?.isPicture) return text.length;
+      // A picture comes after the paragraphs of its page, so as not to part them, but one the text runs around after that it begins beside.
+      if (first?.isPicture) return isRunAround(one, text, placed.get(page) ?? []) ? besideTop(box, text) : text.length;
       // A frame may begin well above its words, even above the title they follow; by the middle of a line, as others are told by its foot.
       const start = isVertical ? width - box.x1 : printedBox(one, print, 0.5).y0;
       // Nothing begins higher than its frame, be it a title that many chapters have, which is not found in print.
@@ -633,6 +645,27 @@ function inOrder(flows: BookPara[][], placed: Map<number, Placed[]>, layout: Lay
       const at = text.findIndex((para) => (startOf(para) ?? -Infinity) > start);
       return at < 0 ? text.length : at;
     };
+    /** Whether lines of the running text stand beside a picture. */
+    function isRunAround({ box }: Placed, own: BookPara[], others: Placed[]): boolean {
+      const printed = print[own.find(({ place }) => place)?.place?.page ?? -1];
+      // The lines of the next column are no nearer for the picture in this one.
+      const within = layout.frames.filter((frame) => frame.page === page && flowStories.has(frame.story)).sort((a, b) => overlap(b.box, box) - overlap(a.box, box))[0];
+      if (isVertical || !printed || !within || within.columns || overlap(within.box, box) <= 0) return false;
+      const words = others.filter(({ paragraphs }) => !paragraphs[0]?.isPicture);
+      const beside = printed.y.filter((y, i) => y > box.y0 && y < box.y1 && holds(within.box, printed.x[i]!, y) && (printed.x[i]! < box.x0 || printed.x[i]! > box.x1) && !words.some((other) => holds(other.box, printed.x[i]!, y)));
+      return new Set(beside.map(Math.round)).size >= LINES_BESIDE;
+    }
+    /** After which paragraph a picture stands: the last that begins no lower than it. */
+    function besideTop(box: Box, own: BookPara[]): number {
+      const at = own.reduce((last, para, i) => ((startOf(para) ?? Infinity) - (para.size ?? 0) <= box.y0 ? i + 1 : last), 0);
+      const { place, size } = own[0]!;
+      const printed = place && print[place.page]!;
+      const isGoingOn = !!printed && !!flow && printed.y.some((y, i) => y < printed.y[place.at]! - (size ?? 0) && holds(flow, printed.x[i]!, y));
+      const after = Math.max(at, isGoingOn ? 0 : 1);
+      // It does not part a title from the text under it.
+      const [before, next] = [own[after - 1], own[after]];
+      return before && next && (before.size ?? 0) >= OVER_TEXT * body && (startOf(next) ?? Infinity) < box.y1 ? after + 1 : after;
+    }
     const lines = layout.shapes.flatMap((shape) => (shape.isLine && shape.page === page ? [shape.box] : []));
     const { order, isUnsure } = inReadingOrder(joinedByLines(placed.get(page) ?? [], lines, isVertical), print, isVertical);
     if (isUnsure) unsure.push(page);

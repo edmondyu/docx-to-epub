@@ -443,10 +443,10 @@ describe("the title of the book over that of a part", () => {
     }, printed(lines, {}), Object.fromEntries(PARTS.map((name) => [name, "h1"])), { meta: { title: meta } });
   };
 
-  it("is one design with it, though all is text on white paper", async () => {
+  it("is one design with it, though all is text on white paper, and is not said of each", async () => {
     const { built, html } = await parted("晨霧");
     expect(find(built, "opener-pages")).toMatchObject({ pages: [1, 3, 5] });
-    expect(html.join("")).toMatch(/<h1 class="displaynone">山河<\/h1>[^]*?alt="山河[^"]*晨霧"/);
+    expect(html.join("")).toMatch(/<h1 class="displaynone">山河<\/h1>[^]*?alt="山河"/);
   });
 
   it("is so near the edge of the page, with more under it, and in Latin letters too", async () => {

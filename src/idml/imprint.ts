@@ -6,7 +6,7 @@ import { textOf } from "./stories.js";
 import { lettersAndUnnamed, UNNAMED } from "./unnamed.js";
 
 /** What only a book's imprint says together; one of them alone may be in an advertisement or a list of sources. */
-const NUMBER = /ISBN|國際書號|国际书号/i;
+const NUMBER = /ISBN|國際(?:標準)?書號|国际(?:标准)?书号/i;
 /** Whether a line says something, though its letters are set apart, as I Ｓ Ｂ Ｎ is ISBN. */
 const says = (sign: RegExp, line: string): boolean => sign.test(line) || sign.test(unspaced(line));
 const linesOf = (own: BookPara[]): string[] => own.flatMap((para) => textOf(para).split("\n")).map((line) => line.trim()).filter(Boolean);
@@ -89,25 +89,105 @@ export const imprintOf = ({ paragraphs }: { paragraphs: BookPara[] }): Set<numbe
 /** The pages it is on. */
 export const imprintPagesOf = (book: { paragraphs: BookPara[] }): Set<number> => new Set([...imprintOf(book)].map((index) => book.paragraphs[index]!.page));
 
-/** What an imprint calls the book and whoever wrote it, by the words before each on its line. */
+/** What an imprint calls the book, whoever wrote it and its publisher, by the words before each on its line. */
 export interface Named {
+  /** Without its subtitle. */
   title?: string;
+  subtitle?: string;
+  /** The two as they are printed. */
+  fullTitle?: string;
   author?: string;
+  /** The name it puts its books out under, where it has one, or else the publisher without the person in charge. */
+  publisher?: string;
+  /** The company, where `publisher` is such a name. */
+  company?: string;
+  /** Those it names, where it has more than one. */
+  publishers?: string[];
+  /** When the ebook came out, such as 2026-12, or 2026-12-23 where the day is named; the date of the printed book is another. */
+  date?: string;
 }
-const NAMES: Record<keyof Named, RegExp> = {
+/** What follows 出版 on a line that names no publisher: whoever is in charge, a place or a date. */
+const NOT_PUBLISHER = "(?!日\\s*期|時\\s*間|时\\s*间|年\\s*份|地\\s*[點点區区]|人\\s|[經经]\\s*理|[總总]\\s*[監监編编]|(?:19|20)\\d\\d|[〇零○一二三四五六七八九]{4}\\s*年)";
+const NAMES: Record<"title" | "author" | "publisher", RegExp> = {
   title: /^\s*書\s*名\s*(?:[：:｜|／/]|—+|\s)\s*(\S.*)$/,
-  author: /^\s*(?:原\s*)?(?:作\s*者|著\s*者)\s*(?:[：:｜|／/]|—+|\s)\s*(\S.*)$/,
+  author: /^\s*(?:原\s*)?(?:作\s*者|著\s*者)(?:\s*[／/]\s*\p{Script=Han}{2}(?=[\s：:]))?\s*(?:[：:｜|／/]|—+|\s)\s*(\S.*)$/u,
+  // The record of a library has the place before a colon.
+  publisher: new RegExp(`^\\s*出\\s*版\\s*(?:社|者|發\\s*行|公\\s*司)?\\s*(?:[／/、及]\\s*(?:發\\s*行|印\\s*刷|製\\s*作)\\s*(?:者)?(?=[\\s：:｜|／/—]))?\\s*(?:[：:｜|／/]|—+|\\s)\\s*${NOT_PUBLISHER}([^\\s：:—][^：:]*)$`),
 };
 
-/** The title and the author of a book as its imprint labels them, none of what it does not say or says in two ways. */
+/** The month an ebook came out, on a line that says it is of one. */
+const EBOOK = /^\s*電\s*子\s*(?:書|版)[^\d：:]{0,8}[：:｜|／/—\s]*((?:19|20)\d\d)\s*[年./-]\s*(1[0-2]|0?[1-9])(?!\d)(?:\s*[月./-]\s*(3[01]|[12]\d|0?[1-9])(?!\d))?/;
+
+interface Line { text: string; size: number }
+/** The name of whoever made the book, before which an imprint has its title without a label. */
+const MAKER = /^(?:原?作者|著者|編著|编著|譯者|译者|author)/i;
+/** So few lines stand above that. */
+const HEAD_LINES = 6;
+/** The number of a book in a series, as Life 003 or LF009. */
+const SERIAL = /^[\p{Script=Latin}\s]*\p{N}+$/u;
+/** The name of a series, whatever follows it on its line. */
+const SERIES = /^.+?(?:書系|书系|叢書|丛书|系列)[】〕\]．·：:\s]*/u;
+const JOINS = /(?:[—–─]+|[：:])\s*$/;
+const HAN = /\p{Script=Han}/u;
+/** Lines this near the size of the largest are as large. */
+const AS_LARGE = 0.95;
+/** Titles are set apart by room within them, which is none of their letters. */
+const close = (text: string): string => text.replace(/\s+/g, " ").replace(/(?<=\p{Script=Han}) (?=\p{Script=Han})/gu, "").trim();
+
+/** The title that stands above whoever made the book, the largest of what is there, null where there is none or more than one. */
+function unlabelledTitle(lines: Line[]): { full: string; next?: string } | null {
+  const end = lines.findIndex(({ text }) => MAKER.test(unspaced(text)));
+  if (end < 1 || end > HEAD_LINES) return null;
+  const isHan = HAN.test(lines[end]!.text);
+  const above = lines.slice(0, end).map(({ text, size }) => ({ text: text.replace(SERIES, "").trim(), size }));
+  const isTitle = ({ text }: Line): boolean => HAS_LETTERS.test(text) && !SERIAL.test(text) && (!isHan || HAN.test(text));
+  const most = Math.max(0, ...above.filter(isTitle).map(({ size }) => size));
+  const largest = above.filter((one) => isTitle(one) && one.size >= most * AS_LARGE);
+  if (largest.length !== 1) return null;
+  const at = above.indexOf(largest[0]!);
+  const before = above[at - 1];
+  if (before && isTitle(before) && JOINS.test(before.text)) return { full: `${before.text}${largest[0]!.text}` };
+  const next = above[at + 1];
+  return { full: largest[0]!.text, ...(next && isTitle(next) && { next: next.text }) };
+}
+
+/** What parts a subtitle from its title. */
+const SUBTITLE = /\s*(?:[—–─]{2,}|[：:])\s*/;
+function titleIn(labelled: string[], lines: Line[]): Pick<Named, "title" | "subtitle" | "fullTitle"> {
+  const found = labelled.length ? (labelled.length === 1 ? { full: labelled[0]!, next: undefined } : null) : unlabelledTitle(lines);
+  if (!found) return {};
+  const full = close(found.full);
+  const mark = SUBTITLE.exec(full);
+  const [title, subtitle] = mark?.index ? [full.slice(0, mark.index), full.slice(mark.index + mark[0].length)] : [full, close(found.next ?? "")];
+  return { title, ...(subtitle && { subtitle, fullTitle: mark?.index ? full : `${title}——${subtitle}` }) };
+}
+
+const BRAND = /^\s*品\s*牌\s*(?:[：:｜|／/]|—+|\s)\s*(\S.*)$/;
+/** The same name in another language after it. */
+const ASIDE = /\s*[（(][^）)]*[）)]\s*$/;
+const COMPANY = /公司|出版|書[店局坊屋房]|书[店局坊屋房]|社$|作室|文化|文藝|文艺|集團|集团|基金|大學|大学|[教協协學学]會|协会|中心/;
+const isPerson = (name: string): boolean => /^\p{Script=Han}{2,4}$/u.test(unspaced(name)) && !COMPANY.test(name);
+/** The publishers of a line without the people beside them, all of them where it has only people. */
+function withoutPeople(line: string): string {
+  const names = line.split(/\s*[／/、；;]\s*/).filter(Boolean);
+  const own = names.filter((name) => !isPerson(name));
+  return own.length && own.length < names.length ? own.join("／") : line;
+}
+
+/** What a book is called, by whom and from where, as its imprint has them, none of what it does not say or says in two ways. */
 export function namedIn(book: { paragraphs: BookPara[] }): Named {
-  const lines = [...imprintOf(book)].flatMap((index) => textOf(book.paragraphs[index]!).split("\n"));
-  const said = (sign: RegExp): string | undefined => {
-    const [one, ...others] = new Set(lines.flatMap((line) => sign.exec(line)?.[1]?.trim() ?? []));
-    return others.length ? undefined : one;
-  };
-  const [title, author] = [said(NAMES.title), said(NAMES.author)];
-  return { ...(title && { title }), ...(author && { author }) };
+  const rows = [...imprintOf(book)].flatMap((index) => textOf(book.paragraphs[index]!).split("\n").map((text): Line => ({ text, size: book.paragraphs[index]!.size ?? 0 }))).filter(({ text }) => text.trim());
+  const lines = rows.map(({ text }) => text);
+  const said = (sign: RegExp): string[] => [...new Set(lines.flatMap((line) => sign.exec(line)?.[1]?.trim() ?? []))];
+  const only = (found: string[]): string | undefined => (found.length === 1 ? found[0] : undefined);
+  const publishers = [...new Set(said(NAMES.publisher).map(withoutPeople))];
+  const [author, company, brand] = [only(said(NAMES.author)), only(publishers), only(said(BRAND).map((name) => name.replace(ASIDE, "")))];
+  const publisher = brand ?? company;
+  const date = only([...new Set(lines.flatMap((line) => {
+    const [, year, ...rest] = EBOOK.exec(line) ?? [];
+    return year ? [[year, ...rest.flatMap((part) => part?.padStart(2, "0") ?? [])].join("-")] : [];
+  }))]);
+  return { ...titleIn(said(NAMES.title), rows), ...(author && { author }), ...(publisher && { publisher }), ...(brand && company && brand !== company && { company }), ...(!brand && publishers.length > 1 && { publishers }), ...(date && { date }) };
 }
 
 /** What the chapter is called in the contents, as print seldom gives the page a title. */
