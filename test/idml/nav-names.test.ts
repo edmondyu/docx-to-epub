@@ -26,6 +26,10 @@ describe("the names in the contents of an EPUB", () => {
   it("tell prefaces of one name by their pages, and take one called by its writer", () => {
     expect(named(["推薦序／林溪 1", "推薦序／周岸 5", "序言・周岸 8"], [["推薦序", "1"], ["推薦序", "5"], ["周序", "8"]]).titles).toEqual(["推薦序／林溪", "推薦序／周岸", "序言・周岸"]);
   });
+  it("tell prefaces listed under one name by their writers alone, and are none of the numbers of parts and further writers", () => {
+    expect(named(["推薦序", "林溪 (渡口書會) 004", "周岸 006"], [["推薦序", "4"], ["推薦序", "6"]])).toEqual({ titles: ["推薦序　林溪 (渡口書會)", "推薦序　周岸"], told: {} });
+    expect(named(["Chapter 1", "渡口  3", "／周岸 5"], [["渡口", "3"]]).told).toEqual({});
+  });
   it("are whole where the list has them over two lines, after a part, or with whoever wrote them in another column", () => {
     expect(named(["渡口要等一百年：", "岸上的人", "「石塔」", "林溪", "周岸", "3", "9"], [["渡口要等一百年：岸上的人｜林溪", "3"], ["「石塔」｜周岸", "9"]]).titles).toEqual(["渡口要等一百年：岸上的人　林溪", "「石塔」　周岸"]);
     expect(named(["春之部 渡口 3"], [["春之部", "2"], ["渡口", "3"]])).toEqual({ titles: ["春之部", "渡口"], told: {} });
@@ -37,6 +41,8 @@ describe("the names in the contents of an EPUB", () => {
   });
   it("have one wide space for each gap", () => {
     expect(navName("第一章： 渡口\n石塔")).toBe("第一章：渡口　石塔");
+    expect(navName("附錄一 －渡口")).toBe("附錄一　渡口");
+    expect(navName("－渡口之燈")).toBe("渡口之燈");
     expect(navName("序 章：渡口︱石塔")).toBe("序章：渡口——石塔");
     expect(oneGap("推薦序     ◎林溪")).toBe("推薦序　◎林溪");
     expect(oneGap("School Island")).toBe("School Island");

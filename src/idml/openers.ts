@@ -508,7 +508,7 @@ export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: I
   }
   // Neither is anywhere before the first chapter, so either there is no title page or what was typed in is not what print has.
   if (first > 0 && !pages.length && !isNamed && !isTitleSet) {
-    out.report.push({ level: "yellow", code: "title-page-unfound", message: `找不到書名頁：書內沒有你輸入的書名「${meta.title}」${meta.author ? `和作者「${meta.author}」` : ""}，請核對輸入的資料` });
+    out.report.push({ level: "yellow", code: "title-page-unfound", message: `找不到書名頁：書內的文字沒有你輸入的書名「${meta.title}」${meta.author ? `和作者「${meta.author}」` : ""}，可能是資料填錯，也可能是圖形字，請核對` });
   }
   return out;
 }

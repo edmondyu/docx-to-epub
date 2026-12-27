@@ -684,7 +684,8 @@ class Builder {
 
   /** Sets the picture of a page under its title, which it says with all else that is written there. */
   private picture({ image, words, pages, loose }: Opener, title: string, id: string): void {
-    const said = [title, ...words.map((index) => this.spaced(textOf(this.book.paragraphs[index]!).replace(/\s+/g, " ").trim())), loose].filter(Boolean);
+    const isInTitle = (text: string): boolean => lettersOf(title).includes(lettersOf(text));
+    const said = [title, ...words.map((index) => this.spaced(textOf(this.book.paragraphs[index]!).replace(/\s+/g, " ").trim())).filter((text) => !isInTitle(text)), loose].filter(Boolean);
     this.push(`<div class="figure"${id}>`);
     this.push(imageHtml(image, [], said.join("｜")));
     this.push("</div>");

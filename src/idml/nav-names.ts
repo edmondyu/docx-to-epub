@@ -27,6 +27,8 @@ const FOLIO = /[\s.．·…⋯｜|]*(?<!\d)(\d{1,3})\s*$|(?:\s{2,}|[\t\u3000…�
 const APART = /^[\s／/・·◎|｜:：—－-]/;
 /** A preface by the name of who wrote it, as 林序. */
 const PREFACE = /^\p{Script=Han}{1,3}序$/u;
+/** What stands before the number of a part, which reads as that of a page. */
+const PART_NUMBER = /^(?:chapter|part|section|vol(?:ume)?|book)$/i;
 /** A title is set in no more paragraphs than this and one. */
 const PIECES = 2;
 /** The most letters such a name has. */
@@ -73,7 +75,7 @@ const SPREAD = /^(\p{Script=Han})\s+(\p{Script=Han})(?=$|[\s：:])/u;
 
 /** An entry as the contents of an EPUB has it, each gap in it one wide space. */
 export function navName(text: string): string {
-  const own = oneGap(withoutSigns(withoutMarks(text)).trim().replace(SPREAD, "$1$2").replace(/\s*[︱︳]\s*/g, DASH));
+  const own = oneGap(withoutSigns(withoutMarks(text)).trim().replace(SPREAD, "$1$2").replace(/\s*[︱︳]\s*/g, DASH)).replace(/^[－–—-]\s*|(?<=\s)[－–-](?=\S)/g, "");
   const name = nameAfterNumber(own);
   const numbered = name && own.endsWith(name) ? own.slice(0, -name.length).replace(/\s+$/, "\u3000") + name : own;
   return closedUp(numbered.replace(/(?<=[\p{Script=Han}》」）】]) (?=\p{Script=Han})/gu, "\u3000")).replace(/(?<=[：，、；！？])\u3000/g, "").replace(/\s+(?=[／/])/g, "");
@@ -150,8 +152,11 @@ export function navNames(book: IdmlBook, titles: { own: number[]; text: string }
   for (const { at, name, folio } of left) {
     const [title, ...others] = folio === null ? [] : all.filter((one) => one.folio === folio);
     const isAlone = title !== undefined && !others.length && !taken.has(title) && left.filter((one) => one.folio === folio).length === 1;
-    if (isAlone && isPreface(name) && isPreface(title.text)) names.set(title.own[0]!, navName(name));
-    else if (folio === null || nameAfterNumber(name)) continue;
+    // Prefaces of one name may be listed under it by their writers alone.
+    if (title && !others.length && isPreface(title.text) && taken.get(title)?.every((entry) => entry.folio === null)) names.set(title.own[0]!, `${navName(title.text)}\u3000${navName(name)}`);
+    else if (isAlone && isPreface(name) && isPreface(title.text)) names.set(title.own[0]!, navName(name));
+    // The number of a part, whoever else wrote the piece before, and the rest of an entry whose title has its name are no titles.
+    else if (folio === null || nameAfterNumber(name) || PART_NUMBER.test(name) || /^[／/]/.test(name) || (title && taken.has(title))) continue;
     else if (isAlone) differ.push({ number: pageIn(book, at), said: `「${navName(name)}」，正文是「${title.text}」` });
     else missed.push({ number: pageIn(book, at), said: `「${navName(name)}」` });
   }
