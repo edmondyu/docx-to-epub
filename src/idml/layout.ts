@@ -120,6 +120,11 @@ export const overlap = (a: Box, b: Box): number => areaOf(clipped(a, b));
 export const likeness = (a: Box, b: Box): number => overlap(a, b) / (areaOf(a) + areaOf(b) - overlap(a, b) || 1);
 export const around = (a: Box, b: Box): Box => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) });
 export const shifted = ({ x0, y0, x1, y1 }: Box, across: number, down: number): Box => ({ x0: x0 + across, y0: y0 + down, x1: x1 + across, y1: y1 + down });
+export const grown = ({ x0, y0, x1, y1 }: Box, by: number): Box => ({ x0: x0 - by, y0: y0 - by, x1: x1 + by, y1: y1 + by });
+/** Whether all of a box is in another. */
+export const isWithin = (one: Box, whole: Box): boolean => one.x0 >= whole.x0 && one.x1 <= whole.x1 && one.y0 >= whole.y0 && one.y1 <= whole.y1;
+/** Whether two boxes, or lines, which have no area to share, are no further apart than this. */
+export const isBeside = (a: Box, b: Box, by: number): boolean => a.x0 - by <= b.x1 && b.x0 <= a.x1 + by && a.y0 - by <= b.y1 && b.y0 <= a.y1 + by;
 
 /** Whether a point is in a box, or no further out of it than `out`. */
 export const holds = ({ x0, y0, x1, y1 }: Box, x: number, y: number, out = 0): boolean => x >= x0 - out && x <= x1 + out && y >= y0 - out && y <= y1 + out;

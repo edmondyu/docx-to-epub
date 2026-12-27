@@ -5,7 +5,7 @@ import { OFTEN, type PageCandidates } from "./candidates.js";
 import { pagesOf } from "./lists.js";
 import { cutter, isPhotograph, isPlainPaper, pictureFile, picturesOn, scaled, type Without } from "./capture.js";
 import { isSame, captionsOf, largerOf, partOf, settle, type Judged } from "./judge.js";
-import { areaOf, around, clipped, overlap, shifted } from "./layout.js";
+import { areaOf, around, clipped, grown, overlap, shifted } from "./layout.js";
 import { imprintOf } from "./imprint.js";
 import { isLetteringAt } from "./lettering.js";
 import { originsOf, type Origin } from "./origins.js";
@@ -71,7 +71,6 @@ const DIAGRAM_MAX = 600;
 const DIAGRAM_FRAMES = 6;
 /** How far from what is drawn a label of it may stand. */
 const BESIDE = 24;
-const grown = ({ x0, y0, x1, y1 }: Box, by: number): Box => ({ x0: x0 - by, y0: y0 - by, x1: x1 + by, y1: y1 + by });
 const CAPTION_MAX = 200;
 /** Pixels to the point are enough to tell plain paper from a picture. */
 const PAPER_SCALE = 0.5;

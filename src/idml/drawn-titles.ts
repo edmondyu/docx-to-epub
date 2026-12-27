@@ -1,114 +1,123 @@
 import type { PdfPictures } from "../tables/pdf.js";
-import { areaOf, around, onTrimmed, overlap } from "./layout.js";
+import { areaOf, around, clipped, grown, isBeside, isWithin, onTrimmed, overlap } from "./layout.js";
 import type { IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
 import type { Box } from "./types.js";
 
 /** What is drawn may stand out of its frame by this much, in points. */
 const OUT = 3;
-/** Each letter of a line takes this much of its size along it, spaced as titles are. */
+/** Each letter of a line takes this much of its size along it, spaced as titles are, but for the white at the ends of the line. */
 const PITCH = [0.85, 1.3] as const;
+const WHITE = 0.4;
+/** The strokes of a letter are no further apart than this share of its size, and lines are. */
+const PARTED = 0.2;
 /** What is drawn this near, in points, is of one pattern. */
 const NEAR = 8;
 /** A title is in a pattern when this share of it is. */
 const INSIDE = 0.7;
-/** Of the area of a page, what is left beside a pattern may be no more than this. */
-const LITTLE = 0.01;
 
 type Book = Pick<IdmlBook, "paragraphs" | "print" | "match" | "layout">;
 
-const grown = ({ x0, y0, x1, y1 }: Box, by: number): Box => ({ x0: x0 - by, y0: y0 - by, x1: x1 + by, y1: y1 + by });
-/** Whether the first box has all of the other. */
-const isWithin = (a: Box, b: Box): boolean => b.x0 >= a.x0 && b.x1 <= a.x1 && b.y0 >= a.y0 && b.y1 <= a.y1;
-/** Whether two touch, as lines have no area to share. */
-const isTouched = (a: Box, b: Box): boolean => a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1;
 const framesOf = ({ layout }: Book, story: string, page: number): Box[] => layout.frames.flatMap((one) => (one.story === story && one.page === page ? [one.box] : []));
 
-/** What is drawn on a page, from its top left, no further than its edges. */
-function marksOn({ print, match, layout }: Book, page: number, { images, drawings, rules = [] }: PdfPictures): { shapes: Box[]; all: Box[] } {
-  const printed = print[page + match.offset]!;
-  const { width, height } = layout.pages[page]!;
-  const own = (boxes: number[][]): Box[] =>
-    boxes.map((one) => onTrimmed(one, printed)).map(({ x0, y0, x1, y1 }) => ({ x0: Math.max(0, x0), y0: Math.max(0, y0), x1: Math.min(width, x1), y1: Math.min(height, y1) })).filter(({ x0, y0, x1, y1 }) => x1 >= x0 && y1 >= y0);
-  const shapes = own(drawings);
-  return { shapes, all: [...own(images), ...shapes, ...own(rules)] };
+/** How many letters wide a line is, those of an alphabet taking half as much. */
+const widthOf = (line: string): number => [...line.trim()].reduce((sum, letter) => sum + (/[\u0020-\u024f]/.test(letter) ? 0.5 : 1), 0);
+
+/** Puts shapes together as lines that run down or across the page, in the order they are read. */
+function linesIn(shapes: Box[], runsDown: boolean, size: number): Box[] {
+  const from = ({ x0, y0 }: Box): number => (runsDown ? x0 : y0);
+  const to = ({ x1, y1 }: Box): number => (runsDown ? x1 : y1);
+  const lines: Box[] = [];
+  for (const shape of [...shapes].sort((a, b) => from(a) - from(b))) {
+    const last = lines.at(-1);
+    if (last && from(shape) < to(last) + PARTED * size) lines[lines.length - 1] = around(last, shape);
+    else lines.push(shape);
+  }
+  return runsDown ? lines.reverse() : lines;
 }
 
-/** How many letters wide a line is, those of an alphabet taking half as much. */
-const widthOf = (text: string): number => [...text.replace(/\s+$/, "")].reduce((sum, letter) => sum + (/[\u0020-\u024f]/.test(letter) ? 0.5 : 1), 0);
+/** Where some paragraphs are among the shapes of their frame, null where these are no lines as long as theirs. */
+function fitted({ paragraphs }: Book, own: number[], shapes: Box[], runsDown: boolean): [number, Box][] | null {
+  const said = own.flatMap((index) => textOf(paragraphs[index]!).split("\n").filter((line) => line.trim()).map((line) => ({ index, size: paragraphs[index]!.size ?? 0, width: widthOf(line) })));
+  const lines = linesIn(shapes, runsDown, Math.min(...said.map(({ size }) => size)));
+  if (!said.length || lines.length !== said.length) return null;
+  const isAsLong = said.every(({ size, width }, i) => {
+    const { x0, y0, x1, y1 } = lines[i]!;
+    const long = runsDown ? y1 - y0 : x1 - x0;
+    return size > 0 && long >= (PITCH[0] * width - WHITE) * size && long <= PITCH[1] * width * size;
+  });
+  return isAsLong ? own.map((index) => [index, lines.filter((_, i) => said[i]!.index === index).reduce(around)]) : null;
+}
 
-/**
- * Where titles are that print has as shapes, told by their frames, which have nothing else, and by lines of shapes in these as long as their words are.
- * None is told of unless all of them are found.
- */
-function drawnTitles(book: Book, page: number, titles: number[], shapes: Box[]): Map<number, Box> | null {
+/** Where titles are that print has as shapes, told by their frames, which have nothing else, and by how long they are; null unless all are found. */
+function drawnTitles(book: Book, page: number, titles: number[], shapes: Box[], rules: Box[]): Map<number, Box> | null {
   const { paragraphs } = book;
   const out = new Map<number, Box>();
   for (const story of new Set(titles.map((index) => paragraphs[index]!.story))) {
     const own = titles.filter((index) => paragraphs[index]!.story === story);
     const [frame, ...others] = framesOf(book, story, page);
     if (!frame || others.length || paragraphs.some((para, index) => para.story === story && para.page === page && !own.includes(index) && textOf(para).trim())) return null;
-    const runsDown = frame.y1 - frame.y0 > frame.x1 - frame.x0;
-    const lines: Box[] = [];
-    const across = ({ x0, y0, x1, y1 }: Box): [number, number] => (runsDown ? [x0, x1] : [y0, y1]);
-    for (const shape of shapes.filter((one) => isWithin(grown(frame, OUT), one))) {
-      const [from, to] = across(shape);
-      const at = lines.findIndex((line) => from < across(line)[1] && to > across(line)[0]);
-      if (at < 0) lines.push(shape);
-      else lines[at] = around(lines[at]!, shape);
-    }
-    lines.sort((a, b) => (runsDown ? b.x0 - a.x0 : a.y0 - b.y0));
-    if (lines.length !== own.length) return null;
-    for (const [i, index] of own.entries()) {
-      const { size } = paragraphs[index]!;
-      const line = lines[i]!;
-      const pitch = (runsDown ? line.y1 - line.y0 : line.x1 - line.x0) / (widthOf(textOf(paragraphs[index]!)) * (size ?? 0));
-      if (!(pitch >= PITCH[0] && pitch <= PITCH[1])) return null;
-      out.set(index, line);
-    }
+    const inFrame = (all: Box[]): Box[] => all.filter((one) => isWithin(one, grown(frame, OUT)));
+    const isTall = frame.y1 - frame.y0 > frame.x1 - frame.x0;
+    const drawn = inFrame(shapes);
+    // A letter of straight strokes is told of as the lines of a table are, which may be there too.
+    const found = [drawn, [...drawn, ...inFrame(rules)]].flatMap((all) => [isTall, !isTall].flatMap((runsDown) => fitted(book, own, all, runsDown) ?? []));
+    if (!found.length) return null;
+    for (const [index, box] of found.slice(0, own.length)) out.set(index, box);
   }
   return out;
 }
 
-/** The pattern some boxes are in, as all that is drawn from one thing to the next beside it. */
-function patternOf(titles: Box[], marks: Box[]): Box | null {
-  let pattern = titles.reduce(around);
-  let left = marks;
-  const parts: Box[] = [];
+/** The pattern some boxes are in, as all that is drawn from one thing to the next beside it, and what is not of it. */
+function patternOf(titles: Box[], marks: Box[]): { box: Box; rest: Box[] } | null {
+  let reach = titles.reduce(around);
+  let box: Box | null = null;
+  let rest = marks;
   for (;;) {
-    const near = left.filter((one) => isTouched(grown(pattern, NEAR), one));
-    if (!near.length) break;
-    parts.push(...near);
-    left = left.filter((one) => !near.includes(one));
-    pattern = near.reduce(around, pattern);
+    const far: Box[] = [];
+    let taken: Box | null = null;
+    for (const one of rest) {
+      if (isBeside(reach, one, NEAR)) taken = taken ? around(taken, one) : one;
+      else far.push(one);
+    }
+    if (!taken) break;
+    box = box ? around(box, taken) : taken;
+    reach = around(reach, taken);
+    rest = far;
   }
-  if (!parts.length) return null;
-  const box = parts.reduce(around);
-  return titles.every((one) => overlap(one, box) >= INSIDE * areaOf(one)) ? box : null;
+  const pattern = box;
+  return pattern && titles.every((one) => overlap(one, pattern) >= INSIDE * areaOf(one)) ? { box: pattern, rest } : null;
 }
 
 export interface DrawnOpener {
-  /** Where the titles are that print has as shapes, by their paragraphs. */
-  drawn: Map<number, Box>;
-  /** The pattern the titles are in where all else that is said is outside it, which stays text. */
+  /** The titles that print has as shapes, known to be there. */
+  drawn: ReadonlySet<number>;
+  /** The pattern the titles are in, where all else on the page is words outside it, which stay text. */
   apart: Box | null;
 }
 
-/** What tells of a page that has its titles in a pattern, with those that print has as shapes; `at` has where the others are. */
-export function drawnOpener(book: Book, page: number, titles: number[], words: number[], at: ReadonlyMap<number, Box>, found: PdfPictures): DrawnOpener {
-  const { paragraphs } = book;
-  const none: DrawnOpener = { drawn: new Map(), apart: null };
-  const { shapes, all } = marksOn(book, page, found);
+/**
+ * What tells of a page that has its titles in a pattern, with those that print has as shapes.
+ * `at` has where the other paragraphs are, and `loose` the letters that are of none.
+ */
+export function drawnOpener(book: Book, page: number, titles: number[], words: number[], at: ReadonlyMap<number, Box>, loose: Box[], found: PdfPictures | undefined): DrawnOpener {
+  const none: DrawnOpener = { drawn: new Set(), apart: null };
   const unfound = titles.filter((index) => !at.has(index));
-  const drawn = unfound.length ? drawnTitles(book, page, unfound, shapes) : new Map<number, Box>();
+  if (!found || (!words.length && !unfound.length)) return none;
+  const { paragraphs, print, match, layout } = book;
+  const { width, height } = layout.pages[page]!;
+  // Lines have no area.
+  const own = (boxes: number[][]): Box[] => boxes.map((one) => clipped(onTrimmed(one, print[page + match.offset]!), { x0: 0, y0: 0, x1: width, y1: height })).filter(({ x0, y0, x1, y1 }) => x1 >= x0 && y1 >= y0);
+  const [images, shapes, rules] = [found.images, found.drawings, found.rules ?? []].map(own) as [Box[], Box[], Box[]];
+  const drawn = unfound.length ? drawnTitles(book, page, unfound, shapes, rules) : new Map<number, Box>();
   if (!drawn) return none;
-  const own = [...drawn.values(), ...titles.flatMap((index) => at.get(index) ?? [])];
-  const said = words.flatMap((index) => { const box = at.get(index); return box ? [box] : framesOf(book, paragraphs[index]!.story, page); });
+  const names = titles.flatMap((index) => drawn.get(index) ?? at.get(index) ?? []);
+  const said = words.map((index) => (at.has(index) ? [at.get(index)!] : framesOf(book, paragraphs[index]!.story, page)));
   // What is within the lines of the titles is them, and what is within a frame is its words.
-  const marks = all.filter((one) => !own.some((box) => isWithin(grown(box, 1), one)) && !said.some((box) => isWithin(grown(box, OUT), one)));
-  const pattern = own.length ? patternOf(own, marks) : null;
+  const marks = [...images, ...shapes, ...rules].filter((one) => !names.some((box) => isWithin(one, grown(box, 1))) && !said.flat().some((box) => isWithin(one, grown(box, OUT))));
+  const pattern = names.length ? patternOf(names, marks) : null;
   if (!pattern) return none;
-  const { width, height } = book.layout.pages[page]!;
-  const isApart = words.length > 0 && said.length > 0 && !said.some((box) => overlap(box, pattern) > 0) && marks.every((one) => isWithin(grown(pattern, 1), one) || areaOf(one) <= LITTLE * width * height);
-  return { drawn, apart: isApart ? pattern : null };
+  const { box, rest } = pattern;
+  const isApart = words.length > 0 && !rest.length && said.every((boxes) => boxes.length > 0 && boxes.every((one) => !overlap(one, box))) && loose.every((one) => isWithin(one, box));
+  return { drawn: new Set(drawn.keys()), apart: isApart ? box : null };
 }

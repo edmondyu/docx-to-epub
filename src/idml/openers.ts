@@ -3,7 +3,7 @@ import type { BookMeta, ImageProcessor, ImageRef, ReportItem } from "../types.js
 import { cropped, cutter, inkOf, pictureFile, picturesOn, scaled, withoutText } from "./capture.js";
 import { drawnOpener } from "./drawn-titles.js";
 import { isNumber } from "./headings.js";
-import { around, overlap, shifted } from "./layout.js";
+import { around, clipped, grown, overlap, shifted } from "./layout.js";
 import { append, middleOf, pagesOf } from "./lists.js";
 import { originsOf, type Origin } from "./origins.js";
 import type { Plate } from "./plates.js";
@@ -217,8 +217,14 @@ interface Said {
 }
 const saidBy = ({ paragraphs }: IdmlBook, { spots }: Sparse, index: number): Said => ({ size: paragraphs[index]!.size ?? 10, isNumber: isNumber(textOf(paragraphs[index]!)), spots: spots.get(index)! });
 
+interface Looked {
+  isKept?: boolean;
+  /** What of the page is a design apart from its other words. */
+  apart?: Box | null;
+}
+
 /** Looks at a page in print, without its text and, where that is a design or `isKept`, with it. */
-async function lookAt(book: IdmlBook, pdf: PdfSource, page: number, said: Said[], heads: number[], isKept: boolean): Promise<Look | null> {
+async function lookAt(book: IdmlBook, pdf: PdfSource, page: number, said: Said[], heads: number[], { isKept, apart }: Looked): Promise<Look | null> {
   const { print, match, layout } = book;
   const printed = print[page + match.offset]!;
   const { number, left, top } = printed;
@@ -275,9 +281,10 @@ async function lookAt(book: IdmlBook, pdf: PdfSource, page: number, said: Said[]
     const [other, said] = [drawn, all].map((own) => cropped(own, scaled(half, SCALE))) as [Raster, Raster];
     return [{ page: at - match.offset, half, isBare: !other.data.some((value, i) => Math.abs(value - said.data[i]!) > SEEN), isBlank: !inkOf(other, { x0: 0, y0: 0, x1: other.width, y1: other.height }) }];
   });
-  const joined = isFull ? others.filter(({ half, isBare }) => isBare && isOneGround(drawn, scaled(trim, SCALE), scaled(half, SCALE))) : [];
+  const joined = isFull && !apart ? others.filter(({ half, isBare }) => isBare && isOneGround(drawn, scaled(trim, SCALE), scaled(half, SCALE))) : [];
   const { x0, y0, x1, y1 } = [shown, ...joined.map(({ half }) => half)].reduce(around);
-  const box = isFull ? { x0: x0 + CUT, y0: y0 + CUT, x1: x1 - CUT, y1: y1 - CUT } : { x0, y0, x1, y1 };
+  // A pattern may go on to the edge of the page, where the next one or a crop mark begins.
+  const box = apart ? clipped(shifted(grown(apart, EDGED), left, top), grown(trim, -CUT)) : isFull ? { x0: x0 + CUT, y0: y0 + CUT, x1: x1 - CUT, y1: y1 - CUT } : { x0, y0, x1, y1 };
   const names = said.filter((one) => !one.isNumber);
   const isLegible = Math.max(...(names.length ? names : said).map(({ size }) => size)) * PHONE >= LEGIBLE * (box.x1 - box.x0);
   const isAlone = others.every((one) => joined.includes(one) || (one.isBare && one.isBlank));
@@ -286,7 +293,7 @@ async function lookAt(book: IdmlBook, pdf: PdfSource, page: number, said: Said[]
 
 /** What pages were found to look like, as drawing one takes long and no choice changes it but what is its title. */
 const looks = new WeakMap<IdmlBook, Map<string, Promise<Look | null>>>();
-const look = (book: IdmlBook, pdf: PdfSource, page: number, said: Said[], heads: number[], isKept = false): Promise<Look | null> => remembered(looks, book, JSON.stringify([page, said, isKept]), () => lookAt(book, pdf, page, said, heads, isKept));
+const look = (book: IdmlBook, pdf: PdfSource, page: number, said: Said[], heads: number[], how: Looked = {}): Promise<Look | null> => remembered(looks, book, JSON.stringify([page, said, how]), () => lookAt(book, pdf, page, said, heads, how));
 
 /** Cuts out the pages that are designed as a whole around their titles, numbered on from `count`. */
 export async function cutOpeners(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, levels: number[], bookTitle: string, count: number): Promise<Openers> {
@@ -296,29 +303,32 @@ export async function cutOpeners(book: IdmlBook, pdf: PdfSource, processor: Imag
   const hasLetters = (index: number): boolean => lettersOf(textOf(paragraphs[index]!)) !== "";
   const found: { bare: Bare; level: number; look: Look; isDrawn: boolean }[] = [];
   for (const bare of barePages(book, levels, bookTitle)) {
-    const { page, spots, titles, words } = bare;
+    const { page, spots, titles, words, loose, heads, isLong } = bare;
     const printed = print[page + match.offset]!;
-    const said = [...titles, ...words].filter(hasLetters);
-    const at = new Map(said.flatMap((index) => (spots.get(index)!.length ? [[index, boxesAt(printed, spots.get(index)!, paragraphs[index]!.size ?? 10, book.isVertical).reduce(around)] as const] : [])));
-    const pictures = await picturesOn(book, pdf, printed.number);
-    const { drawn, apart } = pictures && said.some((index) => words.includes(index) || !at.has(index)) ? drawnOpener(book, page, titles.filter(hasLetters), words.filter(hasLetters), at, pictures) : { drawn: new Map<number, Box>(), apart: null };
-    if (bare.isLong && !apart) continue;
-    const own = await look(book, pdf, page, titles.filter(hasLetters).map((index) => ({ ...saidBy(book, bare, index), ...(drawn.has(index) && { isDrawn: true }) })), bare.heads);
-    if (!own) continue;
-    const level = Math.min(...titles.map((index) => levels[index]!));
-    if (apart && own.isDesign) {
-      const { x0, y0, x1, y1 } = shifted(apart, printed.left, printed.top);
-      const box = { x0: x0 - EDGED, y0: y0 - EDGED, x1: x1 + EDGED, y1: y1 + EDGED };
-      const isLegible = Math.max(...titles.map((index) => paragraphs[index]!.size ?? 10)) * PHONE >= LEGIBLE * (box.x1 - box.x0);
-      found.push({ bare: { ...bare, words: [] }, level, isDrawn: drawn.size > 0, look: { ...own, box, doubt: own.doubt === "unfound" ? "unfound" : isLegible ? null : "small" } });
-      continue;
-    }
-    const isLost = words.some((index) => hasLetters(index) && !spots.get(index)!.length);
-    found.push({ bare, level, isDrawn: drawn.size > 0, look: isLost ? { ...own, doubt: "unfound" } : own });
+    const boxOf = (own: number[], size: number): Box[] => (own.length ? [boxesAt(printed, own, size, book.isVertical).reduce(around)] : []);
+    const at = new Map([...titles, ...words].flatMap((index) => boxOf(spots.get(index)!, paragraphs[index]!.size ?? 10).map((box) => [index, box] as const)));
+    const named = titles.filter(hasLetters);
+    const { drawn, apart } = drawnOpener(book, page, named, words, at, loose.flatMap((i) => boxOf([i], 10)), await picturesOn(book, pdf, printed.number));
+    // A ground that is told of apart from the pictures is behind the other words too.
+    const own = book.cleared.has(printed.number) ? null : apart;
+    if (isLong && !own) continue;
+    const seen = await look(book, pdf, page, named.map((index) => ({ ...saidBy(book, bare, index), isDrawn: drawn.has(index) })), heads, { apart: own });
+    if (!seen) continue;
+    const isLost = !own && words.some((index) => hasLetters(index) && !at.has(index));
+    const isMixed = new Set(titles.map((index) => levels[index])).size > 1;
+    found.push({
+      bare: own ? { ...bare, words: [] } : bare, level: Math.min(...titles.map((index) => levels[index]!)), isDrawn: drawn.size > 0,
+      look: { ...seen, doubt: isLost ? "unfound" : seen.doubt ?? (isMixed ? "levels" : null) },
+    });
   }
-  const isKept = ({ look: { isDesign, doubt } }: (typeof found)[number]): boolean => isDesign && !doubt;
   // What is in one story with its title is the text it stands over, not an epigraph.
   const isOverText = ({ titles, words }: Bare): boolean => words.some((word) => titles.some((title) => paragraphs[word]!.story === paragraphs[title]!.story));
+  /** How many pages of a level can be kept, and whether they are most of it, by those with no more than an epigraph. */
+  const kept = new Map([...new Set(found.map(({ level }) => level))].map((level) => {
+    const all = found.filter((one) => one.level === level && !one.bare.isLong && (one.look.isDesign || !isOverText(one.bare)));
+    const { length } = all.filter(({ look: { isDesign, doubt } }) => isDesign && !doubt);
+    return [level, { length, isMost: length >= MOST * all.length }];
+  }));
   const doubts: { number: number; why: Doubt }[] = [];
   const openers: Opener[] = [];
   const told: number[] = [];
@@ -326,11 +336,9 @@ export async function cutOpeners(book: IdmlBook, pdf: PdfSource, processor: Imag
   for (const { bare, level, isDrawn, look: { isDesign, box, pages, isAlone, doubt } } of found) {
     if (!isDesign) continue;
     const { number } = print[bare.page + match.offset]!;
-    const all = found.filter((one) => one.level === level && (one.look.isDesign || !isOverText(one.bare)));
-    const short = all.filter((one) => !one.bare.isLong);
-    if (bare.isLong && short.filter(isKept).length < APART_LEAST) continue;
-    const isOdd = all.filter(isKept).length < MOST * all.length;
-    const why = doubt ?? (new Set(bare.titles.map((index) => levels[index])).size > 1 ? "levels" : isOdd ? "odd" : null);
+    const { length, isMost } = kept.get(level)!;
+    if (bare.isLong && length < APART_LEAST) continue;
+    const why = doubt ?? (isMost ? null : "odd");
     const data = why ? null : (await cut(number, box, undefined, "page")).data;
     if (!data) {
       doubts.push({ number, why: why ?? "text" });
@@ -457,7 +465,7 @@ export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: I
       // A subtitle may not be there at all, so only its own line tells that some of it is drawn.
       return isNameLacking || (isTitleLacking && !name.includes(lines[i]!));
     });
-    const seen = await look(book, pdf, page, [...all.map((index) => saidBy(book, sparse, index)), { size: 10, isNumber: false, spots: loose }].filter((one) => one.spots.length), heads, isPartDrawn);
+    const seen = await look(book, pdf, page, [...all.map((index) => saidBy(book, sparse, index)), { size: 10, isNumber: false, spots: loose }].filter((one) => one.spots.length), heads, { isKept: isPartDrawn });
     const isDrawn = !hasTitle || isPartDrawn;
     const missing = names.filter((_, i) => !letters.includes(authors[i]!));
     const by = missing.length === names.length ? meta.author : missing.join("、");
@@ -474,7 +482,7 @@ export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: I
   const isFound = out.plates.length > 0;
   const drawn = isFound || isTitleSaid || isTitleSet ? null : letteredPage(book, first);
   if (drawn !== null) {
-    const seen = await look(book, pdf, drawn, [], [], true);
+    const seen = await look(book, pdf, drawn, [], [], { isKept: true });
     if (seen && (await add(drawn, seen, [meta.title, writtenBy(meta.author, meta.lang)], []))) isTitleDrawn = true;
   }
   const pages = out.plates.map(({ page }) => print[page + match.offset]!.number);
