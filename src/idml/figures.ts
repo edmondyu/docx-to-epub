@@ -183,9 +183,23 @@ export const isTableTitle = (text: string): boolean => !BESIDE_TABLE.test(text);
 /** The table at `at` described by the caption in its box or by the title with a number right above it, or right under it and of no other, where it has one, and not by all its words. */
 function withTableCaption(parts: string[], at: number, inBox: string[]): string {
   const isOfNext = isTablePicture(parts[at + 2] ?? "");
-  const beside = [at - 1, ...(isOfNext ? [] : [at + 1])].flatMap((i) => (/^<p\b/.test(parts[i] ?? "") ? plainCaption(parts[i]!) : [])).find((text) => isTitle(text) && maybeCaption(text));
-  const said = inBox.some(isTableTitle) ? inBox.join(" ") : beside;
+  const titleAt = (i: number): string | undefined => [parts[i] ?? ""].filter((part) => /^<p\b/.test(part)).map(plainCaption).find((text) => isTitle(text) && maybeCaption(text));
+  const above = titleAt(at - 1);
+  if (above) parts[at - 1] = keptWithNext(parts[at - 1]!);
+  const said = inBox.some(isTableTitle) ? inBox.join(" ") : (above ?? (isOfNext ? undefined : titleAt(at + 1)));
   return said ? parts[at]!.replace(TABLE_ALT, (_, before: string, after: string) => `${before}${escapeHtml(said)}${after}`) : parts[at]!;
+}
+
+/** A number after which a caption goes on, as a sentence about the picture does not. */
+const AFTER_NUMBER = /^\s*(?:[：:．.、|｜／/\u3000 )）]|$)/;
+
+/** What is printed right over the picture at `at` as its caption, begun with its number, where that is not of a picture above it. */
+function captionOver(parts: string[], at: number): string | undefined {
+  const [before, line] = [parts[at - 2] ?? "", parts[at - 1] ?? ""];
+  if (!/^<p\b/.test(line) || line.includes("<img") || before.includes("<img")) return undefined;
+  const text = plainCaption(line);
+  const number = NUMBERED.exec(text)?.[0];
+  return number && AFTER_NUMBER.test(text.slice(number.length)) && maybeCaption(text) ? text : undefined;
 }
 
 /** Gives the pictures of a page their size and side in print, and describes each by its caption, or else by the title it is under. */
@@ -201,7 +215,9 @@ export function finishPictures({ parts, subnav }: Pick<Page, "parts" | "subnav">
       parts[at] = parts[at]!.replace(PICTURE_LINE, (_, place: string, others: string | undefined, back: string | undefined, classes: string, href: string) => {
         // One with a caption is something to look at.
         const shown = isFigure ? undefined : small.get(href);
-        const name = escapeHtml(captions[seen] ?? names.next());
+        const over = isFigure || back ? undefined : captionOver(parts, at);
+        if (over) parts[at - 1] = keptWithNext(parts[at - 1]!);
+        const name = escapeHtml(captions[seen] ?? over ?? names.next());
         seen += 1;
         if (shown?.isFigure && at > 0) parts[at - 1] = keptWithNext(parts[at - 1]!);
         // One of a note stands with its words.
