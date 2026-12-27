@@ -11,6 +11,7 @@ import { fixText } from "../text/typo.js";
 import { ADDED_BREAK, SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
 import type { BlankLines, Chapter, FontClass, ImageRef, NavPlace, PanguOptions, ReportItem } from "../types.js";
 import { titleSizes, type TitleSizes } from "./sizes.js";
+import { unprovenItems } from "./broken-titles.js";
 import { NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, closedUp, isNextTitle, isNumber, gapAfter, joinedTitle, levelsOf, titleWords, type IdmlLabel, type Level } from "./headings.js";
 import type { FlowCaptions, PictureLabels } from "./flow-captions.js";
 import { PARTED, PictureNames, finishPictures, keptCss, keptWithNext, notePictureCss, pairCaptions, smallPictures, widthsCss, wordName } from "./figures.js";
@@ -301,7 +302,7 @@ class Builder {
       ].flatMap(({ number, inlines }) => brokenAddresses(inlines).map((said) => ({ number, said: `「${said}」` })))),
       ...tailItems(this.book, order, { title: isTitle, opener: (index) => this.openers.has(index), imprint, followed: (at) => placed.has(at) }),
     );
-    this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint, boxes, moved), ...groundItems({ count: boxes.grounded.length, pages: this.printedPages(boxes.grounded.map(({ own }) => own[0]!)), notes: notesUnder.length, notePages: this.printedPages(notesUnder) }, boxes.isGroundDesign), ...this.titleSigns(order.filter(isTitle).flat()));
+    this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint, boxes, moved), ...groundItems({ count: boxes.grounded.length, pages: this.printedPages(boxes.grounded.map(({ own }) => own[0]!)), notes: notesUnder.length, notePages: this.printedPages(notesUnder) }, boxes.isGroundDesign), ...this.titleSigns(order.filter(isTitle).flat()), ...unprovenItems(this.book, order.filter(isTitle)));
     let isImprint = false;
     let tableNumber = 0;
     const spacings: Spacing[] = [];
@@ -588,7 +589,8 @@ class Builder {
       const level = this.levels[index!]!;
       const own = [index!];
       const titles = order.slice(at + 1, at + 1 + NUMBER_REACH).flatMap(([one]) => (this.levels[one!] ? [one!] : []));
-      const near = isNumber(titleOf(paragraphs[index!]!)) ? titles.find((one) => titleOf(paragraphs[one]!)) : undefined;
+      // The number of a section is a title of its own, whatever title comes soon after.
+      const near = isNumber(titleOf(paragraphs[index!]!)) && !this.book.parted?.has(index!) && !this.book.sections.has(index!) ? titles.find((one) => titleOf(paragraphs[one]!)) : undefined;
       // One with a number of its own is the next title, unless the list of contents has the two as one.
       const next = this.book.joined.get(index!) ?? (near !== undefined && !isNextTitle(titleOf(paragraphs[index!]!), titleOf(paragraphs[near]!)) ? near : undefined);
       if (level && next !== undefined && this.levels[next] === level && paragraphs[next]!.page - paragraphs[index!]!.page <= 1 && !isNumber(titleOf(paragraphs[next]!))) {
@@ -613,7 +615,7 @@ class Builder {
    */
   private openersOf(order: number[][]): Set<number> {
     const { paragraphs } = this.book;
-    const isHeading = ([index]: number[]): boolean => this.levels[index!]! > 0 && titleOf(paragraphs[index!]!) !== "";
+    const isHeading = ([index]: number[]): boolean => this.levels[index!]! > 0 && titleOf(paragraphs[index!]!) !== "" && !this.isSection(index!);
     const headings = order.flatMap((one, at) => (isHeading(one) ? [{ at, index: one[0]!, level: this.levels[one[0]!]! as Level }] : []));
     const out = new Set<number>();
     for (const [i, { index, level }] of [...headings.entries()].reverse()) {
@@ -650,9 +652,9 @@ class Builder {
   /** Settles the numbers of the notes, and which titles start a file for them to begin again in. */
   private numberNotes(order: number[][]): void {
     const { paragraphs, typedNumbers, print, match } = this.book;
-    const { shown, opens, report } = numberNotes(noteMarks(order, paragraphs, typedNumbers, print, match.offset, (at) => [1, 2].includes(this.levels[order[at]![0]!]!)), {
+    const { shown, opens, report } = numberNotes(noteMarks(order, paragraphs, typedNumbers, print, match.offset, (at) => [1, 2].includes(this.levels[order[at]![0]!]!) && !this.isSection(order[at]![0]!)), {
       opensFile: (at) => this.openers.has(order[at]![0]!),
-      canOpen: (at) => { const index = order[at]![0]!; return this.levels[index] === 2 && paragraphs[index]!.opensPage && titleOf(paragraphs[index]!) !== ""; },
+      canOpen: (at) => { const index = order[at]![0]!; return this.levels[index] === 2 && !this.isSection(index) && paragraphs[index]!.opensPage && titleOf(paragraphs[index]!) !== ""; },
       numbersOf: (own) => this.printedPages(own), paragraphs,
     });
     for (const [id, n] of shown) this.shownNumbers.set(id, n);
@@ -710,6 +712,11 @@ class Builder {
     return this.opts.pangu ? panguSpace(text, this.opts.pangu) : text;
   }
 
+  /** Whether a title is the number of a section, which is neither in the contents nor starts a page, unless someone put it at the top. */
+  private isSection(index: number): boolean {
+    return this.book.sections.has(index) && !this.book.joined.has(index) && this.levels[index]! > 1;
+  }
+
   private heading(all: BookPara[], level: Level, isOpener: boolean): void {
     // A sign on a line of its own only parts the others, as the space between them does.
     const paragraphs = all.filter(titleOf);
@@ -727,7 +734,7 @@ class Builder {
     } else {
       this.anchors += 1;
       id = ` id="nav${this.anchors}"`;
-      if (level <= this.navLevel) this.page().subnav.push({ id: id.slice(5, -1), title, level });
+      if (level <= this.navLevel && !this.isSection(at[0]!)) this.page().subnav.push({ id: id.slice(5, -1), title, level });
     }
     // A number may be on such a page and its name on the next, and one page may have two titles, but goes in once.
     const own = paragraphs.map((para) => this.designs.get(para));

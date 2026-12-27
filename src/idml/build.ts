@@ -125,7 +125,9 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   const tabled = await cutTables(book, pdf, processor, new Set([...titles, ...diagrams.flatMap(({ words }) => words)]), count);
   count += tabled.plates.length;
   const pictured = new Set([...diagrams, ...tabled.plates].flatMap(({ words }) => words));
-  const design = options.hasTextOpeners ? { openers: [], report: [] } : await cutOpeners(book, pdf, processor, levelsOf(book, structure), meta.title, count);
+  // The number of a section is one of the words on the page that its chapter opens with.
+  const openingLevels = levelsOf(book, structure).map((level, index) => (level > 1 && book.sections.has(index) && !book.joined.has(index) ? 0 : level));
+  const design = options.hasTextOpeners ? { openers: [], report: [] } : await cutOpeners(book, pdf, processor, openingLevels, meta.title, count);
   count += design.openers.length;
   const front = await cutTitlePages(book, pdf, processor, titles, meta, count);
   count += front.plates.length;

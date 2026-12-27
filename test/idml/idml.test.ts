@@ -182,7 +182,7 @@ describe("a book from InDesign", () => {
     expect(part.built.outline.map(({ title: one }) => one)).toEqual(["第二部", "5 山谷"]);
     for (const own of [["第一章", "第二章\u3000鐘聲"], ["一", "二 鐘聲"], ["第一回", "第二回鐘聲響起"]]) {
       const { built } = await make(book({ body: [title(own[0]!), para(LINES[0]!), title(own[1]!), para(LINES[2]!), para(LINES[3]!)].join("") }), fakePdf(PRINT), [0, 2].map((index) => ({ index, role: "h1" })));
-      expect(built.outline.map(({ title: one }) => one)).toEqual(own);
+      expect(built.outline.map(({ title: one }) => one)).toEqual(own.map((one) => one.replace("第二回鐘", "第二回\u3000鐘")));
     }
   });
 

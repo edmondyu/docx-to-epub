@@ -219,6 +219,56 @@ describe("a printed list of contents with words under its entries", () => {
   });
 });
 
+describe("a printed list of contents that names an author after each title", () => {
+  const [NAMES, AUTHORS, WIDE] = [["山谷的燈", "渡口", "霧中行走的人", "石塔"], ["林溪", "周岸", "陳舟山", "何遠"], [..."１２３４５"]];
+  const FOLIOS = [2, 3, 4, 5];
+  const column = (texts: (string | number)[], x: number): Frame => [texts.join("|"), x, 60];
+  const signed = (more: (i: number) => string): Frame => column(NAMES.map((name, i) => `${WIDE[i]} ${name}　${AUTHORS[i]}${more(i)}`), 40);
+  const book = (list: Frame[], size = 16): Frame[][] => [[["目錄", 40, 30, 14], ...list], ...NAMES.map((name, i): Frame[] => [[name, 40, 60, size], [AUTHORS[i]!, 40, 90, 9], [LINES[i]!, 40, 130], [LINES[i + 1]!, 40, 160]])];
+
+  it.each<[string, Frame[]]>([
+    ["on the line of its page", [signed((i) => ` ${FOLIOS[i]}`)]],
+    ["on the line of its page in wide digits", [signed((i) => `　${WIDE[i + 1]}`)]],
+    ["without any page", [signed(() => "")]],
+    ["beside a column of pages", [signed(() => ""), column(FOLIOS, 300)]],
+    ["beside a column of pages in wide digits", [signed(() => ""), column(WIDE.slice(1), 300)]],
+    ["in a column of its own", [column(NAMES.map((name, i) => `${WIDE[i]} ${name}`), 40), column(AUTHORS, 180), column(FOLIOS, 300)]],
+    ["where the numbers of the chapters have a column too", [column(WIDE.slice(0, 4), 20), column(NAMES, 60), column(AUTHORS, 180), column(FOLIOS, 300)]],
+  ])("has the titles alone, %s", async (_, list) => {
+    for (const size of [16, 10]) {
+      const { read } = await make(book(list, size));
+      expect(titles(read)).toEqual(NAMES.map((name) => `1 ${name}`));
+      expect(read.report.map(({ code }) => code)).not.toContain("contents-missed");
+    }
+  });
+
+  it("has the names under the numbers of chapters, which are no authors", async () => {
+    const list: Frame[] = [column(NAMES.map((name, i) => `第${"一二三四"[i]}章 ${name}`), 40), column(FOLIOS, 300)];
+    const { read } = await make([[["目錄", 40, 30, 14], ...list], ...NAMES.map((name, i): Frame[] => [[`第${"一二三四"[i]}章`, 40, 60, 20], [name.slice(0, 4), 40, 90, 14], [LINES[i]!, 40, 130], [LINES[i + 1]!, 40, 160]])].map((page) => page.map((frame): Frame => (frame[0].includes(NAMES[2]!) ? [frame[0].replaceAll(NAMES[2]!, NAMES[2]!.slice(0, 4)), ...(frame.slice(1) as [number, number, number?])] : frame))));
+    expect(titles(read)).toEqual(NAMES.map((name, i) => `1 第${"一二三四"[i]}章\u3000${name.slice(0, 4)}`));
+  });
+
+  it("has what follows the numbered entries where none has a page", async () => {
+    const list = column([...NAMES.map((name, i) => `${i + 1} ${name}`), "後記", "鳴謝"], 40);
+    const { read } = await make([...book([list]), ...["後記", "鳴謝"].map((name, i): Frame[] => [[name, 40, 60, 16], [LINES[i]!, 40, 130], [LINES[i + 1]!, 40, 160]])]);
+    expect(titles(read)).toEqual([...NAMES, "後記", "鳴謝"].map((name) => `1 ${name}`));
+    expect(read.contents.size).toBe(7);
+  });
+
+  it("leaves a preface that begins under the list, and takes a year for a title", async () => {
+    const list = column(NAMES.map((name, i) => `${i + 1} ${name}`), 40);
+    const pages = book([list]);
+    pages[0]!.push(["前言", 40, 400, 16], [LINES[0]!, 40, 440], [LINES[1]!, 40, 470]);
+    expect(titles((await make(pages)).read)).toContain("1 前言");
+  });
+
+  it("keeps a second name of a title that is no author", async () => {
+    const pages = book([column(NAMES.map((name, i) => `${name}　${LINES[i]!.slice(0, 6)} ${FOLIOS[i]}`), 40)]);
+    const { read } = await make(pages.map((frames, page) => frames.map((frame, i): Frame => (page && i === 1 ? [LINES[page - 1]!.slice(0, 6), 40, 90, 9] : frame))));
+    expect(titles(read)).toEqual(NAMES.map((name, i) => `1 ${name}　${LINES[i]!.slice(0, 6)}`));
+  });
+});
+
 describe("notes typed at the foot of the pages", () => {
   const mark = (n: number): string => run(String(n), 'Position="Superscript"') + run("", "");
   const line = (at: number, n: number): string => `<Content>${LINES[at]!.slice(0, 6)}</Content>${mark(n)}<Content>${LINES[at]!.slice(6)}</Content>`;

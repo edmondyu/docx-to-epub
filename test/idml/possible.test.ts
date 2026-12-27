@@ -26,6 +26,15 @@ describe("lines that may be titles", () => {
     for (const line of [["過橋的人"], ["他過了橋。", { bold: true }], ["二〇二二年四月", { bold: true }], ["——山谷志", { size: 12 }], ["• 燈籠", { bold: true }], ["溪".repeat(21), { bold: true }], ["附錄了燈籠"]] as Line[]) expect(listed([[TEXT], line])).toEqual([]);
     expect(listed([["過橋", { bold: true }], ["提燈", { bold: true }]])).toEqual([]);
   });
+  it("are in a font of their own, alone on their lines, three times or more", () => {
+    const kai = (text: string): Line => [text, { inlines: [{ kind: "text", text, marks: { font: "kai" } }] } as unknown as Partial<BookPara>];
+    const names = ["過橋的人", "提燈", "船夫收網"];
+    expect(listed(names.flatMap((name) => [kai(name), [TEXT] as Line]))).toEqual([names]);
+    expect(listed(names.slice(1).flatMap((name) => [kai(name), [TEXT] as Line]))).toEqual([]);
+    // As are the lines of a poem, and passages quoted in that font.
+    expect(listed([...names, ...names].map(kai))).toEqual([]);
+    expect(listed(names.flatMap((name) => [kai(name), [TEXT] as Line, kai(TEXT), [TEXT] as Line]))).toEqual([]);
+  });
   it("are none that say again the title of a chapter", () => {
     expect(listed([["1. 要點燈", { size: 16 }, 1], [TEXT], ["隨想", { size: 16 }, 1], [TEXT], ["1. 要點燈", { bold: true }]])).toEqual([]);
     expect(listed([["討論問題", { size: 12 }, 2], [TEXT], ["第二章", { size: 16 }, 1], [TEXT], ["討論問題", { bold: true }]])).toEqual([["討論問題"]]);

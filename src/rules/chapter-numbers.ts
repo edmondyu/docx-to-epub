@@ -1,3 +1,4 @@
+import { plainDigits } from "../text/letters.js";
 import type { ParaInfo } from "../types.js";
 
 export interface ChapterNumber {
@@ -68,7 +69,7 @@ export function isEndMark(text: string): boolean {
 
 /** 七十八, 一百零三, 一〇三, 廿一 or 78 as a number, null when it is none. */
 export function parseChineseNumber(value: string): number | null {
-  const ascii = value.replace(/[０-９]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0));
+  const ascii = plainDigits(value);
   if (/^[0-9]+$/.test(ascii)) return Number(ascii);
   const chars = Array.from(ascii.replace(/[廿卅]/g, (char) => SHORT_TENS[char]!));
   if (!chars.length || chars.some((char) => !(char in DIGITS) && !(char in UNITS))) return null;

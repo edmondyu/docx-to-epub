@@ -1,5 +1,6 @@
 import type { ReportItem } from "../types.js";
-import { CONTENTS, DASH, SPREAD, closedUp, isMatter, nameAfterNumber, withoutMarks } from "./headings.js";
+import { CONTENTS, DASH, SPREAD, closedUp, isLatinGap, isMatter, isNamedBeside, nameAfterNumber, numberApart, withoutMarks, signedEntry } from "./headings.js";
+import { plainDigits } from "../text/letters.js";
 import { append } from "./lists.js";
 import { hanOf, lettersOf } from "./print.js";
 import type { IdmlBook } from "./read.js";
@@ -21,8 +22,8 @@ interface Title {
   folio: string | null;
 }
 
-/** The number at the end of a line, after whatever leads to it; a Roman one only where a wide gap parts it. */
-const FOLIO = /[\s.．·…⋯｜|]*(?<!\d)(\d{1,3})\s*$|(?:\s{2,}|[\t\u3000…⋯])\s*([ivxl]{1,7})\s*$/i;
+/** The number at the end of a line, after whatever leads to it; a Roman one only where a wide gap parts it, or in small letters after Chinese ones. */
+const FOLIO = /[\s.．·…⋯｜|]*(?:(?<=[\s.．…⋯])[pP]{1,2}\.\s*)?(?<![\d０-９])([\d０-９]{1,3})\s*$|(?:(?:\s{2,}|[\t\u3000…⋯])\s*([ivxlIVXL]{1,7})|(?<=[\p{Script=Han}）)」』》〉？！])\s([ivxl]{1,7}))\s*$/u;
 /** A name after a title, as of whoever wrote it, begins with one of these. */
 const APART = /^[\s／/・·◎|｜:：—－-]/;
 /** A preface by the name of who wrote it, as 林序. */
@@ -34,14 +35,17 @@ const PIECES = 2;
 /** The most letters such a name has. */
 const NAME = 14;
 
-const folioKey = (text: string | null | undefined): string | null => (text ? (/^\d+$/.test(text) ? String(Number(text)) : text.toLowerCase()) : null);
+const folioKey = (text: string | null | undefined): string | null => {
+  const own = plainDigits(text ?? "");
+  return own ? (/^\d+$/.test(own) ? String(Number(own)) : own.toLowerCase()) : null;
+};
 
 /** The entry on a line of the list; `titles` are the letters of those of the book, whose own numbers at their ends are of no page. */
 function entryOf(at: number, line: string, titles: ReadonlySet<string>): Entry[] {
-  if (/\d\s*$/.test(line) && titles.has(lettersOf(line))) return [{ at, name: line.trim(), folio: null }];
-  const [all = "", arabic, roman] = FOLIO.exec(line) ?? [];
+  if (/[\d０-９ivxlIVXL]\s*$/.test(line) && titles.has(lettersOf(line))) return [{ at, name: line.trim(), folio: null }];
+  const [all = "", arabic, ...roman] = FOLIO.exec(line) ?? [];
   const name = line.slice(0, line.length - all.length).trim();
-  return lettersOf(name).length > 1 && !CONTENTS.test(name) ? [{ at, name, folio: folioKey(arabic ?? roman) }] : [];
+  return lettersOf(name).length > 1 && !CONTENTS.test(name) ? [{ at, name, folio: folioKey(arabic ?? roman.find(Boolean)) }] : [];
 }
 
 /** Its words without the number it opens with. */
@@ -72,16 +76,14 @@ function isOf(entry: string, title: string): boolean {
 
 /** A dash between what a preface is called and its own name. */
 const AFTER_PREFACE = /^([推薦荐代自總总]{0,3}序[一二三四五六七八九十]?|前言|[後后][記记])\s*[－–-]\s*(?=\S)/;
-const LATIN_END = /[\p{Script=Latin},.;:!?'’&-]$/u;
-const LATIN_START = /^[\p{Script=Latin}&'‘]/u;
 /** Without more than one space in a row, a wide one but between words in Latin letters, as print has several to part its columns. */
-export const oneGap = (title: string): string => title.replace(/[^\S\n]{2,}|\t|\s*\n\s*/g, (_, at: number) => (LATIN_END.test(title.slice(0, at)) && LATIN_START.test(title.slice(at).trimStart()) ? " " : "\u3000"));
+export const oneGap = (title: string): string => title.replace(/[^\S\n]{2,}|\t|\s*\n\s*/g, (_, at: number) => (isLatinGap(title.slice(0, at), title.slice(at).trimStart()) ? " " : "\u3000"));
 /** An entry as the contents of an EPUB has it, each gap in it one wide space. */
 export function navName(text: string): string {
   const own = oneGap(withoutSigns(withoutMarks(text)).trim().replace(SPREAD, "$1$2").replace(/\s*[︱︳]\s*/g, DASH)).replace(/^[－–—-]\s*/, "").replace(AFTER_PREFACE, "$1\u3000").replace(/\s+[－–-](?=\S)/g, "\u3000");
   const name = nameAfterNumber(own);
   const numbered = name && !/^[／/]/.test(name) && own.endsWith(name) ? own.slice(0, -name.length).replace(/\s+$/, "\u3000") + name : own;
-  return closedUp(numbered.replace(/(?<=[\p{Script=Han}》」）】]) (?=\p{Script=Han})/gu, "\u3000")).replace(/(?<=[：，、；！？])\u3000/g, "").replace(/\s+(?=[／/]\S)/g, "");
+  return numberApart(closedUp(numbered.replace(/(?<=[\p{Script=Han}》」）】]) (?=\p{Script=Han})/gu, "\u3000")).replace(/(?<=[：，、；！？])\u3000/g, "").replace(/\s+(?=[／/]\S)/g, ""));
 }
 
 /** Names of so many letters or more may be told to be the same by how many of them they share. */
@@ -157,7 +159,10 @@ export function navNames(book: IdmlBook, titles: { own: number[]; text: string }
   const isNear = (entry: Entry, title: Title): boolean => entry.folio !== null && entry.folio === title.folio;
   const choices = new Map<Entry, Title[]>();
   for (const entry of entries) {
-    const like = all.filter(({ text }) => isOf(entry.name, text));
+    const whole = all.filter(({ text }) => isOf(entry.name, text));
+    // The book may say more of a title that the list has with whoever wrote it.
+    const signed = whole.length ? null : signedEntry(entry.name);
+    const like = signed ? all.filter((title) => isOf(signed.title, title.text) && (isNear(entry, title) || isNamedBeside(book, title.own, signed.author))) : whole;
     const near = like.filter((title) => isNear(entry, title));
     choices.set(entry, near.length ? near : like);
   }
@@ -227,6 +232,9 @@ export function navNames(book: IdmlBook, titles: { own: number[]; text: string }
     else if (isAlone && hanOf(name) === hanOf(title.text) && withoutHan(name) === withoutHan(title.text)) continue;
     else if (isAlone) tellOf(title);
     else missed.push({ number: pageIn(book, at), said: `「${navName(name)}」` });
+  }
+  for (const { own: [first], text } of all) {
+    if (!names.has(first!) && numberApart(text) !== text) names.set(first!, numberApart(text));
   }
   return { names, report: [
     ...told("contents-wording", `印刷目次有 ${differ.length} 項的字眼和正文標題不同，EPUB 目錄用正文的寫法，請核對`, differ),
