@@ -1,5 +1,6 @@
 import type { ParaInfo } from "../types.js";
-import { CONTENTS, LARGER, PROSE, TITLE_CHARS, isMatter, sortedLetters, type Level } from "./headings.js";
+import { CONTENTS, LARGER, PROSE, TITLE_CHARS, NAMES, isMatter, namesIn, sortedLetters, type Level } from "./headings.js";
+import { plainDigits } from "../text/letters.js";
 import { append } from "./lists.js";
 import { lettersOf, type PrintedPage } from "./print.js";
 import type { BookPara } from "./read.js";
@@ -22,6 +23,8 @@ const NUMBERS = 3;
 const NUMBERS_ALONE = 6;
 /** The share of the numbers whose pages must open with a title of the list. */
 const VERIFIED = 0.6;
+/** In so many entries, a name under the title is that of its author. */
+const SIGNED = 3;
 /** A title is among the first few paragraphs of its page, and may be set in as many as this. */
 const OPENING = 6;
 const PARTS = 2;
@@ -59,19 +62,22 @@ export function pagedContents(infos: ParaInfo[], paragraphs: BookPara[], print: 
   const out: PagedContents = { paragraphs: new Set(), titles: [], missed: [], labels: new Set(), unsure: new Set() };
   const used = new Set<number>();
   const listed: number[] = [];
-  const isNumber = (at: number): boolean => /^\d{1,3}$/.test(infos[at]!.text) && !infos[at]!.inTable;
+  const isNumber = (at: number): boolean => /^[\d０-９]{1,3}$/.test(infos[at]!.text) && !infos[at]!.inTable;
+  const numberAt = (at: number): number => Number(plainDigits(infos[at]!.text));
   /** The pages of a number, which the text may begin again after the front matter. */
   const targetsOf = (named: number): number[] => names.flatMap((name, target) => (/^\d+$/.test(name) && Number(name) === named ? [target] : []));
+  /** What some lines of the list may say of a title, each by its letters. */
+  const sayings = (parts: number[], text: string): { parts: number[]; letters: string }[] => [...new Set(namesIn(text).map(lettersOf))].filter(Boolean).map((letters) => ({ parts, letters }));
   /** What the pages open with of the titles beside the numbers on a page, or on one line with them. */
-  const matchesOf = (page: number, texts: number[], numbers: { at: number; n: number; title?: string }[]): Match[] =>
-    numbers.flatMap(({ at: number, n: named, title: inLine }) => {
+  const matchesOf = (page: number, texts: number[], numbers: { at: number; n: number; title?: string }[]): Match[] => {
+    const matches = numbers.flatMap(({ at: number, n: named, title: inLine }) => {
       const targets = targetsOf(named).filter((target) => target !== page);
       const line = across(number);
       const isNear = (at: number): boolean => line === null || across(at) === null || Math.abs(across(at)! - line) <= LINE * sizeAt(at);
       const near = inLine ? [number] : texts.filter(isNear);
-      const said = inLine ? [{ parts: [number], letters: lettersOf(inLine) }] : near.flatMap((at) => {
+      const said = inLine ? sayings([number], inLine) : near.flatMap((at) => {
         const both = [at - 1, at + 1].filter((one) => texts.includes(one) && paragraphs[one]!.story === paragraphs[at]!.story && sizeAt(one) === sizeAt(at)).map((one) => [one, at].sort((a, b) => a - b));
-        return [[at], ...both].map((parts) => ({ parts, letters: parts.map((one) => lettersAt[one]).join("") }));
+        return [[at], ...both].flatMap((parts) => (parts.every((one) => lettersAt[one]) ? sayings(parts, parts.map((one) => infos[one]!.text).join(" ")) : []));
       });
       const openings = targets.map((target) => ({ target, opening: (pages.get(target) ?? []).filter((at) => infos[at]!.text && !infos[at]!.inTable).slice(0, OPENING) }));
       const options = openings.flatMap(({ target, opening }) => opening.flatMap((_, i) =>
@@ -90,10 +96,20 @@ export function pagedContents(infos: ParaInfo[], paragraphs: BookPara[], print: 
       const [best] = options.sort((a, b) => b.size - a.size || b.length - a.length);
       return best ? [{ number, title: best.title, parts: best.parts, page: best.target, isMatter: [best.title[0]!, ...(line === null ? [] : near)].some((at) => isMatter(infos[at]!)) }] : [];
     });
+    /** Whether the second line of a title is but a name, set otherwise than the first. */
+    const isSigned = ({ title: [first, second] }: Match): boolean => second !== undefined && NAMES.test(infos[second]!.text.trim()) && !isMatter(infos[first!]!) && !/^[\d０-９\s]+$/.test(infos[first!]!.text) && (infos[first!]!.styleName !== infos[second]!.styleName || sizeAt(first!) !== sizeAt(second));
+    return matches.filter(isSigned).length < SIGNED ? matches : matches.map((one) => (isSigned(one) ? { ...one, title: one.title.slice(0, 1) } : one));
+  };
   /** Takes a page of the list, up to where a text of the book begins under it. */
   const take = (own: number[], matches: Match[], numbers: { at: number; n: number; title?: string }[]): void => {
     const known = new Set(matches.map(({ number }) => number));
-    for (const { at, n, title } of numbers) if (!known.has(at)) out.missed.push({ page: paragraphs[at]!.page, targets: targetsOf(n), text: title ? `${title} ${n}` : String(n) });
+    /** Whether a number is of the chapters, which are counted from one in a column of their own beside that of the pages. */
+    const isCounter = (at: number): boolean => {
+      const { story } = paragraphs[at]!;
+      const column = numbers.filter((one) => !one.title && paragraphs[one.at]!.story === story);
+      return column.length >= NUMBERS && column.every(({ n }, i) => n === i + 1) && [...known].some((one) => paragraphs[one]!.story !== story);
+    };
+    for (const { at, n, title } of numbers) if (!known.has(at) && !isCounter(at)) out.missed.push({ page: paragraphs[at]!.page, targets: targetsOf(n), text: title ? `${title} ${n}` : String(n) });
     for (const { title, parts, page: target, isMatter: isApart } of matches) {
       found.push({ own: title, page: target, isMatter: isApart, size: Math.max(...parts.map(sizeAt)) });
       for (const at of parts) used.add(at);
@@ -108,9 +124,9 @@ export function pagedContents(infos: ParaInfo[], paragraphs: BookPara[], print: 
   const proved: number[] = [];
   for (const [page, own] of pages) {
     const numbers = own.filter(isNumber);
-    if (new Set(numbers.map((at) => Number(infos[at]!.text))).size < NUMBERS) continue;
+    if (new Set(numbers.map(numberAt)).size < NUMBERS) continue;
     const texts = own.filter((at) => !isNumber(at) && lettersAt[at]);
-    const apart = numbers.map((at) => ({ at, n: Number(infos[at]!.text) }));
+    const apart = numbers.map((at) => ({ at, n: numberAt(at) }));
     const matches = matchesOf(page, texts, apart);
     if (matches.length < NUMBERS || matches.length < numbers.length * VERIFIED) {
       const isList = numbers.length >= NUMBERS_ALONE && texts.length >= numbers.length && texts.every((at) => infos[at]!.text.length <= TITLE_CHARS && !PROSE.test(infos[at]!.text));
@@ -125,8 +141,8 @@ export function pagedContents(infos: ParaInfo[], paragraphs: BookPara[], print: 
     for (let page = from + step; pages.has(page) && !proved.includes(page); page += step) {
       const own = pages.get(page)!;
       const numbers = own.flatMap((at) => {
-        if (isNumber(at)) return [{ at, n: Number(infos[at]!.text) }];
-        const [, title, n] = (!infos[at]!.inTable && lettersAt[at] && IN_LINE.exec(infos[at]!.text)) || [];
+        if (isNumber(at)) return [{ at, n: numberAt(at) }];
+        const [, title, n] = (!infos[at]!.inTable && lettersAt[at] && IN_LINE.exec(plainDigits(infos[at]!.text))) || [];
         return title ? [{ at, n: Number(n), title }] : [];
       });
       const matches = matchesOf(page, own.filter((at) => !isNumber(at) && lettersAt[at]), numbers);
