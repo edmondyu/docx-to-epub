@@ -201,7 +201,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
     else leave(layout.unprinted.get(id) ?? "no-frame", paragraphs, null);
   }
   const isPrinted = (page: number): boolean => page + match.offset >= 0 && page + match.offset < print.length;
-  const heads = runningHeads(printed, stories.paragraphs, layout, print, match.offset);
+  const { heads, unsure: unsureHeads } = runningHeads(printed, stories.paragraphs, layout, print, match.offset);
   for (const id of repeatedTitle(printed, (page) => print[page + match.offset]?.letters.length ?? Infinity)) heads.add(id);
 
   const flows: BookPara[][] = [];
@@ -363,7 +363,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const imprintPages = [...new Set([...imprint].map((at) => paragraphs[at]!.page + match.offset))].flatMap((at) => print[at] ?? []);
   const imprintLines = (await Promise.all(imprintPages.map((page) => printedLines(pdf, page, usualSize(own.pages))))).flat();
   const differ = versionItems(versions, { missing, kept: [...unprinted].sort((a, b) => a - b).map((page) => layout.pages[page]!.label) }, paragraphs.map(textOf), print, numberOf);
-  const report = [...filePairItems(files), ...differ, ...fileEndItems(paragraphs, infos.map(({ headingLevel }) => headingLevel), files, numberOf), ...oversetItems(overset, numberOf), ...missingLetters.report, ...paraItem(moved.map((at) => paragraphs[at]!), [], numberOf, { level: "yellow", code: "contents-order", message: `印刷目次有 ${moved.length} 項的次序和正文不同，EPUB 照正文的次序，請核對` }), ...typed.report, ...fontItems, ...colourItems, ...numbered, ...words.report, ...adornItems(adorning.map((at) => paragraphs[at]!), numberOf), ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...privateItems(paragraphs.filter((_, index) => !contents.has(index)), [...stories.notes.values()].flat(), stories.unknownSigns, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...marginItems(book, contents, numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...unseenItems(paragraphs, [...stories.notes.values()].flat(), gone, print, match.offset, numberOf), ...unsureSignItems(unsureSigns, paragraphs, [...stories.notes.values()].flat(), numberOf), ...compareWithPrint(book, imprintLines).filter(({ code }) => !differ.length || code !== "pages-unsure")];
+  const report = [...filePairItems(files), ...differ, ...fileEndItems(paragraphs, infos.map(({ headingLevel }) => headingLevel), files, numberOf), ...oversetItems(overset, numberOf), ...missingLetters.report, ...headItems(unsureHeads, numberOf), ...paraItem(moved.map((at) => paragraphs[at]!), [], numberOf, { level: "yellow", code: "contents-order", message: `印刷目次有 ${moved.length} 項的次序和正文不同，EPUB 照正文的次序，請核對` }), ...typed.report, ...fontItems, ...colourItems, ...numbered, ...words.report, ...adornItems(adorning.map((at) => paragraphs[at]!), numberOf), ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...privateItems(paragraphs.filter((_, index) => !contents.has(index)), [...stories.notes.values()].flat(), stories.unknownSigns, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...marginItems(book, contents, numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...unseenItems(paragraphs, [...stories.notes.values()].flat(), gone, print, match.offset, numberOf), ...unsureSignItems(unsureSigns, paragraphs, [...stories.notes.values()].flat(), numberOf), ...compareWithPrint(book, imprintLines).filter(({ code }) => !differ.length || code !== "pages-unsure")];
   return { data: idml, files, jacket: jacketTexts(jacket, layout, print.map(({ letters }) => letters)), ...book, typedNotes: typed.typedNotes, typedNumbers: typed.numbers, infos, contents, contentsLevel, listed: onList, named, joined, gaps, titleGroups: titleGroups(infos, paragraphs, joined), possible, parts: partsOf(infos, joined), pictures, skipped, ...only, report };
 }
 
@@ -396,7 +396,7 @@ const LEAVES = 4;
 const withoutName = (text: string, name: string): string => (!name || text === name ? text : text.startsWith(name) ? text.slice(name.length) : text.endsWith(name) ? text.slice(0, -name.length) : text);
 
 /** Short stories at a page's edge that say the same on several pages, or only its number. */
-function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextFrame[] }[], all: Map<string, StoryPara[]>, layout: Layout, print: PrintedPage[], offset: number): Set<string> {
+function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextFrame[] }[], all: Map<string, StoryPara[]>, layout: Layout, print: PrintedPage[], offset: number): { heads: Set<string>; unsure: { text: string; pages: number[] }[] } {
   const body = commonSize(stories);
   // What is printed larger elsewhere, such as the chapter's title.
   const said = new Map<string, number>();
@@ -439,7 +439,7 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
     const isOfTitle = largest > size && largest > body * LARGER;
     if (heads.has(id)) continue;
     if (!isOfTitle && isInside(page, box)) {
-      append(within, [withoutName(text, lettersOf(name)), size, page % 2, Math.round(box.x0 / TOUCH), Math.round(box.y0 / TOUCH)].join("|"), { id, page });
+      if (text) append(within, [withoutName(text, lettersOf(name)), size, page % 2, Math.round(box.x0 / TOUCH), Math.round(box.y0 / TOUCH)].join("|"), { id, page });
       continue;
     }
     if (text !== "" && size < body * SMALL_PRINT && largest > size) small.push({ id, text, page, box, size, isMaster: said.get(text) === Infinity });
@@ -453,17 +453,30 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
     const alike = small.filter((one) => one.size === size && Math.abs(one.box.y0 - box.y0) <= TOUCH && Math.abs(one.box.y1 - box.y1) <= TOUCH);
     if (isMaster || isTwice || new Set(alike.map(({ page }) => page)).size >= RUNNING_HEAD_PAGES) heads.add(id);
   }
-  // What stands in one place on leaf after leaf is no heading of the text, wherever that is.
-  for (const same of within.values()) {
+  // What stands in one place within the text on leaf after leaf is a head if it is how a title begins, or else may be the name of what each of them has.
+  const unsure: { text: string; pages: number[] }[] = [];
+  for (const [key, same] of within) {
     const pages = [...new Set(same.map(({ page }) => page))].sort((a, b) => a - b);
-    if (pages.length >= RUNNING_HEAD_PAGES && pages.slice(1).every((page, i) => page - pages[i]! <= LEAVES)) for (const { id } of same) heads.add(id);
+    if (pages.length < RUNNING_HEAD_PAGES || !pages.slice(1).every((page, i) => page - pages[i]! <= LEAVES)) continue;
+    const [words, size] = key.split("|") as [string, string];
+    if (words.length > 1 && [...said].some(([title, largest]) => title.startsWith(words) && largest > Number(size) && largest >= body * LARGER)) for (const { id } of same) heads.add(id);
+    else unsure.push({ text: textOf(stories.find(({ id }) => id === same[0]!.id)!.paragraphs[0]!).trim(), pages });
   }
   for (const same of found.values()) {
     if (new Set(same.map(({ page }) => page)).size >= RUNNING_HEAD_PAGES) for (const { id } of same) heads.add(id);
   }
   const known = [...all].filter(([id]) => heads.has(id) || layout.unprinted.get(id) === "master").map(([, paragraphs]) => paragraphs);
   for (const id of titleHeads(edges.filter(({ id }) => !heads.has(id)), { all, heads: known, body, print, offset })) heads.add(id);
-  return heads;
+  return { heads, unsure };
+}
+
+function headItems(unsure: { text: string; pages: number[] }[], numberOf: (page: number) => number | null): ReportItem[] {
+  if (!unsure.length) return [];
+  const numbers = unsure.map(({ text, pages }) => ({ text, numbers: pagesOf(pages.flatMap((page) => numberOf(page) ?? [])) }));
+  return [{
+    level: "yellow", code: "heads-kept", message: `有 ${unsure.length} 組文字在連續幾頁的同一位置重複，可能是書眉，也可能是欄目名，已保留在正文，請核對`,
+    detail: numbers.map(({ text, numbers: own }) => `「${text}」：PDF 第 ${own.join("、")} 頁`).join("\n"), pages: pagesOf(numbers.flatMap((one) => one.numbers)),
+  }];
 }
 
 /** The title page is among so many pages at the front, and it and those of parts have no more letters than this. */

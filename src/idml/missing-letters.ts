@@ -22,10 +22,14 @@ const NAMED = 2;
 /** Pixels to the point. */
 const SCALE = 4;
 const APART = 96;
-/** A box is so large to its letters, each side of it drawn for this much, and has no more ink within. */
+/** A box is so large to its letters, and each side of it drawn for this much. */
 const LARGE = 0.35;
 const DRAWN = 0.9;
-const WITHIN = 0.35;
+/** Of what is within its sides, so little is nothing. */
+const NOTHING = 0.01;
+/** The lines of a cross are this near the way from corner to corner, of the width, and are looked for in so many steps. */
+const CROSS = 0.2;
+const STEPS = 10;
 
 interface Found {
   number: number;
@@ -59,7 +63,7 @@ function stretchesOf({ before, after }: Found): Stretch[] {
   return [...(before ? [boxOn(before, end!, end! + 1.2 * before.run.height)] : []), ...(after ? [boxOn(after, start! - 1.2 * after.run.height, start!)] : [])];
 }
 
-/** Whether all that is drawn is one upright box with little or nothing in it. */
+/** Whether all that is drawn is one upright box with nothing in it, or crossed out. */
 function isEmptyBox({ data, width, height }: Raster, em: number): boolean {
   const shade = (i: number): number => data[i * 4]! + data[i * 4 + 1]! + data[i * 4 + 2]!;
   const paper = middleOf(Array.from({ length: width }, (_, x) => shade(x)));
@@ -72,10 +76,25 @@ function isEmptyBox({ data, width, height }: Raster, em: number): boolean {
   const side = (length: number, at: (i: number, inward: number) => boolean): number => Array.from({ length }, (_, i) => at(i, 0) || at(i, 1)).filter(Boolean).length / length;
   const sides = [side(across, (i, by) => isInk(x0 + i, y0 + by)), side(across, (i, by) => isInk(x0 + i, y1 - by)), side(down, (i, by) => isInk(x0 + by, y0 + i)), side(down, (i, by) => isInk(x1 - by, y0 + i))];
   if (sides.some((one) => one < DRAWN)) return false;
-  const [inX, inY] = [Math.ceil(across / 5), Math.ceil(down / 5)];
-  let [ink, all] = [0, 0];
-  for (let y = y0 + inY; y <= y1 - inY; y += 1) for (let x = x0 + inX; x <= x1 - inX; x += 1) [ink, all] = [ink + Number(isInk(x, y)), all + 1];
-  return ink <= WITHIN * all;
+  // Within its sides, however thick these are, there is nothing, or a cross from corner to corner. Any other stroke is of a letter in a box.
+  const across1 = (y: number): number => Array.from({ length: across }, (_, i) => isInk(x0 + i, y)).filter(Boolean).length / across;
+  const down1 = (x: number): number => Array.from({ length: down }, (_, i) => isInk(x, y0 + i)).filter(Boolean).length / down;
+  while (y0 < y1 && across1(y0) >= DRAWN) y0 += 1;
+  while (y1 > y0 && across1(y1) >= DRAWN) y1 -= 1;
+  while (x0 < x1 && down1(x0) >= DRAWN) x0 += 1;
+  while (x1 > x0 && down1(x1) >= DRAWN) x1 -= 1;
+  // The edge of a side is drawn paler.
+  [x0, y0, x1, y1] = [x0 + 1, y0 + 1, x1 - 1, y1 - 1];
+  const [wide, high] = [x1 - x0, y1 - y0];
+  if (wide < 4 || high < 4) return false;
+  const marks: [number, number][] = [];
+  for (let y = y0; y <= y1; y += 1) for (let x = x0; x <= x1; x += 1) if (isInk(x, y)) marks.push([(x - x0) / wide, (y - y0) / high]);
+  if (marks.length <= NOTHING * wide * high) return true;
+  /** How much of the way from one corner to the other some marks are on. */
+  const along = (isOn: (x: number, y: number) => boolean): number => new Set(marks.filter(([x, y]) => isOn(x, y)).map(([x]) => Math.min(STEPS - 1, Math.floor(x * STEPS)))).size / STEPS;
+  const isFalling = (x: number, y: number): boolean => Math.abs(x - y) <= CROSS;
+  const isRising = (x: number, y: number): boolean => Math.abs(x + y - 1) <= CROSS;
+  return marks.every(([x, y]) => isFalling(x, y) || isRising(x, y)) && along(isFalling) >= DRAWN && along(isRising) >= DRAWN;
 }
 
 const shown = (text: string): string => text.replace(/\s+/g, " ");
