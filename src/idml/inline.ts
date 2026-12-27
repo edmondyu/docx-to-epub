@@ -1,3 +1,4 @@
+import { HAS_LETTERS } from "../text/letters.js";
 import { panguBoundary, panguSpace } from "../text/pangu.js";
 import { escapeHtml } from "../text/html.js";
 import type { FontClass, PanguOptions } from "../types.js";
@@ -28,7 +29,7 @@ export const isAddress = (link: string): boolean => /^(?:https?:\/\/|mailto:)\S+
 
 /** The class that a run is shown in. The palette has no 仿宋, whose words are set apart from the text as 楷體; its marks alone are not. */
 const shownFont = (html: string, { font }: Marks, ctx: InlineContext): FontClass =>
-  font !== "f" ? font : ctx.isFangsongUsual || !/[\p{L}\p{N}]/u.test(html.replace(/<[^>]*>|&[^;]*;/g, "")) ? ctx.dominantFont : "k";
+  font !== "f" ? font : ctx.isFangsongUsual || !HAS_LETTERS.test(html.replace(/<[^>]*>|&[^;]*;/g, "")) ? ctx.dominantFont : "k";
 
 // The order of wrapping is that of a Word book's runs.
 function wrapped(html: string, marks: Marks, ctx: InlineContext): string {

@@ -90,6 +90,10 @@ export const printFont = (name: string): PrintFont => knownFont(name) ?? "m";
 /** What holds for a run, by its paragraph, its own style unless that is none, and itself. */
 export const wholeOf = (paragraph: Properties, run: Properties, own: Properties): Properties => new Map([...paragraph, ...(run.get("Name")?.startsWith("$ID/") ? EMPTY : run), ...own]);
 
+/** Whether letters are drawn with neither a fill nor a line, as those that only hold others in their place are. */
+export const isUnpainted = (whole: Properties): boolean => whole.get("FillColor") === NO_COLOUR && (whole.get("StrokeColor") ?? NO_COLOUR) === NO_COLOUR;
+const NO_COLOUR = "Swatch/None";
+
 /** The size of text that nothing gives one. */
 const SIZE = 12;
 /** An underline at least so thick, to the size of its text, is a highlighter when it lies over the letters, and one not even so thick is only a line. */

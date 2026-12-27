@@ -6,7 +6,7 @@ import type { ReportItem } from "../types.js";
 import { AUTO } from "./inline.js";
 import { ARROWS } from "./order.js";
 import { runsDown } from "./package.js";
-import { withSigns } from "./signs.js";
+import { GLYPH, signWithoutCode, UNCODED, withSigns } from "./signs.js";
 import { IdmlStyles, wholeOf } from "./styles.js";
 import type { LeftOut, TypedNote } from "./types.js";
 import { parseChineseNumber } from "../rules/chapter-numbers.js";
@@ -47,6 +47,9 @@ const shown = (text: string): string => text.replaceAll(BRACKET, "[");
 /** The numbers and signs that print has and the file does not. */
 const DRAWN = new RegExp(`<span class="${AUTO}">[^<]*</span>`, "g");
 
+/** The words of a paragraph with the sign © where a letter without a code can only be that; the build tells of the others. */
+const named = (text: string): string => text.replaceAll(UNCODED, (_, at: number) => signWithoutCode(text.slice(0, at), text.slice(at + 1)) ?? "");
+
 /** The EPUB without its pictures, its brackets kept from the comparison. */
 async function readable(epub: Uint8Array): Promise<Uint8Array> {
   const out = new JSZip();
@@ -78,7 +81,8 @@ async function readSource(idml: Uint8Array): Promise<Source> {
       const last = ranges.at(-1);
       const own = last && !last.isParagraph ? last.own : new Map<string, string>();
       const under = new Map([...styles.of(paragraph.get("AppliedParagraphStyle") ?? ""), ...paragraph]);
-      return kept(withSigns(text, wholeOf(under, styles.of(own.get("AppliedCharacterStyle") ?? ""), own), isVertical).text);
+      const whole = wholeOf(under, styles.of(own.get("AppliedCharacterStyle") ?? ""), own);
+      return kept(withSigns(text, whole, isVertical).text);
     };
     let isFont = false;
     let text = "";
@@ -88,11 +92,11 @@ async function readSource(idml: Uint8Array): Promise<Source> {
     /** The notes and cells open, each with the paragraph it stands in. */
     const open: { name: string; id: string; text: string; from: number }[] = [];
     const end = (): void => {
-      if (norm(text)) blocks.push(text);
+      if (norm(text)) blocks.push(named(text));
       text = "";
     };
     let endnote: { id: string; from: number } | null = null;
-    for (const [, cdata, close, name = "", attributes = "", isEmpty, words] of xml.matchAll(TOKEN)) {
+    for (const [token, cdata, close, name = "", attributes = "", isEmpty, words] of xml.matchAll(TOKEN)) {
       if (ignored) {
         if (name && !isEmpty) ignored += close ? -1 : 1;
         continue;
@@ -106,6 +110,7 @@ async function readSource(idml: Uint8Array): Promise<Source> {
         else if (isFont) ranges.at(-1)?.own.set("AppliedFont", own.trim());
         continue;
       }
+      if (isContent && token.toLowerCase() === `<?ace ${GLYPH}?>`) text += UNCODED;
       if (!close && isIgnored(name, attributes)) {
         if (!isEmpty) ignored = 1;
         continue;
@@ -147,7 +152,7 @@ async function readSource(idml: Uint8Array): Promise<Source> {
     }
     end();
   }
-  return { blocks, heads, notes: refs.map(({ id, before }) => ({ before: norm(before), text: norm(bodies.get(id) ?? "") })) };
+  return { blocks, heads, notes: refs.map(({ id, before }) => ({ before: norm(named(before)), text: norm(bodies.get(id) ?? "") })) };
 }
 
 /** Each reference to a note in the EPUB with the words before it, and the note it leads to. */
@@ -247,7 +252,7 @@ export async function checkIdml(idml: Uint8Array, built: Uint8Array, omitted: Le
   // A number typed at the head of a note is named on its own.
   const typed = new Set(leftOut.filter(({ reason }) => reason === "note-number").map(({ text }) => normalOf(text)));
   const isNoteThere = (n: string): boolean => [...typed].some((number) => n.startsWith(number) && isThere(n.slice(number.length)));
-  const hidden = leftOut.filter(({ reason }) => reason === "hidden" || reason === "title-ornament").map(({ text }) => norm(text));
+  const hidden = leftOut.filter(({ reason }) => reason === "hidden" || reason === "unpainted" || reason === "title-ornament").map(({ text }) => norm(text));
   const typedIn = typedNotes.length ? readTyped(typedNotes, source.blocks, hidden) : { changed: [], heads: [], uses: [], false: [] };
   const lost = source.blocks.filter((text, at) => {
     const plain = normalOf(text);

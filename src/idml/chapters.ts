@@ -422,15 +422,17 @@ class Builder {
     }
   }
 
-  /** Keeps an imprint that only pictures come after the last of the book, and gives where it begins, -1 where there is text after it. */
+  /** Puts the imprint last in the book, wherever print has it, and gives where it begins, -1 where there is none. */
   private imprintToEnd(order: number[][], imprint: Set<number>): number {
     const { paragraphs } = this.book;
     const from = order.findIndex(([index]) => imprint.has(index!));
-    if (from < 0 || order.slice(from).some(([index]) => !imprint.has(index!) && !paragraphs[index!]!.isPicture)) return -1;
-    const own = order.splice(from);
-    const pictures = own.filter(([index]) => !imprint.has(index!));
-    order.push(...pictures, ...own.filter(([index]) => imprint.has(index!)));
-    return from + pictures.length;
+    if (from < 0) return -1;
+    if (order.slice(from).some(([index]) => !imprint.has(index!) && !paragraphs[index!]!.isPicture)) {
+      this.report.push({ level: "green", code: "imprint-moved", message: "印在書中間或前面的版權頁，已移到書末", pages: this.printedPages([...imprint].map((index) => paragraphs[index]!)) });
+    }
+    const own = order.filter(([index]) => imprint.has(index!));
+    order.splice(0, order.length, ...order.filter(([index]) => !imprint.has(index!)), ...own);
+    return order.length - own.length;
   }
 
   /** Moves the typed notes that no mark in the text refers to, to the end of their chapter. */

@@ -108,3 +108,10 @@ export const codeName = (sign: string): string => `U+${sign.codePointAt(0)!.toSt
 
 /** A title as the table of contents has it, without the signs around its words and between its parts. */
 export const withoutSigns = (title: string): string => title.trim().replace(DOTTED, "$1").replace(ENDS, "").replace(BETWEEN, " ").trim();
+
+/** Stands for a letter that the file has by its place in the font alone, which no XML has of its own; and the instruction for one. */
+export const UNCODED = "\u001a";
+export const GLYPH = "1a";
+/** The sign © where only that can be meant by a letter without a code between two texts, null for another. */
+export const signWithoutCode = (before: string, after: string): "©" | null =>
+  /(?:版權所有|版权所有|著作權所有|著作权所有|copyright)\s*$/i.test(before) && /^\s*(?:19|20)\d\d/.test(after) ? "©" : null;
