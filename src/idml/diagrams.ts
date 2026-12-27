@@ -1,4 +1,5 @@
 import type { PdfPictures, PdfSource } from "../tables/pdf.js";
+import { parseChineseNumber } from "../rules/chapter-numbers.js";
 import type { ImageProcessor } from "../types.js";
 import { cutter, pictureFile } from "./capture.js";
 import { areaOf, around, clipped, fromPdf, grown, joinedBy, overlap, shifted, type Layout } from "./layout.js";
@@ -33,11 +34,25 @@ const SENTENCE = /[。！？!?；;]\s*$|[。！？].*[。！？]/s;
 /** A line that numbers a picture or tells where it is from is said under it. */
 const SAID = /^\s*[〈《【（(▲△▼]?\s*(?:[附]?[圖图図表]\s*[\d一二三四五六七八九十]|(?:資料|资料|圖片|图片)?(?:來源|来源|出處|出处)|攝影|摄影|Fig|Table|Source)/i;
 
+/** What someone is to fill in, and a step of what is to be done. */
+const BLANK = /[：:]\s*[_＿…⋯.．\s]*$/;
+const STEP = /^\s*(?:[(（]?(\d{1,2}|[一二三四五六七八九十]{1,3})\s*[)）.．、:：]?|([①-⑳]))\s*\p{L}/u;
+/** Whether most of some names are blanks to fill in, or steps in turn, which are read as text wherever they stand. */
+function areRead(texts: string[]): boolean {
+  if (texts.filter((text) => BLANK.test(text)).length * 2 > texts.length) return true;
+  const steps = texts.flatMap((text) => {
+    const [, number, ringed] = STEP.exec(text) ?? [];
+    return ringed ? [ringed.codePointAt(0)! - "①".codePointAt(0)! + 1] : number ? [parseChineseNumber(number) ?? 0] : [];
+  }).sort((a, b) => a - b);
+  return steps.length * 2 > texts.length && steps.slice(1).every((step, i) => step === steps[i]! + 1);
+}
+
 interface Name {
   indexes: number[];
   box: Box;
   /** Where each of its words stand, by what they are in: a frame, or a cell. */
   spots: Box[];
+  texts: string[];
   isCaption: boolean;
 }
 
@@ -95,7 +110,7 @@ export function diagramsIn({ paragraphs, layout, print, offset, body, isVertical
       const caption = line && outside.length === 1 && !on.some((one) => one !== line && lookOf(one) === lookOf(line)) && (line.box.y0 >= drawn.y1 - BESIDE / 2 || line.box.y1 <= drawn.y0 + BESIDE / 2) ? line : undefined;
       if (caption) on.splice(on.indexOf(caption), 1);
       const spots = on.flatMap((one) => one.spots);
-      if (spots.length < NAMES || !areSpread(spots)) continue;
+      if (spots.length < NAMES || !areSpread(spots) || areRead(on.flatMap(({ texts }) => texts))) continue;
       const box = clipped(on.map((one) => one.box).reduce(around, drawn), whole);
       const words = on.flatMap(({ indexes }) => indexes).sort((a, b) => a - b);
       const mine = new Set([...words, ...(caption?.indexes ?? [])]);
@@ -142,13 +157,13 @@ export function diagramsIn({ paragraphs, layout, print, offset, body, isVertical
       const frame = layout.frames.find((one) => one.page === page && one.story === story)?.box;
       const spots = paras.flatMap((para) => spot(para) ?? []);
       const box = spots.length ? spots.reduce(around) : frame;
-      if (box) names.push({ indexes, box, spots: [box], isCaption: paras.some(({ isCaption }) => isCaption) });
+      if (box) names.push({ indexes, box, spots: [box], texts: [text], isCaption: paras.some(({ isCaption }) => isCaption) });
     }
     for (const indexes of tables.values()) {
       const cells = indexes.flatMap((index) => paragraphs[index]!.cells ?? []).filter((cell) => textOf(cell).trim());
       if (!cells.length || !cells.every((cell) => isName(textOf(cell))) || indexes.some(isOther)) continue;
       const spots = cells.flatMap((cell) => spot(cell) ?? []);
-      if (spots.length) names.push({ indexes, box: spots.reduce(around), spots, isCaption: false });
+      if (spots.length) names.push({ indexes, box: spots.reduce(around), spots, texts: cells.map(textOf), isCaption: false });
     }
     return names;
   }

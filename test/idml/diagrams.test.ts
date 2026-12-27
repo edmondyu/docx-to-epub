@@ -63,6 +63,17 @@ describe("a picture with names on it", () => {
     expect(codes).not.toContain("labels-pictured");
   });
 
+  it.each([["blanks to fill in", ["姓名：", "日期：", "班別：", "電話："]], ["steps", ["1 洗手", "2 量溫", "3 記錄", "4 交回"]]])("keeps the words of %s in rows and columns", async (_, all) => {
+    const { html, report } = await page(all.map((one, i): Name => [one, i % 2 ? 230 : 110, i < 2 ? 230 : 300]));
+    for (const one of all) expect(text(html)).toContain(one.replace(/^\d /, ""));
+    expect(report.map(({ code }) => code)).not.toContain("labels-pictured");
+  });
+
+  it("takes in numbers and letters alone, which only point to its parts", async () => {
+    const { html } = await page([["1", 110, 230], ["2", 230, 230], ["3", 110, 300], ["甲", 230, 300]]);
+    expect(text(html)).toContain(`${LINES[0]}［圖］${LINES[1]}`);
+  });
+
   it("stays as it was with fewer names, or with those of a list that is said elsewhere", async () => {
     expect(text((await page(NAMES.slice(0, 2))).html)).toContain("祖父");
     const listed = await page([["第二章　鐘聲", 180, 230], [LINES[2], 110, 260], ["叔父", 250, 300]]);
