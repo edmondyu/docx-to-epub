@@ -143,7 +143,8 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const own = readLayout(opened, styles);
   const print = await readPrint(pdf, usualSize(own.pages), own.isRightToLeft, onPage);
   const { pkg, idml, unsure: unsureSigns } = await settleBlankSigns(opened, data, styles, pdf, print);
-  const stories = readStories(pkg, styles, own);
+  const colours = readColours(pkg.graphic ?? "<Graphic/>");
+  const stories = readStories(pkg, styles, own, colours);
   const { layout, match, versions } = matchVersions(own, print, stories.paragraphs, files);
 
   const frames = new Map<string, TextFrame[]>();
@@ -229,7 +230,6 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   }
   const drawn: PdfPictures[] = [];
   if (pdf.pictures) for (let number = 1; number <= pdf.numPages; number += 1) drawn.push(await pdf.pictures(number));
-  const colours = readColours(pkg.graphic ?? "<Graphic/>");
   const { grounds, cleared } = await findGrounds(pdf, drawn, { layout, print, offset: match.offset, stories, colours });
   const found = drawn.map((one, i) => cleared.get(i + 1) ?? one);
   const apart = [...placed.values()].flat();
@@ -321,14 +321,16 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const imprint = imprintOf({ paragraphs });
   const text = paragraphs.filter((para, at) => !contents.has(at) && !imprint.has(at) && !infos[at]!.headingLevel && !para.isPicture && !para.isCaption && para.table === null);
   const colourItems = settleColours(text, [...paragraphs, ...[...stories.notes.values()].flat().map((para) => para as BookPara)], body, (level, code, message, own) => paraItem(own, [], numberOf, { level, code, message }));
-  const inBoxes = new Set(boxesOf({ paragraphs, layout, print, grounds, framed }, [{ title: null, own: text }], () => false).made.flat());
-  const possible = possibleTitles(infos, paragraphs, (at) => contents.has(at) || imprint.has(at) || inBoxes.has(paragraphs[at]!) || [...joined].some((pair) => pair.includes(at)));
+  let boxedText: Set<BookPara> | undefined;
+  const inBoxes = (): Set<BookPara> => (boxedText ??= new Set(boxesOf({ paragraphs, layout, print, grounds, framed }, [{ title: null, own: text }], () => false).made.flat()));
+  const inJoined = new Set([...joined].flat());
+  const possible = possibleTitles(infos, paragraphs, (at) => contents.has(at) || imprint.has(at) || inJoined.has(at) || inBoxes().has(paragraphs[at]!));
   const book = { paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical, colours, grounds, framed, cleared, running: runningLines(drawn), usual: usualOf(paragraphs, { print, layout, match, isVertical }) };
   const only = await strayPictures({ layout, print, offset: match.offset, paragraphs, found, split: byLook(pdf) });
   const matched = new Set(paged.titles.flatMap(({ own }) => own));
   // A title may stand on the page that faces the one named, if it is not of another entry.
   const isTitled = (page: number): boolean => infos.some(({ headingLevel }, at) => headingLevel > 0 && (paragraphs[at]!.page === page || (Math.abs(paragraphs[at]!.page - page) === 1 && !matched.has(at))));
-  const imprintPages = [...new Set([...imprintOf(book)].map((at) => paragraphs[at]!.page + match.offset))].flatMap((at) => print[at] ?? []);
+  const imprintPages = [...new Set([...imprint].map((at) => paragraphs[at]!.page + match.offset))].flatMap((at) => print[at] ?? []);
   const imprintLines = (await Promise.all(imprintPages.map((page) => printedLines(pdf, page, usualSize(own.pages))))).flat();
   const differ = versionItems(versions, { missing, kept: [...unprinted].sort((a, b) => a - b).map((page) => layout.pages[page]!.label) }, paragraphs.map(textOf), print, numberOf);
   const report = [...filePairItems(files), ...differ, ...fileEndItems(paragraphs, infos.map(({ headingLevel }) => headingLevel), files, numberOf), ...oversetItems(overset, numberOf), ...paraItem(moved.map((at) => paragraphs[at]!), [], numberOf, { level: "yellow", code: "contents-order", message: `印刷目次有 ${moved.length} 項的次序和正文不同，EPUB 照正文的次序，請核對` }), ...typed.report, ...colourItems, ...numbered, ...words.report, ...adornItems(adorning.map((at) => paragraphs[at]!), numberOf), ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...privateItems(paragraphs.filter((_, index) => !contents.has(index)), [...stories.notes.values()].flat(), stories.unknownSigns, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...marginItems(book, contents, numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...unseenItems(paragraphs, [...stories.notes.values()].flat(), gone, print, match.offset, numberOf), ...unsureSignItems(unsureSigns, paragraphs, [...stories.notes.values()].flat(), numberOf), ...compareWithPrint(book, imprintLines).filter(({ code }) => !differ.length || code !== "pages-unsure")];
@@ -484,8 +486,18 @@ function placeFlow(paragraphs: StoryPara[], frames: TextFrame[], print: PrintedP
     const found = letters.startsWith(own, end) ? end : letters.lastIndexOf(own, end - 1);
     return found > end - OUTLINES && found > at ? { page, at: found } : null;
   };
-  /** Whether a line at the end of its page is the last printed there, whatever is found of the one before it. */
-  const endsPage = (para: BookPara, own: string): boolean => own !== "" && para.align === "align-right" && !!print[para.page + offset]?.letters.endsWith(own);
+  /** Where they are printed right before the paragraph after them. */
+  const rightBefore = (next: BookPara | undefined, own: string): Place | null => {
+    if (!next?.place || !own) return null;
+    const { page, at } = next.place;
+    return print[page]!.letters.slice(0, at).endsWith(own) ? { page, at: at - own.length } : null;
+  };
+  /** Where a line at the end of its page is the last printed there, whatever is found of the one before it. */
+  const endOfPage = (para: BookPara, own: string): Place | null => {
+    const page = para.page + offset;
+    const letters = print[page]?.letters ?? "";
+    return own && para.align === "align-right" && letters.endsWith(own) ? { page, at: letters.length - own.length } : null;
+  };
   // A title not found goes with what follows it, as does a line printed there.
   for (let i = out.length - 2; i > 0; i -= 1) {
     const [para, next] = [out[i]!, out[i + 1]!];
@@ -493,19 +505,15 @@ function placeFlow(paragraphs: StoryPara[], frames: TextFrame[], print: PrintedP
     const own = lettersOf(textOf(para));
     const isTitle = own.length <= TITLE_LETTERS && (para.size ?? 0) >= (next.size ?? 0);
     // One too short to be looked for is where print has it right before what follows.
-    const isRightBefore = own !== "" && !!next.place && print[next.place.page]!.letters.slice(0, next.place.at).endsWith(own);
-    if (isRightBefore || (isTitle && !(own.length < PROBE_MIN && (endsPage(para, own) || rightAfter(out[i - 1], own))))) para.page = next.page;
+    const isOfBefore = own.length < PROBE_MIN && (endOfPage(para, own) ?? rightAfter(out[i - 1], own)) !== null;
+    if (rightBefore(next, own) || (isTitle && !isOfBefore)) para.page = next.page;
   }
   // Such a line is right after the one before it, or right before the one after.
   out.forEach((para, i) => {
     const own = lettersOf(textOf(para));
     if (para.place || !own || own.length >= PROBE_MIN) return;
     const page = para.page + offset;
-    const before = rightAfter(out[i - 1], own);
-    const after = out[i + 1]?.place;
-    if (before?.page === page) para.place = before;
-    else if (after?.page === page && print[page]!.letters.slice(0, after.at).endsWith(own)) para.place = { page, at: after.at - own.length };
-    else if (endsPage(para, own)) para.place = { page, at: print[page]!.letters.length - own.length };
+    para.place = [rightAfter(out[i - 1], own), rightBefore(out[i + 1], own), endOfPage(para, own)].find((place) => place?.page === page) ?? null;
   });
   return out;
 }

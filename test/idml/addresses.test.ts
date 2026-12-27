@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { brokenAddresses } from "../../src/idml/addresses.js";
 import { inlinesHtml, type InlineContext } from "../../src/idml/inline.js";
+import { chapter, make } from "../helpers/make-book.js";
+import { PLAIN } from "../../src/idml/marks.js";
 import type { Inline, Marks } from "../../src/idml/types.js";
 
-const MARKS = { font: "s", position: null, italic: false, bold: false, underline: null, strike: false, dots: false, ruby: null, link: null } as unknown as Marks;
+const MARKS: Marks = { ...PLAIN, font: "s" };
 const CONTEXT = { dominantFont: "s", isFangsongUsual: false, isBoldUsual: false, note: () => "" } as InlineContext;
 /** A line as its runs, parted by `|`, with a break at each `\n`. */
 const runs = (line: string, marks: Partial<Marks> = {}): Inline[] =>
@@ -39,5 +41,12 @@ describe("the addresses in the text", () => {
   it("keep a link of their own, and have the space before them outside it", () => {
     expect(inlinesHtml(runs("www.example.com", { link: "https://example.com/own" }), CONTEXT)).toBe('<a href="https://example.com/own">www.example.com</a>');
     expect(html("網址www.example.com", { pangu: { dash: "tight", ellipsis: "tight" } })).toBe('網址 <a href="https://www.example.com">www.example.com</a>');
+  });
+  it("have none of what may be broken in the finished book either, which tells of it", async () => {
+    const { print } = chapter("第一章", "山谷的網頁是https://example.com/hills", "lamp，歡迎光臨。", "另見https://example.org/lamp。");
+    const { story } = chapter("第一章", "山谷的網頁是https://example.com/hills\u2028lamp，歡迎光臨。", "另見https://example.org/lamp。");
+    const { html, report } = await make([{ story, print }]);
+    expect([...html.matchAll(/<a href="(http[^"]*)"/g)].map(([, link]) => link)).toEqual(["https://example.org/lamp"]);
+    expect(report.find(({ code }) => code === "address-broken")).toMatchObject({ level: "yellow" });
   });
 });

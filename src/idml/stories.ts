@@ -1,5 +1,5 @@
 import type { Element, Node } from "@xmldom/xmldom";
-import { hasHue, readColours } from "./colours.js";
+import { hasHue, type readColours } from "./colours.js";
 import { childElements, parseXml } from "../docx/xml.js";
 import { FRAMES, SAME, drawnAs, isHidden, isItem, matrixWithin, placedFile, shapeOf, sourceOf, sizeOfItem, type Layout, type Matrix } from "./layout.js";
 import { append, mainOf } from "./lists.js";
@@ -78,8 +78,8 @@ export const hiddenConditions = (map: Element): Set<string> => new Set(childrenO
 export const isUnder = (range: Element, conditions: ReadonlySet<string>): boolean => (range.getAttribute("AppliedConditions") ?? "").split(" ").some((id) => conditions.has(id));
 
 /** Reads the text of all stories. */
-export function readStories(pkg: IdmlPackage, styles: IdmlStyles, layout: Layout): Stories {
-  return new StoryReader(pkg, styles, layout).read();
+export function readStories(pkg: IdmlPackage, styles: IdmlStyles, layout: Layout, colours: ReturnType<typeof readColours>): Stories {
+  return new StoryReader(pkg, styles, layout, colours).read();
 }
 
 /** A paragraph being read. */
@@ -137,7 +137,6 @@ class StoryReader {
     paragraphs: new Map(), notes: new Map(), outsideNotes: [], anchored: new Set(), tables: 0, hidden: [], unpainted: [], unread: new Set(), unknownSigns: [], vertical: new Set(),
   };
   private readonly roots = new Map<string, Element>();
-  private readonly colours: ReturnType<typeof readColours>;
   private readonly counter: Counter;
   private readonly isRunning: boolean;
 
@@ -145,8 +144,8 @@ class StoryReader {
     pkg: IdmlPackage,
     private readonly styles: IdmlStyles,
     private readonly layout: Layout,
+    private readonly colours: ReturnType<typeof readColours>,
   ) {
-    this.colours = readColours(pkg.graphic ?? "<Graphic/>");
     const map = parseXml(pkg.designmap).documentElement!;
     const addresses = new Map(
       childrenOf(map, "HyperlinkURLDestination").map((one) => [one.getAttribute("Self") ?? "", one.getAttribute("DestinationURL") ?? ""]),

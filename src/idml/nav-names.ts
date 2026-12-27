@@ -119,10 +119,9 @@ export function navNames(book: IdmlBook, titles: { own: number[]; text: string }
       const part = all.find(({ text: own }) => first.name.startsWith(`${own.trim()} `) && keys.has(lettersOf(after(first.name, lettersOf(own).length))));
       if (part) return [{ at, name: part.text, folio: null }, { at, name: after(first.name, lettersOf(part.text).length).trim(), folio: first.folio }];
     }
-    const whole = entryOf(at, text);
     // Two entries may stand in one paragraph, each on its line.
     const own = text.split("\n").flatMap((line) => entryOf(at, line));
-    return own.length > 1 && own.every(({ name }) => all.some((title) => isOf(name, title.text))) ? own : whole;
+    return own.length > 1 && own.every(({ name }) => all.some((title) => isOf(name, title.text))) ? own : first ? [first] : [];
   });
   const isNear = (entry: Entry, title: Title): boolean => entry.folio !== null && entry.folio === title.folio;
   const choices = new Map<Entry, Title[]>();

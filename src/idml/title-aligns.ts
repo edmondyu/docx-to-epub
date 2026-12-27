@@ -127,8 +127,8 @@ function placeOf(lines: Span[], column: Span | null, size: number): Align | unde
 }
 
 /** How print sets each title, by the paragraphs of each: as most of those set alike are, unless enough of them are not. */
-export function titleAligns(book: Pick<IdmlBook, "titleGroups"> & Printed, titles: number[][]): { aligns: Map<number, Align>; report: ReportItem[] } {
-  const { paragraphs, titleGroups } = book;
+export function titleAligns(book: Pick<IdmlBook, "titleGroups" | "possible"> & Printed, titles: number[][]): { aligns: Map<number, Align>; report: ReportItem[] } {
+  const { paragraphs, titleGroups, possible } = book;
   const isTitle = new Set(titles.flat().map((at) => paragraphs[at]!));
   const columnOf = columnsOf(book, (para) => isTitle.has(para));
   const inPrint = new Map<number, Align>();
@@ -146,10 +146,10 @@ export function titleAligns(book: Pick<IdmlBook, "titleGroups"> & Printed, title
   }
   const aligns = new Map<number, Align>();
   const others: number[] = [];
-  const own = new Set(titles.map(([at]) => at!));
-  const grouped = titleGroups.map((group) => group.own.filter((at) => own.has(at) && !across.has(at)));
+  const upright = new Set(titles.flatMap(([at]) => (across.has(at!) ? [] : [at!])));
+  const grouped = [...titleGroups, ...possible].map((group) => group.own.filter((at) => upright.has(at)));
   const known = new Set(grouped.flat());
-  for (const group of [...grouped, ...[...own].filter((at) => !known.has(at) && !across.has(at)).map((at) => [at])]) {
+  for (const group of [...grouped, ...[...upright].filter((at) => !known.has(at)).map((at) => [at])]) {
     const counts = new Map<Align, number>();
     for (const at of group) if (inPrint.has(at)) counts.set(inPrint.get(at)!, (counts.get(inPrint.get(at)!) ?? 0) + 1);
     if (!counts.size) continue;
@@ -165,5 +165,5 @@ export function titleAligns(book: Pick<IdmlBook, "titleGroups"> & Printed, title
     }
   }
   const NAMES = { "align-center": "置中", "align-right": "靠右", null: "靠左" };
-  return { aligns, report: told("title-aligns", `有 ${others.length} 個標題的對齊和同類標題不同，已按印刷逐個設定，請核對`, others.map((at) => ({ number: pageIn(book as IdmlBook, at), said: `「${textOf(paragraphs[at]!).trim()}」${NAMES[String(aligns.get(at)) as keyof typeof NAMES]}` }))) };
+  return { aligns, report: told("title-aligns", `有 ${others.length} 個標題的對齊和同類標題不同，已按印刷逐個設定，請核對`, others.map((at) => ({ number: pageIn(book, at), said: `「${textOf(paragraphs[at]!).trim()}」${NAMES[String(aligns.get(at)) as keyof typeof NAMES]}` }))) };
 }

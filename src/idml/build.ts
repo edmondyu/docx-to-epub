@@ -31,7 +31,6 @@ export interface IdmlBuildInput {
   options?: Omit<IdmlOptions, "pangu" | "language" | "plates" | "designs" | "described"> & {
     /** Whether pages designed as a whole around their titles have the titles as text, their pictures beside, and not a picture of the page. */
     hasTextOpeners?: boolean;
-    autolink?: boolean;
     /** Spaces between Chinese and Latin text; on unless false. */
     pangu?: boolean;
   };
@@ -126,8 +125,9 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   // Those before the first title have nothing but their pages to tell their order by.
   const plates = [...tabled.plates, ...[...front.plates, ...adverts.plates, ...chosen.plates].sort((one, other) => one.page - other.page)];
   const built = buildIdmlChapters(book, meta.title, structure, images, { ...options, plates, designs: design.openers, described: chosen.described, pangu: options.pangu === false ? undefined : PANGU, language: meta.lang });
+  // The addresses have their links by now, but for those that may be broken.
   const { epub, report: finished } = await packageBook({
-    meta, chapters: built.chapters, images: built.images, cover: input.cover, dominantFont: built.dominantFont, css: built.css, autolink: options.autolink !== false, nav: built.nav, processor,
+    meta, chapters: built.chapters, images: built.images, cover: input.cover, dominantFont: built.dominantFont, css: built.css, autolink: false, nav: built.nav, processor,
   });
   const check = await checkIdml(book.data, epub, built.leftOut, book.typedNotes);
   // What a model settled is told of in its own words.

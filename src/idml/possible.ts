@@ -32,10 +32,10 @@ export function possibleTitles(infos: ParaInfo[], paragraphs: BookPara[], isOut:
   for (const [i, at] of texts.entries()) {
     const para = paragraphs[at]!;
     const text = textOf(para).trim();
-    if (infos[at]!.headingLevel || para.isCaption || para.isByline || para.isUnderTitle || para.table !== null || para.look.mark !== null || para.align === "align-right" || isOut(at)) continue;
+    if (infos[at]!.headingLevel || para.isCaption || para.isByline || para.isUnderTitle || para.table !== null || para.look.mark !== null || para.align === "align-right") continue;
     if ([...text].length > MOST || text.includes("\n") || ENDS.test(text) || STARTS.test(text) || DATE.test(text) || !/\p{L}/u.test(text)) continue;
     const isApart = para.bold && [texts[i - 1], texts[i + 1]].every((beside) => beside === undefined || !paragraphs[beside]!.bold);
-    if (isApart || (para.size ?? 0) >= LARGER * body || CALLED.test(text)) append(looks, `${para.styleName}|${para.size}|${para.bold}`, at);
+    if ((isApart || (para.size ?? 0) >= LARGER * body || CALLED.test(text)) && !isOut(at)) append(looks, `${para.styleName}|${para.size}|${para.bold}`, at);
   }
   return [...looks.values()].map((own) => ({ id: own[0]!, own }));
 }

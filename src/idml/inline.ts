@@ -19,6 +19,8 @@ export interface InlineContext {
   picture?(one: Extract<Inline, { kind: "graphic" }>): string;
   /** Whether links are left out, as in a heading, which the table of contents repeats. */
   isHeading?: boolean;
+  /** Whether the addresses in the text have no links but those of the file. */
+  isUnlinked?: boolean;
 }
 
 /** The class of what InDesign draws and its file does not have, which the check leaves out. */
@@ -59,7 +61,7 @@ export function inlinesHtml(inlines: Inline[], ctx: InlineContext): string {
     if (target !== null) html += `<a href="${escapeHtml(target)}">`;
     link = target;
   };
-  for (const one of trimmed(ctx.isHeading ? inlines : withAddresses(inlines))) {
+  for (const one of trimmed(ctx.isHeading || ctx.isUnlinked ? inlines : withAddresses(inlines))) {
     if (one.kind !== "text") {
       linkTo(null);
       if (one.kind === "break") html += "<br/>";

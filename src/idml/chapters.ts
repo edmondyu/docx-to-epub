@@ -42,6 +42,8 @@ import { setTitlePages } from "./title-page.js";
 import type { Inline, LeftOut, PrintFont, StoryPara } from "./types.js";
 
 export interface IdmlOptions {
+  /** Whether addresses in the text become links; on unless false. */
+  autolink?: boolean;
   /** The levels of the headings that start a page, 1 alone unless given. None below the second does. */
   splitLevels?: Level[];
   /** The deepest level in the table of contents, that of the printed one unless given, or 2 where there is none. */
@@ -260,7 +262,10 @@ class Builder {
       ...unmatchedItems(this.book, order.filter(isTitle)),
       ...named.report,
       ...aligned.report,
-      ...told("address-broken", "有些網址在印刷分成兩行，未能確定是否完整，所以沒有加連結，請核對", order.flatMap((group) => (isTitle(group) ? [] : group)).flatMap((index) => brokenAddresses(paragraphs[index]!.inlines).map((said) => ({ number: pageIn(this.book, index), said: `「${said}」` })))),
+      ...told("address-broken", "有些網址在印刷分成兩行，未能確定是否完整，所以沒有加連結，請核對", this.opts.autolink === false ? [] : [
+        ...order.flatMap((group) => (isTitle(group) ? [] : group)).map((index) => ({ number: pageIn(this.book, index), inlines: paragraphs[index]!.inlines })),
+        ...[...this.book.notes.values()].flat().map(({ inlines }) => ({ number: null, inlines })),
+      ].flatMap(({ number, inlines }) => brokenAddresses(inlines).map((said) => ({ number, said: `「${said}」` })))),
       ...tailItems(this.book, order, { title: isTitle, opener: (index) => this.openers.has(index), imprint, followed: (at) => placed.has(at) }),
     );
     this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint, boxes, moved), ...groundItems({ count: boxes.grounded.length, pages: this.printedPages(boxes.grounded.map(({ own }) => own[0]!)), notes: notesUnder.length, notePages: this.printedPages(notesUnder) }, boxes.isGroundDesign), ...this.titleSigns(order.filter(isTitle).flat()));
@@ -598,7 +603,7 @@ class Builder {
   }
 
   private context(isHeading = false): InlineContext {
-    return { dominantFont: this.dominantFont, isFangsongUsual: this.isFangsongUsual, isBoldUsual: this.isBoldUsual, pangu: this.opts.pangu, note: (id) => this.footnotes.ref(id), picture: ({ id, inLine }) => (inLine && this.images.has(id) ? wordPicture(this.images.get(id)!.href, pictureName(this.opts.language), inLine) : ""), isHeading };
+    return { dominantFont: this.dominantFont, isFangsongUsual: this.isFangsongUsual, isBoldUsual: this.isBoldUsual, isUnlinked: this.opts.autolink === false, pangu: this.opts.pangu, note: (id) => this.footnotes.ref(id), picture: ({ id, inLine }) => (inLine && this.images.has(id) ? wordPicture(this.images.get(id)!.href, pictureName(this.opts.language), inLine) : ""), isHeading };
   }
 
   /** The paragraphs of a note, without the number it was typed with unless that is gone already. */

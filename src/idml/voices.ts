@@ -3,7 +3,7 @@ import type { ReportItem } from "../types.js";
 import { append, mainOf } from "./lists.js";
 import type { BookPara } from "./read.js";
 import { joined, textOf } from "./stories.js";
-import type { Inline } from "./types.js";
+import type { Inline, Marks } from "./types.js";
 
 /** Whole paragraphs that go from one colour to another and back so many times are of two voices. */
 const TURNS = 6;
@@ -42,14 +42,17 @@ export function settleColours(text: BookPara[], all: BookPara[], body: number, t
   const usual = mainOf(new Map([...byColour].map(([colour, own]) => [colour, own.length])));
   const voices = [...turns].filter(([colour, count]) => count >= TURNS && colour !== usual && isSaid(byColour.get(colour)!)).flatMap(([colour]) => byColour.get(colour)!);
   const isVoice = new Set(voices);
-  for (const para of voices) para.inlines = para.inlines.map((one) => (one.kind === "text" ? { ...one, marks: { ...one.marks, ...(isKai ? { bold: true } : { font: "k" as const }) } } : one));
+  const remark = (para: BookPara, change: (run: Run) => Partial<Marks>): void => {
+    para.inlines = para.inlines.map((one) => (one.kind === "text" ? { ...one, marks: { ...one.marks, ...change(one) } } : one));
+  };
+  for (const para of voices) remark(para, () => (isKai ? { bold: true } : { font: "k" }));
   const stressed = text.filter((para) => {
     if (isVoice.has(para)) return false;
     const runs = runsIn(para);
     const lengthOf = (own: Run[]): number => own.reduce((sum, one) => sum + one.text.trim().length, 0);
     const coloured = new Set<Inline>(runs.filter(({ marks }) => marks.fill && !marks.bold && !marks.link));
     if (!coloured.size || lengthOf(runs.filter(({ marks }) => marks.fill)) * 2 >= lengthOf(runs)) return false;
-    para.inlines = para.inlines.map((one) => (one.kind === "text" && coloured.has(one) ? { ...one, marks: { ...one.marks, bold: true } } : one));
+    remark(para, (run) => (coloured.has(run) ? { bold: true } : {}));
     return true;
   });
   for (const para of all) if (para.inlines.some((one) => one.kind === "text" && one.marks.fill)) {

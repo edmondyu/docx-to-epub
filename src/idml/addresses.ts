@@ -1,3 +1,4 @@
+import { trimUrl } from "../text/autolink.js";
 import type { Inline } from "./types.js";
 
 export const isAddress = (link: string): boolean => /^(?:https?:\/\/|mailto:)\S+$/i.test(link);
@@ -16,17 +17,6 @@ const OTHER = "\uFFFC";
 /** An address goes on in the next line where it ends in one of these, or that begins with one. */
 const GOES_ON = /[/\-_=&?%]$/;
 const GOES_ON_WITH = /^[/_=&?%]/;
-
-/** Without the stops and brackets after an address, but for a bracket whose other half is in it. */
-function withoutTail(found: string): string {
-  let out = found;
-  for (;;) {
-    const last = out.at(-1)!;
-    const isAlone = (open: string, close: string): boolean => last === close && out.split(close).length > out.split(open).length;
-    if (!/[.,;:!?'*]/.test(last) && !isAlone("(", ")") && !isAlone("[", "]")) return out;
-    out = out.slice(0, -1);
-  }
-}
 
 const targetOf = (address: string): string => (/^https?:\/\//i.test(address) ? address : /^[^/]*@/.test(address) ? `mailto:${address}` : `https://${address}`);
 
@@ -60,16 +50,17 @@ function addressesIn(inlines: Inline[]): { found: Found[]; breaks: Set<number>; 
   const text = textOf();
   const names = [...text.matchAll(BOOK_NAME)].map((one) => [one.index, one.index + one[0].length]);
   const found = [...text.matchAll(ADDRESS)].flatMap((one) => {
-    const own = withoutTail(one[0]);
+    const own = trimUrl(one[0]);
     const isNamed = !/^(?:https?:|www\.)|@/i.test(own) && names.some(([from, to]) => one.index >= from! && one.index < to!);
-    const isUnsure = unsure.some((part) => own === withoutTail(part)) && text[one.index + one[0].length] === BREAK;
+    const isUnsure = unsure.some((part) => own === trimUrl(part)) && text[one.index + one[0].length] === BREAK;
     return isNamed || isUnsure ? [] : [{ from: one.index, to: one.index + own.length, target: targetOf(own) }];
   });
   return { found, breaks, unsure };
 }
 
 /** The addresses that print breaks over two lines with nothing to tell whether they are whole. */
-export const brokenAddresses = (inlines: Inline[]): string[] => addressesIn(inlines).unsure;
+export const brokenAddresses = (inlines: Inline[]): string[] =>
+  inlines.some(({ kind }) => kind === "break") && inlines.some((one) => one.kind === "text" && one.text.includes(".")) ? addressesIn(inlines).unsure : [];
 
 /** The runs with a link on each address in them that has none. */
 export function withAddresses(inlines: Inline[]): Inline[] {

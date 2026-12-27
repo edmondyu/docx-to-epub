@@ -12,6 +12,7 @@ import type { BookPara, IdmlBook } from "./read.js";
 import { remembered } from "./remember.js";
 import { notesOf, textOf } from "./stories.js";
 import { mainTitle } from "./title-page.js";
+import { isChinese } from "../text/language.js";
 import type { Box } from "./types.js";
 
 /** A page designed as a whole around its title, which goes into the book as a picture of it. */
@@ -383,7 +384,7 @@ export interface TitlePages {
 }
 
 /** Who wrote the book, as a title page in Chinese says it. */
-const writtenBy = (author: string, lang = "zh"): string => (author && /^zh\b/i.test(lang) && !/(?:[著編编譯译绘繪]|著者|作者|\s[文圖图])$/u.test(author) ? `${author} 著` : author);
+const writtenBy = (author: string, lang = "zh"): string => (author && isChinese(lang) && !/(?:[著編编譯译绘繪]|著者|作者|\s[文圖图])$/u.test(author) ? `${author} 著` : author);
 /** Lettering lower than this, in points, is of an imprint or a dedication rather than of a title. */
 const TITLE_HIGH = 12;
 /** A line of the book's title in letters this large, in points, is its title page's, not its imprint's. */
@@ -506,7 +507,7 @@ export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: I
     out.report.push({ level: "yellow", code: "title-page-lacks", pages: pagesOf(texts), message: `書名頁的文字沒有書名「${meta.title}」，可能是圖形，請自行補上` });
   }
   // Neither is anywhere before the first chapter, so either there is no title page or what was typed in is not what print has.
-  if (first > 0 && !isFound && !isNamed && !isTitleSet && !isTitleDrawn) {
+  if (first > 0 && !pages.length && !isNamed && !isTitleSet) {
     out.report.push({ level: "yellow", code: "title-page-unfound", message: `找不到書名頁：書內沒有你輸入的書名「${meta.title}」${meta.author ? `和作者「${meta.author}」` : ""}，請核對輸入的資料` });
   }
   return out;

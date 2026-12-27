@@ -24,7 +24,7 @@ function alignsOf(titles: Title[], isVertical = false): { aligns: BookPara["alig
   });
   const box = isVertical ? { x0: 40, x1: 400, y0: 100, y1: 300 } : { x0: 100, x1: 300, y0: 40, y1: 400 };
   const book = {
-    paragraphs, print, isVertical, match: { offset: 0 }, titleGroups: [{ own }],
+    paragraphs, print, isVertical, match: { offset: 0 }, titleGroups: [{ own }], possible: [],
     layout: { frames: titles.map((_, page) => ({ story: "s", page, box })) },
   } as unknown as IdmlBook;
   const { aligns, report } = titleAligns(book, own.map((at) => [at]));
