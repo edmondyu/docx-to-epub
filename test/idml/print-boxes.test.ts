@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { printedBoxes } from "../../src/idml/print-boxes.js";
+import { noteMarks } from "../../src/idml/note-numbers.js";
+import type { BookPara } from "../../src/idml/read.js";
 import type { PrintedPage } from "../../src/idml/print.js";
 import { make } from "../helpers/make-book.js";
 import { para } from "../helpers/make-idml.js";
@@ -35,10 +37,21 @@ describe("what the PDF has around a text", () => {
     expect(found([{ ...both, letters: both.letters + "山", x: [...both.x, 35], y: [...both.y, 140] }], [drawn([45, 108, 50, 170])])).toEqual([]);
   });
   it("is of the design where most pages have it, and none where it is a mark to cut by", () => {
-    const same = Array.from({ length: 4 }, () => drawn([45, 108, 50, 170]));
+    const same = Array.from({ length: 5 }, () => drawn([45, 108, 50, 170]));
     expect(found(same.map(() => page(TEXT)), same)).toEqual([]);
     expect(found(same.map(() => page(TEXT)), same.slice(0, 2))).toHaveLength(2);
     expect(found([page(TEXT)], [drawn([-20, 108, -10, 170])])).toEqual([]);
+  });
+});
+
+describe("the marks of notes that cannot be read", () => {
+  const note = (id: string): BookPara => ({ inlines: [{ kind: "text", text: "山谷" }, { kind: "note", id }], page: 0, place: null }) as unknown as BookPara;
+  const text = { inlines: [{ kind: "text", text: "山谷" }], page: 0, place: null } as unknown as BookPara;
+  it("follow the one before them, but not from another chapter", () => {
+    const paragraphs = [note("a"), text, note("b")];
+    const numbers = (isTitle: (at: number) => boolean): (number | null)[] => noteMarks([[0], [1], [2]], paragraphs, new Map([["a", 7]]), [], 0, isTitle).map(({ n }) => n);
+    expect(numbers(() => false)).toEqual([7, 8]);
+    expect(numbers((at) => at === 1)).toEqual([7, null]);
   });
 });
 

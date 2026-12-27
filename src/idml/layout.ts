@@ -234,7 +234,7 @@ function readSpread(spread: Element, layout: Layout, threads: Map<string, { fram
     if (colour) for (const page of placed.pages) {
       const { left, top, width, height } = layout.pages[page]!;
       const box = clipped(shifted(placed.box, from.left - left, from.top - top), { x0: 0, y0: 0, x1: width, y1: height });
-      layout.shapes.push({ page, box, isLine: Math.min(x1 - x0, y1 - y0) <= LINE, colour, ...filled });
+      layout.shapes.push({ page, box, isLine: Math.min(x1 - x0, y1 - y0) <= LINE, colour, isOutline: colour !== fill, ...filled });
     }
   };
 

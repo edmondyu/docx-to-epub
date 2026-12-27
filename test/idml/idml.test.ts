@@ -551,6 +551,9 @@ describe("a book from InDesign", () => {
     const list = await make(book({ body: ["1.", "2.", "3."].map((n) => entry(n, "alpha") + entry("", "beta")).join("") }), fakePdf(PRINT));
     expect(list.read.infos).toHaveLength(6);
     expect(list.codes).not.toContain("label-with-text");
+    // One whose text hangs beside it is all of its row, however long the label is.
+    const hung = await make(book({ body: ["紅色類", "橙黃色類", "其他", "藍色類"].map((label) => para(`<Content>${label}	<?ACE 7?>山谷</Content>`) + entry("", "beta")).join("") }), fakePdf(PRINT));
+    expect(hung.read.infos.map(({ text }) => text).filter((text) => text.includes("山谷"))).toEqual(["紅色類 山谷", "橙黃色類 山谷", "其他 山谷", "藍色類 山谷"]);
   });
 
   it("keeps small print at a page's edge that says a title once, and drops it where others stand alike", async () => {

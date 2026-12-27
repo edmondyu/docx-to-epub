@@ -68,6 +68,22 @@ describe("small drawings among words", () => {
     expect(item("title-letters-restored")).toMatchObject({ pages: [3] });
   });
 
+  it("are no letters of another entry that begins or ends as the title does", async () => {
+    const contents = para("目錄", { style: "title", size: 20 }) + ["山谷的故事 2", "山谷的故事續篇 3", "遠方的鐘聲 4"].map((line) => para(line)).join("");
+    const body = para(word("山谷的故事", shape("a", box(15, 15)), ""), { style: "title", size: 20 }) + para(LINES[0]) + para("山谷的故事續篇", { style: "title", size: 20 }) + para(LINES[2]) + para("遠方的鐘聲", { style: "title", size: 20 }) + para(LINES[3]);
+    const { html, codes } = await make(contents + body, [
+      [[40, 80, "目錄"], [40, 110, "山谷的故事 2"], [40, 140, "山谷的故事續篇 3"], [40, 170, "遠方的鐘聲 4"]],
+      [[40, 80, "山谷的故事"], [40, 110, LINES[0]]], [[40, 80, "山谷的故事續篇"], [40, 110, LINES[2]]], [[40, 80, "遠方的鐘聲"], [40, 110, LINES[3]]],
+    ], []);
+    expect(codes).not.toContain("title-letters-restored");
+    expect(html.match(/<h1[^>]*>[^]*?續篇/g)).toHaveLength(1);
+  });
+
+  it("are no signs of a list where they are empty, to be ticked", async () => {
+    const empty = shape("a", box(3, 3)).replace('FillColor="Color/Black"', 'FillColor="Swatch/None" StrokeColor="Color/Black" StrokeWeight="1"');
+    expect((await make(para(LINES[0]) + para(`${empty}<Content> ${LINES[1]}</Content>`), [[[40, 80, LINES[0]], [50, 110, LINES[1]]]], [])).codes).not.toContain("drawn-dots");
+  });
+
   const round: Corner[] = [[0, 1.5], [1.5, 0], [3, 1.5], [1.5, 3]];
   it.each([["round", round, 0.8, "•"], ["square", box(3, 3), 0, "■"], ["on its corner", round, 0, "◆"]] as const)("make a list where they are dots before its lines: %s", async (_, points, curve, sign) => {
     const line = (id: string, said: string): string => para(`${shape(id, [...points], curve)}<Content> ${said}</Content>`);

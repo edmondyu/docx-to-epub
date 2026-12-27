@@ -85,6 +85,7 @@ export interface IdmlBook {
   gaps: Titles["gaps"];
   /** The deepest level that the printed contents goes to, null where none was read. */
   contentsLevel: Titles["contentsLevel"];
+  listed: Titles["listed"];
   /** The titles by how they are set, for someone to settle many at once. */
   titleGroups: TitleGroup[];
   /** The parts it is in with the chapters of each, none where it has only chapters. */
@@ -290,7 +291,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const body = bodyLook(infos).size;
   const signed = signedIn(paragraphs, body);
   const paged = pagedContents(infos, paragraphs, print, layout.pages.map(folioOf), { body, isVertical });
-  const { contents, joined, gaps, loose, contentsLevel, moved } = suggestTitles(infos, pagesNow(), paged, new Set(paragraphs.flatMap((para, at) => (para.isByline || para.isUnderTitle || signed.has(para) ? [at] : []))), paragraphs.map(({ charStyle, isCaption }) => (isCaption ? undefined : charStyle)));
+  const { contents, joined, gaps, loose, contentsLevel, listed: onList, moved } = suggestTitles(infos, pagesNow(), paged, new Set(paragraphs.flatMap((para, at) => (para.isByline || para.isUnderTitle || signed.has(para) ? [at] : []))), paragraphs.map(({ charStyle, isCaption }) => (isCaption ? undefined : charStyle)));
   const framed = isVertical ? [] : printedBoxes({ layout, print, offset: match.offset, size: body }, (page) => foundOn(page)?.rules ?? []);
   // A small title within a box is of that, not of the book.
   const boxed = boxedAmong(paragraphs, infos, (runs, isTitle) => boxesOf({ paragraphs, layout, print, grounds, framed }, runs, isTitle).made, loose);
@@ -320,7 +321,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const imprintLines = (await Promise.all(imprintPages.map((page) => printedLines(pdf, page, usualSize(own.pages))))).flat();
   const differ = versionItems(versions, { missing, kept: [...unprinted].sort((a, b) => a - b).map((page) => layout.pages[page]!.label) }, paragraphs.map(textOf), print, numberOf);
   const report = [...filePairItems(files), ...differ, ...fileEndItems(paragraphs, infos.map(({ headingLevel }) => headingLevel), files, numberOf), ...oversetItems(overset, numberOf), ...paraItem(moved.map((at) => paragraphs[at]!), [], numberOf, { level: "yellow", code: "contents-order", message: `印刷目次有 ${moved.length} 項的次序和正文不同，EPUB 照正文的次序，請核對` }), ...typed.report, ...numbered, ...words.report, ...adornItems(adorning.map((at) => paragraphs[at]!), numberOf), ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...privateItems(paragraphs.filter((_, index) => !contents.has(index)), [...stories.notes.values()].flat(), stories.unknownSigns, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...marginItems(book, contents, numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...unseenItems(paragraphs, [...stories.notes.values()].flat(), gone, print, match.offset, numberOf), ...unsureSignItems(unsureSigns, paragraphs, [...stories.notes.values()].flat(), numberOf), ...compareWithPrint(book, imprintLines).filter(({ code }) => !differ.length || code !== "pages-unsure")];
-  return { data: idml, files, ...book, typedNotes: typed.typedNotes, typedNumbers: typed.numbers, infos, contents, contentsLevel, joined, gaps, titleGroups: titleGroups(infos, paragraphs, joined), parts: partsOf(infos, joined), pictures, skipped, ...only, report };
+  return { data: idml, files, ...book, typedNotes: typed.typedNotes, typedNumbers: typed.numbers, infos, contents, contentsLevel, listed: onList, joined, gaps, titleGroups: titleGroups(infos, paragraphs, joined), parts: partsOf(infos, joined), pictures, skipped, ...only, report };
 }
 
 /** About as wide and as high as a letter of a caption. */

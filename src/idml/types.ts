@@ -125,6 +125,8 @@ export interface DrawnShape {
   box: Box;
   isLine: boolean;
   colour: string;
+  /** Whether its colour is that of the line around it, not of its ground. */
+  isOutline: boolean;
   /** Of one that is filled and has none in it: how much of its colour, from 0 to 1, and the text in it, null for a shape that takes none. */
   fill?: { tint: number; story: string | null };
 }

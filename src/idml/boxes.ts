@@ -1,6 +1,6 @@
 import { areaOf, around, holds, likeness, overlap, turned } from "./layout.js";
 import { append } from "./lists.js";
-import type { BoxKind } from "./print-boxes.js";
+import { DESIGN_SHARE, type BoxKind } from "./print-boxes.js";
 import { PROBE_MIN, lettersOf, reachIn } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
@@ -10,8 +10,6 @@ import type { Box, DrawnShape } from "./types.js";
 const COVERED = 0.8;
 /** Of a page, a ground this large is its colour and no box. */
 const WHOLE_PAGE = 0.9;
-/** On this share of the pages, the same shape is of their design, which may be on the left or the right ones only. */
-const DESIGN_SHARE = 0.4;
 /** On this share of the pages with text, the grounds that the PDF has as images are so too. */
 const GROUND_SHARE = 0.9;
 /** Of two boxes told of in two ways, this much is one. */
@@ -71,7 +69,7 @@ function drawnBoxes({ pages, shapes }: IdmlBook["layout"], frames: { page: numbe
     const isAround = (box: Box): boolean => !!framesOn.get(page)?.some((frame) => overlap(frame, box) >= COVERED * areaOf(frame));
     for (const shape of own) if (!shape.isLine && areaOf(shape.box) < WHOLE_PAGE * width * height && isAround(shape.box) && !isDesign(shape)) {
       append(found, page, shape.box);
-      kinds.set(shape.box, shape.fill ? "ground" : "lines");
+      kinds.set(shape.box, shape.isOutline ? "lines" : "ground");
     }
     const lines = own.filter((shape) => shape.isLine && !isDesign(shape)).map(({ box }) => box);
     // Three or more alike part what is between them.

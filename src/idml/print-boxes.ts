@@ -23,8 +23,8 @@ const PAIRED = 6;
 /** How far a bar stands from its text, in letters of that, and how far off any other is on its other side. */
 const [NEAREST, FURTHEST, CLEAR] = [0.4, 2.3, 4];
 const LINES = 2;
-/** What is on more than this share of the pages with text is of their design. */
-const DESIGN_SHARE = 0.6;
+/** On more than this share of the pages, the same shape is of their design, which may be on the left or the right ones only. */
+export const DESIGN_SHARE = 0.4;
 
 const near = (a: number, b: number, by: number): boolean => Math.abs(a - b) <= by;
 

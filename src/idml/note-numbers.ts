@@ -41,8 +41,8 @@ function readAt(para: BookPara, i: number, print: PrintedPage[], offset: number)
   return found.size === 1 ? [...found][0]! : null;
 }
 
-/** The marks of the notes in the order of the book, each by the number it was typed with or that print has. */
-export function noteMarks(order: number[][], paragraphs: BookPara[], typed: ReadonlyMap<string, number>, print: PrintedPage[], offset: number): NoteMark[] {
+/** The marks of the notes in the order of the book, each by the number it was typed with or that print has. `isTitle` tells the places in the order under which they may begin again. */
+export function noteMarks(order: number[][], paragraphs: BookPara[], typed: ReadonlyMap<string, number>, print: PrintedPage[], offset: number, isTitle: (at: number) => boolean): NoteMark[] {
   const seen = new Set<string>();
   const marks: NoteMark[] = [];
   order.forEach((group, at) => {
@@ -61,7 +61,8 @@ export function noteMarks(order: number[][], paragraphs: BookPara[], typed: Read
     if (mark.n !== null) return;
     const before = i ? marks[i - 1]!.n : 0;
     const next = marks.findIndex(({ n }, at) => at > i && n !== null);
-    if (before !== null && (next < 0 ? i > 0 : marks[next]!.n === before + next - i + 1)) mark.n = before + 1;
+    const isUnderSame = i > 0 && !order.some((_, at) => at > marks[i - 1]!.at && at <= mark.at && isTitle(at));
+    if (before !== null && (next < 0 ? isUnderSame : marks[next]!.n === before + next - i + 1)) mark.n = before + 1;
   });
   return marks;
 }

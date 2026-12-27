@@ -53,6 +53,19 @@ describe("titles that only their looks tell", () => {
     const passages = [LIST, ["%春之部"], chapter("木橋", "+路加福音廿二章 24~27 節"), chapter("燈塔", "+約翰福音十三章3~5節", "+塔上的人"), ["%秋之部"], chapter("渡口", "+岸上的人"), chapter("石塔", "+石上的人")];
     expect((await read(passages)).levels).toMatchObject({ "路加福音廿二章 24~27 節": 0, 塔上的人: 3 });
   });
+  it("are kept where they end in a number that is no passage", async () => {
+    const numbered = [LIST, ["%春之部"], chapter("木橋", "+木橋功略 101"), chapter("燈塔", "+燈塔2008", "+練習 12"), ["%秋之部"], chapter("渡口", "+王上八 23-53"), chapter("石塔", "+詩篇 24:3")];
+    expect((await read(numbered)).levels).toMatchObject({ "木橋功略 101": 3, 燈塔2008: 3, "練習 12": 3, "王上八 23-53": 0, "詩篇 24:3": 0 });
+  });
+  it("are in the contents as deep as the listed titles go, by the levels chosen", async () => {
+    const { book, pdf } = await read(BOOK);
+    const at = (text: string): number => book.infos.findIndex((one) => one.text === text && !book.contents.has(one.index));
+    const titlesBy = async (structure: { index: number; role: "h1" | "h2" | "h3" | "h4" }[]): Promise<string[]> =>
+      (await buildIdmlWith({ book, pdf, meta: { title: "書", author: "人" } as never, structure }, await nodeImageProcessor())).contents.map(({ title }) => title);
+    const lower = [["春之部", "h2"], ["秋之部", "h2"], ["木橋", "h3"], ["燈塔", "h3"], ["渡口", "h3"], ["石塔", "h3"]].map(([text, role]) => ({ index: at(text!), role: role as "h2" }));
+    expect(await titlesBy(lower)).toEqual(expect.arrayContaining(["春之部", "木橋", "石塔"]));
+    expect(await titlesBy(lower)).not.toContain("一、橋上");
+  });
   it("are of the box that they stand in with its text, unless that is most of the chapter", async () => {
     // The same box on many pages would be of their design.
     const boxed = (more: string[], own: string[]): string[][] => BOOK.map((lines) => (lines[0] === "#木橋" || lines[0] === "#渡口" ? [lines[0], LINE, "@引言", ...more, "[", "+小題", ...own] : lines));

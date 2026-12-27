@@ -25,6 +25,8 @@ export interface Titles {
   loose: Map<number, Level>;
   /** The deepest level that the printed contents goes to, null where none was read. */
   contentsLevel: Level | null;
+  /** The titles that the printed contents has. */
+  listed: ReadonlySet<number>;
   /** The titles that the book has in another place among the others than the page numbers of the printed contents do. */
   moved: number[];
 }
@@ -505,6 +507,7 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
     }
     own.slice(1).forEach((at, i) => joined.set(own[i]!, at));
   }
+  const listed = new Set(isListed);
   const contentsLevel = isListed.size ? (Math.max(...[...isListed].map((at) => infos[at]!.headingLevel)) as Level) : null;
   // The same title of the book in another language heads a translation of what is listed.
   for (const [key, own] of found) {
@@ -546,7 +549,7 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
     return level ? [{ level, size: fontSizePt ?? 0 }] : [];
   });
   /** The level of titles that nothing names: under all that the list has, and under those of larger styles that say what they are. */
-  const belowAt = (size: number): Level => Math.min(3, Math.max(least, ...namedLooks.flatMap((one) => (one.size > size ? [one.level + 1] : [])))) as Level;
+  const belowAt = (size: number): Level => Math.min(4, Math.max(least, ...namedLooks.flatMap((one) => (one.size > size ? [one.level + 1] : [])))) as Level;
   const hasTitles = isListed.size > 0;
   const setLoose = (at: number, level: Level): void => {
     set(at, level);
@@ -621,7 +624,7 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
       loose.delete(at);
     }
   });
-  return { contents, joined, gaps, loose, contentsLevel, moved };
+  return { contents, joined, gaps, loose, contentsLevel, listed, moved };
 }
 
 /** The fewest of some titles that have to go elsewhere for the others to be in the order they are listed in. */

@@ -8,7 +8,7 @@ import { textOf } from "./stories.js";
 const SAME_SIZE = 0.05;
 /** A line of a numbered list is less than this much larger than the text. */
 const LIST_SIZE = 1.08;
-const DEEPEST = 4;
+export const DEEPEST = 4;
 /** So few titles that only stand otherwise than others set as they are belong to those. */
 const FEW = 2;
 /** A group is under another where this share of its chapters have that, and it first there. */
@@ -33,8 +33,10 @@ const LISTED = /^\s*[（(]?(?!0+[)）.．、])\d{1,2}[)）.．、]\s*\S/;
 const isListed = (text: string): boolean => !SECTION.test(text) && LISTED.test(text);
 
 const DIGITS = String.raw`[\d〇零一二三四五六七八九十百]`;
+/** The chapter of a passage before its verses, which something parts from them, as 二十章, 八 and 24: do but 101 does not. */
+const CHAPTER = String.raw`(?:(?:廿|卅|${DIGITS}){1,5}\s*(?:[章篇]|[:：])|[廿卅〇零一二三四五六七八九十百]{1,5}(?=\s*\d)|\d{1,3}(?=\s+\d))`;
 /** Where in the Bible a passage is, alone on a line, as 路加福音廿二章 24~27 節 or 王上八 23-53. */
-const PASSAGE = new RegExp(String.raw`^\s*(?:\d{1,2}[.．、]\s*)?\p{Script=Han}{1,8}?\s*(?:廿|卅|${DIGITS}){1,5}\s*(?:[章篇]\s*[\d\s~～\-–—,，、至上下]+節?|[:：]?\s*\d[\d\s~～\-–—,，、]*)\s*$`, "u");
+const PASSAGE = new RegExp(String.raw`^\s*(?:\d{1,2}[.．、]\s*)?\p{Script=Han}{1,8}?\s*${CHAPTER}\s*(?!\d{4})[\d\s~～\-–—,，、至上下]+節?\s*$`, "u");
 
 const fontOf = ({ inlines }: BookPara): string => {
   const counts = new Map<string, number>();

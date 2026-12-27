@@ -112,8 +112,11 @@ function drawnBoxes(shapes: Shape[], drawings: Box[], plain: Box[], y: number, s
 /** The letters that the printed list of contents has where a title has a drawing, null where it does not say. */
 function listedLetters(before: string, after: string, listed: string[]): string | null {
   if (before.length + after.length < TITLE_MIN) return null;
-  // Its letters alone, which none of a pattern's signs are among.
-  const pattern = new RegExp(`${before}(\\p{L}{1,2})${after}`, "u");
+  // Its letters alone, which none of a pattern's signs are among, and all of the entry but its number and that of its page.
+  const entry = (own: string): RegExp => new RegExp(`^(?:第?[\\d〇零一二三四五六七八九十百]{1,5}[章課回話幕]?)?${own}(?:\\d{1,3}|[ivxl]{1,7})?$`, "iu");
+  // One listed as it is without the drawing lacks nothing.
+  if (listed.some((line) => entry(before + after).test(line))) return null;
+  const pattern = entry(`${before}(\\p{L}{1,2})${after}`);
   const found = new Set(listed.flatMap((line) => pattern.exec(line)?.[1] ?? []));
   return found.size === 1 ? [...found][0]! : null;
 }
@@ -134,7 +137,7 @@ export interface WordBook {
  * before a line the sign of a list, and else a picture that stands in the line, cut out of print where it is drawn just once. The rest are left to be told of.
  */
 export function settleWordPictures({ paragraphs, infos, contents, upright, layout, print, match, body }: WordBook, found: readonly (PdfPictures | undefined)[], numberOf: (page: number) => number | null): { pictures: Graphic[]; report: ReportItem[] } {
-  const listed = [...contents].map((at) => lettersOf(textOf(paragraphs[at]!)));
+  const listed = [...contents].flatMap((at) => { const text = textOf(paragraphs[at]!); return [text, ...text.split("\n")].map(lettersOf); });
   const pictures: Graphic[] = [];
   const drawnOn = new Map<PrintedPage, { boxes: Box[]; plain: Box[] }>();
   const shapesOf = (own: PrintedPage): { boxes: Box[]; plain: Box[] } => {

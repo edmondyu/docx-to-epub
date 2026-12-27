@@ -499,7 +499,9 @@ class StoryReader {
     }
     if (file !== null || node.localName === "Polygon") {
       const { width, height } = sizeOfItem(node, outer);
-      const dot = file === null && drawnAs(node, this.styles).fill !== undefined ? dotOf(node) : null;
+      const { fill, colour } = drawnAs(node, this.styles);
+      // An empty one may be there to tick.
+      const dot = file === null && fill !== undefined && fill === colour ? dotOf(node) : null;
       const isFigure = width > FIGURE.wide * this.columnOf(cursor.story) || height > FIGURE.high * (sizeOf(draft.properties) ?? 10);
       draft.inlines.push({ kind: "graphic", id, ornament: ornamentOf(node, file), ...(isFigure && { isFigure }), ...(dot && { dot }), ...(file !== null && { placed: { file, ...(file && { source: sourceOf(node) }), ...sizeOfItem(node, outer) } }) });
     } else if (node.localName !== "Group" && !childElements(node).some(isItem) && drawnAs(node, this.styles).colour) {
@@ -704,7 +706,8 @@ function labelsApart(paragraphs: StoryPara[]): StoryPara[] {
     const label = text.slice(0, para.tab).trim();
     if (/\d\s*$/.test(text)) own.folios += 1;
     if (!label) own.under += 1;
-    else if (label.length <= LABEL_CHARS && !LIST_MARK.test(label) && text.slice(para.tab).trim()) own.labelled.add(para);
+    // One whose lines all begin where its text does stands beside it as it is.
+    else if (para.setInHere === undefined && label.length <= LABEL_CHARS && !LIST_MARK.test(label) && text.slice(para.tab).trim()) own.labelled.add(para);
   }
   return paragraphs.flatMap((para) => {
     const { labelled, under, folios } = styles.get(para.styleName)!;

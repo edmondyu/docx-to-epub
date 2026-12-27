@@ -18,6 +18,7 @@ import { AUTO, inlinesHtml, UNDERLINE, type InlineContext } from "./inline.js";
 import { TYPED } from "./foot.js";
 import { append, pagesOf } from "./lists.js";
 import { tailItems, unmatchedItems } from "./structure.js";
+import { DEEPEST } from "./title-groups.js";
 import { titleColour, unkeptItems } from "./unkept.js";
 import { groundItems } from "./grounds.js";
 import { boxCss, boxesOf, isLongBox, type BookBoxes } from "./boxes.js";
@@ -162,9 +163,12 @@ class Builder {
     private readonly opts: IdmlOptions,
   ) {
     this.splitLevels = new Set((opts.splitLevels ?? [1]).filter((level) => level <= 2));
-    this.navLevel = opts.navLevel ?? book.contentsLevel ?? 2;
     this.leftOut = [...book.leftOut];
     this.levels = levelsOf(book, labels);
+    const depths = (own: Iterable<number>): number[] => [...own].map((index) => this.levels[index]!).filter(Boolean);
+    const listed = depths(book.listed);
+    // Never less than what the book has at its top.
+    this.navLevel = Math.max(opts.navLevel ?? (listed.length ? Math.max(...listed) : 2), this.levels.reduce<number>((least, level) => (level && level < least ? level : least), DEEPEST)) as Level;
     this.designs = new Map((opts.designs ?? []).flatMap((one) => one.titles.map((index) => [book.paragraphs[index]!, one])));
     this.heads = this.largerLines();
     this.looks = lookPages(book.paragraphs);
@@ -547,7 +551,7 @@ class Builder {
   /** Settles the numbers of the notes, and which titles start a file for them to begin again in. */
   private numberNotes(order: number[][]): void {
     const { paragraphs, typedNumbers, print, match } = this.book;
-    const { shown, opens, report } = numberNotes(noteMarks(order, paragraphs, typedNumbers, print, match.offset), {
+    const { shown, opens, report } = numberNotes(noteMarks(order, paragraphs, typedNumbers, print, match.offset, (at) => [1, 2].includes(this.levels[order[at]![0]!]!)), {
       opensFile: (at) => this.openers.has(order[at]![0]!),
       canOpen: (at) => { const index = order[at]![0]!; return this.levels[index] === 2 && paragraphs[index]!.opensPage && titleOf(paragraphs[index]!) !== ""; },
       numbersOf: (own) => this.printedPages(own), paragraphs,
@@ -856,7 +860,7 @@ class Builder {
         const isMarked = para.look.mark !== null;
         if (own.length && (own[0]!.story !== para.story || (own[0]!.look.mark !== null) !== isMarked)) own = [];
         // The line beside it may be that of its box.
-        if (!isMarked && (!this.settings.get(para)!.isRuled || this.boxKinds.get(this.boxed.get(para)!) === "left")) {
+        if (!isMarked && (!this.settings.get(para)!.isRuled || ["left", "lines"].includes(this.boxKinds.get(this.boxed.get(para)!)!))) {
           own = [];
           continue;
         }
