@@ -71,7 +71,7 @@ describe("a title that print has on two lines", () => {
     const read = await make([[["The Long Road Over the", 60, 18], ["Mountain", 200, 18], [LINES[0]!, 500]]]);
     read.infos.slice(0, 2).forEach((info) => { info.headingLevel = 1; });
     joinTitles(read, 0, 1);
-    expect(titles(read)[0]).toMatch(/^The Long Road Over the\sMountain$/);
+    expect(titles(read)[0]).toBe("The Long Road Over the Mountain");
   });
 
   it("has no space after a hyphen that parts a word", async () => {
@@ -92,5 +92,14 @@ describe("a title that print has on two lines", () => {
     };
     expect(await names(false)).toEqual(["第一章\u3000山谷", "第二章\u3000渡口"]);
     expect(await names(true)).toEqual(["第一章", "山谷", "第二章\u3000渡口"]);
+  });
+
+  it("is told of in the report where nothing but its look makes it one, until it is parted", async () => {
+    const pages = chapters((names) => [[names.join("|"), 60, 18]]);
+    const reportOf = async (read: IdmlBook) => (await buildIdmlWith({ book: read, pdf: fakePdf(pages.map((own) => own.flatMap(([text, y]) => text.split("|").map((one, i): [number, number, string] => [40, y + 14 * i, one])))), meta: { title: "書", author: "甲" } as never }, await nodeImageProcessor())).report.find(({ code }) => code === "titles-joined");
+    const read = await make(pages);
+    expect((await reportOf(read))?.detail?.split("\n")).toEqual(JOINED.map((title, i) => `PDF 第 ${i + 1} 頁「${title}」`));
+    for (const first of [...read.joined.keys()]) partTitle(read, first);
+    expect(await reportOf(read)).toBeUndefined();
   });
 });

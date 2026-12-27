@@ -11,6 +11,7 @@ import { fixText } from "../text/typo.js";
 import { ADDED_BREAK, SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
 import type { BlankLines, Chapter, FontClass, ImageRef, NavPlace, PanguOptions, ReportItem } from "../types.js";
 import { titleSizes, type TitleSizes } from "./sizes.js";
+import { unprovenItems } from "./broken-titles.js";
 import { NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, closedUp, isNextTitle, isNumber, gapAfter, joinedTitle, levelsOf, titleWords, type IdmlLabel, type Level } from "./headings.js";
 import type { FlowCaptions, PictureLabels } from "./flow-captions.js";
 import { PARTED, PictureNames, finishPictures, keptCss, keptWithNext, notePictureCss, pairCaptions, smallPictures, widthsCss, wordName } from "./figures.js";
@@ -299,7 +300,7 @@ class Builder {
       ].flatMap(({ number, inlines }) => brokenAddresses(inlines).map((said) => ({ number, said: `「${said}」` })))),
       ...tailItems(this.book, order, { title: isTitle, opener: (index) => this.openers.has(index), imprint, followed: (at) => placed.has(at) }),
     );
-    this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint, boxes, moved), ...groundItems({ count: boxes.grounded.length, pages: this.printedPages(boxes.grounded.map(({ own }) => own[0]!)), notes: notesUnder.length, notePages: this.printedPages(notesUnder) }, boxes.isGroundDesign), ...this.titleSigns(order.filter(isTitle).flat()));
+    this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint, boxes, moved), ...groundItems({ count: boxes.grounded.length, pages: this.printedPages(boxes.grounded.map(({ own }) => own[0]!)), notes: notesUnder.length, notePages: this.printedPages(notesUnder) }, boxes.isGroundDesign), ...this.titleSigns(order.filter(isTitle).flat()), ...unprovenItems(this.book, order.filter(isTitle)));
     let isImprint = false;
     let tableNumber = 0;
     const spacings: Spacing[] = [];

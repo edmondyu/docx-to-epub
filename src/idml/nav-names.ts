@@ -1,5 +1,5 @@
 import type { ReportItem } from "../types.js";
-import { CONTENTS, DASH, SPREAD, closedUp, isMatter, isNamedBeside, nameAfterNumber, numberApart, withoutMarks, signedEntry } from "./headings.js";
+import { CONTENTS, DASH, SPREAD, closedUp, isLatinGap, isMatter, isNamedBeside, nameAfterNumber, numberApart, withoutMarks, signedEntry } from "./headings.js";
 import { plainDigits } from "../text/letters.js";
 import { append } from "./lists.js";
 import { hanOf, lettersOf } from "./print.js";
@@ -76,10 +76,8 @@ function isOf(entry: string, title: string): boolean {
 
 /** A dash between what a preface is called and its own name. */
 const AFTER_PREFACE = /^([推薦荐代自總总]{0,3}序[一二三四五六七八九十]?|前言|[後后][記记])\s*[－–-]\s*(?=\S)/;
-const LATIN_END = /[\p{Script=Latin},.;:!?'’&-]$/u;
-const LATIN_START = /^[\p{Script=Latin}&'‘]/u;
 /** Without more than one space in a row, a wide one but between words in Latin letters, as print has several to part its columns. */
-export const oneGap = (title: string): string => title.replace(/[^\S\n]{2,}|\t|\s*\n\s*/g, (_, at: number) => (LATIN_END.test(title.slice(0, at)) && LATIN_START.test(title.slice(at).trimStart()) ? " " : "\u3000"));
+export const oneGap = (title: string): string => title.replace(/[^\S\n]{2,}|\t|\s*\n\s*/g, (_, at: number) => (isLatinGap(title.slice(0, at), title.slice(at).trimStart()) ? " " : "\u3000"));
 /** An entry as the contents of an EPUB has it, each gap in it one wide space. */
 export function navName(text: string): string {
   const own = oneGap(withoutSigns(withoutMarks(text)).trim().replace(SPREAD, "$1$2").replace(/\s*[︱︳]\s*/g, DASH)).replace(/^[－–—-]\s*/, "").replace(AFTER_PREFACE, "$1\u3000").replace(/\s+[－–-](?=\S)/g, "\u3000");

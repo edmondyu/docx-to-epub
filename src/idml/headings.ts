@@ -110,8 +110,10 @@ function openingNumber(text: string): ChapterNumber | null {
 /** What counts chapters, but for words that only begin as these do, as 第一課堂. */
 const COUNTER = "(?:章|課(?!堂|題|程|本)|回(?!合|應|憶|家)|話(?!題)|幕(?!間|後))";
 const AFTER_NUMBER = new RegExp(String.raw`^\s*(?:第\s*)?[\d０-９〇零一二三四五六七八九十百]{1,5}\s*(?:${COUNTER}|(?=[\s、.．:：]))[\s、.．:：]*(\S.*)$`);
+/** What counts parts and sections, but for words that only begin as these do, as 第一部分 and 第一節課. */
+const PART_COUNTER = "(?:部(?!分|隊|落|門|曲|電影|小說|作品)|篇(?!章|幅|文|小說)|卷(?!軸|宗)|節(?!課|目|日|奏|氣|慶|拍|車))";
 /** The number of a chapter that its name follows with nothing between them, as 第一章山谷. */
-const CLOSE_NUMBER = new RegExp(String.raw`^(\s*第\s*[\d０-９〇零一二三四五六七八九十百]{1,5}\s*${COUNTER})(?=[\p{L}\p{N}「『《〈“])`, "u");
+const CLOSE_NUMBER = new RegExp(String.raw`^(\s*第\s*[\d０-９〇零一二三四五六七八九十百]{1,5}\s*(?:${COUNTER}|${PART_COUNTER}))(?=[\p{L}\p{N}「『《〈“])`, "u");
 /** A title with a wide space between its number and its name. */
 export const numberApart = (title: string): string => title.replace(CLOSE_NUMBER, "$1\u3000");
 
@@ -776,8 +778,16 @@ export const SPREAD = /^(\p{Script=Han})\s+(\p{Script=Han})(?=$|[\s：:])/u;
 /** Without the spaces typed after a wide sign, which has its own: they were to part the lines of the title in print. */
 export const closedUp = (title: string): string => title.replace(/(?<=[：，、；！？]) +(?=\S)/g, "");
 
-/** What parts a title so far from its next part, which a sign that ends it does by itself. */
-export const gapAfter = (title: string, part: string): string => (/[：，、；！？]$/.test(title) ? "" : titleGap(part));
+/** The ends of words in Latin letters, which one space parts. */
+const LATIN_END = /[\p{Script=Latin},.;:!?'’&-]$/u;
+const LATIN_START = /^[\p{Script=Latin}&'‘]/u;
+export const isLatinGap = (before: string, after: string): boolean => LATIN_END.test(before) && LATIN_START.test(after);
+
+/** What parts a title so far from its next part, which a sign that ends it does by itself, as a hyphen does within a word. */
+export function gapAfter(title: string, part: string): string {
+  if (/[：，、；！？]$/.test(title)) return "";
+  return isLatinGap(title, part) ? (/\p{Script=Latin}-$/u.test(title) ? "" : " ") : titleGap(part);
+}
 
 /** The words of a title set in several paragraphs, as the book has them. */
 export const joinedTitle = (parts: { text: string; gap?: string }[]): string =>

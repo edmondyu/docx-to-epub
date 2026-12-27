@@ -1,3 +1,4 @@
+import { numberApart } from "../../src/idml/headings.js";
 import { describe, expect, it } from "vitest";
 import { navName, navNames, oneGap } from "../../src/idml/nav-names.js";
 import type { IdmlBook } from "../../src/idml/read.js";
@@ -100,5 +101,12 @@ describe("the names in the contents of an EPUB", () => {
     expect(navName("序 章：渡口︱石塔")).toBe("序章：渡口——石塔");
     expect(oneGap("推薦序     ◎林溪")).toBe("推薦序　◎林溪");
     expect(oneGap("School Island")).toBe("School Island");
+  });
+});
+
+describe("the number of a title", () => {
+  it("has a wide space after it, whatever it counts", () => {
+    expect(["第一章山谷", "第一節山谷", "第二篇山谷", "第三部山谷", "第四卷山谷"].map(numberApart)).toEqual(["第一章\u3000山谷", "第一節\u3000山谷", "第二篇\u3000山谷", "第三部\u3000山谷", "第四卷\u3000山谷"]);
+    for (const text of ["第一部分", "第一節課", "第一課堂", "第三回合", "第二篇文章", "第一章 山谷"]) expect(numberApart(text)).toBe(text);
   });
 });
