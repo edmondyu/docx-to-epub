@@ -40,6 +40,7 @@ import { excerpt, excerptOn, notesOf, replaced, runsOf, textOf, unbroken } from 
 import { OFTEN, lookPages } from "./candidates.js";
 import { setTitlePages } from "./title-page.js";
 import type { Inline, LeftOut, PrintFont, StoryPara } from "./types.js";
+import type { Unplaced } from "./unplaced.js";
 
 export interface IdmlOptions {
   /** Whether addresses in the text become links; on unless false. */
@@ -59,6 +60,8 @@ export interface IdmlOptions {
   designs?: Opener[];
   /** What a model says is shown by the pictures the book has, by their ids. */
   described?: ReadonlyMap<string, string>;
+  /** The words of the pictures that are not in the book. */
+  unplaced?: Unplaced[];
 }
 
 export interface IdmlChapters {
@@ -220,6 +223,15 @@ class Builder {
     this.navNames = named.names;
     const aligned = titleAligns(this.book, order.filter(isTitle));
     this.titleAligns = aligned.aligns;
+    for (const { labels, caption } of this.opts.unplaced ?? []) if (labels.length && caption.length) {
+      // What a picture is of comes after the names of its parts.
+      const own = caption.map((index) => order.findIndex(([one]) => one === index)).filter((at) => at >= 0).map((at) => order[at]!);
+      const last = Math.max(...labels.map((index) => order.findIndex(([one]) => one === index)));
+      const after = order[last]!;
+      if (last < 0 || own.every((one) => order.indexOf(one) > last)) continue;
+      for (const one of own) order.splice(order.indexOf(one), 1);
+      order.splice(order.indexOf(after) + 1, 0, ...own);
+    }
     const boxes = this.setting(order.filter(([index]) => !tables.has(index!)), imprint, isTitle);
     const inOrder = new Set(order.filter((group) => !isTitle(group) && !imprint.has(group[0]!)).map(([index]) => paragraphs[index!]!));
     const ofTables = notesOfTables(this.book, [...tables.values()]);
@@ -874,6 +886,14 @@ class Builder {
     }
     const titles = new Set(paragraphs.filter((_, index) => this.levels[index]! > 0));
     const boxes = boxesOf(this.book, inChapters, (para) => titles.has(para));
+    for (const { labels, caption } of this.opts.unplaced ?? []) if (labels.length) {
+      const words = new Set([...labels, ...caption].map((index) => paragraphs[index]!));
+      // The words of a picture that is not there end the box around it, but do not part one that goes on.
+      for (const own of boxes.made) {
+        const from = own.findIndex((para) => words.has(para));
+        if (from > 0 && own.slice(from).every((para) => words.has(para))) own.splice(from);
+      }
+    }
     for (const own of boxes.made) {
       for (const para of own) this.boxed.set(para, own);
       if (own.some((para) => para.isPicture)) this.pictured.add(own);

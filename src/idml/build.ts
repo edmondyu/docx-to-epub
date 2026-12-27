@@ -15,6 +15,8 @@ import { sideItems, type IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
 import { cutTables } from "./tables.js";
 import type { LeftOut } from "./types.js";
+import { pagesOf } from "./lists.js";
+import { unplacedItems, unplacedWords } from "./unplaced.js";
 import { isWithin, printedAt, untoldItems, type Mark } from "./untold.js";
 import { uprightPdf } from "./upright.js";
 
@@ -124,12 +126,6 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   const chosen = await cutPlates(book, pdf, processor, judged, titles, count, { tables: tabled.plates, whole, framed });
   // Those before the first title have nothing but their pages to tell their order by.
   const plates = [...tabled.plates, ...[...front.plates, ...adverts.plates, ...chosen.plates].sort((one, other) => one.page - other.page)];
-  const built = buildIdmlChapters(book, meta.title, structure, images, { ...options, plates, designs: design.openers, described: chosen.described, pangu: options.pangu === false ? undefined : PANGU, language: meta.lang });
-  // The addresses have their links by now, but for those that may be broken.
-  const { epub, report: finished } = await packageBook({
-    meta, chapters: built.chapters, images: built.images, cover: input.cover, dominantFont: built.dominantFont, css: built.css, autolink: false, nav: built.nav, processor,
-  });
-  const check = await checkIdml(book.data, epub, built.leftOut, book.typedNotes);
   // What a model settled is told of in its own words.
   const isOpen = ({ number }: { number: number | null }): boolean => number === null || !(chosen.settled.has(number) || settled.has(number));
   const skipped = book.skipped.filter(isOpen);
@@ -137,6 +133,15 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
     ...whole, ...plates.filter(({ isImageOnly }) => !isImageOnly).map((one) => printedAt(book, one)),
     ...[...shown.pictures].flatMap(([id, one]) => (images.has(id) && !one.isUnderCaption ? piecesOf(book, one) : [])),
   ];
+  const inPlates = new Set(plates.flatMap(({ caption, words }) => [...caption, ...words]));
+  const undecided = chosen.report.flatMap(({ code, pages }) => (code === "pictures-unsure" || code === "pictures-decoration" ? (pages ?? []) : []));
+  const unplaced = await unplacedWords(book, pdf, pagesOf([...book.stray.filter(isOpen), ...skipped].flatMap(({ number }) => number ?? []).concat(undecided)), inBook, titles, inPlates);
+  const built = buildIdmlChapters(book, meta.title, structure, images, { ...options, plates, designs: design.openers, described: chosen.described, unplaced, pangu: options.pangu === false ? undefined : PANGU, language: meta.lang });
+  // The addresses have their links by now, but for those that may be broken.
+  const { epub, report: finished } = await packageBook({
+    meta, chapters: built.chapters, images: built.images, cover: input.cover, dominantFont: built.dominantFont, css: built.css, autolink: false, nav: built.nav, processor,
+  });
+  const check = await checkIdml(book.data, epub, built.leftOut, book.typedNotes);
   /** What is in a picture is seen there. */
   const isUntold = (one: Mark): boolean => !isWithin(one, inBook);
   // One among the words is told of with them.
@@ -146,7 +151,7 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   /** Whether all the text of a page is in pictures, so that it has no order to tell of. */
   const isInPictures = (number: number): boolean => book.paragraphs.every((para, index) => inPictures.has(index) || para.isPicture || !textOf(para).trim() || book.print[para.page + book.match.offset]?.number !== number);
   const told = new Set(chosen.report.flatMap(({ code, pages }) => (code === "small-decoration" ? (pages ?? []) : [])));
-  const report = mergeReport(check.report, strayItems(book.stray.filter(isOpen)), book.report.flatMap((item) => (item.code === "columns-unsure" ? sideItems(item.pages!.filter((number) => !isInPictures(number)), (number) => number) : [item])), tableItems(book, pictured), tabled.report, front.report, adverts.report, design.report, built.report, flawItems(pictures.flaws, shown.pictures), skippedItems(skipped), chosen.report, untoldItems(book.lettering.filter(isUntold), book.ornaments.filter((one) => isUntold(one) && !told.has(one.number) && !isAmongWords(one))), orderItems(shown, images), leftOutItems(built.leftOut, new Set(design.openers.flatMap(({ pages }) => pages.map((page) => book.layout.pages[page]!.label)))), finished);
+  const report = mergeReport(check.report, strayItems(book.stray.filter(isOpen)), book.report.flatMap((item) => (item.code === "columns-unsure" ? sideItems(item.pages!.filter((number) => !isInPictures(number)), (number) => number) : [item])), tableItems(book, pictured), tabled.report, front.report, adverts.report, design.report, built.report, flawItems(pictures.flaws, shown.pictures), skippedItems(skipped), chosen.report, unplacedItems(book, unplaced), untoldItems(book.lettering.filter(isUntold), book.ornaments.filter((one) => isUntold(one) && !told.has(one.number) && !isAmongWords(one))), orderItems(shown, images), leftOutItems(built.leftOut, new Set(design.openers.flatMap(({ pages }) => pages.map((page) => book.layout.pages[page]!.label)))), finished);
   // That a chapter may be missing comes before all else to look at.
   report.sort((a, b) => Number(b.code === "contents-unmatched") - Number(a.code === "contents-unmatched"));
   return {
