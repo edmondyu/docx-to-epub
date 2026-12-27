@@ -60,15 +60,16 @@ describe("the pages of a book by the levels chosen", () => {
     const book = [TITLE, "作者", "/## 木橋", LINE, "/## 燈塔", LINE];
     const { pages, toc } = await make(book, [2]);
     expect(pages.slice(-2)).toEqual(["2 木橋 | -", "2 燈塔 | -"]);
-    expect(pages[0]).toBe("1 山谷之書 | -");
-    expect(toc).toEqual(["山谷之書", " 木橋", " 燈塔"]);
+    // The book's own title is no chapter of it.
+    expect(pages[0]).toBe("-");
+    expect(toc).toEqual(["木橋", "燈塔"]);
     expect((await make(book, [1])).toc).toEqual(toc);
-    expect((await make(book, [1])).pages).toEqual(["1 山谷之書 | - | 2 木橋 | - | 2 燈塔 | -"]);
+    expect((await make(book, [1])).pages).toEqual(["- | 2 木橋 | - | 2 燈塔 | -"]);
   });
   it("keep the lowest titles within, which the table of contents has where it goes that deep", async () => {
     const { pages, toc } = await make([TITLE, "/## 木橋", LINE, "### 橋上", LINE, "### 橋下", LINE, "/## 燈塔", LINE], [2], 3);
-    expect(pages).toEqual(["1 山谷之書", "2 木橋 | - | 3 橋上 | - | 3 橋下 | -", "2 燈塔 | -"]);
-    expect(toc).toEqual(["山谷之書", " 木橋", "  橋上", "  橋下", " 燈塔"]);
+    expect(pages).toEqual(["-", "2 木橋 | - | 3 橋上 | - | 3 橋下 | -", "2 燈塔 | -"]);
+    expect(toc).toEqual(["木橋", " 橋上", " 橋下", "燈塔"]);
   });
   it("are of the second level where there is no other", async () => {
     expect((await make(["## 木橋", LINE, "/## 燈塔", LINE], [2])).pages).toEqual(["2 木橋 | -", "2 燈塔 | -"]);

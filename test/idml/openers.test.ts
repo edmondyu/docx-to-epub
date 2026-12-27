@@ -353,6 +353,17 @@ describe("a title page", () => {
     expect(near.html[0]).toContain("山谷來信</p>");
   });
 
+  it("goes in whole where a letter of its subtitle is a picture, though the subtitle was not typed in", async () => {
+    const imprint = ["書名：山谷來信──晨霧之書", "作者：林晚晴", "出版：某某出版社", "電話：2000 0000", "版次：2024 年初版", "ISBN 978-988-00-0000-1", "版權所有　翻印必究"];
+    const { html } = await build({
+      pages: 3, styles,
+      stories: { title: para("山谷來信"), under: para(letter.replace("山谷來", "晨霧之")), name: para("林晚晴著"), body: [para(title, { style: "title", size: 20 }), para(BODY), para(NEXT)].join(""), imprint: imprint.map((line) => para(line)).join("") },
+      items: [...["title", "under", "name"].map((story, i): ItemSpec => ({ page: 0, story, box: [40, 60 + 40 * i, 360, 90 + 40 * i] })), { page: 1, story: "body", box: [40, 60, 360, 540] }, { page: 2, story: "imprint", box: [40, 60, 360, 540] }],
+    }, printed([[[60, 80, "山谷來信"], [60, 120, "晨霧之"], [60, 160, "林晚晴著"]], [[40, 80, title], [40, 110, BODY], [40, 140, NEXT]], imprint.map((line, i): Line => [40, 80 + 20 * i, line])], { 1: [drawing(100, 110, 104, 114)] }), title, { meta });
+    expect(html[0]).toMatch(/<div class="photo">\n<p[^>]*><img/);
+    expect(html[0]).not.toContain("晨霧之");
+  });
+
   it("is known by a title on two lines without its subtitle, and by one picture of two letters", async () => {
     const parted = await front([[60, 80, "山谷"], [60, 120, "來信"]], { a: para("山谷"), b: para("來信") }, [drawing(100, 200, 300, 500)], { ...meta, title: "山谷來信：晨霧" });
     expect(parted.html[0]).toContain('alt="山谷來信：晨霧　圖 1"');

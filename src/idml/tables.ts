@@ -57,7 +57,7 @@ const partedAt = (inlines: Inline[], isEnd: (one: Inline) => boolean): Inline[][
     else parts.at(-1)!.push(one);
     return parts;
   }, [[]]);
-const cellsIn = ({ inlines }: Pick<BookPara, "inlines">): Inline[][] => partedAt(inlines, ({ kind }) => kind === "gap");
+export const cellsIn = ({ inlines }: Pick<BookPara, "inlines">): Inline[][] => partedAt(inlines, ({ kind }) => kind === "gap");
 
 /** The words of a row, cell by cell, each with the number InDesign draws before it. */
 function cellsOf({ inlines, columnsAt = [] }: Pick<BookPara, "inlines" | "columnsAt">): string[] {

@@ -1,5 +1,7 @@
+import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { buildIdmlWith } from "../../src/idml/build.js";
+import { capturePictures } from "../../src/idml/capture.js";
 import { readIdml } from "../../src/idml/read.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
 import type { PdfSource } from "../../src/tables/pdf.js";
@@ -53,6 +55,39 @@ describe("small drawings among words", () => {
     const { html, codes } = await make(text, print, drawings);
     expect(html).not.toContain("<img");
     expect(codes).toContain("picture-in-text");
+  });
+
+  it("stand between the letters of a column, in the middle of a line across, where text runs down", async () => {
+    const upright = text.replace("<ParagraphStyleRange", '<StoryPreference StoryOrientation="Vertical"/><ParagraphStyleRange');
+    const down = (x: number, y: number, said: string): [number, number, string][] => [...said].map((letter, i) => [x, y + i * 10, letter]);
+    const { html, css, codes } = await make(upright, [[...down(300, 80, "山谷的名字是"), ...down(300, 152, "，沒有人記得。"), ...down(270, 80, LINES[1])]], [[293, 134, 299, 141], [300, 133, 304, 142], [305, 140, 307, 142]]);
+    expect(html).toMatch(/山谷的名字是<img class="word-\d+-\d+" src="[^"]+" alt="圖片"\/>，沒有人記得。/);
+    expect(css).toMatch(/img\.word-\d+-\d+ \{[^}]*height: (?:0\.9|1)[^}]*em;[^}]*vertical-align: -0\.[01]/);
+    expect(codes).not.toContain("picture-in-text");
+  });
+
+  it("are cut out as large as their box, whatever paper is in it, as the line gives them that height", async () => {
+    const seen = withDrawings(fakePdf(print), [...drawn, [113, 78, 115, 80]]);
+    const pdf = { ...seen, pictures: async (number: number) => ({ ...(await seen.pictures!(number)), sizes: [] }), render: paintedRender((x, y) => (Math.floor(x / 8) + Math.floor(y / 8)) % 3 ? [255, 255, 255] : [0, 0, 0]) };
+    const book = await readIdml({ idml: await makeIdml({ pages: 1, stories: { body: text }, styles: TITLE, items: [{ page: 0, box: FRAME, story: "body" }] }), pdf });
+    const [[id, { box }]] = [...book.pictures] as [[string, { box: { x0: number; y0: number; x1: number; y1: number } }]];
+    const { width, height } = await sharp((await capturePictures(book, pdf, await nodeImageProcessor())).images.get(id)!.data).metadata();
+    expect(width! / height!).toBeCloseTo((box.x1 - box.x0) / (box.y1 - box.y0), 1);
+  });
+
+  const placed = (width: number): string => `<Content>山谷的名字是</Content><Rectangle Self="r" ItemTransform="1 0 0 1 0 0">${corners(box(width, width))}<Image><Link LinkResourceURI="file:/x/sign.ai"/></Image></Rectangle><Content>，沒有人記得。</Content>`;
+  it("may be a file as large as a letter, whatever it is drawn of", async () => {
+    const parts = [[101, 70, 112, 76], [103, 76, 108, 81], [102, 72, 104, 74]];
+    const { html, codes } = await make(para(placed(11)) + para(LINES[1]), print, parts);
+    expect(html).toMatch(/山谷的名字是<img class="word-[^>]+>，沒有人記得。/);
+    expect(codes).not.toContain("picture-in-text");
+    // Not where print has something smaller there.
+    expect((await make(para(placed(11)) + para(LINES[1]), print, parts.slice(2))).codes).toContain("picture-in-text");
+  });
+
+  it.each([["a speck", '<Rectangle Self="r" FillColor="Color/Black" ItemTransform="1 0 0 1 0 0">', 2, false], ["as large as a letter", '<Oval Self="r" FillColor="Color/Black" ItemTransform="1 0 0 1 0 0">', 9, true]] as const)("are told of but for %s that a paragraph only draws", async (_, open, size, isTold) => {
+    const drawn = `${open}${corners(box(size, size))}</${/\w+/.exec(open)![0]}><Content>${LINES[0]}</Content>`;
+    expect((await make(para(drawn) + para(LINES[1]), [[[40, 80, LINES[0]], [40, 110, LINES[1]]]], [])).codes.includes("picture-in-text")).toBe(isTold);
   });
 
   it("are the letters that the list of contents has in a title", async () => {

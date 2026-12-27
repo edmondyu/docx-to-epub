@@ -447,10 +447,12 @@ export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: I
   const title = lettersOf(meta.title);
   // A subtitle may stand apart from the title, or not at all.
   const name = lettersOf(mainTitle(meta.title));
+  // Its subtitle is on the page whether or not it was typed in.
+  const full = [book.named.fullTitle ?? "", meta.title].map(lettersOf).find((one) => one.startsWith(name)) ?? title;
   const out: TitlePages = { plates: [], alone: [], report: [] };
   if (!pdf.renderWithout || !title) return out;
   const isBookTitle = (index: number): boolean => title.startsWith(lettersOf(textOf(paragraphs[index]!)));
-  const isBookTitlePart = (index: number): boolean => title.includes(lettersOf(textOf(paragraphs[index]!)));
+  const isBookTitlePart = (index: number): boolean => title.includes(lettersOf(textOf(paragraphs[index]!))) || full.includes(lettersOf(textOf(paragraphs[index]!)));
   const first = paragraphs.find((_, index) => titles.has(index) && !isBookTitle(index))?.page ?? -1;
   const ownedOn = ownedIn(book);
   const cut = cutter(book, pdf, processor);
@@ -488,7 +490,7 @@ export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: I
     if (!sparse || all.some((index) => lettersOf(textOf(paragraphs[index]!)).length > sparse.spots.get(index)!.length)) continue;
     const { loose, heads } = sparse;
     // A letter of the title that no font has may be a picture in its line.
-    const [isNameLacking, isTitleLacking] = [name, title].map((one) => [...one].some((letter) => !letters.includes(letter)));
+    const [isNameLacking, isTitleLacking] = [name, full].map((one) => [...one].some((letter) => !letters.includes(letter)));
     const isPartDrawn = all.some((index, i) => {
       if (!lines[i] || !isBookTitlePart(index) || !paragraphs[index]!.inlines.some(({ kind }) => kind === "graphic")) return false;
       // A subtitle may not be there at all, so only its own line tells that some of it is drawn.

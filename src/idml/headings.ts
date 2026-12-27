@@ -149,7 +149,7 @@ export const isEntry = (entries: Map<string, Entry>, text: string): boolean => k
 const usual = (levels: Level[]): Level => ([1, 2, 3] as const).reduce((best, one) => (levels.filter((level) => level === one).length > levels.filter((level) => level === best).length ? one : best), 1 as Level);
 /** An entry in a list of contents without its page number at the end. */
 export const withoutFolio = (line: string): string => line.replace(/[\s.．·…⋯｜|]*\d{1,3}\s*$/, "");
-const hasFolio = (line: string): boolean => /\d\s*$/.test(line);
+export const hasFolio = (line: string): boolean => /\d\s*$/.test(line);
 /** An entry may name the author after the title. */
 const withoutAuthor = (line: string): string => line.replace(/\s*[／/][^／/]*$/, "");
 

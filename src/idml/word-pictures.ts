@@ -57,20 +57,20 @@ export function dotOf(shape: Element): string | null {
 }
 
 /** How large the shape was read to be, in whole points. */
-const sizeOf = ({ ornament }: Shape): [number, number] => ornament!.split("|").slice(-3, -1).map(Number) as [number, number];
+const sizeOf = ({ ornament, placed }: Shape): [number, number] => placed ? [placed.width, placed.height] : ornament!.split("|").slice(-3, -1).map(Number) as [number, number];
 
 interface Run {
   from: number;
   shapes: Shape[];
 }
 
-/** The drawn shapes among the words of a paragraph, those of one drawing together. */
-function runsOf({ inlines }: Pick<BookPara, "inlines">): Run[] {
+/** The shapes drawn among the words of a paragraph, those of one drawing together, and each file placed there that is no larger than a letter. */
+function runsOf({ inlines }: Pick<BookPara, "inlines">, size: number): Run[] {
   const runs: Run[] = [];
   inlines.forEach((one, i) => {
-    if (one.kind !== "graphic" || one.placed || one.ornament === null) return;
+    if (one.kind !== "graphic" || (one.placed ? !one.placed.file || Math.max(one.placed.width, one.placed.height) > HIGH * size : one.ornament === null)) return;
     const last = runs.at(-1);
-    if (last && last.from + last.shapes.length === i) last.shapes.push(one);
+    if (last && !one.placed && !last.shapes[0]!.placed && last.from + last.shapes.length === i) last.shapes.push(one);
     else runs.push({ from: i, shapes: [one] });
   });
   return runs;
@@ -84,12 +84,13 @@ function placeOf(before: string, after: string, { letters }: PrintedPage, near: 
   return out.sort((a, b) => Math.abs(a - near) - Math.abs(b - near))[0];
 }
 
+const fits = (box: Box, shape: Shape): boolean => {
+  const [width, height] = sizeOf(shape);
+  return Math.abs(box.x1 - box.x0 - width) <= OFF && Math.abs(box.y1 - box.y0 - height) <= OFF;
+};
+
 /** The shapes of a drawing as the page has them, one after another and each of its size, on the line of a letter or the next. A plain one may be among the boxes and lines of the page. */
-function drawnBoxes(shapes: Shape[], drawings: Box[], plain: Box[], y: number, size: number): Box | null {
-  const fits = (box: Box, shape: Shape): boolean => {
-    const [width, height] = sizeOf(shape);
-    return Math.abs(box.x1 - box.x0 - width) <= OFF && Math.abs(box.y1 - box.y0 - height) <= OFF;
-  };
+function drawnBoxes(shapes: Shape[], drawings: Box[], plain: Box[], isThere: (box: Box) => boolean, size: number): Box | null {
   const from = (start: number): Box | null => {
     let at = start;
     let all = drawings[start]!;
@@ -104,9 +105,26 @@ function drawnBoxes(shapes: Shape[], drawings: Box[], plain: Box[], y: number, s
     }
     return all;
   };
-  const found = drawings.flatMap((_, start) => from(start) ?? []).filter((all) => all.y1 - all.y0 <= HIGH * size && all.y1 > y - HIGH * size && all.y0 < y + 2.5 * size);
+  const found = drawings.flatMap((_, start) => from(start) ?? []).filter((all) => all.y1 - all.y0 <= HIGH * size && isThere(all));
   // Which of several it is no one can tell.
   return found.length === 1 ? found[0]! : null;
+}
+
+/** The place of a file among the words, which may be drawn in many parts: all that is there, where that is as large as the file. */
+function fileBox(shape: Shape, drawings: Box[], isThere: (box: Box) => boolean): Box | null {
+  const own = drawings.filter(isThere);
+  if (!own.length) return null;
+  const all = own.reduce(around);
+  return fits(all, shape) ? all : null;
+}
+
+/** Whether a box is in the line of a letter or the next, or, where text runs down, in its column between it and the letter after it. */
+function thereBy({ letters, x, y }: PrintedPage, at: number, isBefore: boolean, size: number, isDown: boolean): (box: Box) => boolean {
+  if (!isDown) return (box) => box.y1 > y[at]! - HIGH * size && box.y0 < y[at]! + 2.5 * size;
+  const [from, to] = isBefore ? [at, at + 1] : [at - 1, at];
+  const next = to < letters.length && Math.abs(x[to]! - x[at]!) < size && y[to]! > y[at]! - size ? y[to]! : Infinity;
+  const first = from >= 0 && Math.abs(x[from]! - x[at]!) < size ? y[from]! : -Infinity;
+  return (box) => Math.abs((box.x0 + box.x1) / 2 - x[at]!) < size / 2 && box.y0 > first && box.y1 < next + size / 2;
 }
 
 /** The letters that the printed list of contents has where a title has a drawing, null where it does not say. */
@@ -139,20 +157,21 @@ export interface WordBook {
 export function settleWordPictures({ paragraphs, infos, contents, upright, layout, print, match, body }: WordBook, found: readonly (PdfPictures | undefined)[], numberOf: (page: number) => number | null): { pictures: Graphic[]; report: ReportItem[] } {
   const listed = [...contents].flatMap((at) => { const text = textOf(paragraphs[at]!); return [text, ...text.split("\n")].map(lettersOf); });
   const pictures: Graphic[] = [];
-  const drawnOn = new Map<PrintedPage, { boxes: Box[]; plain: Box[] }>();
-  const shapesOf = (own: PrintedPage): { boxes: Box[]; plain: Box[] } => {
-    const { drawings = [], rules = [] } = found[own.number - 1] ?? {};
-    const known = drawnOn.get(own) ?? { boxes: drawings.map((one) => onTrimmed(one, own)), plain: rules.map((one) => onTrimmed(one, own)) };
+  const drawnOn = new Map<PrintedPage, { boxes: Box[]; plain: Box[]; images: Box[] }>();
+  const shapesOf = (own: PrintedPage): { boxes: Box[]; plain: Box[]; images: Box[] } => {
+    const { drawings = [], rules = [], images = [] } = found[own.number - 1] ?? {};
+    const known = drawnOn.get(own) ?? { boxes: drawings.map((one) => onTrimmed(one, own)), plain: rules.map((one) => onTrimmed(one, own)), images: images.map((one) => onTrimmed(one, own)) };
     drawnOn.set(own, known);
     return known;
   };
   const told = { titles: [] as { page: number; text: string }[], dots: [] as number[] };
   paragraphs.forEach((para, index) => {
     if (para.isPicture || contents.has(index) || para.table !== null) return;
-    const runs = runsOf(para);
+    const size = para.size ?? body;
+    const runs = runsOf(para, size);
     if (!runs.length || !textOf(para).trim()) return;
     const isTitle = infos[index]!.headingLevel > 0;
-    const size = para.size ?? body;
+    const isDown = upright.has(para.story);
     // From the last, so that those before it stay where they are.
     for (const { from, shapes } of runs.reverse()) {
       const end = from + shapes.length;
@@ -173,24 +192,28 @@ export function settleWordPictures({ paragraphs, infos, contents, upright, layou
         told.dots.push(numberOf(para.page) ?? 0);
         continue;
       }
-      if (upright.has(para.story)) continue;
       const start = pageAt(print, para, Math.max(0, before.length - 1)) ?? para.page + match.offset;
       for (const at of [start, start + 1]) {
         const [page, own] = [at - match.offset, print[at]];
         if (!own || !layout.pages[page]) continue;
         const near = at === para.place?.page ? para.place.at + before.length : 0;
-        const { boxes, plain } = shapesOf(own);
+        const { boxes, plain, images } = shapesOf(own);
         const letter = placeOf(before, after, own, near);
-        const box = letter === undefined ? null : drawnBoxes(shapes, boxes, plain, own.y[letter]!, size);
+        if (letter === undefined) continue;
+        const isThere = thereBy(own, letter, before !== "", size, isDown);
+        // A file is right by the letter, with nothing of the page beside it.
+        const isBeside = (box: Box): boolean => isThere(box) && box.y1 - box.y0 <= HIGH * size && (isDown || (Math.abs(box.y1 - own.y[letter]!) < size && (before ? (box.x0 + box.x1) / 2 > own.x[letter]! && box.x0 < own.x[letter]! + 3 * size : (box.x0 + box.x1) / 2 < own.x[letter]! && box.x1 > own.x[letter]! - 2 * size)));
+        const box = first!.placed ? fileBox(first!, [...boxes, ...plain, ...images], isBeside) : drawnBoxes(shapes, boxes, plain, isThere, size);
         if (!box) continue;
         // The foot of the letters it stands among, which may be on the line after that of the letter before.
         let nearest: number | undefined;
         for (let i = 0; i < own.letters.length; i += 1) if (own.y[i]! > box.y0 && own.y[i]! < box.y1 + size / 2 && (nearest === undefined || Math.abs(own.x[i]! - box.x0) < Math.abs(own.x[nearest]! - box.x0))) nearest = i;
-        const foot = nearest === undefined ? box.y1 : own.y[nearest]!;
-        const [y0, y1] = [Math.min(box.y0 - EDGE, foot - ABOVE * size), Math.max(box.y1 + EDGE, foot + BELOW * size)];
+        // In a column it is in the middle of its line, once that runs across.
+        const foot = isDown ? (box.y0 + box.y1) / 2 + ((ABOVE - BELOW) / 2) * size : nearest === undefined ? box.y1 : own.y[nearest]!;
+        const [y0, y1] = isDown ? [box.y0 - EDGE, box.y1 + EDGE] : [Math.min(box.y0 - EDGE, foot - ABOVE * size), Math.max(box.y1 + EDGE, foot + BELOW * size)];
         const { id } = first!;
         const parts = { high: Math.round((100 * (y1 - y0)) / size), under: Math.round((100 * (y1 - foot)) / size) };
-        pictures.push({ id, page, pages: [page], box: { x0: box.x0 - EDGE, y0, x1: box.x1 + EDGE, y1 }, file: "", isInText: true });
+        pictures.push({ id, page, pages: [page], box: { x0: box.x0 - EDGE, y0, x1: box.x1 + EDGE, y1 }, file: "", isInText: true, isLetter: true });
         put([{ kind: "graphic", id, ornament: null, inLine: parts }]);
         break;
       }

@@ -43,6 +43,35 @@ describe("a picture that stands in the text", () => {
   });
 });
 
+describe("a caption in the running text", () => {
+  const styles = ["title", "caption"].map((name) => `<ParagraphStyle Self="ParagraphStyle/${name}" Name="${name}" PointSize="${name === "title" ? 20 : 8}"/>`).join("");
+  const LONG = LINES.join("").repeat(4);
+  const cap = (text: string): string => para(text, { style: "caption", size: 8 });
+  const book = (own: string, below: number) => make([
+    { story: para("山谷", { style: "title", size: 20 }) + para(LINES[1]) + own + para(LINES[2]), print: [[40, 80, "山谷"], [40, 110, LINES[1]], [45, below, "清晨的榕樹"], [40, 540, LINES[2]]] },
+    { story: para(LONG), print: [plain(LONG), [45, 415, "黃昏的木橋"]] },
+    { story: para(LONG), print: [plain(LONG)] },
+  ], {
+    isThread: true,
+    styles, stories: { c: cap("黃昏的木橋") }, items: [{ page: 1, box: [40, 300, 200, 400], file: "bridge.jpg" }, { page: 1, box: [40, 405, 200, 420], story: "c" }],
+    images: { 1: [image(40, 180, 90, 60), image(40, 260, 90, 60)], 2: [image(40, 300, 160, 100)] },
+  });
+
+  it("goes in the box of its own picture, and names it alone", async () => {
+    const { html, report } = await book(para(placed("first", 90, 60)) + para(placed("second", 90, 60)) + cap("清晨的榕樹"), 335);
+    expect(html).toMatch(/alt="[^"]*圖 1"\/><\/p><div class="figure"><p[^>]*><img [^>]*alt="清晨的榕樹"\/><\/p><p class="caption">清晨的榕樹<\/p><\/div>/);
+    expect(html).not.toContain("parted");
+    expect(report.find(({ code }) => code === "captions-in-text")).toMatchObject({ level: "green", pages: [1] });
+  });
+
+  it("stays in the text, and is not lost, where the picture has words with it", async () => {
+    const { html, report } = await book(para(`${placed("first", 90, 60)}<Content>${LINES[0]}</Content>`) + cap("清晨的榕樹"), 270);
+    expect(html).toContain("清晨的榕樹</p>");
+    expect(html).not.toContain('<p class="caption">清晨的榕樹');
+    expect(report.map(({ code }) => code)).not.toContain("conservation-failed");
+  });
+});
+
 describe("pictures in the text of a PDF of spreads", () => {
   it("are each looked for on their own page", async () => {
     const page = (at: number): string => para(LINES[at]!) + para(placed(`p${at}`, 90, 60));
