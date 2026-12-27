@@ -278,10 +278,10 @@ export function settingsOf(runs: BookPara[][], usual: Usual, designed = new Set<
   const signed = runs.flatMap((run) => signedIn(run, settings) ?? []);
   const lookOf = (para: BookPara): string => `${para.styleName}|${para.size}`;
   const sure = signed.filter(({ isSure }) => isSure).map(({ own }) => lookOf(own.at(-1)!));
-  // A title or a date in the smaller letters of the other letters' tells the lines of a name from those of a poem.
+  // What its bearer does, or a date, in letters smaller than the name as in the others tells the two from lines of a poem.
   const isAsOthers = ({ own, before }: Signed): boolean => {
     const last = own.at(-1)!;
-    return (last.size ?? 0) < (before.size ?? 0) && sure.filter((look) => look === lookOf(last)).length >= SIGNED;
+    return (last.size ?? 0) < Math.min(own[0]!.size ?? 0, before.size ?? 0) && sure.filter((look) => look === lookOf(last)).length >= SIGNED;
   };
   for (const one of signed) if (one.isSure || isAsOthers(one)) settleSigned(one, settings);
   for (const run of runs) {

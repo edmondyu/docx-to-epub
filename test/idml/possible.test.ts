@@ -7,7 +7,7 @@ type Line = [text: string, set?: Partial<BookPara>, level?: number];
 const TEXT = "溪水流過山谷，燈籠在橋上亮了一整晚，天亮前沒有人經過。";
 const listed = (lines: Line[], isOut = (_: number): boolean => false): string[][] => {
   const all: Line[] = [["第一章", { size: 16 }, 1], ...lines, [TEXT], [TEXT]];
-  const paragraphs = all.map(([text, set]) => ({ inlines: [{ kind: "text", text, marks: {} }], styleName: "內文", size: 10, bold: false, page: 0, align: null, table: null, look: { mark: null }, ...set }) as unknown as BookPara);
+  const paragraphs = all.map(([text, set]) => ({ inlines: [{ kind: "text", text, marks: {} }], styleName: "內文", size: 10, bold: false, align: null, table: null, look: { mark: null }, ...set }) as unknown as BookPara);
   const infos = all.map(([text], index) => ({ index, text, fontSizePt: paragraphs[index]!.size, bold: paragraphs[index]!.bold, headingLevel: all[index]![2] ?? 0 }) as ParaInfo);
   return possibleTitles(infos, paragraphs, isOut).map(({ own }) => own.map((at) => all[at]![0]));
 };
@@ -24,7 +24,8 @@ describe("lines that may be titles", () => {
     expect(listed([["過橋", { bold: true }], ["提燈", { bold: true }]])).toEqual([]);
   });
   it("are none that say again the title of their chapter", () => {
-    expect(listed([["第一章", { bold: true, page: 1 }], [TEXT], ["提燈", { bold: true, page: 1 }]].map((one) => one as Line))).toEqual([["提燈"]]);
+    expect(listed([["第一章", { bold: true }], [TEXT], ["提燈", { bold: true }]])).toEqual([["提燈"]]);
+    expect(listed([["後記", { size: 14 }, 2], [TEXT], ["第二章", { size: 16 }, 1], [TEXT], ["後記", { bold: true }]])).toEqual([["後記"]]);
   });
   it("are none in a box, or before the first title", () => {
     expect(listed([["過橋", { bold: true }]], () => true)).toEqual([]);

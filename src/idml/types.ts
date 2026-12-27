@@ -76,6 +76,8 @@ export interface StoryPara {
   colours?: string[];
   /** The fonts of its Chinese text that are of no class the book can show, as handwriting is, by how many letters are in each. */
   oddFonts?: Map<string, number>;
+  /** How many Chinese letters are in fonts whose names tell no kind, which are taken for those of a text. */
+  untoldLetters?: number;
   /** The plain lines and shapes drawn in it, or alone between it and another, alike for the same one: they are no part of its words, but told of. */
   drawn?: string[];
   /** The number InDesign draws before it, with the signs around it. */

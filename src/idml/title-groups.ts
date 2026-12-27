@@ -1,5 +1,5 @@
 import type { ParaInfo } from "../types.js";
-import { DATE, SECTION, bodyLook, isMatter, type Level } from "./headings.js";
+import { DATE, SECTION, SPREAD, bodyLook, type Level } from "./headings.js";
 import { append, mainOf } from "./lists.js";
 import type { BookPara } from "./read.js";
 import { textOf } from "./stories.js";
@@ -174,11 +174,9 @@ export interface BookPart {
   chapters: number[];
 }
 
-/** Whether a title is of a preface or an afterword, whose sections are no chapters, unlike those of 序章 and 附錄. */
-const isAside = (info: ParaInfo): boolean => {
-  const name = info.text.trim().split(/[\s：:]/)[0]!;
-  return (isMatter(info) || /(?:前言|[後后][記记])$/.test(name)) && !/附[錄录]|番外|外[傳传]|[章部卷]/.test(name);
-};
+/** What prefaces and afterwords are called, whose sections are no chapters, unlike those of 序章, 尾聲 and 附錄. */
+const ASIDE = /^(?:[推薦荐自代總总原新]{0,3}序[一二三四五六七八九十]?|導[言讀]|导[言读]|引言)$|(?:序言|前言|[後后][記记語语]|致[謝谢]|[鳴鸣][謝谢]|跋)$/;
+const isAside = ({ text }: ParaInfo): boolean => ASIDE.test(text.trim().replace(SPREAD, "$1$2").split(/[\s：:·・—─―–|｜／/]/)[0]!);
 
 /** The titles at the top that hold chapters: those under them open pages of their own, as sections of a chapter do not. */
 export function partsOf(infos: ParaInfo[], joined: ReadonlyMap<number, number>): BookPart[] {

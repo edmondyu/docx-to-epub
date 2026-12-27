@@ -35,11 +35,11 @@ export async function printFontItems(pdf: PdfSource, drawn: PdfPictures[], text:
   const onPage = new Map<number, number>();
   for (const para of text) {
     if (para.size !== size) continue;
-    const odd = [...(para.oddFonts?.values() ?? [])].reduce((sum, count) => sum + count, 0);
-    if (odd) own.set(null, (own.get(null) ?? 0) + odd);
+    const untold = para.untoldLetters ?? 0;
+    if (untold) own.set(null, (own.get(null) ?? 0) + untold);
     for (const one of para.inlines) if (one.kind === "text") own.set(one.marks.font, (own.get(one.marks.font) ?? 0) + lengthOf(one.text));
     // A font whose name tells nothing is taken for that of a text.
-    if (odd) own.set("m", (own.get("m") ?? 0) - odd);
+    if (untold) own.set("m", (own.get("m") ?? 0) - untold);
     if (para.place) onPage.set(para.page, (onPage.get(para.page) ?? 0) + lengthOf(textOf(para)));
   }
   const inFile = mostOf(own);

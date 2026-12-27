@@ -35,7 +35,7 @@ describe("the names and dates that end a letter", () => {
     expect(classesOf(far, sure).join(" ")).not.toContain("align-right");
     expect(classesOf(far, sure, sure)[1]).toBe("align-right with-next");
     expect(classesOf(far, sure, sure)[2]).toContain("align-right");
-    expect(classesOf(poem, sure, sure).join(" ")).not.toContain("align-right");
+    for (const size of [10, 9]) expect(classesOf(poem.map(([text, own, left], i): Line => [text, i ? { ...own, size } : own, left]), sure, sure).join(" ")).not.toContain("align-right");
   });
   it("are no lines of a poem set far in, and none before more text", () => {
     expect(classesOf([[LETTER], ["山谷的燈", {}, 80], ["照著小路", {}, 80]]).join(" ")).not.toContain("align-right");
