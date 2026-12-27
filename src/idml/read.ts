@@ -5,6 +5,8 @@ import { byLook } from "./repeats.js";
 import { CAPTION_GAP, byCaption, captionOf, isShort, wayOf, shownImages, sortPictures, strayPictures, type SkippedPicture, type Stray } from "./pictures.js";
 import { linkTypedNotes } from "./foot.js";
 import { imprintOf } from "./imprint.js";
+import { boxesOf } from "./boxes.js";
+import { boxedAmong, partsOf, settleLooseTitles, titleGroups, type BookPart, type TitleGroup } from "./title-groups.js";
 import { LARGER, PROSE, TITLE_CHARS, authorAt, bodyLook, isEntry, isNumber, isTitleStyle, printedContents, suggestTitles, type Entry, type Titles } from "./headings.js";
 import { pagedContents, type PagedContents } from "./toc.js";
 import { breakAtTabs, joinFullLines, widenDashes } from "./typeset.js";
@@ -78,6 +80,12 @@ export interface IdmlBook {
   joined: Map<number, number>;
   /** What stands before those of them that the printed contents tells it of. */
   gaps: Titles["gaps"];
+  /** The deepest level that the printed contents goes to, null where none was read. */
+  contentsLevel: Titles["contentsLevel"];
+  /** The titles by how they are set, for someone to settle many at once. */
+  titleGroups: TitleGroup[];
+  /** The parts it is in with the chapters of each, none where it has only chapters. */
+  parts: BookPart[];
   /** The pictures to cut out of the PDF, by their ids. */
   pictures: Map<string, Graphic>;
   skipped: SkippedPicture[];
@@ -277,7 +285,10 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const body = bodyLook(infos).size;
   const signed = signedIn(paragraphs, body);
   const paged = pagedContents(infos, paragraphs, print, layout.pages.map(folioOf), { body, isVertical });
-  const { contents, joined, gaps } = suggestTitles(infos, pagesNow(), paged, new Set(paragraphs.flatMap((para, at) => (para.isByline || para.isUnderTitle || signed.has(para) ? [at] : []))), paragraphs.map(({ charStyle, isCaption }) => (isCaption ? undefined : charStyle)));
+  const { contents, joined, gaps, loose, contentsLevel } = suggestTitles(infos, pagesNow(), paged, new Set(paragraphs.flatMap((para, at) => (para.isByline || para.isUnderTitle || signed.has(para) ? [at] : []))), paragraphs.map(({ charStyle, isCaption }) => (isCaption ? undefined : charStyle)));
+  // A small title within a box is of that, not of the book.
+  const boxed = boxedAmong(paragraphs, infos, (runs, isTitle) => boxesOf({ paragraphs, layout, print, grounds }, runs, isTitle).made, loose);
+  settleLooseTitles(infos, paragraphs, loose, boxed);
   // Only now, as the list of contents may well have the titles without their numbers.
   const numbered = writeNumbers(paragraphs, print, numberOf, unsureCells);
   for (const info of infos) info.text = textOf(paragraphs[info.index]!).trim();
@@ -300,7 +311,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const imprintLines = (await Promise.all(imprintPages.map((page) => printedLines(pdf, page, usualSize(own.pages))))).flat();
   const differ = versionItems(versions, { missing, kept: [...unprinted].sort((a, b) => a - b).map((page) => layout.pages[page]!.label) }, paragraphs.map(textOf), print, numberOf);
   const report = [...filePairItems(files), ...differ, ...fileEndItems(paragraphs, infos.map(({ headingLevel }) => headingLevel), files, numberOf), ...oversetItems(overset, numberOf), ...typed.report, ...numbered, ...adornItems(adorning.map((at) => paragraphs[at]!), numberOf), ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...privateItems(paragraphs.filter((_, index) => !contents.has(index)), [...stories.notes.values()].flat(), stories.unknownSigns, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...marginItems(book, contents, numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...unseenItems(paragraphs, [...stories.notes.values()].flat(), gone, print, match.offset, numberOf), ...unsureSignItems(unsureSigns, paragraphs, [...stories.notes.values()].flat(), numberOf), ...compareWithPrint(book, imprintLines).filter(({ code }) => !differ.length || code !== "pages-unsure")];
-  return { data: idml, files, ...book, typedNotes: typed.typedNotes, typedNumbers: typed.numbers, infos, contents, joined, gaps, pictures, skipped, ...only, report };
+  return { data: idml, files, ...book, typedNotes: typed.typedNotes, typedNumbers: typed.numbers, infos, contents, contentsLevel, joined, gaps, titleGroups: titleGroups(infos, paragraphs, joined), parts: partsOf(infos, joined), pictures, skipped, ...only, report };
 }
 
 /** About as wide and as high as a letter of a caption. */

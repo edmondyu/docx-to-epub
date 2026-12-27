@@ -8,9 +8,9 @@ import { chapterFile } from "../epub/chapter.js";
 import { panguSpace } from "../text/pangu.js";
 import { fixText } from "../text/typo.js";
 import { ADDED_BREAK, SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
-import type { BlankLines, Chapter, FontClass, ImageRef, NavPlace, PanguOptions, ReportItem, StructureLabel } from "../types.js";
+import type { BlankLines, Chapter, FontClass, ImageRef, NavPlace, PanguOptions, ReportItem } from "../types.js";
 import { titleSizes, type TitleSizes } from "./sizes.js";
-import { NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, closedUp, isNextTitle, isNumber, gapAfter, joinedTitle, levelsOf, titleWords } from "./headings.js";
+import { NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, closedUp, isNextTitle, isNumber, gapAfter, joinedTitle, levelsOf, titleWords, type IdmlLabel, type Level } from "./headings.js";
 import { finishPictures, hasKept, KEPT_CSS, pictureName, smallPictures, widthsCss } from "./figures.js";
 import { findImprint, imprintTitle } from "./imprint.js";
 import { AUTO, inlinesHtml, UNDERLINE, type InlineContext } from "./inline.js";
@@ -35,8 +35,10 @@ import { setTitlePages } from "./title-page.js";
 import type { Inline, LeftOut, PrintFont, StoryPara } from "./types.js";
 
 export interface IdmlOptions {
-  /** The levels of the headings that start a page, 1 alone unless given; the table of contents has every heading, whichever these are. */
+  /** The levels of the headings that start a page, 1 alone unless given. None below the second does. */
   splitLevels?: Level[];
+  /** The deepest level in the table of contents, that of the printed one unless given, or 2 where there is none. */
+  navLevel?: Level;
   /** The paragraphs, by `BlankLines.paragraph`, whose blank lines before them become a scene break. */
   sceneBreaks?: number[];
   pangu?: PanguOptions;
@@ -47,8 +49,6 @@ export interface IdmlOptions {
   /** The pages that go in as pictures of themselves. */
   designs?: Opener[];
 }
-
-type Level = 1 | 2 | 3;
 
 export interface IdmlChapters {
   chapters: Chapter[];
@@ -98,7 +98,7 @@ const TYPED_NUMBER = /^\s*[\d０-９]{1,3}\s*(?:[｜|)）]|[.．、:：](?![\d�
 /** A drawing this common, alone on its line, parts scenes. */
 const ORNAMENT_USES = 3;
 
-export function buildIdmlChapters(book: IdmlBook, bookTitle: string, labels: StructureLabel[], images: Map<string, ImageRef>, opts: IdmlOptions): IdmlChapters {
+export function buildIdmlChapters(book: IdmlBook, bookTitle: string, labels: IdmlLabel[], images: Map<string, ImageRef>, opts: IdmlOptions): IdmlChapters {
   return new Builder(book, bookTitle, labels, images, opts).build();
 }
 
@@ -121,6 +121,7 @@ class Builder {
   private readonly isFangsongUsual: boolean;
   private readonly isBoldUsual: boolean;
   private readonly splitLevels: ReadonlySet<Level>;
+  private readonly navLevel: Level;
   /** The first paragraph of each heading that starts a page. */
   private openers = new Set<number>();
   private anchors = 0;
@@ -150,11 +151,12 @@ class Builder {
   constructor(
     private readonly book: IdmlBook,
     private readonly bookTitle: string,
-    labels: StructureLabel[],
+    labels: IdmlLabel[],
     private readonly images: Map<string, ImageRef>,
     private readonly opts: IdmlOptions,
   ) {
-    this.splitLevels = new Set(opts.splitLevels ?? [1]);
+    this.splitLevels = new Set((opts.splitLevels ?? [1]).filter((level) => level <= 2));
+    this.navLevel = opts.navLevel ?? book.contentsLevel ?? 2;
     this.leftOut = [...book.leftOut];
     this.levels = levelsOf(book, labels);
     this.designs = new Map((opts.designs ?? []).flatMap((one) => one.titles.map((index) => [book.paragraphs[index]!, one])));
@@ -364,7 +366,7 @@ class Builder {
     const small = smallPictures(this.book, this.images, plates);
     for (const page of this.pages) finishPictures(page, small, pictureName(this.opts.language));
     // Those in the contents have the apostrophes of the text.
-    const chapters = this.pages.map(({ untitled: _untitled, parts, title, subnav, ...page }) => ({ ...page, title: fixText(title).text, subnav: subnav.map((one) => ({ ...one, title: fixText(one.title).text })), html: parts.join("\n") }));
+    const chapters = this.pages.map(({ untitled: _untitled, parts, title, subnav, ...page }) => ({ ...page, nav: page.nav && page.level <= this.navLevel, title: fixText(title).text, subnav: subnav.map((one) => ({ ...one, title: fixText(one.title).text })), html: parts.join("\n") }));
     return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image), ...designs.map(({ image }) => image)], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, nav: this.navPlace(), css: usualCss(this.book.usual, this.settings.values(), [...this.boxed.keys()].flatMap((para) => this.settings.get(para) ?? [])) + (chapters.some(({ html }) => html.includes(`<u class="${UNDERLINE}"`)) ? UNDERLINE_CSS : "") + widthsCss(small.values(), chapters.map(({ html }) => html).join("")) + (chapters.some(({ html }) => hasKept(html)) ? KEPT_CSS : "") + this.titleSizes.css + this.titleColours.map((colour, i) => `.title-colour-${i + 1} { color: ${colour}; }\n`).join(""), report: this.report };
   }
 
@@ -584,12 +586,12 @@ class Builder {
       this.closeBox();
       const eyebrow = this.eyebrow(paragraphs[0]!);
       this.endPage();
-      this.cur = this.newPage(title, level, true);
+      this.cur = this.newPage(title, level as Chapter["level"], true);
       this.cur.parts.push(...eyebrow);
     } else {
       this.anchors += 1;
       id = ` id="nav${this.anchors}"`;
-      this.page().subnav.push({ id: id.slice(5, -1), title, level });
+      if (level <= this.navLevel) this.page().subnav.push({ id: id.slice(5, -1), title, level });
     }
     // A number may be on such a page and its name on the next, and one page may have two titles, but goes in once.
     const own = paragraphs.map((para) => this.designs.get(para));
@@ -877,7 +879,7 @@ class Builder {
     return this.cur;
   }
 
-  private newPage(title: string, level: Level, nav: boolean): Page {
+  private newPage(title: string, level: Chapter["level"], nav: boolean): Page {
     return { title, untitled: !nav, level, nav, isFrontMatter: !nav && !this.pages.some((page) => page.nav && !page.hidden), parts: [], subnav: [], hidden: false, pageClass: "main" };
   }
 

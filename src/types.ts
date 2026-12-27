@@ -42,7 +42,8 @@ export interface ParaInfo {
   text: string;
   styleId: string;
   styleName: string;
-  headingLevel: 0 | 1 | 2 | 3;
+  /** The fourth is only for a book made from InDesign. */
+  headingLevel: 0 | 1 | 2 | 3 | 4;
   fontSizePt: number | null;
   bold: boolean;
   centered: boolean;

@@ -3,7 +3,7 @@ import type { IdmlBook } from "./read.js";
 import { lengthName } from "./setting.js";
 
 /** The least and the most a title may be to the text, as one much larger has a letter to a line on a phone, and what the sheet has it as. */
-const SIZES = [{ least: 1.2, most: 1.8, usual: 1.6 }, { least: 1.1, most: 1.5, usual: 1.4 }, { least: 1, most: 1.3, usual: 1.2 }] as const;
+const SIZES = [{ least: 1.2, most: 1.8, usual: 1.6 }, { least: 1.1, most: 1.5, usual: 1.4 }, { least: 1, most: 1.3, usual: 1.2 }, { least: 1, most: 1.15, usual: 1 }] as const;
 
 export interface TitleSizes {
   /** The class of a title that is not as large as most of its level. */
@@ -18,7 +18,7 @@ export function titleSizes({ paragraphs, infos }: Pick<IdmlBook, "paragraphs" | 
   const { size: body } = bodyLook(infos);
   const own = new Map<number, number>();
   // From the last on, the largest under a title are known before it, by their levels.
-  let under = [0, 0, 0, 0];
+  let under = [0, 0, 0, 0, 0];
   for (const parts of body ? [...titles].reverse() : []) {
     const at = parts[0]!;
     const level = levels[at]!;
@@ -43,6 +43,6 @@ export function titleSizes({ paragraphs, infos }: Pick<IdmlBook, "paragraphs" | 
       return size === undefined || size === usual[levels[index]! - 1] ? "" : className(size);
     },
     css: usual.map((size, i) => (size === SIZES[i]!.usual ? "" : `.hltr h${i + 1}, .vrtl h${i + 1} { font-size: ${size}em; }\n`)).join("")
-      + others.map((size) => `${["h1", "h2", "h3"].flatMap((name) => [`.hltr ${name}.${className(size)}`, `.vrtl ${name}.${className(size)}`]).join(", ")} { font-size: ${size}em; }\n`).join(""),
+      + others.map((size) => `${["h1", "h2", "h3", "h4"].flatMap((name) => [`.hltr ${name}.${className(size)}`, `.vrtl ${name}.${className(size)}`]).join(", ")} { font-size: ${size}em; }\n`).join(""),
   };
 }

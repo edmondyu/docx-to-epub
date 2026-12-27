@@ -281,5 +281,5 @@ export function analyzePackage(pkg: DocxPackage): AnalyzeResult {
   }
 
   const inTable = paragraphs.map((para) => para.inTable);
-  return { paragraphs, outline, headingsConsistent, captionAlts: captionAlts(elements, inTable, pkg, styles), report };
+  return { paragraphs, outline: outline as AnalyzeResult["outline"], headingsConsistent, captionAlts: captionAlts(elements, inTable, pkg, styles), report };
 }

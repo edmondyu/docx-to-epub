@@ -2,11 +2,11 @@ import { tocEntries } from "../epub/nav.js";
 import { PANGU, fixMeta, outlineOf, packageBook } from "../finish.js";
 import { mergeReport } from "../report.js";
 import type { PdfSource } from "../tables/pdf.js";
-import type { BlankLines, BookMeta, BuildInput, ImageProcessor, OutlineEntry, ReportItem, StructureLabel } from "../types.js";
+import type { BlankLines, BookMeta, BuildInput, ImageProcessor, OutlineEntry, ReportItem } from "../types.js";
 import { capturePictures, flawItems, piecesOf, type Captured } from "./capture.js";
 import { buildIdmlChapters, type IdmlOptions } from "./chapters.js";
 import { checkIdml } from "./check.js";
-import { levelsOf } from "./headings.js";
+import { levelsOf, type IdmlLabel } from "./headings.js";
 import { skippedItems, strayItems } from "./pictures.js";
 import { cutOpeners, cutTitlePages } from "./openers.js";
 import { cutPlates, type JudgedPage } from "./plates.js";
@@ -24,7 +24,7 @@ export interface IdmlBuildInput {
   cover?: BuildInput["cover"];
   meta: BookMeta;
   /** AI or editor calls on paragraphs, by `IdmlBook.infos`, overriding the levels suggested. */
-  structure?: StructureLabel[];
+  structure?: IdmlLabel[];
   /** Pages of `pageToJudge` with what a model replied; the pictures of pages not here are left out and listed. */
   judged?: JudgedPage[];
   options?: Omit<IdmlOptions, "pangu" | "language" | "plates" | "designs"> & {

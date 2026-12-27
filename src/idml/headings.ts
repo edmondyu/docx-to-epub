@@ -6,7 +6,13 @@ import { lettersOf } from "./print.js";
 import { withoutSigns } from "./signs.js";
 import type { PagedContents } from "./toc.js";
 
-export type Level = 1 | 2 | 3;
+export type Level = 1 | 2 | 3 | 4;
+
+/** A label for a title of a book from InDesign, which may be a level deeper than those of Word. */
+export interface IdmlLabel {
+  index: number;
+  role: StructureLabel["role"] | "h4";
+}
 
 export interface Titles {
   /** The paragraphs of the printed list of contents. */
@@ -15,10 +21,14 @@ export interface Titles {
   joined: Map<number, number>;
   /** What stands before those of the second paragraphs that the printed contents tells it of: a dash before a subtitle, and nothing before what only goes on with a line that print broke for want of room. */
   gaps: Map<number, "" | typeof DASH>;
+  /** The titles that nothing tells but how they are set, each with the highest level it may have. */
+  loose: Map<number, Level>;
+  /** The deepest level that the printed contents goes to, null where none was read. */
+  contentsLevel: Level | null;
 }
 
 /** The levels of the paragraphs of a book, 0 for text, as whoever settles the titles has them; one set in two is one to them. */
-export function levelsOf({ infos, joined }: { infos: ParaInfo[]; joined: ReadonlyMap<number, number> }, labels: StructureLabel[]): (Level | 0)[] {
+export function levelsOf({ infos, joined }: { infos: ParaInfo[]; joined: ReadonlyMap<number, number> }, labels: IdmlLabel[]): (Level | 0)[] {
   const levels = infos.map(({ headingLevel }) => headingLevel);
   for (const { index, role } of labels) if (index in levels) levels[index] = role === "body" ? 0 : (Number(role[1]) as Level);
   for (const [first, second] of joined) levels[second] = levels[first]!;
@@ -52,13 +62,13 @@ const PART = /[章部卷篇幕]\s*$/;
 /** The number of a part, on a line of its own over its name. */
 const ROMAN = /^[ivxlc]+$/i;
 /** A section numbered under its chapter, as 1.2 or 1.2.3. */
-const SECTION = /^\s*\d{1,3}\s*[.．]\s*\d{1,3}(\s*[.．]\s*\d{1,3})?(?!\d)/;
+export const SECTION = /^\s*\d{1,3}\s*[.．]\s*\d{1,3}(\s*[.．]\s*\d{1,3})?(?!\d)/;
 /** How far below a chapter's number its name may stand, with a picture or an epigraph between. */
 export const NUMBER_REACH = 4;
 /** The name of a part is in at most this many paragraphs, with the signs between them. */
 const PIECES = 6;
 /** A line that is a date alone, as 二〇二二年四月 or 27.4.2022. */
-const DATE = /^\s*(?:[\d〇零○一二三四五六七八九十]{2,4}\s*年(?:\s*[\d〇零一二三四五六七八九十]{1,3}\s*月(?:\s*[\d〇零一二三四五六七八九十]{1,3}\s*[日號])?)?|\d{1,4}\s*[./-]\s*\d{1,2}\s*[./-]\s*\d{1,4})\s*$/;
+export const DATE = /^\s*(?:[\d〇零○一二三四五六七八九十]{2,4}\s*年(?:\s*[\d〇零一二三四五六七八九十]{1,3}\s*月(?:\s*[\d〇零一二三四五六七八九十]{1,3}\s*[日號])?)?|\d{1,4}\s*[./-]\s*\d{1,2}\s*[./-]\s*\d{1,4})\s*$/;
 /** Lines that look alike must be this many to be taken for titles by their looks. */
 const ALIKE = 3;
 const BRACKETS = /^[\s〈《【「『（(\\/|｜]+|[\s〉》】」』）)\\/|｜]+$/g;
@@ -450,6 +460,7 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
     });
   }
   const isListed = new Set<number>();
+  const loose: Titles["loose"] = new Map();
   const set = (at: number, level: Level): void => {
     infos[at]!.headingLevel = level;
   };
@@ -488,6 +499,7 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
     }
     own.slice(1).forEach((at, i) => joined.set(own[i]!, at));
   }
+  const contentsLevel = isListed.size ? (Math.max(...[...isListed].map((at) => infos[at]!.headingLevel)) as Level) : null;
   // The same title of the book in another language heads a translation of what is listed.
   for (const [key, own] of found) {
     const first = own.find((at) => isListed.has(at));
@@ -530,6 +542,10 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
   /** The level of titles that nothing names: under all that the list has, and under those of larger styles that say what they are. */
   const belowAt = (size: number): Level => Math.min(3, Math.max(least, ...namedLooks.flatMap((one) => (one.size > size ? [one.level + 1] : [])))) as Level;
   const hasTitles = isListed.size > 0;
+  const setLoose = (at: number, level: Level): void => {
+    set(at, level);
+    loose.set(at, level);
+  };
 
   for (const own of looks.values()) {
     const lines = own.map((at) => infos[at]!);
@@ -543,7 +559,7 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
     const below = belowAt(first.fontSizePt ?? 0);
     // One line of the text set in it by mistake is no title.
     if (!named && hasTitles && listed.length < own.length * 0.8 && SUBHEAD.test(first.styleName)) {
-      for (const at of open) if (isTitleOrQuestion(infos[at]!) && lettersOf(infos[at]!.text).length > 1) set(at, below);
+      for (const at of open) if (isTitleOrQuestion(infos[at]!) && lettersOf(infos[at]!.text).length > 1) setLoose(at, below);
       continue;
     }
     if (!open.length || lines.filter(isLikely).length < lines.length * 0.8) continue;
@@ -554,10 +570,10 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
       const same = listed.filter((one) => lettersAt(one) === lettersAt(at));
       set(at, usual((same.length ? same : listed).map((one) => infos[one]!.headingLevel as Level)));
     }
-    else if (listed.length > 1 && listed.length * 2 >= own.length) for (const at of open.filter((one) => isTitleLike(infos[one]!))) set(at, below);
+    else if (listed.length > 1 && listed.length * 2 >= own.length) for (const at of open.filter((one) => isTitleLike(infos[one]!))) setLoose(at, below);
     else if (own.length < ALIKE || numbers.every((n) => n !== null)) continue;
-    else if (hasTitles && first.bold && bodyBold !== "true" && (first.fontSizePt ?? 0) >= body && own.every((at) => !infos[at]!.headingLevel)) for (const at of open.filter((one) => !BULLET.test(infos[one]!.text) && !SECOND_NAME.test(infos[one]!.text) && isTitleOrQuestion(infos[one]!))) set(at, below);
-    else if (!hasTitles && (first.fontSizePt ?? 0) >= body * LARGER) for (const at of open.filter((one) => isTitleOrQuestion(infos[one]!))) set(at, 1);
+    else if (hasTitles && first.bold && bodyBold !== "true" && (first.fontSizePt ?? 0) >= body && own.every((at) => !infos[at]!.headingLevel)) for (const at of open.filter((one) => !BULLET.test(infos[one]!.text) && !SECOND_NAME.test(infos[one]!.text) && isTitleOrQuestion(infos[one]!))) setLoose(at, below);
+    else if (!hasTitles && (first.fontSizePt ?? 0) >= body * LARGER) for (const at of open.filter((one) => isTitleOrQuestion(infos[one]!))) setLoose(at, 1);
   }
 
   // One whose words are all in the character style of titles is a title too, whatever the style of its paragraph.
@@ -575,7 +591,8 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
     if (titled.length < ALIKE || titled.length < like.length * 0.8) continue;
     const level = usual(titled.map((at) => infos[at]!.headingLevel as Level));
     const sizes = new Set(titled.filter((at) => infos[at]!.headingLevel === level).map(sizeAt));
-    for (const at of like) if (!infos[at]!.headingLevel && sizes.has(sizeAt(at))) set(at, level);
+    const isLoose = titled.every((at) => loose.has(at) || infos[at]!.headingLevel !== level);
+    for (const at of like) if (!infos[at]!.headingLevel && sizes.has(sizeAt(at))) (isLoose ? setLoose : set)(at, level);
   }
 
   // Chapters headed by numbers alone, among lines that look alike.
@@ -593,9 +610,12 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
   // One set as these are and called by whoever wrote it is of it too.
   const fronts = new Set(infos.flatMap((_, at) => (isFront(at) && isMatterTitle(at) ? [lookAt(at)] : [])));
   infos.forEach((info, at) => {
-    if (isFront(at) ? fronts.has(lookAt(at)) : !info.headingLevel && isMatterTitle(at) && isLarge(at)) set(at, 1);
+    if (isFront(at) ? fronts.has(lookAt(at)) : (!info.headingLevel || loose.get(at) === 1) && isMatterTitle(at) && isLarge(at)) {
+      set(at, 1);
+      loose.delete(at);
+    }
   });
-  return { contents, joined, gaps };
+  return { contents, joined, gaps, loose, contentsLevel };
 }
 
 /** The other name of a title set on two lines, as ／德國 beside Germany. */

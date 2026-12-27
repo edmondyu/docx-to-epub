@@ -1,0 +1,173 @@
+import type { ParaInfo } from "../types.js";
+import { DATE, SECTION, bodyLook, type Level } from "./headings.js";
+import { append, mainOf } from "./lists.js";
+import type { BookPara } from "./read.js";
+import { textOf } from "./stories.js";
+
+/** Sizes this near to each other, in those of the text, are one. */
+const SAME_SIZE = 0.05;
+/** A line of a numbered list is less than this much larger than the text. */
+const LIST_SIZE = 1.08;
+const DEEPEST = 4;
+/** So few titles that only stand otherwise than others set as they are belong to those. */
+const FEW = 2;
+/** A group is under another where this share of its chapters have that, and it first there. */
+const [WITH, FIRST] = [0.6, 0.8];
+/** So many chapters tell which of two is first, whatever their sizes. */
+const ENOUGH = 3;
+
+/** Titles that are set alike, all of one level but for those the printed contents has at another. */
+export interface TitleGroup {
+  /** The same however the levels are settled: the place of its first title in the book. */
+  id: number;
+  level: Level;
+  /** How large they are to the text. */
+  size: number;
+  align: BookPara["align"];
+  /** Their positions in `IdmlBook.infos`. */
+  own: number[];
+}
+
+/** One item of a numbered list, as 1. 山谷 or （2） 山谷, by its number. */
+const LISTED = /^\s*[（(]?(\d{1,2})[)）.．、]\s*\S/;
+const listNumber = (text: string): number | null => (SECTION.test(text) ? null : Number(LISTED.exec(text)?.[1]) || null);
+
+const DIGITS = String.raw`[\d〇零一二三四五六七八九十百]`;
+/** Where in the Bible a passage is, alone on a line, as 路加福音廿二章 24~27 節 or 王上八 23-53. */
+const PASSAGE = new RegExp(String.raw`^\s*(?:\d{1,2}[.．、]\s*)?\p{Script=Han}{1,8}?\s*(?:廿|卅|${DIGITS}){1,5}\s*(?:[章篇]\s*[\d\s~～\-–—,，、至上下]+節?|[:：]?\s*\d[\d\s~～\-–—,，、]*)\s*$`, "u");
+
+const fontOf = ({ inlines }: BookPara): string => {
+  const counts = new Map<string, number>();
+  for (const one of inlines) if (one.kind === "text") counts.set(one.marks.font ?? "", (counts.get(one.marks.font ?? "") ?? 0) + one.text.trim().length);
+  return mainOf(counts) ?? "";
+};
+
+/** A box with fewer letters under its titles than this has only those. */
+const BOX_TEXT = 40;
+type Runs = { title: BookPara | null; own: BookPara[] }[];
+
+/** Those of the `loose` titles that stand in a box with its text, by what `boxesIn` finds in the text between the titles that are sure. */
+export function boxedAmong(paragraphs: BookPara[], infos: ParaInfo[], boxesIn: (runs: Runs, isTitle: (para: BookPara) => boolean) => BookPara[][], loose: ReadonlyMap<number, Level>): Set<number> {
+  if (!loose.size) return new Set();
+  const runs: Runs = [{ title: null, own: [] }];
+  const titles = new Set<BookPara>();
+  paragraphs.forEach((para, at) => {
+    if (infos[at]!.headingLevel) titles.add(para);
+    if (infos[at]!.headingLevel && !loose.has(at)) runs.push({ title: para, own: [] });
+    else if (!para.isPicture && !para.isCaption) runs.at(-1)!.own.push(para);
+  });
+  const at = new Map(paragraphs.map((para, index) => [para, index]));
+  const lengthOf = (own: BookPara[]): number => own.reduce((sum, para) => sum + (titles.has(para) ? 0 : textOf(para).trim().length), 0);
+  const boxes = boxesIn(runs, (para) => titles.has(para)).filter((own) => lengthOf(own) >= BOX_TEXT && own.some((para) => titles.has(para)));
+  // What has most of the text of its chapters, as letters do that are set on a ground, is no aside.
+  const inBoxes = new Set(boxes.flat());
+  const around = runs.filter(({ own }) => own.some((para) => inBoxes.has(para))).flatMap(({ own }) => own);
+  return lengthOf([...inBoxes]) * 2 > lengthOf(around) ? new Set() : new Set([...inBoxes].map((para) => at.get(para)!));
+}
+
+/**
+ * Settles the titles that are only told by how they are set, `loose` having each with the highest level it may have:
+ * those that are none go, and the others have a level by group, under those that are sure. A fifth level is none.
+ * Set on `infos`.
+ */
+export function settleLooseTitles(infos: ParaInfo[], paragraphs: BookPara[], loose: Map<number, Level>, boxed: ReadonlySet<number>): void {
+  const { size: body } = bodyLook(infos);
+  if (!body) return;
+  const ratio = (at: number): number => (infos[at]!.fontSizePt ?? body) / body;
+  const drop = (at: number): void => {
+    infos[at]!.headingLevel = 0;
+    loose.delete(at);
+  };
+  for (const at of [...loose.keys()]) if (boxed.has(at) || DATE.test(infos[at]!.text) || PASSAGE.test(infos[at]!.text) || paragraphs[at]!.isCaption) drop(at);
+  // The items of a list are none where the text has titles over them.
+  let isUnder = false;
+  for (const { index: at, headingLevel, text } of infos) {
+    if (!headingLevel) continue;
+    if (!loose.has(at)) isUnder = false;
+    else if (listNumber(text) === null || ratio(at) >= LIST_SIZE) isUnder = true;
+    else if (isUnder) drop(at);
+  }
+
+  const groups = looseGroups(paragraphs, [...loose.keys()].sort((a, b) => a - b), ratio);
+  /** The chapter of each title, which one that is sure begins. */
+  const chapterOf = new Map<number, number>();
+  let chapter = -1;
+  for (const { index: at, headingLevel } of infos) {
+    if (headingLevel && !loose.has(at)) chapter = at;
+    chapterOf.set(at, chapter);
+  }
+  /** The first of a group in each chapter that has any. */
+  const firsts = new Map(groups.map((own) => [own, new Map([...own].reverse().map((at) => [chapterOf.get(at)!, at]))]));
+  const isOver = (a: number[], b: number[]): boolean => {
+    const [over, under] = [firsts.get(a)!, firsts.get(b)!];
+    const both = [...under.keys()].filter((one) => over.has(one));
+    if (both.length < WITH * Math.min(over.size, under.size)) return false;
+    const before = both.filter((one) => over.get(one)! < under.get(one)!).length;
+    const [sizeA, sizeB] = [ratio(a[0]!), ratio(b[0]!)];
+    if (both.length >= ENOUGH && before >= FIRST * both.length) return true;
+    if (both.length >= ENOUGH && before <= (1 - FIRST) * both.length) return false;
+    return (sizeA > sizeB && before * 2 >= both.length) || (sizeA === sizeB && groups.indexOf(a) < groups.indexOf(b));
+  };
+  const levels = new Map<number[], number>();
+  const levelOf = (own: number[], under: number[][] = []): number => {
+    const known = levels.get(own);
+    if (known !== undefined) return known;
+    const above = groups.filter((one) => one !== own && !under.includes(one) && isOver(one, own)).map((one) => levelOf(one, [...under, own]) + 1);
+    const level = Math.max(...own.map((at) => loose.get(at)!), ...above);
+    if (!under.length) levels.set(own, level);
+    return level;
+  };
+  for (const own of groups) {
+    const level = levelOf(own);
+    for (const at of own) infos[at]!.headingLevel = level > DEEPEST ? 0 : (level as Level);
+  }
+}
+
+/** Titles by how they are set, largest first. */
+function looseGroups(paragraphs: BookPara[], titles: number[], ratio: (at: number) => number): number[][] {
+  const sizes: number[] = [];
+  for (const size of [...new Set(titles.map(ratio))].sort((a, b) => b - a)) if (!sizes.length || sizes.at(-1)! - size > SAME_SIZE) sizes.push(size);
+  const looks = new Map<string, Map<string, number[]>>();
+  for (const at of titles) {
+    const size = sizes.find((one) => one >= ratio(at) && one - ratio(at) <= SAME_SIZE)!;
+    const key = `${size}|${fontOf(paragraphs[at]!)}`;
+    if (!looks.has(key)) looks.set(key, new Map());
+    append(looks.get(key)!, String(paragraphs[at]!.align), at);
+  }
+  return [...looks.values()].flatMap((byAlign) => {
+    const [most = [], ...others] = [...byAlign.values()].sort((a, b) => b.length - a.length);
+    const apart = others.filter((own) => own.length > FEW);
+    return [[...most, ...others.filter((own) => own.length <= FEW).flat()].sort((a, b) => a - b), ...apart];
+  }).sort((a, b) => ratio(b[0]!) - ratio(a[0]!));
+}
+
+/** The titles of a book by how they are set and their level, as they come. */
+export function titleGroups(infos: ParaInfo[], paragraphs: BookPara[], joined: ReadonlyMap<number, number>): TitleGroup[] {
+  const { size: body } = bodyLook(infos);
+  const seconds = new Set(joined.values());
+  const ratio = (at: number): number => Math.round(((infos[at]!.fontSizePt ?? body) / (body || 1)) * 100) / 100;
+  const byLevel = new Map<number, number[]>();
+  for (const { index, headingLevel } of infos) if (headingLevel && !seconds.has(index) && textOf(paragraphs[index]!).trim()) append(byLevel, headingLevel, index);
+  return [...byLevel].flatMap(([level, titles]) => looseGroups(paragraphs, titles, ratio).map((own): TitleGroup => ({
+    id: own[0]!, level: level as Level, size: ratio(own[0]!), align: paragraphs[own[0]!]!.align, own,
+  }))).sort((a, b) => a.level - b.level || a.id - b.id);
+}
+
+/** A part of a book and the chapters in it, by their positions in `IdmlBook.infos`. */
+export interface BookPart {
+  own: number;
+  chapters: number[];
+}
+
+/** The titles at the top that hold chapters: those under them open pages of their own, as sections of a chapter do not. */
+export function partsOf(infos: ParaInfo[], joined: ReadonlyMap<number, number>): BookPart[] {
+  const seconds = new Set(joined.values());
+  const parts: BookPart[] = [];
+  for (const { index, headingLevel } of infos) {
+    if (seconds.has(index)) continue;
+    if (headingLevel === 1) parts.push({ own: index, chapters: [] });
+    else if (headingLevel === 2) parts.at(-1)?.chapters.push(index);
+  }
+  const chapters = parts.flatMap((part) => part.chapters);
+  return chapters.filter((at) => infos[at]!.pageBreakBefore).length * 2 > chapters.length ? parts.filter((part) => part.chapters.length) : [];
+}
