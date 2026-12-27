@@ -11,6 +11,8 @@ export interface PagedContents {
   titles: { own: number[]; level: Level }[];
   /** The entries whose pages do not open with what they say, with the page of the list and those they name. */
   missed: { page: number; targets: number[]; text: string }[];
+  /** The names of parts printed again over the pieces after the first, which are no titles there. */
+  labels: Set<number>;
   /** Those of a page that looks like such a list, though the pages it names do not open with what it says. */
   unsure: Set<number>;
 }
@@ -53,8 +55,8 @@ export function pagedContents(infos: ParaInfo[], paragraphs: BookPara[], print: 
     return place && (isVertical ? print[place.page]!.x[place.at]! : print[place.page]!.y[place.at]!);
   };
 
-  const found: { own: number[]; page: number; isMatter: boolean }[] = [];
-  const out: PagedContents = { paragraphs: new Set(), titles: [], missed: [], unsure: new Set() };
+  const found: { own: number[]; page: number; isMatter: boolean; size: number }[] = [];
+  const out: PagedContents = { paragraphs: new Set(), titles: [], missed: [], labels: new Set(), unsure: new Set() };
   const used = new Set<number>();
   const listed: number[] = [];
   const isNumber = (at: number): boolean => /^\d{1,3}$/.test(infos[at]!.text) && !infos[at]!.inTable;
@@ -86,14 +88,14 @@ export function pagedContents(infos: ParaInfo[], paragraphs: BookPara[], print: 
         }),
       ));
       const [best] = options.sort((a, b) => b.size - a.size || b.length - a.length);
-      return best ? [{ number, title: best.title, parts: best.parts, page: best.target, isMatter: [best.title[0]!, ...near].some((at) => isMatter(infos[at]!)) }] : [];
+      return best ? [{ number, title: best.title, parts: best.parts, page: best.target, isMatter: [best.title[0]!, ...(line === null ? [] : near)].some((at) => isMatter(infos[at]!)) }] : [];
     });
   /** Takes a page of the list, up to where a text of the book begins under it. */
   const take = (own: number[], matches: Match[], numbers: { at: number; n: number; title?: string }[]): void => {
     const known = new Set(matches.map(({ number }) => number));
     for (const { at, n, title } of numbers) if (!known.has(at)) out.missed.push({ page: paragraphs[at]!.page, targets: targetsOf(n), text: title ? `${title} ${n}` : String(n) });
     for (const { title, parts, page: target, isMatter: isApart } of matches) {
-      found.push({ own: title, page: target, isMatter: isApart });
+      found.push({ own: title, page: target, isMatter: isApart, size: Math.max(...parts.map(sizeAt)) });
       for (const at of parts) used.add(at);
     }
     const end = own.map((at) => used.has(at) || isNumber(at)).lastIndexOf(true) + 1;
@@ -142,19 +144,35 @@ export function pagedContents(infos: ParaInfo[], paragraphs: BookPara[], print: 
   // The names of parts have no number, and stand on a page of their own ahead of the first piece.
   const heads = listed.filter((at) => !used.has(at) && lettersAt[at]!.length > 1);
   const pieces = [...new Map(found.map((one) => [one.own[0]!, one])).values()].sort((a, b) => a.own[0]! - b.own[0]!);
-  const parts = pieces.flatMap(({ page }, i) => {
+  // Or no page at all, and are printed small over the title of each piece.
+  const labelOf = ({ own: [first] }: { own: number[] }): { at: number; head: number } | null => {
+    const { page } = paragraphs[first!]!;
+    const over = (pages.get(page) ?? []).filter((at) => at < first! && infos[at]!.text && !infos[at]!.inTable);
+    const head = over.length === 1 ? heads.find((one) => lettersAt[one] === lettersAt[over[0]!]) : undefined;
+    return head === undefined ? null : { at: over[0]!, head };
+  };
+  let last = "";
+  const parts = pieces.flatMap((piece, i): { at: number; head: number }[] => {
+    const { page } = piece;
     const from = Math.max(page - AHEAD, (pieces[i - 1]?.page ?? -1) + 1);
     const ahead = heads.flatMap((head) =>
       Array.from({ length: Math.max(page - from, 0) }, (_, n) => pages.get(from + n) ?? []).flat()
         .filter((at) => lettersAt[at] === lettersAt[head] && !out.paragraphs.has(at) && sizeAt(at) >= body * LARGER)
-        .map((at) => ({ at, size: sizeAt(head) })),
+        .map((at) => ({ at, head })),
     );
-    const [best] = ahead.sort((a, b) => b.size - a.size || sizeAt(b.at) - sizeAt(a.at));
-    return best ? [best.at] : [];
+    const [best = labelOf(piece)] = ahead.sort((a, b) => sizeAt(b.head) - sizeAt(a.head) || sizeAt(b.at) - sizeAt(a.at));
+    // Each piece of a part may be labelled with its name.
+    const isNew = best !== null && lettersAt[best.head] !== last;
+    if (best && !isNew) out.labels.add(best.at);
+    if (best) last = lettersAt[best.head]!;
+    return isNew ? [best] : [];
   });
-  const under = parts.map((at, i) => pieces.filter((one) => !one.isMatter && one.own[0]! > at && one.own[0]! < (parts[i + 1] ?? Infinity)));
-  // A part of one piece is only what that is called by.
-  const lower = new Set(under.some((own) => own.length > 1) ? under.flat() : []);
-  out.titles = [...parts.map((at) => ({ own: [at], level: 1 as Level })), ...pieces.map((one) => ({ own: one.own, level: (lower.has(one) ? 2 : 1) as Level }))].sort((a, b) => a.own[0]! - b.own[0]!);
+  const under = parts.map(({ at }, i) => pieces.filter((one) => (!one.isMatter || labelOf(one)) && one.own[0]! > at && one.own[0]! < (parts[i + 1]?.at ?? Infinity)));
+  // A part of one piece may be only what that is called by, unless the list sets it larger.
+  const isLarger = parts.length > 0 && parts.every(({ head }) => sizeAt(head) > Math.max(...pieces.map(({ size }) => size)));
+  const lower = new Set(isLarger || under.some((own) => own.length > 1) ? under.flat() : []);
+  // One without a page is a title only over what is under it.
+  const named = parts.filter(({ at }, i) => sizeAt(at) >= body * LARGER || under[i]!.some((one) => lower.has(one)));
+  out.titles = [...named.map(({ at }) => ({ own: [at], level: 1 as Level })), ...pieces.map((one) => ({ own: one.own, level: (lower.has(one) ? 2 : 1) as Level }))].sort((a, b) => a.own[0]! - b.own[0]!);
   return out;
 }

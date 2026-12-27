@@ -53,10 +53,31 @@ describe("a printed list of contents with its page numbers apart", () => {
     expect(read.report.map(({ code }) => code)).not.toContain("columns-unsure");
   });
 
+  /** Three parts, each of one piece, with their names in this size on the list. */
+  const singles = (size: number): Frame[][] => [
+    [["甲部", 40, 60, size], ["木橋", 40, 100], ["3", 200, 100], ["乙部", 40, 200, size], ["漁網", 40, 240], ["5", 200, 240], ["丙部", 40, 300, size], ["郵差", 40, 340], ["7", 200, 340]],
+    BOOK[1]!, BOOK[2]!, BOOK[4]!, BOOK[3]!, [["丙部", 100, 200, 20]], BOOK[6]!,
+  ];
+
   it("has all on one level where a part is only what one piece is called by", async () => {
-    const list: Frame[] = [["甲部", 40, 60, 14], ["木橋", 40, 100], ["3", 200, 100], ["乙部", 40, 200, 14], ["漁網", 40, 240], ["5", 200, 240], ["丙部", 40, 300, 14], ["郵差", 40, 340], ["7", 200, 340]];
-    const { read } = await make([list, BOOK[1]!, BOOK[2]!, BOOK[4]!, BOOK[3]!, [["丙部", 100, 200, 20]], BOOK[6]!]);
+    const { read } = await make(singles(10));
     expect(titles(read)).toEqual(["1 甲部", "1 木橋", "1 乙部", "1 漁網", "1 丙部", "1 郵差"]);
+  });
+
+  it("has a piece under its part, be it the only one, where the list sets the names of parts larger", async () => {
+    const { read } = await make(singles(14));
+    expect(titles(read)).toEqual(["1 甲部", "2 木橋", "1 乙部", "2 漁網", "1 丙部", "2 郵差"]);
+  });
+
+  it("has the name of a part that is printed over each of its pieces once, over the first", async () => {
+    const list: Frame[] = [["推薦序", 40, 60, 14], ["木橋|漁網", 40, 100], ["2|3", 200, 100], ["乙部", 40, 200, 14], ["麥田", 40, 240], ["5", 200, 240], ["後記", 40, 300, 14], ["郵差", 40, 340], ["6", 200, 340]];
+    const under = (name: string, [title, ...rest]: Frame[]): Frame[] => [[name, 40, 150, 8], [title![0], 40, 180, 12], [rest[0]![0], 40, 220]];
+    const { read, pdf } = await make([list, under("推薦序", BOOK[2]!), under("推薦序", BOOK[3]!), BOOK[4]!, BOOK[5]!, under("後記", BOOK[6]!)]);
+    expect(titles(read)).toEqual(["1 推薦序", "2 木橋", "2 漁網", "1 乙部", "2 麥田", "1 後記", "2 郵差"]);
+    const { epub } = await buildIdmlWith({ book: read, pdf, meta, processor: nodeImageProcessor } as Parameters<typeof buildIdmlWith>[0]);
+    const zip = await JSZip.loadAsync(epub);
+    const texts = await Promise.all(Object.keys(zip.files).filter((name) => /chapter_\d+\.xhtml$/.test(name)).map((name) => zip.file(name)!.async("string")));
+    expect(texts.find((text) => text.includes("<h1>推薦序</h1>"))).toContain("木橋</h2>");
   });
 
   it("finds a title that is set on two lines, or has its author after it", async () => {

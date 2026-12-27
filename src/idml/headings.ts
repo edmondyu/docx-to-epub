@@ -398,7 +398,7 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
     const next = infos.findIndex((one, after) => after > at && one.text);
     return next < 0 || pages[next] !== pages[at] ? [at - 1, at] : [];
   }).filter((at) => keyIn(entries, infos[at]!.text) === undefined));
-  const isOpen = (at: number): boolean => !contents.has(at) && !bylines.has(at) && !signed.has(at) && !(paged?.unsure.has(at) && !isHead(infos[at]!)) && !infos[at]!.inTable && infos[at]!.text !== "";
+  const isOpen = (at: number): boolean => !contents.has(at) && !paged?.labels.has(at) && !bylines.has(at) && !signed.has(at) && !(paged?.unsure.has(at) && !isHead(infos[at]!)) && !infos[at]!.inTable && infos[at]!.text !== "";
   const sizeAt = (at: number): number => infos[at]!.fontSizePt ?? 0;
 
   // What the contents lists, once each, where it is set largest.
