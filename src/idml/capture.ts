@@ -227,6 +227,23 @@ export function isPlainPaper(page: Raster, box: Box): boolean {
   });
 }
 
+/** How light all but the darkest of a pale picture is, to white, and how much that darkest is of it. */
+const LIGHT = 0.8;
+const DARKEST = 0.01;
+/** What is lighter than this is paper with nothing on it. */
+const WHITE = 0.985;
+
+const lightAt = (data: Raster["data"], i: number): number => 0.3 * data[i * 4]! + 0.59 * data[i * 4 + 1]! + 0.11 * data[i * 4 + 2]!;
+
+/** Whether what a box shows is pale all over, as a picture printed as a ground is, and is there at all. */
+export function isPale(page: Raster, box: Box): boolean {
+  const { data, width, height } = cropped(page, box);
+  const count = width * height;
+  let dark = 0;
+  for (let i = 0; i < count; i += 1) if (lightAt(data, i) < LIGHT * 255) dark += 1;
+  return count > 0 && dark <= DARKEST * count;
+}
+
 /** A photograph has at least so many tones besides that of its ground, each in so much of the rest, and most of the rest passes from one into the next. */
 const TONES = 8;
 const TONE_SHARE = 0.015;
@@ -257,7 +274,7 @@ export function isPhotograph(page: Raster, box: Box): boolean {
   const { data, width, height } = shown;
   if (!width || !height || isEven(shown)) return false;
   const light = new Float32Array(width * height);
-  for (let i = 0; i < light.length; i += 1) light[i] = 0.3 * data[i * 4]! + 0.59 * data[i * 4 + 1]! + 0.11 * data[i * 4 + 2]!;
+  for (let i = 0; i < light.length; i += 1) light[i] = lightAt(data, i);
   const toneOf = (value: number): number => Math.floor(value / LEVELS);
   const tones = new Array<number>(256 / LEVELS).fill(0);
   for (const value of light) tones[toneOf(value)]! += 1;

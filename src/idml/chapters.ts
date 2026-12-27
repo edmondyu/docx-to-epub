@@ -35,6 +35,7 @@ import type { Opener } from "./openers.js";
 import { byReading } from "./order.js";
 import { noteMarks, numberNotes } from "./note-numbers.js";
 import { lettersOf, pageAt } from "./print.js";
+import { letteredAmong } from "./untold.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { withLabel } from "./rows.js";
 import { SPACE, setInBox, isSource, settingsOf, usualCss, type Setting } from "./setting.js";
@@ -447,7 +448,12 @@ class Builder {
     const known = new Map([...marks, ...codeNames(this.book, shown, language)]);
     const unnamed = pictureName(language);
     const untold = new Set(this.pages.flatMap((page) => finishPictures(page, small, unnamed, known, described)));
-    const nameless = new Set([...untold].filter((href) => !described.has(href)));
+    const lettered = new Set(letteredAmong(this.book, shown.filter(({ image, page }) => page >= first && !image.alt && !image.hasWords)).map(({ image }) => image.href));
+    if (lettered.size) {
+      const pages = this.numbersOf(shown.filter(({ image }) => lettered.has(image.href)).map(({ page }) => page));
+      this.report.push({ level: "yellow", code: "pictures-lettered", message: `有 ${lettered.size} 幅圖內有文字，未能讀出，圖片說明沒有這些字，請自行補上`, detail: `PDF 第 ${pages.join("、")} 頁`, pages });
+    }
+    const nameless = new Set([...untold].filter((href) => !described.has(href) && !lettered.has(href)));
     this.report.push(...describedItems(this.book, shown.filter(({ image }) => untold.has(image.href) && !byUser.has(image.href)), described), ...markItems(this.book, shown, marks));
     if (nameless.size) {
       const pages = this.numbersOf(shown.filter(({ image }) => nameless.has(image.href)).map(({ page }) => page));
