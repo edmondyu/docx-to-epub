@@ -516,6 +516,18 @@ describe("the pictures a model chose", () => {
     }
   });
 
+  it("tell of what is taken for decoration about a table, but not about a picture cut out with its names, whose ground it is", async () => {
+    const { book, pdf, judged } = await make({ images: [LARGE], reply: ({ candidates }) => saying([], candidates.filter(({ kind }) => kind !== "text").map(({ id }) => id)) });
+    const [x0, y0, x1, y1] = LARGE as [number, number, number, number];
+    const own = { image: { path: "own" }, page: 1, box: { x0: x0 + 40, y0: y0 + 40, x1: x1 - 40, y1: y1 - 40 }, isFull: false, isImageOnly: false, caption: [], words: [] } as unknown as Plates["plates"][number];
+    // It takes less than half of what is about it, or that would be known for the same.
+    own.box.x1 = x0 + 40 + (x1 - x0) * 0.4;
+    for (const isTable of [true, false]) {
+      const { report } = await cutPlates(book, pdf, await nodeImageProcessor(), judged, new Set(), 0, { tables: [{ ...own, isTable }] });
+      expect(report.some(({ code }) => code === "pictures-decoration")).toBe(isTable);
+    }
+  });
+
   it("have a photograph that the model names together with one that the book has", async () => {
     const [own, free] = [[60, 180, 180, 300], [220, 180, 340, 300]];
     const photo = (x: number, y: number): number[] => Array<number>(3).fill(128 + 60 * Math.sin(x / 9) + 60 * Math.cos(y / 7));

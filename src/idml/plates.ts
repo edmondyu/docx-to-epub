@@ -193,6 +193,8 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
   for (const { page: offered, reply, isRefused } of same) {
     const { number } = offered;
     const shown = [...(known.tables ?? []).map((one) => printedAt(book, one)), ...(known.whole ?? [])].filter((one) => one.number === number);
+    // All that is drawn about a picture with names was joined to it, so what is larger is only its ground. A table may be within a picture.
+    const labelled = (known.tables ?? []).filter(({ isTable }) => !isTable).map((one) => printedAt(book, one)).filter((one) => one.number === number);
     const candidates = offered.candidates.map((one) => (isWithin({ number, box: one.box }, shown) ? { ...one, isTaken: true } : one));
     const page = { ...offered, candidates };
     const [told, small] = [plates.length + noted, decoration.small.length];
@@ -436,8 +438,8 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     if (lost) wordy.push({ numbers: [number], text: `「${lost.length > WORDS_MAX ? `${lost.slice(0, WORDS_MAX)}⋯⋯` : lost}」` });
     for (const id of result.decoration) {
       const one = byId.get(id)!;
-      // A spread offered whole and by its pages is one thing.
-      if (result.judged.some(({ box }) => overlap(box, one.box) >= 0.9 * Math.min(areaOf(box), areaOf(one.box)))) continue;
+      // A spread offered whole and by its pages is one thing, and so is what was cut out with its names already.
+      if ([...result.judged, ...labelled].some(({ box }) => overlap(box, one.box) >= 0.9 * Math.min(areaOf(box), areaOf(one.box)))) continue;
       // Told of as lettering.
       if (!one.image && isLetteringAt(one.box, lines)) continue;
       if (one.share >= NOTICED) note(decoration.large, offered, [id], `約佔版面 ${Math.round(one.share * 100)}%`);
