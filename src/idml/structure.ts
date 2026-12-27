@@ -26,6 +26,7 @@ export function unmatchedItems(book: Book, titles: number[][]): ReportItem[] {
     const name = lettersOf(nameAfterNumber(text));
     return { text, name, number: name && lettersOf(text).slice(0, -name.length) };
   };
+  const firstWords = new Set(texts.flatMap((title) => [title, nameAfterNumber(title)].map((own) => own.split(/\s/)[0]!)));
   const others = texts.map(numbered).filter(({ name }) => name);
   const missed = [...contents].sort((a, b) => a - b).flatMap((index) => infos[index]!.text.split("\n").flatMap((line) => {
     const entry = numbered(withoutFolio(line).trim());
@@ -34,7 +35,7 @@ export function unmatchedItems(book: Book, titles: number[][]): ReportItem[] {
     const isFound = entry.name.length < 2 || keys.has(sortedLetters(all)) || keys.has(sortedLetters(entry.name)) || names.some((title) => title.includes(entry.name) || (title.length > 1 && all.includes(title)));
     if (isFound) return [];
     const bare = withoutSigner(entry.text);
-    if (bare !== null && texts.some((title) => [title, nameAfterNumber(title)].some((own) => own.split(/\s/)[0] === (nameAfterNumber(bare) || bare)))) return [];
+    if (bare !== null && firstWords.has(nameAfterNumber(bare) || bare)) return [];
     // One of its number that shares most of its letters is the same, written another way.
     const other = others.find(({ name, number }) => number === entry.number && [...entry.name].filter((letter) => name.includes(letter)).length * 2 >= entry.name.length);
     return [{ number: pageIn(book, index), said: other ? `${excerpt(entry.text)}，正文是${excerpt(other.text)}` : excerpt(withUnit(entry.text)), isLost: !other }];

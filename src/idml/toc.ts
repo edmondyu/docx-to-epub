@@ -1,5 +1,5 @@
 import type { ParaInfo } from "../types.js";
-import { CONTENTS, LARGER, PROSE, TITLE_CHARS, NAMES, isMatter, namesIn, sortedLetters, type Level } from "./headings.js";
+import { CONTENTS, LARGER, PROSE, TITLE_CHARS, NAMES, isMatter, sayingsOf, sortedLetters, type Level } from "./headings.js";
 import { plainDigits } from "../text/letters.js";
 import { append } from "./lists.js";
 import { lettersOf, type PrintedPage } from "./print.js";
@@ -14,6 +14,8 @@ export interface PagedContents {
   missed: { page: number; targets: number[]; text: string }[];
   /** The names of parts printed again over the pieces after the first, which are no titles there. */
   labels: Set<number>;
+  /** The names of authors right under the titles. */
+  authors: Set<number>;
   /** Those of a page that looks like such a list, though the pages it names do not open with what it says. */
   unsure: Set<number>;
 }
@@ -59,7 +61,7 @@ export function pagedContents(infos: ParaInfo[], paragraphs: BookPara[], print: 
   };
 
   const found: { own: number[]; page: number; isMatter: boolean; size: number }[] = [];
-  const out: PagedContents = { paragraphs: new Set(), titles: [], missed: [], labels: new Set(), unsure: new Set() };
+  const out: PagedContents = { paragraphs: new Set(), titles: [], missed: [], labels: new Set(), authors: new Set(), unsure: new Set() };
   const used = new Set<number>();
   const listed: number[] = [];
   const isNumber = (at: number): boolean => /^[\d０-９]{1,3}$/.test(infos[at]!.text) && !infos[at]!.inTable;
@@ -67,7 +69,7 @@ export function pagedContents(infos: ParaInfo[], paragraphs: BookPara[], print: 
   /** The pages of a number, which the text may begin again after the front matter. */
   const targetsOf = (named: number): number[] => names.flatMap((name, target) => (/^\d+$/.test(name) && Number(name) === named ? [target] : []));
   /** What some lines of the list may say of a title, each by its letters. */
-  const sayings = (parts: number[], text: string): { parts: number[]; letters: string }[] => [...new Set(namesIn(text).map(lettersOf))].filter(Boolean).map((letters) => ({ parts, letters }));
+  const sayings = (parts: number[], text: string): { parts: number[]; letters: string }[] => [...new Set(sayingsOf(text).map(lettersOf))].filter(Boolean).map((letters) => ({ parts, letters }));
   /** What the pages open with of the titles beside the numbers on a page, or on one line with them. */
   const matchesOf = (page: number, texts: number[], numbers: { at: number; n: number; title?: string }[]): Match[] => {
     const matches = numbers.flatMap(({ at: number, n: named, title: inLine }) => {
@@ -98,7 +100,12 @@ export function pagedContents(infos: ParaInfo[], paragraphs: BookPara[], print: 
     });
     /** Whether the second line of a title is but a name, set otherwise than the first. */
     const isSigned = ({ title: [first, second] }: Match): boolean => second !== undefined && NAMES.test(infos[second]!.text.trim()) && !isMatter(infos[first!]!) && !/^[\d０-９\s]+$/.test(infos[first!]!.text) && (infos[first!]!.styleName !== infos[second]!.styleName || sizeAt(first!) !== sizeAt(second));
-    return matches.filter(isSigned).length < SIGNED ? matches : matches.map((one) => (isSigned(one) ? { ...one, title: one.title.slice(0, 1) } : one));
+    if (matches.filter(isSigned).length < SIGNED) return matches;
+    return matches.map((one) => {
+      if (!isSigned(one)) return one;
+      out.authors.add(one.title[1]!);
+      return { ...one, title: one.title.slice(0, 1) };
+    });
   };
   /** Takes a page of the list, up to where a text of the book begins under it. */
   const take = (own: number[], matches: Match[], numbers: { at: number; n: number; title?: string }[]): void => {

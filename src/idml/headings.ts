@@ -107,9 +107,17 @@ function openingNumber(text: string): ChapterNumber | null {
   return n === null ? chapterNumber(line) : { unit, n };
 }
 
+/** What counts chapters, but for words that only begin as these do, as 第一課堂. */
+const COUNTER = "(?:章|課(?!堂|題|程|本)|回(?!合|應|憶|家)|話(?!題)|幕(?!間|後))";
+const AFTER_NUMBER = new RegExp(String.raw`^\s*(?:第\s*)?[\d０-９〇零一二三四五六七八九十百]{1,5}\s*(?:${COUNTER}|(?=[\s、.．:：]))[\s、.．:：]*(\S.*)$`);
+/** The number of a chapter that its name follows with nothing between them, as 第一章山谷. */
+const CLOSE_NUMBER = new RegExp(String.raw`^(\s*第\s*[\d０-９〇零一二三四五六七八九十百]{1,5}\s*${COUNTER})(?=[\p{L}\p{N}「『《〈“])`, "u");
+/** A title with a wide space between its number and its name. */
+export const numberApart = (title: string): string => title.replace(CLOSE_NUMBER, "$1\u3000");
+
 /** What follows the number that a line opens with, as 山谷 in 第三章 山谷 or 3 山谷, "" where it has none or is no more than that; a section under a chapter, as 1.2, has none, nor a part. */
 export function nameAfterNumber(text: string): string {
-  const [, rest] = /^\s*(?:第\s*)?[\d０-９〇零一二三四五六七八九十百]{1,5}\s*(?:[章課回話幕]|(?=[\s、.．:：]))[\s、.．:：]*(\S.*)$/.exec(withoutMarks(text)) ?? [];
+  const [, rest] = AFTER_NUMBER.exec(withoutMarks(text)) ?? [];
   return rest !== undefined && openingNumber(text) !== null ? rest : "";
 }
 
@@ -395,7 +403,7 @@ export function withoutSigner(entry: string): string | null {
   return title && NAMES.test(author) && !isNumber(title) ? title : null;
 }
 /** What an entry may say of a title alone: all of it, and that without the number before it or the author after it. */
-export function namesIn(entry: string): string[] {
+export function sayingsOf(entry: string): string[] {
   const bare = entry.trim().replace(/^[\d０-９]{1,3}[\s.．、]+(?=\S)/, "");
   const title = withoutSigner(bare);
   return [bare, entry, ...(title === null ? [] : [title])];
@@ -411,6 +419,7 @@ function dropAuthors(entries: Map<string, Entry>, infos: ParaInfo[], contents: R
   });
   if (!signed.length) return authors;
   const lookAt = (at: number): string => `${infos[at]!.styleName}|${infos[at]!.fontSizePt}`;
+  const wanted = new Set(signed.flatMap(({ title, entry }) => [keyOf(title), keyOf(entry.text)]));
   /** Where the book has a title, on so many lines at most, and whether they are all set alike. */
   const places = new Map<string, { at: number; isAlike: boolean }[]>();
   const lines = infos.filter(({ index, text, inTable }) => !contents.has(index) && !inTable && text.length <= TITLE_CHARS * 2 && lettersOf(text)).map(({ index }) => index);
@@ -418,7 +427,8 @@ function dropAuthors(entries: Map<string, Entry>, infos: ParaInfo[], contents: R
     for (let n = 1; n <= TITLE_LINES; n += 1) {
       const own = lines.slice(i, i + n);
       if (own.length < n || own.some((one) => pages[one] !== pages[at])) break;
-      append(places, keyOf(own.map((one) => infos[one]!.text).join(" ")), { at, isAlike: own.every((one) => lookAt(one) === lookAt(at)) });
+      const key = keyOf(own.map((one) => infos[one]!.text).join(" "));
+      if (wanted.has(key)) append(places, key, { at, isAlike: own.every((one) => lookAt(one) === lookAt(at)) });
     }
   });
   const found = signed.flatMap(({ key, entry, title, author }) => {
@@ -462,7 +472,7 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
     const next = infos.findIndex((one, after) => after > at && one.text);
     return next < 0 || pages[next] !== pages[at] ? [at - 1, at] : [];
   }).filter((at) => keyIn(entries, infos[at]!.text) === undefined));
-  const isOpen = (at: number): boolean => !contents.has(at) && !paged?.labels.has(at) && !bylines.has(at) && !authors.has(at) && !signed.has(at) && !(paged?.unsure.has(at) && !isHead(infos[at]!)) && !infos[at]!.inTable && infos[at]!.text !== "";
+  const isOpen = (at: number): boolean => !contents.has(at) && !paged?.labels.has(at) && !paged?.authors.has(at) && !bylines.has(at) && !authors.has(at) && !signed.has(at) && !(paged?.unsure.has(at) && !isHead(infos[at]!)) && !infos[at]!.inTable && infos[at]!.text !== "";
   const sizeAt = (at: number): number => infos[at]!.fontSizePt ?? 0;
 
   // What the contents lists, once each, where it is set largest.

@@ -1,5 +1,5 @@
 import type { ReportItem } from "../types.js";
-import { CONTENTS, DASH, SPREAD, closedUp, isMatter, nameAfterNumber, withoutMarks, withoutSigner } from "./headings.js";
+import { CONTENTS, DASH, SPREAD, closedUp, isMatter, nameAfterNumber, numberApart, withoutMarks, withoutSigner } from "./headings.js";
 import { plainDigits } from "../text/letters.js";
 import { append } from "./lists.js";
 import { hanOf, lettersOf } from "./print.js";
@@ -35,7 +35,10 @@ const PIECES = 2;
 /** The most letters such a name has. */
 const NAME = 14;
 
-const folioKey = (text: string | null | undefined): string | null => (text ? (/^\d+$/.test(plainDigits(text)) ? String(Number(plainDigits(text))) : text.toLowerCase()) : null);
+const folioKey = (text: string | null | undefined): string | null => {
+  const own = plainDigits(text ?? "");
+  return own ? (/^\d+$/.test(own) ? String(Number(own)) : own.toLowerCase()) : null;
+};
 
 /** The entry on a line of the list; `titles` are the letters of those of the book, whose own numbers at their ends are of no page. */
 function entryOf(at: number, line: string, titles: ReadonlySet<string>): Entry[] {
@@ -84,11 +87,6 @@ export function navName(text: string): string {
   const numbered = name && !/^[／/]/.test(name) && own.endsWith(name) ? own.slice(0, -name.length).replace(/\s+$/, "\u3000") + name : own;
   return numberApart(closedUp(numbered.replace(/(?<=[\p{Script=Han}》」）】]) (?=\p{Script=Han})/gu, "\u3000")).replace(/(?<=[：，、；！？])\u3000/g, "").replace(/\s+(?=[／/]\S)/g, ""));
 }
-
-/** The number of a chapter that its name follows with nothing between them, as 第一章山谷, but for words that only begin as one does, as 第一課堂. */
-const CLOSE_NUMBER = /^(\s*第\s*[\d０-９〇零一二三四五六七八九十百]{1,5}\s*(?:章|課(?!堂|題|程)|回(?!合|應|憶)|話(?!題)|幕(?!間|後)))(?=[\p{L}\p{N}「『《〈“])/u;
-/** A title with a wide space between its number and its name. */
-export const numberApart = (title: string): string => title.replace(CLOSE_NUMBER, "$1\u3000");
 
 /** Names of so many letters or more may be told to be the same by how many of them they share. */
 const LIKE = { letters: 4, share: 0.9 };
@@ -238,8 +236,7 @@ export function navNames(book: IdmlBook, titles: { own: number[]; text: string }
     else missed.push({ number: pageIn(book, at), said: `「${navName(name)}」` });
   }
   for (const { own: [first], text } of all) {
-    const name = names.get(first!) ?? text;
-    if (numberApart(name) !== name) names.set(first!, numberApart(name));
+    if (!names.has(first!) && numberApart(text) !== text) names.set(first!, numberApart(text));
   }
   return { names, report: [
     ...told("contents-wording", `印刷目次有 ${differ.length} 項的字眼和正文標題不同，EPUB 目錄用正文的寫法，請核對`, differ),

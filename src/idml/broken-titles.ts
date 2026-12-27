@@ -1,6 +1,7 @@
 import { PROSE, TITLE_CHARS, chainFrom, isMatter, isNextTitle, isNumber, nameAfterNumber, type Titles } from "./headings.js";
-import { lettersOf } from "./print.js";
+import { lettersOf, reachIn } from "./print.js";
 import type { IdmlBook } from "./read.js";
+import { textOf } from "./stories.js";
 
 /** The lines of one title are no further apart than this, in their size. */
 const PITCH = 2.2;
@@ -9,7 +10,7 @@ const WIDE = 0.85;
 
 type Book = Pick<IdmlBook, "infos" | "paragraphs" | "print" | "joined" | "gaps" | "isVertical">;
 
-const lettersAt = ({ paragraphs }: Pick<Book, "paragraphs">, at: number): string => lettersOf(paragraphs[at]!.inlines.map((one) => (one.kind === "text" ? one.text : "")).join(""));
+const lettersAt = ({ paragraphs }: Pick<Book, "paragraphs">, at: number): string => lettersOf(textOf(paragraphs[at]!));
 
 /** Where a paragraph begins in print. One too short to be found by itself is right after the one before it, or right before the one after. */
 function placeOf(book: Book, at: number): { page: number; at: number } | null {
@@ -28,7 +29,7 @@ function lineOf(book: Book, at: number): { page: number; across: number; share: 
   const page = place && book.print[place.page];
   if (!page) return null;
   const [along, across] = book.isVertical ? [page.y, page.x] : [page.x, page.y];
-  const own = along.slice(place.at, place.at + lettersAt(book, at).length);
+  const own = along.slice(place.at, place.at + reachIn(book.print, place, book.paragraphs[at]!));
   const [widest, wide] = [along, own].map((all) => all.reduce((most, one) => Math.max(most, one), -Infinity) - all.reduce((least, one) => Math.min(least, one), Infinity)) as [number, number];
   return { page: place.page, across: across[place.at]!, share: widest > 0 ? wide / widest : 0 };
 }
