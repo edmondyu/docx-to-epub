@@ -1,5 +1,5 @@
 import type { ReportItem } from "../types.js";
-import { CONTENTS, DASH, closedUp, isMatter, nameAfterNumber, withoutMarks } from "./headings.js";
+import { CONTENTS, DASH, closedUp, isMatter, nameAfterNumber, sortedLetters, withoutMarks } from "./headings.js";
 import { append } from "./lists.js";
 import { lettersOf } from "./print.js";
 import type { IdmlBook } from "./read.js";
@@ -70,6 +70,8 @@ function isOf(entry: string, title: string): boolean {
   return listed.length > 1 && own.startsWith(listed) && /^[\s／/・·◎|｜:：—－\-（(]/.test(after(said, listed.length));
 }
 
+/** A dash between what a preface is called and its own name. */
+const AFTER_PREFACE = /^([推薦荐代自總总]{0,3}序[一二三四五六七八九十]?|前言|[後后][記记])\s*[－–-]\s*(?=\S)/;
 const LATIN_END = /[\p{Script=Latin},.;:!?'’&-]$/u;
 const LATIN_START = /^[\p{Script=Latin}&'‘]/u;
 /** Without more than one space in a row, a wide one but between words in Latin letters, as print has several to part its columns. */
@@ -79,12 +81,30 @@ const SPREAD = /^(\p{Script=Han})\s+(\p{Script=Han})(?=$|[\s：:])/u;
 
 /** An entry as the contents of an EPUB has it, each gap in it one wide space. */
 export function navName(text: string): string {
-  const own = oneGap(withoutSigns(withoutMarks(text)).trim().replace(SPREAD, "$1$2").replace(/\s*[︱︳]\s*/g, DASH)).replace(/^[－–—-]\s*/, "").replace(/\s+[－–-](?=\S)/g, "\u3000");
+  const own = oneGap(withoutSigns(withoutMarks(text)).trim().replace(SPREAD, "$1$2").replace(/\s*[︱︳]\s*/g, DASH)).replace(/^[－–—-]\s*/, "").replace(AFTER_PREFACE, "$1\u3000").replace(/\s+[－–-](?=\S)/g, "\u3000");
   const name = nameAfterNumber(own);
-  const numbered = name && own.endsWith(name) ? own.slice(0, -name.length).replace(/\s+$/, "\u3000") + name : own;
-  return closedUp(numbered.replace(/(?<=[\p{Script=Han}》」）】]) (?=\p{Script=Han})/gu, "\u3000")).replace(/(?<=[：，、；！？])\u3000/g, "").replace(/\s+(?=[／/])/g, "");
+  const numbered = name && !/^[／/]/.test(name) && own.endsWith(name) ? own.slice(0, -name.length).replace(/\s+$/, "\u3000") + name : own;
+  return closedUp(numbered.replace(/(?<=[\p{Script=Han}》」）】]) (?=\p{Script=Han})/gu, "\u3000")).replace(/(?<=[：，、；！？])\u3000/g, "").replace(/\s+(?=[／/]\S)/g, "");
 }
 
+/** Names of so many letters or more may be told to be the same by how many of them they share. */
+const LIKE = { letters: 4, share: 0.9 };
+/** Whether two names have nearly the same letters, in any order. */
+function isLike(one: string, other: string): boolean {
+  if (Math.min(one.length, other.length) < LIKE.letters) return false;
+  const rest = [...one];
+  const shared = [...other].filter((letter) => {
+    const at = rest.indexOf(letter);
+    if (at >= 0) rest.splice(at, 1);
+    return at >= 0;
+  });
+  return shared.length >= LIKE.share * Math.max(one.length, other.length);
+}
+/** Lines this near, in letters, are beside each other. */
+const SAME_LINE = 0.7;
+
+/** What a text says in Han script, as the same name in two languages may have either first. */
+const hanOf = (text: string): string => (text.match(/\p{Script=Han}/gu) ?? []).join("");
 /** What a text says but for its spaces. */
 const unspacedOf = (text: string): string => text.replace(/\s/g, "");
 /** What a preface is called, before whoever wrote it. */
@@ -96,7 +116,7 @@ const isPreface = (text: string): boolean => PREFACE.test(text.trim()) || isMatt
  * Tells of the entries without a number that the book calls otherwise or does not have, as those with one are told of by themselves.
  */
 export function navNames(book: IdmlBook, titles: { own: number[]; text: string }[]): { names: Map<number, string>; report: ReportItem[] } {
-  const { infos, contents, layout, paragraphs } = book;
+  const { infos, contents, layout, paragraphs, print } = book;
   const all: Title[] = titles.map((one) => ({ ...one, folio: folioKey(folioOf(layout.pages[paragraphs[one.own[0]!]!.page]!)) }));
   /** What the contents call a title, by its first paragraph. */
   const names = new Map<number, string>();
@@ -109,12 +129,16 @@ export function navNames(book: IdmlBook, titles: { own: number[]; text: string }
     if (used.has(at)) return [];
     const { text } = infos[at]!;
     // A title may be set in several paragraphs there, as over two lines.
-    const [first] = entryOf(at, text, keys);
+    const [listed] = entryOf(at, text, keys);
+    // A preface with another of the same name right after it is of no one writer.
+    const following = lines[i + 1];
+    const isShared = following !== undefined && /^\s*[／/]/.test(infos[following]!.text) && !/^\s*[／/]/.test(text);
+    const first = listed && isShared ? { ...listed, name: listed.name.split(/\s*[／/]/)[0]! } : listed;
     if (first && !keys.has(lettersOf(first.name))) {
       let [said, folio] = [first.name, first.folio];
       for (const next of lines.slice(i + 1, i + 1 + PIECES)) {
         const [more] = entryOf(next, infos[next]!.text, keys);
-        if (folio !== null || !more || ![...keys].some((key) => key.startsWith(lettersOf(said + more.name)))) break;
+        if (folio !== null || !more || ![...keys].some((key) => key.startsWith(lettersOf(said + more.name)) || isLike(key, lettersOf(said + more.name)))) break;
         used.add(next);
         [said, folio] = [`${said}\n${more.name}`, more.folio];
       }
@@ -138,21 +162,52 @@ export function navNames(book: IdmlBook, titles: { own: number[]; text: string }
   }
   const taken = new Map<Title, Entry[]>();
   for (const [entry, own] of choices) for (const title of own) append(taken, title, entry);
+  /** Whether a line is what a title says after the words of its entry. */
+  const isRestOf = (entry: Entry, title: Title, line: string): boolean => {
+    const [listed, own] = [lettersOf(entry.name), lettersOf(title.text)];
+    return own.length > listed.length && own.startsWith(listed) && lettersOf(line) === own.slice(listed.length);
+  };
   /** Whoever wrote it, where the list has them in a column of their own and the title of the book after it. */
   const besideOf = (entry: Entry, title: Title): string => {
-    const [listed, own] = [lettersOf(entry.name), lettersOf(title.text)];
-    const rest = own.startsWith(listed) ? own.slice(listed.length) : "";
-    const beside = rest && lines.find((at) => lettersOf(infos[at]!.text) === rest);
-    return beside ? `\u3000${navName(infos[beside]!.text)}` : "";
+    const beside = lines.find((at) => isRestOf(entry, title, infos[at]!.text));
+    return beside === undefined ? "" : `\u3000${navName(infos[beside]!.text)}`;
+  };
+  /** Where a line of the list is: down its page, and along it. */
+  const lineOf = (at: number): { page: number; line: number; along: number } | null => {
+    const { place } = paragraphs[at]!;
+    if (!place) return null;
+    const [x, y] = [print[place.page]!.x[place.at]!, print[place.page]!.y[place.at]!];
+    return { page: place.page, line: book.isVertical ? x : y, along: book.isVertical ? y : x };
+  };
+  const isBeside = (at: number, other: number): boolean => {
+    const [one, two] = [lineOf(at), lineOf(other)];
+    return one !== null && two !== null && one.page === two.page && Math.abs(one.line - two.line) < SAME_LINE * (paragraphs[other]!.size ?? 0);
+  };
+  /** The columns of writers, by those whose titles have their names too. */
+  const writers = new Set(entries.flatMap((entry) => choices.get(entry)!.flatMap((title) => lines.flatMap((at) => (isRestOf(entry, title, infos[at]!.text) ? [paragraphs[at]!.story] : [])))));
+  const writerOf = (entry: Entry): string => {
+    if (writers.has(paragraphs[entry.at]!.story)) return "";
+    const beside = lines.find((at) => {
+      if (!writers.has(paragraphs[at]!.story) || !isBeside(entry.at, at)) return false;
+      // The name of a part may be on the line of its first chapter, further from who wrote that.
+      const farOf = (one: number): number => Math.abs(lineOf(one)!.along - lineOf(at)!.along);
+      return lines.every((one) => one === entry.at || writers.has(paragraphs[one]!.story) || !/\p{L}/u.test(infos[one]!.text) || !isBeside(one, at) || farOf(one) >= farOf(entry.at));
+    });
+    return beside === undefined ? "" : `\u3000${navName(infos[beside]!.text)}`;
   };
   const left = entries.filter((entry) => {
     const own = choices.get(entry)!;
     const [title] = own;
     if (!title) return true;
     // What only has its spaces elsewhere is as the book has it.
-    if (own.length === 1 && taken.get(title)!.length === 1 && unspacedOf(entry.name) !== unspacedOf(title.text)) names.set(title.own[0]!, `${navName(entry.name)}${besideOf(entry, title)}`);
+    const isOnly = own.length === 1 && taken.get(title)!.length === 1;
+    const writer = isOnly && lettersOf(entry.name) === lettersOf(title.text) ? writerOf(entry) : "";
+    if (writer) names.set(title.own[0]!, navName(title.text) + writer);
+    else if (isOnly && unspacedOf(entry.name) !== unspacedOf(title.text)) names.set(title.own[0]!, `${navName(entry.name)}${besideOf(entry, title)}`);
     return false;
   });
+  /** The one title of an entry whose words are in another order, or written another way. */
+  const like = (name: string): Title | undefined => all.find((title) => !taken.has(title) && hanOf(title.text) !== hanOf(name) && isLike(lettersOf(title.text), lettersOf(name)));
   for (const { at, name, folio } of left) {
     const [title, ...others] = folio === null ? [] : all.filter((one) => one.folio === folio);
     const isAlone = title !== undefined && !others.length && !taken.has(title) && left.filter((one) => one.folio === folio).length === 1;
@@ -160,7 +215,9 @@ export function navNames(book: IdmlBook, titles: { own: number[]; text: string }
     if (title && !others.length && isPreface(title.text) && taken.get(title)?.every((entry) => entry.folio === null)) names.set(title.own[0]!, `${navName(title.text)}\u3000${navName(name)}`);
     else if (isAlone && isPreface(name) && isPreface(title.text)) names.set(title.own[0]!, navName(name));
     // The number of a part, whoever else wrote the piece before, and the rest of an entry whose title has its name are no titles.
+    else if (folio === null && !nameAfterNumber(name) && like(name)) differ.push({ number: pageIn(book, at), said: `「${navName(name)}」，正文是「${like(name)!.text}」` });
     else if (folio === null || nameAfterNumber(name) || PART_NUMBER.test(name) || /^[／/]/.test(name) || (title && taken.has(title))) continue;
+    else if (isAlone && sortedLetters(lettersOf(name)) === sortedLetters(lettersOf(title.text)) && hanOf(name) === hanOf(title.text)) continue;
     else if (isAlone) differ.push({ number: pageIn(book, at), said: `「${navName(name)}」，正文是「${title.text}」` });
     else missed.push({ number: pageIn(book, at), said: `「${navName(name)}」` });
   }

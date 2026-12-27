@@ -46,6 +46,22 @@ describe("the names in the contents of an EPUB", () => {
     expect(titles).toEqual(["岸邊的人"]);
     expect(told).toEqual({ "contents-wording": "PDF 第 1 頁「渡口上的燈」，正文是「岸邊的人」", "contents-untitled": "PDF 第 1 頁「石塔」" });
   });
+  it("are of no one writer where another preface of the same name follows", () => {
+    expect(named(["推薦序／林溪 2", "／周岸 3"], [["推薦序", "2"]]).titles).toEqual(["推薦序"]);
+  });
+  it("tell of the same letters in another order", () => {
+    const { titles, told } = named(["岸上貴族 3"], [["貴族岸上", "3"]]);
+    expect(titles).toEqual(["貴族岸上"]);
+    expect(told).toEqual({ "contents-wording": "PDF 第 1 頁「岸上貴族」，正文是「貴族岸上」" });
+  });
+  it("tell of nothing where a name in two languages has the other first", () => {
+    expect(named(["渡口 River 3"], [["River／渡口", "3"]]).told).toEqual({});
+  });
+  it("have a wide space for the dash after what a preface is called, and one about the stroke after a number", () => {
+    expect(navName("自序－只想看燈")).toBe("自序　只想看燈");
+    expect(navName("推薦序三 －River & Valley")).toBe("推薦序三　River & Valley");
+    expect(navName("1 / 要點燈")).toBe("1 / 要點燈");
+  });
   it("have one wide space for each gap", () => {
     expect(navName("第一章： 渡口\n石塔")).toBe("第一章：渡口　石塔");
     expect(navName("附錄一 －渡口")).toBe("附錄一　渡口");

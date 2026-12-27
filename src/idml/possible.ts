@@ -1,6 +1,7 @@
 import type { ParaInfo } from "../types.js";
 import { DATE, bodyLook } from "./headings.js";
 import { append } from "./lists.js";
+import { lettersOf } from "./print.js";
 import type { BookPara } from "./read.js";
 import { textOf } from "./stories.js";
 
@@ -13,6 +14,8 @@ export interface PossibleTitles {
 }
 
 const MOST = 20;
+/** As many pages on either side of a title may say it again. */
+const NEAR = 3;
 /** So much larger than the text a line may be a title. */
 const LARGER = 1.08;
 const ENDS = /[。，、；：！？,;:!?.…⋯」』”’]$/;
@@ -28,6 +31,11 @@ export function possibleTitles(infos: ParaInfo[], paragraphs: BookPara[], isOut:
   if (!body || from < 0) return [];
   const isText = (at: number): boolean => !paragraphs[at]!.isPicture && textOf(paragraphs[at]!).trim() !== "";
   const texts = infos.flatMap(({ index }) => (index > from && isText(index) ? [index] : []));
+  /** Where each title is, by its letters. */
+  const known = new Map<string, number[]>();
+  for (const { index, headingLevel, text } of infos) if (headingLevel) append(known, lettersOf(text), paragraphs[index]!.page);
+  // The title of a chapter may be said again under its picture.
+  const isAgain = (at: number): boolean => known.get(lettersOf(infos[at]!.text))?.some((page) => Math.abs(page - paragraphs[at]!.page) <= NEAR) ?? false;
   const looks = new Map<string, number[]>();
   for (const [i, at] of texts.entries()) {
     const para = paragraphs[at]!;
@@ -35,7 +43,7 @@ export function possibleTitles(infos: ParaInfo[], paragraphs: BookPara[], isOut:
     if (infos[at]!.headingLevel || para.isCaption || para.isByline || para.isUnderTitle || para.table !== null || para.look.mark !== null || para.align === "align-right") continue;
     if ([...text].length > MOST || text.includes("\n") || ENDS.test(text) || STARTS.test(text) || DATE.test(text) || !/\p{L}/u.test(text)) continue;
     const isApart = para.bold && [texts[i - 1], texts[i + 1]].every((beside) => beside === undefined || !paragraphs[beside]!.bold);
-    if ((isApart || (para.size ?? 0) >= LARGER * body || CALLED.test(text)) && !isOut(at)) append(looks, `${para.styleName}|${para.size}|${para.bold}`, at);
+    if ((isApart || (para.size ?? 0) >= LARGER * body || CALLED.test(text)) && !isAgain(at) && !isOut(at)) append(looks, `${para.styleName}|${para.size}|${para.bold}`, at);
   }
   return [...looks.values()].map((own) => ({ id: own[0]!, own }));
 }

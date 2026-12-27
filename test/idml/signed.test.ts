@@ -8,13 +8,14 @@ import { fakePdf, makeIdml, para } from "../helpers/make-idml.js";
 const USUAL: Usual = { size: 10, left: 0, right: 0, first: 0, gap: 0, pitch: 1.7, colour: "", extra: new Map(), ends: new Set(), hangs: new Map(), alone: new Set() };
 const LETTER = "山谷裡的人每天清早起來點燈，把山路照亮了才回家去。";
 
-/** The classes of the lines of a letter, each with what sets it otherwise than its text. */
-function classesOf(lines: [text: string, own?: Partial<BookPara>, left?: number][]): string[] {
-  const run = lines.map(([text, own, left = 0]) => ({
+type Line = [text: string, own?: Partial<BookPara>, left?: number];
+/** The classes of the lines of a letter, each with what sets it otherwise than its text, in a book with these others. */
+function classesOf(lines: Line[], ...others: Line[][]): string[] {
+  const [run = [], ...more] = [lines, ...others].map((one) => one.map(([text, own, left = 0]) => ({
     story: "s", page: 1, inlines: [{ kind: "text", text, marks: {} }], size: 10, align: null, blanks: 0, place: null, ...own,
     look: { left, right: 0, first: 0, before: 0, after: 0, mark: null, colour: "", rules: { left: false }, ...own?.look },
-  }) as unknown as BookPara);
-  const settings = settingsOf([run], USUAL);
+  }) as unknown as BookPara));
+  const settings = settingsOf([run, ...more], USUAL);
   return run.map((one) => settings.get(one)!.classes.join(" "));
 }
 const RIGHT = { align: "align-right" } as const;
@@ -26,6 +27,15 @@ describe("the names and dates that end a letter", () => {
   it("have room above them where the file does not tell how much, but not those of the next page", () => {
     expect(classesOf([[LETTER], ["林溪", { ...RIGHT, story: "t" }]])[1]).toBe("align-right m-top-1em50");
     expect(classesOf([[LETTER], ["-渡口-", { ...RIGHT, story: "t", page: 2 }]])[1]).toBe("align-right");
+  });
+  it("are at the end of their lines where only set far in, if the others of the book are", () => {
+    const far: Line[] = [[LETTER], ["林溪", {}, 80], ["渡口小學教師", { size: 9 }, 80]];
+    const sure: Line[] = [[LETTER], ["周岸", RIGHT], ["石塔守門人", { ...RIGHT, size: 9 }]];
+    const poem: Line[] = [[LETTER], ["山谷的燈", {}, 80], ["照著小路", {}, 80]];
+    expect(classesOf(far, sure).join(" ")).not.toContain("align-right");
+    expect(classesOf(far, sure, sure)[1]).toBe("align-right with-next");
+    expect(classesOf(far, sure, sure)[2]).toContain("align-right");
+    expect(classesOf(poem, sure, sure).join(" ")).not.toContain("align-right");
   });
   it("are no lines of a poem set far in, and none before more text", () => {
     expect(classesOf([[LETTER], ["山谷的燈", {}, 80], ["照著小路", {}, 80]]).join(" ")).not.toContain("align-right");
