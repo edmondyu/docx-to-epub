@@ -155,8 +155,6 @@ export interface Graphic {
   isInText?: boolean;
   /** Whether it is there to be marked, as a scale is, so that it goes with what it asks. */
   isFigure?: true;
-  /** What it shows, where the text before it says so. */
-  alt?: string;
   /** The name of the file it was placed from. */
   file: string;
   /** What tells that file from others of its name; none for what was pasted in. */

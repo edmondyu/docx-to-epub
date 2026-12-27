@@ -279,31 +279,24 @@ describe("the pictures a model chose", () => {
       reply: (page) => saying([{ parts: ["P1"], kind: "photo", caption: [idOf(page, "木橋")] }]),
     });
     expect(html).toMatch(/村口的老榕樹下.*?image_001\.jpg.*?<p class="caption">圖一\u3000木橋<\/p>.*?黃昏時分/s);
-    // Its number describes it, as the caption is shown under it.
-    expect(html).toContain('alt="圖一"');
-    expect(html.split("圖一　木橋".replace("　", "\u3000"))).toHaveLength(2);
+    expect(html).toContain('alt="圖一\u3000木橋"');
+    expect(html.split("圖一\u3000木橋")).toHaveLength(3);
     expect(find(built, "conservation-failed")).toBeUndefined();
   });
 
-  it("are described as the model says where nothing in the book does, which is told of", async () => {
-    const described = (description: string) => make({ images: [LARGE], reply: ({ candidates }) => saying(candidates.filter(({ kind }) => kind !== "text").map(({ id }) => ({ parts: [id], kind: "plate", description }))) });
-    const { built, html } = await described("牧人趕着羊羣走過木橋");
-    expect(html).toContain('alt="牧人趕着羊羣走過木橋"');
-    expect(find(built, "pictures-described")).toMatchObject({ level: "yellow", pages: [2] });
-    expect(find(built, "pictures-unnamed")).toBeUndefined();
-    const plain = await described("A shepherd on a bridge");
-    expect(plain.html).toContain('alt="圖片"');
-    expect(plain.built.counts).toEqual(built.counts);
-    expect(find(plain.built, "pictures-described")).toBeUndefined();
-    expect(find(plain.built, "pictures-unnamed")).toMatchObject({ pages: [2] });
+  it("are named by their chapter, whatever a model that was asked for more says of them", async () => {
+    const { built, html } = await make({ images: [LARGE], reply: ({ candidates }) => saying(candidates.filter(({ kind }) => kind !== "text").map(({ id }) => ({ parts: [id], kind: "plate", description: "一隻白貓坐在窗前" }) as never)) });
+    expect(html).toMatch(/alt="[^"]*\u3000圖 1"/);
+    expect(html).not.toContain("白貓");
+    expect(built.counts).toMatchObject({ pictures: 1 });
   });
 
-  it("take the words in a diagram out of the text and into their description", async () => {
+  it("take the words in a diagram out of the text", async () => {
     const { built, html } = await make({
       stories: { label: para("起點") }, items: [{ page: 1, box: [180, 290, 220, 310], story: "label" }], texts: [[190, 300, "起點"]], images: [[100, 200, 300, 400]], reply: labelled("diagram", "起點"),
     });
-    expect(html).toMatch(/image_001\.jpg" alt="起點"|alt="起點"[^>]*image_001\.jpg/);
-    expect(html).not.toContain("<p>起點</p>");
+    expect(html).toContain("image_001.jpg");
+    expect(html).not.toContain("起點");
     expect(find(built, "left-out-in-picture")).toMatchObject({ level: "green" });
     expect(find(built, "conservation-failed")).toBeUndefined();
   });
@@ -315,19 +308,17 @@ describe("the pictures a model chose", () => {
       stories: Object.fromEntries(words.map((text, i) => [`w${i}`, para(text)])), items: words.map((_, i): ItemSpec => ({ page: 1, box: [at(i)[0], at(i)[1] - 9, 290, at(i)[1] + 3], story: `w${i}` })),
       texts: words.map((text, i) => [...at(i), text]), images: [[100, 200, 300, 400]], reply: labelled("diagram", ...words),
     });
-    for (const text of words) expect(html).not.toContain(`<p>${text}</p>`);
-    expect(html).toMatch(new RegExp(`alt="[^"]*${words[0]}[^"]*${words[7]}`));
+    for (const text of words) expect(html).not.toContain(text);
   });
 
-  it("take in the labels that go up the steps of a drawing, though they stand out of it, and say them by their numbers", async () => {
+  it("take in the labels that go up the steps of a drawing, though they stand out of it", async () => {
     const steps = ["點燈", "過橋", "上山", "看霧", "聽鐘", "回家"].map((text) => `${text}的人往山谷那邊走去`);
     const stepped = (at: (i: number) => number, lines = steps.map((text, i) => `${i + 1} ${text}`).reverse(), more = "") => make({
       stories: { steps: lines.map((text) => para(text)).join("") + more }, items: [{ page: 1, box: [100, 200, 390, 400], story: "steps" }],
       texts: lines.map((text, i) => [at(i), 220 + 25 * i, text]), images: [[90, 200, 235, 360]], reply: labelled("diagram", ...lines),
     });
     const { built, html } = await stepped((i) => 230 - 24 * i);
-    expect(html).toContain(`alt="圖中文字：${steps.map((text, i) => `${i + 1} ${text}`).join("；")}"`);
-    expect(html).not.toContain("<p>1 點燈");
+    expect(html).not.toContain("點燈");
     expect(find(built, "conservation-failed")).toBeUndefined();
     // Lines one under another are a list, whatever a model says.
     expect((await stepped(() => 110)).html).toContain("<p>1 點燈");
@@ -770,7 +761,7 @@ describe("a chosen picture", () => {
     const paragraphs = [{ ...made.book.paragraphs[0]!, page: 2, isPlaced: true }];
     const { plates, report } = await cutPlates({ ...made.book, paragraphs, print, lettering: [{ number: 2, box: { x0: 100, x1: 300, y0: 200, y1: 220 } }] }, made.pdf, await nodeImageProcessor(), [{ page, reply }], new Set([0]), 0);
     expect(plates.map(({ box: { y0, y1 } }) => [Math.round(y0), Math.round(y1)])).toEqual([[200, 510]]);
-    expect(report.map(({ code }) => code)).toEqual(["pictures-judged", "pictures-wordless"]);
+    expect(report.map(({ code }) => code)).toEqual(["pictures-judged"]);
   });
 
   it("named whole and by its half is no more of an image for that", async () => {
@@ -888,7 +879,6 @@ describe("a chosen picture", () => {
       const { built, files } = await build([{ lines: CHAPTER }, { lines: IMPRINT }, { lines: [], images: [[100, 100, 300, 400]] }], [0]);
       expect(files.findIndex((html) => html.includes("<img"))).toBe(files.length - 2);
       expect(files.at(-1)).toContain("翻印必究");
-      expect(find(built, "pictures-wordless")?.pages).toEqual([3]);
     });
 
     it.each([["set apart", false], ["of the running text", true]])("goes with the title it stands over, whatever short line %s is between", async (_, isFlow) => {

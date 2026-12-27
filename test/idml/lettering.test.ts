@@ -3,7 +3,7 @@ import { drawingIn, widened } from "../../src/idml/capture.js";
 import { isLetteringAt, letteringIn } from "../../src/idml/lettering.js";
 import type { IdmlBook } from "../../src/idml/read.js";
 import type { Box } from "../../src/idml/types.js";
-import { letteredAmong, sortLeftovers, type Leftovers } from "../../src/idml/untold.js";
+import { sortLeftovers, type Leftovers } from "../../src/idml/untold.js";
 
 const at = (x0: number, y0: number, width: number, height: number, parts = 1) => ({ box: { x0, y0, x1: x0 + width, y1: y0 + height }, parts });
 
@@ -86,17 +86,5 @@ describe("what is left of the pages", () => {
   });
   it("is told by where it is on the page of the PDF", async () => {
     expect((await sortLeftovers([pageWith(1, { bare: [at(100, 100, 40, 40)] })])).slight).toEqual([{ number: 1, box: { x0: 110, y0: 120, x1: 150, y1: 160 } }]);
-  });
-});
-
-describe("the pictures with lettering in them", () => {
-  const print = [{ number: 1, left: 0, top: 0 }] as unknown as IdmlBook["print"];
-  const placed = [{ page: 0, box: { x0: 0, y0: 0, x1: 200, y1: 200 } }];
-  const among = (boxes: number[][]): number => letteredAmong({ print, match: { offset: 0 } as IdmlBook["match"], lettering: boxes.map(([x0, y0, x1, y1]) => ({ number: 1, box: { x0: x0!, y0: y0!, x1: x1!, y1: y1! } })) }, placed).length;
-  it("have several lines of it, longer than the signs of a formula", () => {
-    expect(among([[10, 10, 100, 20], [10, 30, 100, 40], [10, 50, 100, 60]])).toBe(1);
-    expect(among([[10, 10, 100, 20], [10, 30, 100, 40]])).toBe(0);
-    expect(among([[10, 10, 40, 20], [10, 30, 40, 40], [10, 50, 40, 60]])).toBe(0);
-    expect(among([[10, 210, 100, 220], [10, 230, 100, 240], [10, 250, 100, 260]])).toBe(0);
   });
 });

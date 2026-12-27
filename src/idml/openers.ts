@@ -4,7 +4,7 @@ import { cropped, cutter, inkOf, pictureFile, picturesOn, scaled, withoutText } 
 import { drawnOpener } from "./drawn-titles.js";
 import { isNumber } from "./headings.js";
 import { around, clipped, grown, overlap, shifted } from "./layout.js";
-import { append, middleOf, pagesOf } from "./lists.js";
+import { append, pagesOf } from "./lists.js";
 import { originsOf, type Origin } from "./origins.js";
 import type { Plate } from "./plates.js";
 import { letterBox, lettersOf, ownersOf, reachIn, repeatedWords, type PrintedPage } from "./print.js";
@@ -12,7 +12,6 @@ import type { BookPara, IdmlBook } from "./read.js";
 import { remembered } from "./remember.js";
 import { notesOf, textOf } from "./stories.js";
 import { mainTitle } from "./title-page.js";
-import { isChinese } from "../text/language.js";
 import type { Box } from "./types.js";
 
 /** A page designed as a whole around its title, which goes into the book as a picture of it. */
@@ -25,10 +24,8 @@ export interface Opener {
   box: Box;
   /** The paragraphs that are its title, which stay in the book unseen. */
   titles: number[];
-  /** The other paragraphs drawn in it, which leave the running text for its alternative text. */
+  /** The other paragraphs drawn in it, which leave the running text for it. */
   words: number[];
-  /** What the files placed on it say. */
-  loose: string;
   /** Whether it is all its page of the PDF has, which may have two. */
   isAlone: boolean;
 }
@@ -69,8 +66,6 @@ export const CUT = 1.5;
 
 /** The paragraphs with words on a page. */
 export const wordsOn = (paragraphs: BookPara[], page: number): number[] => paragraphs.flatMap((para, index) => (para.page === page && !para.isPicture && textOf(para).trim() ? [index] : []));
-/** What a paragraph says, as the caption of its page has it. */
-export const onOneLine = (para: BookPara): string => textOf(para).replace(/\s+/g, " ").trim();
 /** So far within the edge of a page, in pixels, its ground is told, which is of one colour when nearly all of it differs no more than this. */
 const EDGE = 4;
 const ALIKE = 12;
@@ -396,21 +391,15 @@ export async function cutOpeners(book: IdmlBook, pdf: PdfSource, processor: Imag
       doubts.push({ number, why: why ?? "text" });
       continue;
     }
-    // Print may say a title twice in one place.
-    const known = lettersOf([...bare.titles, ...bare.words].map((index) => textOf(paragraphs[index]!)).join(""));
-    const loose = saidAt(print[bare.page + match.offset]!, bare.loose.filter((i) => !titled.get(bare.page)?.has(i))).split(" ").filter((one) => !known.includes(lettersOf(one))).join(" ");
     if (isDrawn) told.push(number);
-    openers.push({ image: pictureFile(count + openers.length + 1, data), pages, number, box, titles: bare.titles, words: bare.words, loose, isAlone });
+    openers.push({ image: pictureFile(count + openers.length + 1, data), pages, number, box, titles: bare.titles, words: bare.words, isAlone });
   }
   const report: ReportItem[] = [];
   if (openers.length) {
     const pages = pagesOf(openers.map(({ number }) => number));
-    report.push({ level: "green", code: "opener-pages", message: `有 ${openers.length} 頁章首頁的標題和圖是一個整體，已保留整頁設計，標題仍在目錄，圖片說明也有標題；如要改用文字標題，請到上方「排版選項」選擇`, detail: `PDF 第 ${pages.join("、")} 頁`, pages });
+    report.push({ level: "green", code: "opener-pages", message: `有 ${openers.length} 頁章首頁的標題和圖是一個整體，已保留整頁設計，標題仍在目錄；如要改用文字標題，請到上方「排版選項」選擇`, detail: `PDF 第 ${pages.join("、")} 頁`, pages });
   }
   if (told.length) report.push({ level: "yellow", code: "opener-drawn", message: `有 ${told.length} 頁章首頁的標題在 PDF 是圖形字，已按位置和字數跟 INDD 的標題核對，並保留整頁設計；請看一看圖內的標題和目錄是否相同`, detail: `PDF 第 ${pagesOf(told).join("、")} 頁`, pages: pagesOf(told) });
-  // Words drawn as shapes are known to no one but who sees them.
-  const lettered = pagesOf(openers.filter(({ number, box }) => book.lettering.some((one) => one.number === number && overlap(one.box, box) > 0)).map(({ number }) => number));
-  if (lettered.length) report.push({ level: "yellow", code: "opener-lettering", message: `有 ${lettered.length} 頁章首頁的圖內可能有圖形字，圖片說明沒有這些字；請核對，如有欠缺請自行補上`, detail: `PDF 第 ${lettered.join("、")} 頁`, pages: lettered });
   if (doubts.length) {
     report.push({ level: "yellow", code: "opener-unsure", message: `有 ${doubts.length} 頁章首頁可能是整頁設計，未能確定，已用文字標題，請核對`, detail: doubts.map(({ number, why }) => `PDF 第 ${number} 頁：${DOUBT[why]}`).join("\n"), pages: pagesOf(doubts.map(({ number }) => number)) });
   }
@@ -425,8 +414,6 @@ export interface TitlePages {
   report: ReportItem[];
 }
 
-/** Who wrote the book, as a title page in Chinese says it. */
-const writtenBy = (author: string, lang = "zh"): string => (author && isChinese(lang) && !/(?:[著編编譯译绘繪]|著者|作者|\s[文圖图])$/u.test(author) ? `${author} 著` : author);
 /** Lettering lower than this, in points, is of an imprint or a dedication rather than of a title. */
 const TITLE_HIGH = 12;
 /** A line of the book's title in letters this large, in points, is its title page's, not its imprint's. */
@@ -451,17 +438,6 @@ function letteredPage({ paragraphs, print, match, layout, lettering }: IdmlBook,
   return inside.sort((a, b) => b.high - a.high)[0]?.page ?? null;
 }
 
-/** A space as wide as this many of the steps between letters parts two names. */
-const APART = 1.6;
-
-/** Some letters of a page as they are printed, those apart from the rest told apart. */
-function saidAt({ letters, x, y }: PrintedPage, spots: number[]): string {
-  const step = (i: number): number => Math.hypot(x[spots[i]!]! - x[spots[i - 1]!]!, y[spots[i]!]! - y[spots[i - 1]!]!);
-  const steps = spots.map((_, i) => (i ? step(i) : 0));
-  const usual = middleOf(steps.slice(1));
-  return spots.map((at, i) => (i && steps[i]! > APART * usual ? " " : "") + letters[at]!).join("");
-}
-
 /**
  * Cuts out the title pages, before the first chapter, whose title is drawn or is one with an illustration or a ground,
  * numbered on from `count`, and tells of words such a page should have and has not.
@@ -480,12 +456,12 @@ export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: I
   const cut = cutter(book, pdf, processor);
   let [isTitleDrawn, isTitleSaid, isTitleSet, isNamed] = [false, false, false, false];
   const texts: number[] = [];
-  /** Puts a page in as a picture of itself that says so much, and tells whether it could. */
-  const add = async (page: number, seen: Pick<Look, "box" | "isAlone">, said: string[], words: number[]): Promise<boolean> => {
+  /** Puts a page in as a picture of itself, and tells whether it could. */
+  const add = async (page: number, seen: Pick<Look, "box" | "isAlone">, words: number[]): Promise<boolean> => {
     const { number, left, top } = print[page + match.offset]!;
     const { data } = await cut(number, seen.box, undefined, "page");
     if (!data) return false;
-    out.plates.push({ image: pictureFile(count + out.plates.length + 1, data, said.filter(Boolean).join("｜")), page, box: shifted(seen.box, -left, -top), isFull: true, isImageOnly: false, caption: [], words });
+    out.plates.push({ image: pictureFile(count + out.plates.length + 1, data), page, box: shifted(seen.box, -left, -top), isFull: true, isImageOnly: false, caption: [], words });
     if (seen.isAlone) out.alone.push(number);
     return true;
   };
@@ -520,10 +496,7 @@ export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: I
     });
     const seen = await look(book, pdf, page, [...all.map((index) => saidBy(book, sparse, index)), { size: 10, isNumber: false, spots: loose }].filter((one) => one.spots.length), heads, { isKept: isPartDrawn });
     const isDrawn = !hasTitle || isPartDrawn;
-    const missing = names.filter((_, i) => !letters.includes(authors[i]!));
-    const by = missing.length === names.length ? meta.author : missing.join("、");
-    const said = [...(isDrawn ? [meta.title, writtenBy(by, meta.lang)] : []), ...all.filter((index) => !isPartDrawn || !isBookTitlePart(index)).map((index) => onOneLine(paragraphs[index]!)), saidAt(printed, loose)];
-    if (seen?.isDesign && seen.doubt !== "unfound" && (await add(page, seen, said, all))) {
+    if (seen?.isDesign && seen.doubt !== "unfound" && (await add(page, seen, all))) {
       isTitleDrawn ||= isDrawn;
       continue;
     }
@@ -536,13 +509,13 @@ export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: I
   const drawn = isFound || isTitleSaid || isTitleSet ? null : letteredPage(book, first);
   if (drawn !== null) {
     const seen = await look(book, pdf, drawn, [], [], { isKept: true });
-    if (seen && (await add(drawn, seen, [meta.title, writtenBy(meta.author, meta.lang)], []))) isTitleDrawn = true;
+    if (seen && (await add(drawn, seen, []))) isTitleDrawn = true;
   }
   const pages = out.plates.map(({ page }) => print[page + match.offset]!.number);
   if (pages.length) {
     out.report.push({
       level: isTitleDrawn ? "yellow" : "green", code: "title-pages", pages,
-      message: `書名頁（PDF 第 ${pages.join("、")} 頁）的書名和圖是一個整體，已保留整頁設計${isTitleDrawn ? "。書名有圖形字，圖片說明用了你輸入的書名和作者，請核對" : ""}`,
+      message: `書名頁（PDF 第 ${pages.join("、")} 頁）的書名和圖是一個整體，已保留整頁設計${isTitleDrawn ? "。書名有圖形字，請核對" : ""}`,
     });
   }
   if (!isFound && texts.length && !isTitleSaid) {

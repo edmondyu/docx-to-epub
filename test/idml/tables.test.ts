@@ -89,11 +89,26 @@ describe("tables of an InDesign book", () => {
     expect(has(report, "conservation-failed")).toBe(false);
   });
 
-  it("say cells joined into one once, and not as empty where they were", async () => {
+  it("are described by the title over all their columns, where they have one", async () => {
     // The file has no cell for those that were joined to another.
     const own = `<Table>${cell("0:0", "一天的行程").replace("<Cell ", '<Cell ColumnSpan="3" ')}${ROWS.flatMap((row, i) => row.map((text, j) => cell(`${j}:${i + 1}`, text))).join("")}</Table>`;
-    const { html } = await make({ body: para(LONG) + para(own) + para(LAST), rows: [["一天的行程"], ...ROWS] });
-    expect(html).toContain(`alt="${ALT.replace("表格：", "表格：一天的行程；")}"`);
+    const { html, report } = await make({ body: para(LONG) + para(own) + para(LAST), rows: [["一天的行程"], ...ROWS] });
+    expect(html).toContain('alt="一天的行程"');
+    expect(html).not.toContain("<p>一天的行程</p>");
+    expect(has(report, "conservation-failed")).toBe(false);
+  });
+
+  it("are not described by the unit of their numbers, though it stands over all their columns", async () => {
+    const own = `<Table>${cell("0:0", "單位：萬元").replace("<Cell ", '<Cell ColumnSpan="3" ')}${ROWS.flatMap((row, i) => row.map((text, j) => cell(`${j}:${i + 1}`, text))).join("")}</Table>`;
+    const { html } = await make({ body: para(LONG) + para(own) + para(LAST), rows: [["單位：萬元"], ...ROWS] });
+    expect(html).toContain(`alt="${ALT.replace("表格：", "表格：單位：萬元；")}"`);
+  });
+
+  it("say cells joined into one once, and not as empty where they were", async () => {
+    const joined = [["木器和銅器"], ["清晨的細雨", "五場", "水"]];
+    const own = `<Table>${ROWS.slice(0, 2).flatMap((row, i) => row.map((text, j) => cell(`${j}:${i}`, text))).join("")}${cell("0:2", joined[0]![0]!).replace("<Cell ", '<Cell ColumnSpan="3" ')}${joined[1]!.map((text, j) => cell(`${j}:3`, text)).join("")}</Table>`;
+    const { html } = await make({ body: para(LONG) + para(own) + para(LAST), rows: [...ROWS.slice(0, 2), ...joined] });
+    expect(html).toContain(`alt="${ALT.replace("；清晨", "；木器和銅器；清晨")}"`);
   });
 
   it("are parted by other signs where a cell has those", async () => {

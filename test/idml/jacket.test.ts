@@ -90,7 +90,7 @@ describe("the chapters of a jacket", () => {
 
   it("are linked only where a line is an address, not a name with dots or a date", () => {
     const line = (text: string) => addressIn({ inlines: [{ kind: "text", text, marks: {} }] } as unknown as Parameters<typeof addressIn>[0]);
-    expect(["www.example.com/a", "example.org", "https://example.test/b"].map(line)).toEqual(["https://www.example.com/a", "https://example.org", "https://example.test/b"]);
-    expect(["J.K.Rowe", "2026.12", "C.S.Lee"].map(line)).toEqual([null, null, null]);
+    expect(["www.example.com/a", "example.org", "https://example.test/b", "example.town/@valley"].map(line)).toEqual(["https://www.example.com/a", "https://example.org", "https://example.test/b", "https://example.town/@valley"]);
+    expect(["J.K.Rowe", "2026.12", "C.S.Lee", "2026.12/13"].map(line)).toEqual([null, null, null, null]);
   });
 });

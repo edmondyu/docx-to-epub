@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { finishPictures } from "../../src/idml/figures.js";
 import { printFont } from "../../src/idml/styles.js";
 import { LINES, chapter, make, plain, type Print } from "../helpers/make-book.js";
 import { para, type ItemSpec } from "../helpers/make-idml.js";
@@ -101,19 +100,10 @@ describe("a picture without words", () => {
   );
   const altOf = ({ html }: { html: string }): string | undefined => /<img[^>]*alt="([^"]*)"/.exec(html)?.[1];
 
-  it("is described by the number its caption has, or else as a picture", async () => {
-    expect(altOf(await pictured(""))).toBe("圖片");
-    expect(altOf(await pictured("", PICTURE, "en"))).toBe("Picture");
-  });
-
-  it("is told of where nothing describes it", async () => {
-    expect((await pictured("")).report.find(({ code }) => code === "pictures-unnamed")).toMatchObject({ level: "green", pages: [1] });
-  });
-
-  it("is described at the head of a new page too", () => {
-    const page = { parts: ['<p class="align-center nextpage"><img class="fit" src="../Images/image_001.jpg" alt=""/></p>'] } as Parameters<typeof finishPictures>[0];
-    finishPictures(page, new Map(), "圖片");
-    expect(page.parts).toEqual(['<p class="align-center nextpage"><img class="fit" src="../Images/image_001.jpg" alt="圖片"/></p>']);
+  it("is described by its caption, or else by the book and its place there, as it is under no title", async () => {
+    expect(altOf(await pictured("圖 1　山谷的早晨"))).toBe("圖 1　山谷的早晨");
+    expect(altOf(await pictured(""))).toMatch(/\S　圖 1$/);
+    expect(altOf(await pictured("", PICTURE, "en"))).toMatch(/\S Image 1$/);
   });
 
   it("is as wide as in print where that is small, on the side it is on", async () => {

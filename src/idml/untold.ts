@@ -162,18 +162,6 @@ export async function sortLeftovers(pages: Leftovers[], split?: Split, more: Nam
   return { lettering: lettering.sort((a, b) => a.number - b.number), slight, ornaments };
 }
 
-/** So many lines of lettering this much longer than high are words of a picture, where shorter ones may be the signs of a formula or a map. */
-const LINES_MIN = 3;
-const LINE_LONG = 6;
-
-/** Those of `placed` with words that are drawn as shapes, which no one can read out of them. */
-export function letteredAmong<T extends { page: number; box: Box }>(book: Pick<IdmlBook, "print" | "match" | "lettering">, placed: T[]): T[] {
-  return placed.filter((one) => {
-    const at = [printedAt(book, one)];
-    return book.lettering.filter((line) => line.box.x1 - line.box.x0 >= LINE_LONG * (line.box.y1 - line.box.y0) && isWithin(line, at)).length >= LINES_MIN;
-  });
-}
-
 const pagesOf = (marks: Mark[]): number[] => [...new Set(marks.map(({ number }) => number))].sort((a, b) => a - b);
 
 /** Lettering no text says, and what was taken for no picture. */

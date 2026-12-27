@@ -38,8 +38,8 @@ const NEAR = 1.2;
 const ALIGNED = 4;
 /** What a shop needs, which is no text to read; a sentence may well speak of a price. */
 const NO_TEXT = /ISBN|定\s*價|售\s*價|Price\s*[:：]|(?:建議|圖書)?分類\s*[:：]/i;
-/** An address on a line of its own, which goes with the text above that sends its readers there. */
-const ADDRESS = /^\s*(?:(?:https?:\/\/|www\.)[\w-]+(?:\.[\w-]+)+|[\w-]+(?:\.[\w-]+)*\.(?:com|org|net|gov|edu|info|io|me|co|hk|tw|cn|mo|jp|uk|sg|my))(?::\d+)?(?:[/?#]\S*)?\s*$/i;
+/** An address on a line of its own, known by how it begins, by a path after it or by its ending, which goes with the text above that sends its readers there. */
+const ADDRESS = /^\s*(?:(?:https?:\/\/|www\.)[\w-]+(?:\.[\w-]+)+|[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}(?=\/\S)|[\w-]+(?:\.[\w-]+)*\.(?:com|org|net|gov|edu|info|io|me|co|hk|tw|cn|mo|jp|uk|sg|my))(?::\d+)?(?:[/?#]\S*)?\s*$/i;
 const SENDS = /網址|网址|網站|网站|QR|二維碼|二维码|掃描|扫描/i;
 /** It is no further under it than this, in points, as the code to scan stands between. */
 const FAR = 100;

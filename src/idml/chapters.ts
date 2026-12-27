@@ -12,9 +12,7 @@ import { ADDED_BREAK, SCENE_BREAK, isOrnament, isSceneBreak } from "../text/sepa
 import type { BlankLines, Chapter, FontClass, ImageRef, NavPlace, PanguOptions, ReportItem } from "../types.js";
 import { titleSizes, type TitleSizes } from "./sizes.js";
 import { NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, closedUp, isNextTitle, isNumber, gapAfter, joinedTitle, levelsOf, titleWords, type IdmlLabel, type Level } from "./headings.js";
-import { describedItems, markItems, publisherMarks, usableDescription } from "./described.js";
-import { finishPictures, keptCss, keptWithNext, notePictureCss, pictureName, smallPictures, textWidth, widthsCss } from "./figures.js";
-import { codeNames, type PlacedImage } from "./codes.js";
+import { PictureNames, finishPictures, keptCss, keptWithNext, notePictureCss, smallPictures, widthsCss, wordName } from "./figures.js";
 import { findImprint, imprintTitle } from "./imprint.js";
 import { wordPicture, wordsCss } from "./word-pictures.js";
 import { AUTO, inlinesHtml, UNDERLINE, type InlineContext } from "./inline.js";
@@ -35,7 +33,6 @@ import type { Opener } from "./openers.js";
 import { byReading } from "./order.js";
 import { noteMarks, numberNotes } from "./note-numbers.js";
 import { lettersOf, pageAt } from "./print.js";
-import { letteredAmong } from "./untold.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { withLabel } from "./rows.js";
 import { fontOfAll, SPACE, setInBox, isSource, settingsOf, usualCss, type Setting } from "./setting.js";
@@ -44,7 +41,6 @@ import { OFTEN, lookPages } from "./candidates.js";
 import { setTitlePages } from "./title-page.js";
 import type { Inline, LeftOut, StoryPara } from "./types.js";
 import { addressIn, jacketChapters, jacketItems, isPreface, namesIn, withoutJacket, type JacketChapter, type JacketKind } from "./jacket.js";
-import { namelessPictures, plateId, type NamelessPicture, type PictureDescription } from "./nameless.js";
 import { notePictureItems, notesOfPictures } from "./note-pictures.js";
 import type { Unplaced } from "./unplaced.js";
 
@@ -64,10 +60,6 @@ export interface IdmlOptions {
   plates?: Plate[];
   /** The pages that go in as pictures of themselves. */
   designs?: Opener[];
-  /** What a model says is shown by the pictures the book has, by their ids. */
-  described?: ReadonlyMap<string, string>;
-  /** What pictures nothing in the book tells of are to be described as, over what `described` says, by their ids. */
-  descriptions?: ReadonlyMap<string, PictureDescription>;
   /** What each text of the jacket that goes in is, by its id. */
   jacket?: Readonly<Record<string, JacketKind>>;
   /** The words of the pictures that are not in the book. */
@@ -79,7 +71,6 @@ export interface IdmlChapters {
   images: ImageRef[];
   leftOut: LeftOut[];
   blankLines: BlankLines[];
-  nameless: NamelessPicture[];
   dominantFont: FontClass;
   nav: NavPlace;
   /** The CSS of how its text is set. */
@@ -128,7 +119,7 @@ export function buildIdmlChapters(book: IdmlBook, bookTitle: string, labels: Idm
 }
 
 /** A picture on a paragraph of its own in a note, which is given its size and name with the others. */
-const notePicture = ({ href, alt }: ImageRef): string => `<img class="fit" src="../${href}" alt="${escapeHtml(alt ?? "")}"/>`;
+const notePicture = ({ href }: ImageRef): string => `<img class="fit" src="../${href}" alt=""/>`;
 
 class Builder {
   private readonly pages: Page[] = [];
@@ -425,42 +416,11 @@ class Builder {
     classifyPages(this.pages, this.bookTitle);
     groupFigures(this.pages);
     const small = smallPictures(this.book, this.images, plates);
-    const shown: (PlacedImage & { id: string })[] = plates.map((plate) => ({ ...plate, id: plateId(plate) }));
-    for (const [id, image] of this.images) {
-      const one = this.book.pictures.get(id);
-      if (one) shown.push({ id, image, page: one.page, box: one.box });
+    const names = new PictureNames(fixText(this.bookTitle).text, this.opts.language);
+    for (const page of this.pages) {
+      if (page.nav && page.title && page.level <= this.navLevel) names.under(fixText(page.title).text);
+      finishPictures(page, small, names);
     }
-    const { language } = this.opts;
-    const first = this.book.paragraphs.find((_, index) => this.levels[index]! > 0)?.page ?? 0;
-    const described = new Map([
-      ...plates.map(({ image, description }) => [image.href, description] as const), ...[...this.images].map(([id, image]) => [image.href, this.opts.described?.get(id)] as const),
-    ].flatMap(([href, text]) => { const said = usableDescription(text, language); return said ? [[href, said] as const] : []; }));
-    const byUser = new Set<string>();
-    for (const { id, image: { href } } of shown) {
-      const one = this.opts.descriptions?.get(id);
-      const said = one?.isByUser ? one.text.replace(/\s+/g, " ").trim() : usableDescription(one?.text, language);
-      if (one?.isByUser) byUser.add(href);
-      if (said) described.set(href, said);
-      else if (one?.isByUser) described.delete(href);
-    }
-    const marks = publisherMarks(this.book, shown, new Map([...described].filter(([href]) => !byUser.has(href))), { title: this.bookTitle, first, width: textWidth(this.book), language });
-    // What whoever makes the book says of a picture stands before what it is taken for.
-    for (const href of byUser) marks.delete(href);
-    const known = new Map([...marks, ...[...codeNames(this.book, shown, language)].filter(([href]) => !byUser.has(href))]);
-    const unnamed = pictureName(language);
-    const untold = new Set(this.pages.flatMap((page) => finishPictures(page, small, unnamed, known, described)));
-    /** Tells of some pictures by their pages. */
-    const tell = (level: ReportItem["level"], code: string, hrefs: Set<string>, message: string): void => {
-      const pages = this.numbersOf(shown.filter(({ image }) => hrefs.has(image.href)).map(({ page }) => page));
-      if (hrefs.size) this.report.push({ level, code, message: `有 ${hrefs.size} 幅圖${message}`, detail: `PDF 第 ${pages.join("、")} 頁`, pages });
-    };
-    // Those outside the text are told of where they are cut out.
-    const last = this.book.paragraphs.reduce((most, para) => (textOf(para).trim() ? Math.max(most, para.page) : most), first);
-    const lettered = new Set(letteredAmong(this.book, shown.filter(({ image, page }) => page >= first && page <= last && !image.alt && !image.hasWords && !byUser.has(image.href))).map(({ image }) => image.href));
-    tell("yellow", "pictures-lettered", lettered, "內有文字，未能讀出，圖片說明沒有這些字，請自行補上");
-    const nameless = new Set([...untold].filter((href) => !described.has(href) && !lettered.has(href)));
-    this.report.push(...describedItems(this.book, shown.filter(({ image }) => untold.has(image.href) && !byUser.has(image.href)), described), ...markItems(this.book, shown, marks));
-    tell("green", "pictures-unnamed", nameless, `沒有說明，圖片說明只寫「${unnamed}」；如需要，請自行補上`);
     // Those in the contents have the apostrophes of the text.
     const chapters = this.pages.map(({ untitled: _untitled, parts, title, subnav, ...page }) => ({ ...page, nav: page.nav && page.level <= this.navLevel, title: fixText(title).text, subnav: subnav.map((one) => ({ ...one, title: fixText(one.title).text })), html: parts.join("\n") }));
     const html = chapters.map((one) => one.html).join("");
@@ -475,7 +435,7 @@ class Builder {
       this.titleSizes.css,
       ...this.titleColours.map((colour, i) => `.title-colour-${i + 1} { color: ${colour}; }\n`),
     ].join("");
-    return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image), ...designs.map(({ image }) => image)], leftOut: this.leftOut, blankLines, nameless: namelessPictures(this.book, shown, untold, described), dominantFont: this.dominantFont, nav: this.navPlace(), css, report: this.report };
+    return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image), ...designs.map(({ image }) => image)], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, nav: this.navPlace(), css, report: this.report };
   }
 
   private tellSigns(own: { page: number; text: string }[], code: string, message: string): void {
@@ -674,7 +634,7 @@ class Builder {
   }
 
   private context(isHeading = false): InlineContext {
-    return { dominantFont: this.dominantFont, isFangsongUsual: this.isFangsongUsual, isBoldUsual: this.isBoldUsual, isUnlinked: this.opts.autolink === false, pangu: this.opts.pangu, note: (id) => this.footnotes.ref(id), picture: ({ id, inLine }) => (inLine && this.images.has(id) ? wordPicture(this.images.get(id)!.href, pictureName(this.opts.language), inLine) : ""), isHeading };
+    return { dominantFont: this.dominantFont, isFangsongUsual: this.isFangsongUsual, isBoldUsual: this.isBoldUsual, isUnlinked: this.opts.autolink === false, pangu: this.opts.pangu, note: (id) => this.footnotes.ref(id), picture: ({ id, inLine }) => (inLine && this.images.has(id) ? wordPicture(this.images.get(id)!.href, wordName(this.opts.language), inLine) : ""), isHeading };
   }
 
   /** The paragraphs of a note, without the number it was typed with unless that is gone already. */
@@ -766,16 +726,14 @@ class Builder {
     for (const design of designs) {
       this.placed.add(design);
       // What is not seen is nowhere to go to.
-      this.picture(design, title, isSeen && design === own[0] ? id : "");
+      this.picture(design, isSeen && design === own[0] ? id : "");
     }
   }
 
-  /** Sets the picture of a page under its title, which it says with all else that is written there. */
-  private picture({ image, words, pages, loose }: Opener, title: string, id: string): void {
-    const isInTitle = (text: string): boolean => lettersOf(title).includes(lettersOf(text));
-    const said = [title, ...words.map((index) => this.spaced(textOf(this.book.paragraphs[index]!).replace(/\s+/g, " ").trim())).filter((text) => !isInTitle(text)), loose].filter(Boolean);
+  /** Sets the picture of a page under its title. */
+  private picture({ image, pages }: Opener, id: string): void {
     this.push(`<div class="figure"${id}>`);
-    this.push(imageHtml(image, [], said.join("｜")));
+    this.push(imageHtml(image, [], ""));
     this.push("</div>");
     this.push(pageBreakAt(pages[0]!));
   }

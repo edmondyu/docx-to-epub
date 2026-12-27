@@ -29,13 +29,6 @@ export {
   type PictureJudgement,
   type PictureKind,
 } from "./pictures.js";
-export {
-  DESCRIPTION_PROMPT,
-  DESCRIPTION_RESPONSE_SCHEMA,
-  descriptionContents,
-  parseDescriptionResponse,
-  type PictureDescriptions,
-} from "./descriptions.js";
 export { findUnnumberedHeadings } from "./unnumbered-headings.js";
 
 /** A heading the manuscript already styles, as in `AnalyzeResult.outline`. */
