@@ -26,19 +26,41 @@ export interface TitleGroup {
   align: BookPara["align"];
   /** Their positions in `IdmlBook.infos`. */
   own: number[];
-  /** Whether they are the numbers of sections, which are not in the contents. */
+  /** Whether they are the numbers of sections, or the titles of signed pieces, which are not in the contents. */
   isSection?: true;
+  /** Of these, whether they are the titles of signed pieces. */
+  isSigned?: true;
+  /** Whether only how they are set tells that they are titles. */
+  isInferred?: true;
 }
 
 /** One item of a numbered list, as 1. 山谷 or （2） 山谷. */
 const LISTED = /^\s*[（(]?(?!0+[)）.．、])\d{1,2}[)）.．、]\s*\S/;
 const isListed = (text: string): boolean => !SECTION.test(text) && LISTED.test(text);
 
-const DIGITS = String.raw`[\d〇零一二三四五六七八九十百]`;
+const DIGIT = String.raw`[\d〇零一二三四五六七八九十百]`;
 /** The chapter of a passage before its verses, which something parts from them, as 二十章, 八 and 24: do but 101 does not. */
-const CHAPTER = String.raw`(?:(?:廿|卅|${DIGITS}){1,5}\s*(?:[章篇]|[:：])|[廿卅〇零一二三四五六七八九十百]{1,5}(?=\s*\d)|\d{1,3}(?=\s+\d))`;
+const CHAPTER = String.raw`(?:(?:廿|卅|${DIGIT}){1,5}\s*(?:[章篇]|[:：])|[廿卅〇零一二三四五六七八九十百]{1,5}(?=\s*\d)|\d{1,3}(?=\s+\d))`;
 /** Where in the Bible a passage is, alone on a line, as 路加福音廿二章 24~27 節 or 王上八 23-53. */
-const PASSAGE = new RegExp(String.raw`^\s*(?:\d{1,2}[.．、]\s*)?\p{Script=Han}{1,8}?\s*${CHAPTER}\s*(?!\d{4})[\d\s~～\-–—,，、至上下]+節?\s*$`, "u");
+export const PASSAGE = new RegExp(String.raw`^\s*(?:\d{1,2}[.．、]\s*)?\p{Script=Han}{1,8}?\s*${CHAPTER}\s*(?!\d{4})[\d\s~～\-–—,，、至上下]+節?\s*$`, "u");
+
+const NUMERAL = "[\\d０-９〇零○一二三四五六七八九十廿卅百]";
+/** A day without its year, or one of a week. */
+export const DAY = new RegExp(`^(?:${NUMERAL}{1,4}\\s*年)?\\s*(?:${NUMERAL}{1,3}\\s*月)?\\s*(?:${NUMERAL}{1,3}\\s*[日號])?\\s*[（(]?(?:(?:星期|週|周|禮拜)[一二三四五六日天])?[）)]?$`);
+/** Where in the Bible a passage is, its numbers in Chinese, as 約翰福音三章一節. */
+export const VERSE = new RegExp(`^\\p{Script=Han}{1,8}?${NUMERAL}{1,4}\\s*[章篇]\\s*(?:${NUMERAL}+(?:[\\s~～\\-–—,，、至到]+${NUMERAL}+)*\\s*節?\\s*[上下]?)?$`, "u");
+
+/**
+ * Which of two groups holds the other, by the first of each in the chapters that have any: `order` where it is the same one in nearly all of enough chapters.
+ * `isShared` tells whether chapters that have one mostly have the other, and `before` in what share of those the first group is first.
+ */
+export function chapterOrder(a: ReadonlyMap<number, number>, b: ReadonlyMap<number, number>): { order: "over" | "under" | null; isShared: boolean; before: number } {
+  const both = [...b.keys()].filter((one) => a.has(one));
+  if (both.length < WITH * Math.min(a.size, b.size)) return { order: null, isShared: false, before: 0 };
+  const before = both.filter((one) => a.get(one)! < b.get(one)!).length / both.length;
+  const isTold = both.length >= ENOUGH;
+  return { order: isTold && before >= FIRST ? "over" : isTold && before <= 1 - FIRST ? "under" : null, isShared: true, before };
+}
 
 /** The font that most of a paragraph is in. */
 export const fontOf = ({ inlines }: BookPara): string => {
@@ -103,14 +125,10 @@ export function settleLooseTitles(infos: ParaInfo[], paragraphs: BookPara[], loo
   /** The first of a group in each chapter that has any. */
   const firsts = new Map(groups.map((own) => [own, new Map([...own].reverse().map((at) => [chapterOf.get(at)!, at]))]));
   const isOver = (a: number[], b: number[]): boolean => {
-    const [over, under] = [firsts.get(a)!, firsts.get(b)!];
-    const both = [...under.keys()].filter((one) => over.has(one));
-    if (both.length < WITH * Math.min(over.size, under.size)) return false;
-    const before = both.filter((one) => over.get(one)! < under.get(one)!).length;
+    const { order, isShared, before } = chapterOrder(firsts.get(a)!, firsts.get(b)!);
+    if (!isShared || order) return order === "over";
     const [sizeA, sizeB] = [ratio(a[0]!), ratio(b[0]!)];
-    if (both.length >= ENOUGH && before >= FIRST * both.length) return true;
-    if (both.length >= ENOUGH && before <= (1 - FIRST) * both.length) return false;
-    return (sizeA > sizeB && before * 2 >= both.length) || (sizeA === sizeB && groups.indexOf(a) < groups.indexOf(b));
+    return (sizeA > sizeB && before >= 0.5) || (sizeA === sizeB && groups.indexOf(a) < groups.indexOf(b));
   };
   const over = new Map(groups.map((own) => [own, groups.filter((one) => one !== own && isOver(one, own))]));
   const levels = new Map<number[], number>();
@@ -160,15 +178,16 @@ function looseGroups(paragraphs: BookPara[], titles: number[], ratio: (at: numbe
 }
 
 /** The titles of a book by how they are set and their level, as they come. */
-export function titleGroups(infos: ParaInfo[], paragraphs: BookPara[], joined: ReadonlyMap<number, number>, sections: ReadonlySet<number> = new Set()): TitleGroup[] {
+export function titleGroups(infos: ParaInfo[], paragraphs: BookPara[], joined: ReadonlyMap<number, number>, sections: ReadonlySet<number> = new Set(), signed: ReadonlySet<number> = new Set(), repeated: readonly { own: number[] }[] = []): TitleGroup[] {
   const { size: body } = bodyLook(infos);
   const seconds = new Set(joined.values());
   const ratio = (at: number): number => Math.round(((infos[at]!.fontSizePt ?? body) / (body || 1)) * 100) / 100;
+  const inferred = new Set(repeated.flatMap(({ own }) => own));
   const byLevel = new Map<string, number[]>();
-  for (const { index, headingLevel } of infos) if (headingLevel && !seconds.has(index) && textOf(paragraphs[index]!).trim()) append(byLevel, `${headingLevel}${sections.has(index) ? "s" : ""}`, index);
-  return [...byLevel.values()].flatMap((titles) => (sections.has(titles[0]!) ? [titles] : looseGroups(paragraphs, titles, ratio)).map((own): TitleGroup => ({
-    id: own[0]!, level: infos[own[0]!]!.headingLevel as Level, size: ratio(own[0]!), align: paragraphs[own[0]!]!.align, own, ...(sections.has(own[0]!) && { isSection: true }),
-  }))).sort((a, b) => a.level - b.level || a.id - b.id);
+  for (const { index, headingLevel } of infos) if (headingLevel && !seconds.has(index) && !inferred.has(index) && textOf(paragraphs[index]!).trim()) append(byLevel, `${headingLevel}${sections.has(index) ? (signed.has(index) ? "t" : "s") : ""}`, index);
+  return [...[...byLevel.values()].flatMap((titles) => (sections.has(titles[0]!) ? [titles] : looseGroups(paragraphs, titles, ratio))), ...repeated.map(({ own }) => own)].map((own): TitleGroup => ({
+    id: own[0]!, level: infos[own[0]!]!.headingLevel as Level, size: ratio(own[0]!), align: paragraphs[own[0]!]!.align, own, ...(sections.has(own[0]!) && { isSection: true }), ...(signed.has(own[0]!) && { isSigned: true }), ...(inferred.has(own[0]!) && { isInferred: true }),
+  })).sort((a, b) => a.level - b.level || a.id - b.id);
 }
 
 /** A part of a book and the chapters in it, by their positions in `IdmlBook.infos`. */

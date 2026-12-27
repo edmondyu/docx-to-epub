@@ -1,5 +1,5 @@
 import type { ReportItem } from "../types.js";
-import { CONTENTS, DASH, SPREAD, closedUp, isLatinGap, isMatter, isNamedBeside, nameAfterNumber, numberApart, withoutMarks, signedEntry } from "./headings.js";
+import { CONTENTS, DASH, SPREAD, closedUp, isLatinGap, isMatter, isNamedBeside, nameAfterNumber, numberApart, withoutMarks, withSecondLine, signedEntry } from "./headings.js";
 import { plainDigits } from "../text/letters.js";
 import { append } from "./lists.js";
 import { hanOf, lettersOf } from "./print.js";
@@ -129,7 +129,15 @@ export function navNames(book: IdmlBook, titles: { own: number[]; text: string }
   const used = new Set<number>();
   const entries: Entry[] = lines.flatMap((at, i) => {
     if (used.has(at)) return [];
-    const { text } = infos[at]!;
+    let { text } = infos[at]!;
+    // It may go on under the number of its page, on a line of the paragraph or in the next one.
+    const [head = "", ...rest] = text.split("\n");
+    const next = rest.length ? undefined : lines[i + 1];
+    const whole = rest.length > 1 ? null : withSecondLine(head, rest[0] ?? (next === undefined ? "" : infos[next]!.text), (one, more) => keys.has(one + more));
+    if (whole) {
+      text = whole;
+      if (next !== undefined) used.add(next);
+    }
     // A title may be set in several paragraphs there, as over two lines.
     const [listed] = entryOf(at, text, keys);
     // A preface with another of the same name right after it is of no one writer, where the book has one title for both.

@@ -57,6 +57,19 @@ describe("what the list of contents says", () => {
     expect(report.filter(({ code, level }) => code.startsWith("contents-") && level !== "green")).toEqual([]);
   });
 
+  it("may go on under the number of its page, on a line of the entry or in the next one, as the title does in the book", async () => {
+    const titles = [["山谷的燈", "常誤會它的光"], ["鐘聲響起", "逆風回家的人"], ["清晨、渡口 ──", "漁網的更新"], ["細雨", ""]];
+    const writers = ["林溪", "周岸", "何遠", "林溪"];
+    const list = para("目錄") + para(`1 山谷的燈  ${writers[0]}  2\n  常誤會它的光`) + para(`2 鐘聲響起  ${writers[1]}  3\n  逆風回家的人`) + para(`3 清晨、渡口  ${writers[2]}  4`) + para("──漁網的更新") + para(`4 細雨  ${writers[3]}  5`);
+    const lines = ["目錄", "1 山谷的燈 林溪 2", "常誤會它的光", "2 鐘聲響起 周岸 3", "逆風回家的人", "3 清晨、渡口 何遠 4", "──漁網的更新", "4 細雨 林溪 5"];
+    const big = { style: "title", size: 20 };
+    // The second has its name in two paragraphs.
+    const piece = ([one, more]: string[], i: number) => ({ story: (i === 1 ? para(one!, big) + para(more!, big) : para(more ? `${one}\n${more}` : one!, big)) + para(writers[i]!) + para(LINES[i]!), print: [one!, ...(more ? [more] : []), writers[i]!, LINES[i]!].map(plain) });
+    const { read, contents } = await make([{ story: list, print: lines.map(plain) }, ...titles.map(piece)]);
+    expect(read.infos.filter(({ headingLevel }) => headingLevel).map(({ headingLevel }) => headingLevel)).toEqual([1, 1, 1, 1, 1]);
+    expect(contents.map(({ title }) => title)).toEqual(["1\u3000山谷的燈\u3000常誤會它的光\u3000林溪", "2\u3000鐘聲響起\u3000逆風回家的人\u3000周岸", "3\u3000清晨、渡口──漁網的更新\u3000何遠", "4\u3000細雨\u3000林溪"]);
+  });
+
   it("is told of though another title begins with its first word", async () => {
     const { report } = await make([contents("1 The Storm 2", "2 The Lamp 3", "3 The Bell 4"), { story: para(LINES[0]!), print: [plain(LINES[0]!)] }, chapter("2 The Lamp", LINES[1]!), chapter("3 The Bell", LINES[2]!)]);
     expect(report.find(({ code }) => code === "contents-unmatched")?.detail).toContain("The Storm");
