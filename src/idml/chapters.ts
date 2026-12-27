@@ -415,9 +415,9 @@ class Builder {
     const chapters = this.pages.map(({ untitled: _untitled, parts, title, subnav, ...page }) => ({ ...page, nav: page.nav && page.level <= this.navLevel, title: fixText(title).text, subnav: subnav.map((one) => ({ ...one, title: fixText(one.title).text })), html: parts.join("\n") }));
     const html = chapters.map((one) => one.html).join("");
     const css = [
-      usualCss(this.book.usual, this.settings.values(), [...this.boxed.keys()].flatMap((para) => this.settings.get(para) ?? [])),
+      usualCss(this.book.usual, this.settings.values(), [...[...this.boxed.keys()].flatMap((para) => this.settings.get(para) ?? []), ...[...this.settings.values()].filter(({ isRuled }) => isRuled)]),
       html.includes(`<u class="${UNDERLINE}"`) ? UNDERLINE_CSS : "",
-      boxCss([...this.boxKinds.values()]),
+      boxCss([...this.boxKinds.values(), ...(html.includes("<div class=\"box box-left") ? (["left"] as const) : [])]),
       widthsCss(small.values(), html),
       wordsCss(html),
       keptCss(html),
@@ -836,7 +836,8 @@ class Builder {
       this.open = { own, list: new MarkedList(own, this.book.usual.size) };
       return;
     }
-    this.page().parts.push(`<div class="quote${isLongBox(own) ? " long-box" : ""}">`);
+    // The sheet has a ground in a quote, which print has only under one that is shaded.
+    this.page().parts.push(`<div class="${own.some(({ look }) => look.isShaded) ? "quote" : "box box-left"}${isLongBox(own) ? " long-box" : ""}">`);
     this.open = { own };
   }
 

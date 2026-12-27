@@ -23,6 +23,12 @@ describe("lines that begin with whoever says them", () => {
     expect(said(withLabel(run[0]!.inlines, labels.get(run[0]!)!))).toBe("*記者*：你好嗎？");
   });
 
+  it("have nothing between the colon and what is said", () => {
+    const run = ["甲：早晨。", "乙：\t黃昏。", "甲： 山谷。", "乙：木橋。"].map((text) => line(text));
+    const labels = labelsIn([run]);
+    expect(run.map((para) => said(withLabel(para.inlines, labels.get(para)!)))).toEqual(["*甲*：早晨。", "*乙*：黃昏。", "*甲*：山谷。", "*乙*：木橋。"]);
+  });
+
   it("have a tab for the colon in some", () => {
     expect(kinds(["甲\t早晨。", "乙\t黃昏。", "甲\t山谷。", "乙\t木橋。"])).toEqual(["name", "name", "name", "name"]);
   });

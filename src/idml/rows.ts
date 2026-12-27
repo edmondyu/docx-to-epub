@@ -150,11 +150,22 @@ function trimmed(inlines: Inline[], side: "start" | "end"): Inline[] {
   return own;
 }
 
+/** What is said after a name, with no space after the colon, as a tab there stands for none. */
+function afterColon(rest: Inline[]): Inline[] {
+  const at = rest.findIndex((one) => one.kind !== "text" || one.text.trim() !== "");
+  const one = rest[at];
+  if (one?.kind !== "text") return rest;
+  const [, colon] = /^\s*([：:])/.exec(one.text) ?? [];
+  if (!colon) return rest;
+  const after = one.text.trimStart().slice(1);
+  return after.trim() ? [{ ...one, text: colon + after.trimStart() }, ...rest.slice(at + 1)] : [{ ...one, text: colon }, ...trimmed(rest.slice(at + 1), "start")];
+}
+
 /** The runs of a paragraph with its label as an EPUB has it: a name in bold, or the rest a space or a line apart. */
 export function withLabel(inlines: Inline[], { kind, end }: Label): Inline[] {
   const [label, rest] = cut(inlines, end);
-  if (kind === "name" && label.every((one) => one.kind !== "text" || one.marks.bold)) return inlines;
-  if (kind === "name") return [...label.map((one): Inline => (one.kind === "text" ? { ...one, marks: { ...one.marks, bold: true } } : one)), ...rest];
+  if (kind === "name" && label.every((one) => one.kind !== "text" || one.marks.bold)) return /^\s*[：:]\s/.test(textOf({ inlines: rest })) ? [...label, ...afterColon(rest)] : inlines;
+  if (kind === "name") return [...label.map((one): Inline => (one.kind === "text" ? { ...one, marks: { ...one.marks, bold: true } } : one)), ...afterColon(rest)];
   const said = trimmed(rest, "start");
   if (kind === "above") return [...trimmed(label, "end"), { kind: "break" }, ...said];
   const last = trimmed(label, "end");
