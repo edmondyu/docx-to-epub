@@ -12,10 +12,13 @@ const TASK = /^\s*[（(]?(?:\d{1,2}|[a-zA-Z]|[一二三四五六七八九十]{1,
 const SHARE = 1 / 3;
 const LEAST = 4;
 
+/** A line in bold begins something new, and keeps the space print has above it. */
+const isAllBold = ({ inlines }: BookPara): boolean => inlines.every((one) => one.kind !== "text" || !one.text.trim() || one.marks.bold);
+
 /** The paragraphs that follow the room for an answer, `runs` being those with nothing between them. */
 export function answered(runs: BookPara[][]): Set<BookPara> {
   const blank = runs.flatMap((run) => run.flatMap((para, at) => (at && para.blanks > 0 && run[at - 1]!.story === para.story ? [{ para, before: textOf(run[at - 1]!) }] : [])));
   const asked = blank.filter(({ before }) => QUESTION.test(before)).length;
   const isUsual = asked >= LEAST && asked >= SHARE * blank.length;
-  return new Set(blank.filter(({ before }) => TASK.test(before) || TO_FILL.test(before) || (isUsual && QUESTION.test(before))).map(({ para }) => para));
+  return new Set(blank.filter(({ para, before }) => !isAllBold(para) && (TASK.test(before) || TO_FILL.test(before) || (isUsual && QUESTION.test(before)))).map(({ para }) => para));
 }

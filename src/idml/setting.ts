@@ -40,6 +40,8 @@ export interface Setting {
   isRuled: boolean;
   /** Set in or aligned, so that blank lines around it are of its own. */
   isApart: boolean;
+  /** Whether the space above it is room for an answer. */
+  isAnswered?: boolean;
 }
 
 /** Set in by this many letters or more, a paragraph is no longer running text; as sizes are rounded, a little under one. */
@@ -265,6 +267,7 @@ export function settingsOf(runs: BookPara[][], usual: Usual, designed = new Set<
       if (Math.abs(gap - usual.gap) < SAME_GAP) return;
       if (gap > usual.gap && afterAnswers.has(para)) {
         own.classes.push(ANSWER_SPACE);
+        own.isAnswered = true;
         return;
       }
       // The larger of the two margins is what a reader shows.

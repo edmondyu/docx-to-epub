@@ -9,7 +9,6 @@ import { panguSpace } from "../text/pangu.js";
 import { fixText } from "../text/typo.js";
 import { ADDED_BREAK, SCENE_BREAK, isOrnament, isSceneBreak } from "../text/separators.js";
 import type { BlankLines, Chapter, FontClass, ImageRef, NavPlace, PanguOptions, ReportItem } from "../types.js";
-import { ANSWER_SPACE } from "./answers.js";
 import { titleSizes, type TitleSizes } from "./sizes.js";
 import { NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, closedUp, isNextTitle, isNumber, gapAfter, joinedTitle, levelsOf, titleWords, type IdmlLabel, type Level } from "./headings.js";
 import { describedItems, markItems, publisherMarks, usableDescription } from "./described.js";
@@ -226,12 +225,10 @@ class Builder {
     this.titleAligns = aligned.aligns;
     for (const { labels, caption } of this.opts.unplaced ?? []) if (labels.length && caption.length) {
       // What a picture is of comes after the names of its parts.
-      const own = caption.map((index) => order.findIndex(([one]) => one === index)).filter((at) => at >= 0).map((at) => order[at]!);
-      const last = Math.max(...labels.map((index) => order.findIndex(([one]) => one === index)));
-      const after = order[last]!;
-      if (last < 0 || own.every((one) => order.indexOf(one) > last)) continue;
-      for (const one of own) order.splice(order.indexOf(one), 1);
-      order.splice(order.indexOf(after) + 1, 0, ...own);
+      const at = (index: number): number => order.findIndex(([one]) => one === index);
+      const own = caption.filter((index) => at(index) >= 0);
+      const last = Math.max(...labels.map(at));
+      if (last >= 0 && own.some((index) => at(index) < last)) this.moveAfter(order, own.map((index) => paragraphs[index]!), paragraphs[order[last]![0]!]!);
     }
     const boxes = this.setting(order.filter(([index]) => !tables.has(index!)), imprint, isTitle);
     const inOrder = new Set(order.filter((group) => !isTitle(group) && !imprint.has(group[0]!)).map(([index]) => paragraphs[index!]!));
@@ -337,7 +334,7 @@ class Builder {
         // No scene ends in an imprint or a caption.
         // Nor where the space is of a quotation or a name set apart.
         const isApart = [before, para].some((one) => one && this.settings.get(one)?.isApart);
-        if (before && before.story === para.story && !isImprint && !para.isCaption && !isApart && !this.settings.get(para)?.classes.includes(ANSWER_SPACE) && !partsScenes(para) && !partsScenes(before)) {
+        if (before && before.story === para.story && !isImprint && !para.isCaption && !isApart && !this.settings.get(para)?.isAnswered && !partsScenes(para) && !partsScenes(before)) {
           const { blanks } = para;
           spacings.push({ paragraph: index!, blanks, at: excerpt(textOf(para).trim()), chapter: this.pages.length });
           if (blanks && this.opts.sceneBreaks?.includes(index!)) this.push(ADDED_BREAK);

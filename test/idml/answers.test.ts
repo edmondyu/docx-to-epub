@@ -5,7 +5,7 @@ import { settingsOf, type Usual } from "../../src/idml/setting.js";
 
 const USUAL: Usual = { size: 10, left: 0, right: 0, first: 0, gap: 0, pitch: 1.7, colour: "", extra: new Map(), ends: new Set(), hangs: new Map(), alone: new Set() };
 /** Paragraphs with how many blank lines are before each. */
-const run = (...own: [string, number][]): BookPara[] => own.map(([text, blanks]) => ({ inlines: [{ kind: "text", text }], blanks, story: "s", page: 0, size: 10, align: null, look: { before: 0, after: 0, mark: null, colour: "", rules: { left: false }, left: 0, right: 0, first: 0 } }) as unknown as BookPara);
+const run = (...own: [text: string, blanks: number, bold?: boolean][]): BookPara[] => own.map(([text, blanks, bold = false]) => ({ inlines: [{ kind: "text", text, marks: { bold } }], blanks, story: "s", page: 0, size: 10, align: null, look: { before: 0, after: 0, mark: null, colour: "", rules: { left: false }, left: 0, right: 0, first: 0 } }) as unknown as BookPara);
 const after = (own: BookPara[]): number[] => own.flatMap((para, i) => (answered([own]).has(para) ? [i] : []));
 
 describe("the room for an answer", () => {
@@ -20,6 +20,10 @@ describe("the room for an answer", () => {
 
   it("is none where no line is blank, or nothing is asked", () => {
     expect(after(run(["1. 你見過羊群嗎？", 0], ["2. 在哪裏？", 0], ["3. 山谷。", 0], ["4. 木橋。", 2]))).toEqual([]);
+  });
+
+  it("is none before a line in bold, which begins something new", () => {
+    expect(after(run(["1. 你見過羊群嗎？", 0], ["個案二", 3, true], ["2. 在哪裏？", 0], ["完。", 2]))).toEqual([3]);
   });
 
   it("is as high however many lines it has", () => {
