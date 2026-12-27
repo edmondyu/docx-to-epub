@@ -2,6 +2,7 @@ import type { ParaInfo } from "../types.js";
 import { DATE, SECTION, SPREAD, bodyLook, type Level } from "./headings.js";
 import { append, mainOf } from "./lists.js";
 import type { BookPara } from "./read.js";
+import { sectionNumber } from "./section-numbers.js";
 import { textOf } from "./stories.js";
 
 /** Sizes this near to each other, in those of the text, are one. */
@@ -26,7 +27,7 @@ export interface TitleGroup {
   align: BookPara["align"];
   /** Their positions in `IdmlBook.infos`. */
   own: number[];
-  /** Whether they are the numbers of sections, which are not in the contents. */
+  /** Whether they are the numbers of sections, or the titles of signed pieces, which are not in the contents. */
   isSection?: true;
 }
 
@@ -165,7 +166,7 @@ export function titleGroups(infos: ParaInfo[], paragraphs: BookPara[], joined: R
   const seconds = new Set(joined.values());
   const ratio = (at: number): number => Math.round(((infos[at]!.fontSizePt ?? body) / (body || 1)) * 100) / 100;
   const byLevel = new Map<string, number[]>();
-  for (const { index, headingLevel } of infos) if (headingLevel && !seconds.has(index) && textOf(paragraphs[index]!).trim()) append(byLevel, `${headingLevel}${sections.has(index) ? "s" : ""}`, index);
+  for (const { index, headingLevel } of infos) if (headingLevel && !seconds.has(index) && textOf(paragraphs[index]!).trim()) append(byLevel, `${headingLevel}${sections.has(index) ? (sectionNumber(infos[index]!.text) ? "s" : "t") : ""}`, index);
   return [...byLevel.values()].flatMap((titles) => (sections.has(titles[0]!) ? [titles] : looseGroups(paragraphs, titles, ratio)).map((own): TitleGroup => ({
     id: own[0]!, level: infos[own[0]!]!.headingLevel as Level, size: ratio(own[0]!), align: paragraphs[own[0]!]!.align, own, ...(sections.has(own[0]!) && { isSection: true }),
   }))).sort((a, b) => a.level - b.level || a.id - b.id);
