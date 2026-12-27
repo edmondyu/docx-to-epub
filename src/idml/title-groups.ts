@@ -177,7 +177,7 @@ export interface BookPart {
 /** Whether a title is of a preface or an afterword, whose sections are no chapters, unlike those of 序章 and 附錄. */
 const isAside = (info: ParaInfo): boolean => {
   const name = info.text.trim().split(/[\s：:]/)[0]!;
-  return (isMatter(info) || /(?:前言|[後后][記记])$/.test(name)) && !/附[錄录]|[章部卷]/.test(name);
+  return (isMatter(info) || /(?:前言|[後后][記记])$/.test(name)) && !/附[錄录]|番外|外[傳传]|[章部卷]/.test(name);
 };
 
 /** The titles at the top that hold chapters: those under them open pages of their own, as sections of a chapter do not. */

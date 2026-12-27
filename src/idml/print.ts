@@ -52,8 +52,10 @@ export function usualSize(pages: LayoutPage[]): { width: number; height: number 
   return [...counts.values()].sort((a, b) => b.count - a.count)[0]!.page;
 }
 
+/** What a text says in Han script, as the same name in two languages may have either first. */
+export const hanOf = (text: string): string => (text.match(/\p{Script=Han}/gu) ?? []).join("");
 /** How high the letters of a run are: what it is stretched to along its line leaves that as it is. */
-function heightOf({ transform, dir }: PdfText): number {
+export function heightOf({ transform, dir }: PdfText): number {
   const [a, b, c, d] = transform as [number, number, number, number];
   return (dir === "ttb" ? Math.hypot(a, b) : Math.hypot(c, d)) || 1;
 }

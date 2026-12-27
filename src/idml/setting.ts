@@ -210,8 +210,15 @@ const SOURCE = /^\s*[—–―─]/;
 
 /** So many letters signed at the end of their line have the others that are set alike signed there. */
 const SIGNED = 2;
-/** The names and dates that end a run, or none, with whether any is surely at the end of its line. */
-function signedIn(run: BookPara[], settings: Map<BookPara, Setting>): { own: BookPara[]; isSure: boolean } {
+interface Signed {
+  own: BookPara[];
+  /** What stands above them. */
+  before: BookPara;
+  /** Whether any is surely at the end of its line. */
+  isSure: boolean;
+}
+/** The names and dates that end a run, if any do. */
+function signedIn(run: BookPara[], settings: Map<BookPara, Setting>): Signed | null {
   const isShort = (para: BookPara): boolean => para.look.mark === null && textOf(para).trim().length <= SIGNED_CHARS && !PROSE.test(textOf(para));
   const isFarIn = ({ classes }: Setting): boolean => classes.some((name) => Number(LEFT.exec(name)?.[1] ?? 0) >= FAR_LEFT);
   let from = run.length;
@@ -220,12 +227,12 @@ function signedIn(run: BookPara[], settings: Map<BookPara, Setting>): { own: Boo
   const isSure = own.some((para) => isRight(settings.get(para)!));
   // Lines of a poem are set far in too, with whoever wrote it under them.
   const isPoem = own.filter((para) => !isRight(settings.get(para)!)).length > (isSure ? 1 : 2);
-  return !own.length || !from || isPoem || SOURCE.test(textOf(own.at(-1)!)) ? { own: [], isSure: false } : { own, isSure };
+  const before = run[from - 1];
+  return !own.length || !before || isPoem || SOURCE.test(textOf(own.at(-1)!)) ? null : { own, before, isSure };
 }
 
 /** Sets the names and dates that end a run alike, as one block apart from the text above it. */
-function settleSigned(run: BookPara[], own: BookPara[], settings: Map<BookPara, Setting>): void {
-  const before = run[run.length - own.length - 1]!;
+function settleSigned({ own, before }: Signed, settings: Map<BookPara, Setting>): void {
   for (const [i, para] of own.entries()) {
     const one = settings.get(para)!;
     if (!isRight(one)) one.classes = ["align-right", ...one.classes.filter((name) => !LEFT.test(name) && !name.includes("indent-"))];
@@ -268,15 +275,15 @@ export function settingsOf(runs: BookPara[][], usual: Usual, designed = new Set<
       else last.classes.push(gap < SAME_GAP ? "m-bottom-0" : `m-bottom-${lengthName(inSteps(gap, 0.25, 0.25, 2))}`);
     });
   }
-  const signed = runs.map((run) => ({ run, ...signedIn(run, settings) }));
+  const signed = runs.flatMap((run) => signedIn(run, settings) ?? []);
   const lookOf = (para: BookPara): string => `${para.styleName}|${para.size}`;
   const sure = signed.filter(({ isSure }) => isSure).map(({ own }) => lookOf(own.at(-1)!));
   // A title or a date in the smaller letters of the other letters' tells the lines of a name from those of a poem.
-  const isAsOthers = (run: BookPara[], own: BookPara[]): boolean => {
+  const isAsOthers = ({ own, before }: Signed): boolean => {
     const last = own.at(-1)!;
-    return (last.size ?? 0) < (run[run.length - own.length - 1]!.size ?? 0) && sure.filter((look) => look === lookOf(last)).length >= SIGNED;
+    return (last.size ?? 0) < (before.size ?? 0) && sure.filter((look) => look === lookOf(last)).length >= SIGNED;
   };
-  for (const { run, own, isSure } of signed) if (own.length && (isSure || isAsOthers(run, own))) settleSigned(run, own, settings);
+  for (const one of signed) if (one.isSure || isAsOthers(one)) settleSigned(one, settings);
   for (const run of runs) {
     // A name or a date at the end of a letter would stick to the text after it where nothing else parts paragraphs.
     if (usual.gap < SAME_GAP) run.forEach((para, at) => {
