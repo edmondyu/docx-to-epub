@@ -39,8 +39,8 @@ export function sectionNumber(text: string): { n: number; way: string } | null {
 
 /**
  * Finds the numbers that stand alone over the sections of a chapter, 1 and up in their order, there or on from the chapter before,
- * and makes each a title under that of its chapter. Those that open pages are chapters; those that miss one, or are alone, are text, or stay
- * titles where they are set as such, and are `unsure`. Set on `infos`; `isOut` tells what is of no chapter or in a box.
+ * and makes each a title under that of its chapter. Those that open pages are chapters; of the others, those that miss one, or are alone, are text, or stay
+ * titles where they are set as such. All out of order are `unsure`. Set on `infos`; `isOut` tells what is of no chapter or in a box.
  */
 export function settleSectionNumbers(infos: ParaInfo[], paragraphs: BookPara[], { listed, isOut }: { listed: ReadonlySet<number>; isOut: (at: number) => boolean }): { sections: Set<number>; unsure: number[] } {
   const { size: body, bold } = bodyLook(infos);
@@ -74,14 +74,16 @@ export function settleSectionNumbers(infos: ParaInfo[], paragraphs: BookPara[], 
     // A section may have titles of its own before the next number.
     const parent = [...over].reverse().find(({ own }) => own.get(number.way)?.at(-1)!.n === number.n - 1) ?? over.at(-1)!;
     // One over an epigraph or a title counts too, where it is the next.
-    if (!isOverText && number.n !== (parent.own.get(number.way)?.at(-1)!.n ?? 0) + 1) return;
+    const isOverName = headingLevel > 0 && next?.headingLevel === headingLevel;
+    const before = parent.own.get(number.way) ?? [];
+    if (!isOverText && number.n !== (before.at(-1)?.n ?? 0) + 1 && !(isOverName && before.every((one) => one.isOverName))) return;
     let run = parent.own.get(number.way);
     if (!run) {
       run = [];
       parent.own.set(number.way, run);
       runs.push(run);
     }
-    run.push({ at, ...number, level: Math.min(DEEPEST, parent.level + 1) as Level, isAsked: /[？?]\s*$/.test(next?.text ?? ""), isOverText, isOverName: headingLevel > 0 && next?.headingLevel === headingLevel });
+    run.push({ at, ...number, level: Math.min(DEEPEST, parent.level + 1) as Level, isAsked: /[？?]\s*$/.test(next?.text ?? ""), isOverText, isOverName });
   });
   const sections = new Set<number>();
   const unsure: number[] = [];
@@ -90,7 +92,8 @@ export function settleSectionNumbers(infos: ParaInfo[], paragraphs: BookPara[], 
   const chains: Run[] = [];
   for (const all of runs) {
     const sure = all.filter(({ isOverText }) => isOverText);
-    const own = sure.length * 2 > all.length ? all : sure;
+    // Those with a name right after them are one title each with it, and only their order is looked at.
+    const own = sure.length * 2 > all.length || all.every(({ isOverName }) => isOverName) ? all : sure;
     if (!own.length) continue;
     if (own.filter(({ isAsked }) => isAsked).length > own.length * ASKED) continue;
     const key = `${own[0]!.way}|${own[0]!.level}`;
@@ -105,9 +108,12 @@ export function settleSectionNumbers(infos: ParaInfo[], paragraphs: BookPara[], 
     const isInOrder = own.length > 1 && own.every(({ n }, i) => n === i + 1);
     // Those that open pages of their own are the chapters of a part.
     const isChapters = own.filter(({ at }) => infos[at]!.pageBreakBefore).length * 2 > own.length;
+    const areNamed = own.every(({ isOverName }) => isOverName);
     for (const { at, level, isOverName } of own) {
+      if (!isInOrder) unsure.push(at);
+      if (areNamed) continue;
       if (isInOrder) infos[at]!.headingLevel = level;
-      else unsure.push(at);
+      else if (isChapters && own.length > 1) infos[at]!.headingLevel ||= level;
       // One set as a title stays so though the order is broken, and is one title with its name right after it.
       if (infos[at]!.headingLevel && !isChapters && (isInOrder || !isOverName)) sections.add(at);
     }
