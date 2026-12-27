@@ -17,6 +17,7 @@ import { wordPicture, wordsCss } from "./word-pictures.js";
 import { AUTO, inlinesHtml, UNDERLINE, type InlineContext } from "./inline.js";
 import { TYPED } from "./foot.js";
 import { append, pagesOf } from "./lists.js";
+import { navNames, oneGap } from "./nav-names.js";
 import { tailItems, unmatchedItems } from "./structure.js";
 import { DEEPEST } from "./title-groups.js";
 import { titleColour, unkeptItems } from "./unkept.js";
@@ -137,6 +138,7 @@ class Builder {
   /** The box of print a paragraph is in. */
   private readonly boxed = new Map<BookPara, BookPara[]>();
   private boxKinds: BookBoxes["kinds"] = new Map();
+  private navNames: ReadonlyMap<number, string> = new Map();
   /** The boxes with a picture among their text. */
   private readonly pictured = new Set<BookPara[]>();
   /** The box that is open, which may have lists in it. */
@@ -205,6 +207,8 @@ class Builder {
     this.notesToEnd(order, imprint);
     let imprintFrom = this.imprintToEnd(order, imprint);
     const isTitle = ([index]: number[]): boolean => this.levels[index!]! > 0 && titleOf(paragraphs[index!]!) !== "";
+    const named = navNames(this.book, order.filter(isTitle).map((own) => ({ own, text: joinedTitle(own.map((index) => ({ text: titleOf(paragraphs[index]!), gap: this.book.gaps.get(index) }))) })));
+    this.navNames = named.names;
     const boxes = this.setting(order.filter(([index]) => !tables.has(index!)), imprint, isTitle);
     const inOrder = new Set(order.filter((group) => !isTitle(group) && !imprint.has(group[0]!)).map(([index]) => paragraphs[index!]!));
     const ofTables = notesOfTables(this.book, [...tables.values()]);
@@ -245,6 +249,7 @@ class Builder {
     }
     this.report.push(
       ...unmatchedItems(this.book, order.filter(isTitle)),
+      ...named.report,
       ...tailItems(this.book, order, { title: isTitle, opener: (index) => this.openers.has(index), imprint, followed: (at) => placed.has(at) }),
     );
     this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint, boxes, moved), ...groundItems({ count: boxes.grounded.length, pages: this.printedPages(boxes.grounded.map(({ own }) => own[0]!)), notes: notesUnder.length, notePages: this.printedPages(notesUnder) }, boxes.isGroundDesign), ...this.titleSigns(order.filter(isTitle).flat()));
@@ -600,7 +605,7 @@ class Builder {
     const at = paragraphs.map((para) => this.book.paragraphs.indexOf(para));
     const gaps = at.map((index) => this.book.gaps.get(index));
     for (const para of all) if (!titleOf(para)) this.leftOut.push({ reason: "title-ornament", text: textOf(para), page: this.book.layout.pages[para.page]!.label });
-    const title = this.spaced(joinedTitle(paragraphs.map((para, i) => ({ text: titleOf(para), gap: gaps[i] }))));
+    const title = this.spaced(this.navNames.get(this.book.paragraphs.indexOf(all[0]!)) ?? oneGap(joinedTitle(paragraphs.map((para, i) => ({ text: titleOf(para), gap: gaps[i] })))));
     let id = "";
     if (isOpener) {
       this.closeBox();

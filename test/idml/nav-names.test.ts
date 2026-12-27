@@ -1,0 +1,44 @@
+import { describe, expect, it } from "vitest";
+import { navName, navNames, oneGap } from "../../src/idml/nav-names.js";
+import type { IdmlBook } from "../../src/idml/read.js";
+
+/** What the contents of the EPUB call these titles, each with the number of its page, by the lines of a printed list. */
+function named(list: string[], titles: [text: string, folio: string][]): { titles: string[]; told: Record<string, string | undefined> } {
+  const texts = [...list, ...titles.map(([text]) => text)];
+  const book = {
+    infos: texts.map((text, index) => ({ index, text })), contents: new Set(list.map((_, at) => at)),
+    paragraphs: texts.map((_, at) => ({ page: Math.max(0, at - list.length + 1) })),
+    layout: { pages: ["", ...titles.map(([, folio]) => folio)].map((name) => ({ name })) }, print: [{ number: 1 }], match: { offset: 0 },
+  } as unknown as IdmlBook;
+  const { names, report } = navNames(book, titles.map(([text], i) => ({ own: [list.length + i], text })));
+  return { titles: titles.map(([text], i) => names.get(list.length + i) ?? text), told: Object.fromEntries(report.map(({ code, detail }) => [code, detail])) };
+}
+
+describe("the names in the contents of an EPUB", () => {
+  it("are those of the printed contents where it says who wrote it, numbers it, or says less", () => {
+    expect(named(["目錄", "推薦序・林溪博士  vii", "一、渡口  3", "石塔  9"], [["推薦序", "vii"], ["渡口", "3"], ["石塔——岸上的人", "9"]]).titles).toEqual(["推薦序・林溪博士", "一、渡口", "石塔"]);
+    expect(named(["序一 山谷的早晨 林溪\u3000iv"], [["序一　山谷的早晨", "iv"]]).titles).toEqual(["序一　山谷的早晨　林溪"]);
+  });
+  it("are the book's where only the spaces differ, or where two entries would be one title", () => {
+    expect(named(["1 渡口  3", "自 序  1"], [["1　渡口", "3"], ["自序", "1"]]).titles).toEqual(["1　渡口", "自序"]);
+    expect(named(["推薦序／林溪 1", "推薦序／周岸 2"], [["推薦序", "9"]]).titles).toEqual(["推薦序"]);
+  });
+  it("tell prefaces of one name by their pages, and take one called by its writer", () => {
+    expect(named(["推薦序／林溪 1", "推薦序／周岸 5", "序言・周岸 8"], [["推薦序", "1"], ["推薦序", "5"], ["周序", "8"]]).titles).toEqual(["推薦序／林溪", "推薦序／周岸", "序言・周岸"]);
+  });
+  it("are whole where the list has them over two lines, after a part, or with whoever wrote them in another column", () => {
+    expect(named(["渡口要等一百年：", "岸上的人", "「石塔」", "林溪", "周岸", "3", "9"], [["渡口要等一百年：岸上的人｜林溪", "3"], ["「石塔」｜周岸", "9"]]).titles).toEqual(["渡口要等一百年：岸上的人　林溪", "「石塔」　周岸"]);
+    expect(named(["春之部 渡口 3"], [["春之部", "2"], ["渡口", "3"]])).toEqual({ titles: ["春之部", "渡口"], told: {} });
+  });
+  it("tell of what the book calls otherwise or does not have", () => {
+    const { titles, told } = named(["渡口上的燈 3", "石塔 9"], [["岸邊的人", "3"]]);
+    expect(titles).toEqual(["岸邊的人"]);
+    expect(told).toEqual({ "contents-wording": "PDF 第 1 頁「渡口上的燈」，正文是「岸邊的人」", "contents-untitled": "PDF 第 1 頁「石塔」" });
+  });
+  it("have one wide space for each gap", () => {
+    expect(navName("第一章： 渡口\n石塔")).toBe("第一章：渡口　石塔");
+    expect(navName("序 章：渡口︱石塔")).toBe("序章：渡口——石塔");
+    expect(oneGap("推薦序     ◎林溪")).toBe("推薦序　◎林溪");
+    expect(oneGap("School Island")).toBe("School Island");
+  });
+});
