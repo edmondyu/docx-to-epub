@@ -1,5 +1,5 @@
 import type { ReportItem } from "../types.js";
-import { isNumber, joinedTitle, nameAfterNumber, sortedLetters, withoutFolio } from "./headings.js";
+import { isNumber, joinedTitle, nameAfterNumber, sortedLetters, withoutFolio, withoutSigner } from "./headings.js";
 import { pagesOf } from "./lists.js";
 import { lettersOf } from "./print.js";
 import type { IdmlBook } from "./read.js";
@@ -33,6 +33,8 @@ export function unmatchedItems(book: Book, titles: number[][]): ReportItem[] {
     // Either may say more than the other, as who wrote it, and in another order.
     const isFound = entry.name.length < 2 || keys.has(sortedLetters(all)) || keys.has(sortedLetters(entry.name)) || names.some((title) => title.includes(entry.name) || (title.length > 1 && all.includes(title)));
     if (isFound) return [];
+    const bare = withoutSigner(entry.text);
+    if (bare !== null && texts.some((title) => [title, nameAfterNumber(title)].some((own) => own.split(/\s/)[0] === (nameAfterNumber(bare) || bare)))) return [];
     // One of its number that shares most of its letters is the same, written another way.
     const other = others.find(({ name, number }) => number === entry.number && [...entry.name].filter((letter) => name.includes(letter)).length * 2 >= entry.name.length);
     return [{ number: pageIn(book, index), said: other ? `${excerpt(entry.text)}，正文是${excerpt(other.text)}` : excerpt(withUnit(entry.text)), isLost: !other }];

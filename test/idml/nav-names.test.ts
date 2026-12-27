@@ -23,6 +23,9 @@ describe("the names in the contents of an EPUB", () => {
     expect(named(["１ 山谷的燈　林溪 ２", "２ 渡口　周岸 p. 12", "推薦序 vii", "石塔 …… p.20", "River VI"], [["山谷的燈", "2"], ["渡口", "12"], ["推薦序", "vii"], ["石塔", "20"], ["River VI", "30"]]))
       .toEqual({ titles: ["１　山谷的燈　林溪", "２　渡口　周岸", "推薦序", "石塔", "River VI"], told: {} });
   });
+  it("find a title that the book says more of than the list, which has its author", () => {
+    expect(named(["２ 渡口　周岸 3"], [["渡口　與漁網", "3"]])).toEqual({ titles: ["２　渡口　周岸"], told: {} });
+  });
   it("have a space between the number of a chapter and its name, be there a printed contents or not", () => {
     expect(named([], [["第一章山谷的燈", "1"], ["第 2 章「渡口」", "2"], ["第三章：石塔", "3"], ["第一課堂", "4"], ["第四章", "5"]]).titles).toEqual(["第一章　山谷的燈", "第 2 章　「渡口」", "第三章：石塔", "第一課堂", "第四章"]);
     expect(named(["第一章山谷的燈 3"], [["山谷的燈", "3"]]).titles).toEqual(["第一章　山谷的燈"]);

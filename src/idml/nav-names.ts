@@ -1,5 +1,5 @@
 import type { ReportItem } from "../types.js";
-import { CONTENTS, DASH, SPREAD, closedUp, isMatter, nameAfterNumber, withoutMarks } from "./headings.js";
+import { CONTENTS, DASH, SPREAD, closedUp, isMatter, nameAfterNumber, withoutMarks, withoutSigner } from "./headings.js";
 import { plainDigits } from "../text/letters.js";
 import { append } from "./lists.js";
 import { hanOf, lettersOf } from "./print.js";
@@ -163,7 +163,10 @@ export function navNames(book: IdmlBook, titles: { own: number[]; text: string }
   const isNear = (entry: Entry, title: Title): boolean => entry.folio !== null && entry.folio === title.folio;
   const choices = new Map<Entry, Title[]>();
   for (const entry of entries) {
-    const like = all.filter(({ text }) => isOf(entry.name, text));
+    const whole = all.filter(({ text }) => isOf(entry.name, text));
+    // The book may say more of a title that the list has with whoever wrote it.
+    const bare = whole.length ? null : withoutSigner(entry.name);
+    const like = bare === null ? whole : all.filter(({ text }) => isOf(bare, text));
     const near = like.filter((title) => isNear(entry, title));
     choices.set(entry, near.length ? near : like);
   }

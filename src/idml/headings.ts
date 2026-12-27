@@ -389,11 +389,16 @@ function entriesOf(lines: Line[]): Map<string, Entry> {
 
 /** A title with whoever wrote the piece after it, or several of them. */
 const SIGNED_ENTRY = /^(\S.*?)\s+((?:[\p{L}·‧・．.]{2,12}[、,，&／/]\s*)*[\p{L}·‧・．.]{2,12})$/u;
+/** What an entry says without the author after its title, null where none is told. */
+export function withoutSigner(entry: string): string | null {
+  const [, title, author = ""] = SIGNED_ENTRY.exec(entry.trim()) ?? [];
+  return title && NAMES.test(author) && !isNumber(title) ? title : null;
+}
 /** What an entry may say of a title alone: all of it, and that without the number before it or the author after it. */
 export function namesIn(entry: string): string[] {
   const bare = entry.trim().replace(/^[\d０-９]{1,3}[\s.．、]+(?=\S)/, "");
-  const [, title, author = ""] = SIGNED_ENTRY.exec(bare) ?? [];
-  return [bare, entry, ...(title && NAMES.test(author) && !isNumber(title) ? [title] : [])];
+  const title = withoutSigner(bare);
+  return [bare, entry, ...(title === null ? [] : [title])];
 }
 /** Names of two to four characters, or with dots or in Latin letters, as a subtitle seldom is. */
 export const NAMES = /^(?:(?:\p{Script=Han}{2,4}|[\p{L}]+(?:[·‧・．.][\p{L}]*)+|\p{Script=Latin}+)(?:[、,，&／/]\s*|$))+$/u;

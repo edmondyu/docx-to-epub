@@ -51,6 +51,11 @@ describe("what the list of contents says", () => {
     expect(report.map(({ code }) => code)).not.toContain("contents-differs");
   });
 
+  it("is found where the book says more of it, and the list has its author", async () => {
+    const { report } = await make([contents("1 山谷　林溪 2", "2 鐘聲　周岸 3", "3 細雨　何遠 4"), chapter("1 山谷", LINES[0]), chapter("2 鐘聲　與漁網", LINES[1]), chapter("3 細雨", LINES[2])]);
+    expect(report.filter(({ code, level }) => code.startsWith("contents-") && level !== "green")).toEqual([]);
+  });
+
   it("is told of where the book has the name another way", async () => {
     const { report } = await make([contents("1 山谷 2", "2 沉睡的鐘聲 3", "3 細雨 4"), chapter("1 山谷", LINES[0]), chapter("2 睡的鐘聲", LINES[1]), chapter("3 細雨", LINES[2])]);
     expect(report.find(({ code }) => code === "contents-differs")).toMatchObject({ level: "yellow", detail: "PDF 第 1 頁「2 沉睡的鐘聲」，正文是「2 睡的鐘聲」" });
