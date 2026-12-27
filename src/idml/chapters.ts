@@ -146,6 +146,7 @@ class Builder {
   /** The pictures that are of a note, by its id, with those that stand in the text of the file. */
   private readonly inNotes = new Map<string, ImageRef[]>();
   private readonly ofNotes = new Set<BookPara | Plate>();
+  private readonly captions: FlowCaptions["of"];
   /** The numbers the notes are shown by, where they are not counted through the book. */
   private readonly shownNumbers = new Map<string, number>();
   private readonly dominantFont: FontClass;
@@ -206,6 +207,8 @@ class Builder {
     this.looks = lookPages(book.paragraphs);
     ({ dominantFont: this.dominantFont, isFangsongUsual: this.isFangsongUsual, isBoldUsual: this.isBoldUsual } = usualLook(book.paragraphs));
     this.picturesToNotes();
+    // One whose picture goes with a note stays in the text.
+    this.captions = new Map([...(opts.captions ?? [])].filter(([one]) => !this.ofNotes.has(one)));
     // The notes of a list of contents that goes are not numbered.
     const gone = new Set([...book.contents].flatMap((index) => notesOf(book.paragraphs[index]!)));
     this.footnotes = new Footnotes(new Map([...book.notes].filter(([id]) => !gone.has(id)).map(([id, paragraphs]) => [id, [...this.note(paragraphs, id.startsWith(TYPED)), ...(this.inNotes.get(id) ?? []).map(notePicture)]])), this.shownNumbers);
@@ -218,7 +221,8 @@ class Builder {
     // What stands on a page that goes in as a picture is seen there.
     const onDesigns = designs.flatMap(({ pages, words }) => [...words, ...paragraphs.flatMap((para, index) => (pages.includes(para.page) && para.isPicture && this.levels[index] === 0 && !para.inlines.some((one) => one.kind === "graphic" && this.images.has(one.id)) ? [index] : []))]);
     for (const { words } of designs) for (const index of words) this.leave("in-picture", paragraphs[index]!);
-    const moved = new Set([...plates.flatMap(({ caption, words }) => [...caption, ...words]), ...[...(this.opts.captions?.values() ?? [])].flat(), ...(this.opts.labels?.rows ?? []), ...onDesigns, ...paragraphs.flatMap((para, index) => (this.ofNotes.has(para) ? [index] : []))]);
+    const bound = [...this.captions.values()].flat();
+    const moved = new Set([...plates.flatMap(({ caption, words }) => [...caption, ...words]), ...bound, ...(this.opts.labels?.rows ?? []), ...onDesigns, ...paragraphs.flatMap((para, index) => (this.ofNotes.has(para) ? [index] : []))]);
     // The first row of a table keeps its place until all else is where it goes.
     const tables = new Map(plates.flatMap((plate) => (plate.isTable ? [[plate.words[0]!, plate]] : [])));
     const order = this.joinNumbers(paragraphs.map((_, index) => [index]).filter(([index]) => !contents.has(index!) && (!moved.has(index!) || tables.has(index!))));
@@ -230,7 +234,8 @@ class Builder {
     }
 
     this.openers = this.openersOf(order);
-    this.numberNotes(order);
+    // The captions that go to their pictures have their notes where they were set.
+    this.numberNotes(bound.length ? [...order, ...bound.map((index) => [index])].sort((a, b) => a[0]! - b[0]!) : order);
     const imprint = this.imprint();
     this.notesToEnd(order, imprint);
     let imprintFrom = this.imprintToEnd(order, imprint);
@@ -317,7 +322,7 @@ class Builder {
           this.closeOpen();
           from = this.cur?.parts.length ?? 0;
         }
-        const own = this.opts.captions?.get(one);
+        const own = this.captions.get(one);
         if (own) this.partPictures();
         this.push(isTable ? tableHtml(image, tableNumber += 1) : imageHtml(image, [], image.alt));
         this.captionLines(own ?? caption);
@@ -364,8 +369,8 @@ class Builder {
         // So may it where print goes on over the page, unless the page begins a part of its own.
         const isLast = this.opened?.isPicture || (this.opened?.isAfterLast && SENTENCE_END.test(textOf(para).trim()));
         if (isLast && !para.isPlaced && !para.startsPage) this.opened = null;
-        const captions = this.opts.captions?.get(para);
-        if (captions && para.isPicture) this.partPictures();
+        const captions = this.captions.get(para);
+        if (captions) this.partPictures();
         this.paragraph(para, ornaments);
         if (captions) this.captionLines(captions);
         before = para;

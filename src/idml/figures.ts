@@ -60,6 +60,10 @@ function captionsOf(count: number, lines: string[]): string[] {
 /** What stands between two pictures that go in no one box, until they are in theirs. */
 export const PARTED = "<!-- parted -->";
 
+/** The first of each pair is before the other on a page, and so are their pictures. */
+const PAIRS = [["上", "下"], ["左", "右"], ["前", "後"], ["前", "后"]] as const;
+const isInOrder = (heads: string[]): boolean => PAIRS.every(([one, other]) => { const [first, second] = [one, other].map((sign) => heads.findIndex((head) => head.includes(sign))) as [number, number]; return first < 0 || second < 0 || first <= second; });
+
 /** Puts what each line of a caption says of one of the pictures above it, by its place on the page, right after that one. */
 export function pairCaptions(pages: { parts: string[] }[]): void {
   for (const { parts } of pages) {
@@ -71,7 +75,7 @@ export function pairCaptions(pages: { parts: string[] }[]): void {
       while (isCaption(parts[end])) end += 1;
       const lines = parts.slice(from, end);
       const starts = lines.flatMap((line, i) => (POSITION.test(plainCaption(line)) ? [i] : []));
-      if (count > 1 && starts[0] === 0 && starts.length === count) parts.splice(at, end - at, ...parts.slice(at, from).flatMap((picture, i) => [picture, ...lines.slice(starts[i], starts[i + 1])]));
+      if (count > 1 && starts[0] === 0 && starts.length === count && isInOrder(starts.map((i) => POSITION.exec(plainCaption(lines[i]!))![0]))) parts.splice(at, end - at, ...parts.slice(at, from).flatMap((picture, i) => [picture, ...lines.slice(starts[i], starts[i + 1])]));
       at = Math.max(at, end - 1);
     }
   }

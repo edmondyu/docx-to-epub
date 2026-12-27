@@ -1,3 +1,4 @@
+import { mainOf } from "./lists.js";
 import { around } from "./layout.js";
 import { captionOf, isShort } from "./pictures.js";
 import type { Plate } from "./plates.js";
@@ -30,13 +31,17 @@ const pictureIn = ({ inlines }: BookPara, pictures: ReadonlyMap<string, Graphic>
  */
 export function flowCaptions(book: IdmlBook, pictures: ReadonlyMap<string, Graphic>, plates: Plate[], isOther: (index: number) => boolean): FlowCaptions {
   const { paragraphs, print } = book;
-  const known = new Set(paragraphs.filter((para) => para.isCaption && para.styleName).map(styleOf));
+  // Where captions are set as the text is, nothing tells them from it.
+  const letters = new Map<string, number>();
+  for (const para of paragraphs) if (!para.isPlaced && !para.isCaption) letters.set(styleOf(para), (letters.get(styleOf(para)) ?? 0) + textOf(para).length);
+  const usual = mainOf(letters);
+  const known = new Set(paragraphs.filter((para) => para.isCaption && para.styleName).map(styleOf).filter((style) => style !== usual));
   const of: FlowCaptions["of"] = new Map();
   const gone = new Set(plates.flatMap(({ caption, words }) => [...caption, ...words]));
   const own = paragraphs.flatMap((para, index) => (known.has(styleOf(para)) && !para.isPlaced && !para.isPicture && !para.isCaption && para.table === null && !gone.has(index) && !isOther(index) && isShort({ paragraphs: [para] }) ? [index] : []));
   const targets = own.length ? [
     ...plates.filter(({ isTable, isFull, caption }) => !isTable && !isFull && !caption.length).map((one): { of: Target; page: number; box: Box } => ({ of: one, page: one.page, box: one.box })),
-    ...paragraphs.flatMap((para, index) => (paragraphs[index + 1]?.isCaption ? [] : pictureIn(para, pictures).map(({ page, box }): { of: Target; page: number; box: Box } => ({ of: para, page, box })))),
+    ...paragraphs.flatMap((para, index) => (paragraphs[index + 1]?.isCaption || textOf(para).trim() || gone.has(index) || isOther(index) ? [] : pictureIn(para, pictures).map(({ page, box }): { of: Target; page: number; box: Box } => ({ of: para, page, box })))),
   ] : [];
   const unsure: number[] = [];
   for (const index of own) {
@@ -86,7 +91,7 @@ export function labelsOver({ paragraphs }: Pick<IdmlBook, "paragraphs">, hasPict
   const out: PictureLabels = { of: new Map(), rows: new Set() };
   for (const [index, para] of paragraphs.entries()) {
     const under = paragraphs[index + 1];
-    if (para.table === null || para.isPicture || !under || under.story !== para.story || textOf(under).trim() || paragraphs[index - 1]?.table === para.table) continue;
+    if (para.table === null || para.isPicture || para.inlines.some((one) => one.kind === "gap" && one.isWithin) || !under || under.story !== para.story || textOf(under).trim() || paragraphs[index - 1]?.table === para.table) continue;
     const ids = under.inlines.flatMap((one) => (one.kind === "graphic" ? [one.id] : []));
     const cells = cellsIn(para);
     const isLabel = (inlines: Inline[]): boolean => { const { length } = lettersOf(textOf({ inlines })); return length > 0 && length <= LABEL_LETTERS && inlines.every(({ kind }) => kind === "text"); };

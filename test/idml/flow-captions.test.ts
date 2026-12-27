@@ -13,7 +13,7 @@ const box = (x0: number, y0: number, x1: number, y1: number): Box => ({ x0, y0, 
 function bookOf(specs: Spec[]) {
   const pages = [0, 1].map((number) => ({ number: number + 1, letters: "", x: [] as number[], y: [] as number[] }));
   const pictures = new Map<string, Graphic>();
-  const paragraphs = specs.map(({ text = "", style = "body", size = 9, at, page = 0, picture, isCaption, isPlaced = false }, i) => {
+  const paragraphs = [...specs, { text: "村口的老榕樹下，孩子圍坐聽故事。", page: 1 }].map(({ text = "", style = "body", size = 9, at, page = 0, picture, isCaption, isPlaced = false }, i) => {
     const own = pages[page]!;
     const place = at ? { page, at: own.letters.length } : null;
     if (at) [...text].forEach((letter, n) => { own.letters += letter; own.x.push(at[0] + n * size); own.y.push(at[1]); });
@@ -43,6 +43,8 @@ describe("captions in the running text", () => {
     const picture = { picture: box(40, 100, 240, 300) };
     expect(bookOf([KNOWN, picture, { text: "黃昏的榕樹", at: [60, 315] }]).bound().codes).toEqual([]);
     expect(bookOf([{ ...KNOWN, style: "" }, picture, { text: "黃昏的榕樹", style: "", at: [60, 315] }]).bound().codes).toEqual([]);
+    // Nor where a caption is set as the text is.
+    expect(bookOf([KNOWN, picture, { text: "黃昏的榕樹", style: "caption", at: [60, 315] }, { text: "晨霧籠罩山谷，牧人趕着羊群走過木橋。", style: "caption", page: 1 }]).bound().codes).toEqual([]);
   });
 
   it("stay in the text and are told of where they are as near to two pictures, or to none on their page", () => {
@@ -74,6 +76,7 @@ describe("names over pictures side by side", () => {
   it("are left where a picture is not in the book, their numbers differ or they are sentences", () => {
     const pictures = [graphic("a"), gap, graphic("b")];
     expect(labelsOver(rows([text("木橋"), gap, text("榕樹")], pictures), (id) => id === "a").of.size).toBe(0);
+    expect(labelsOver(rows([text("木橋"), { kind: "gap", isWithin: true }, text("Bridge")], pictures), () => true).of.size).toBe(0);
     expect(labelsOver(rows([text("木橋")], pictures), () => true).of.size).toBe(0);
     expect(labelsOver(rows([text("木橋"), gap, text("晨霧籠罩山谷，牧人趕着羊群走過木橋。")], pictures), () => true).of.size).toBe(0);
   });
@@ -89,22 +92,30 @@ describe("a caption for each of several pictures", () => {
   });
 
   it("stays under them all where the places are not as many, or something parts them", () => {
-    for (const parts of [[one, two, caption("上｜木橋")], [one, two, caption("木橋和榕樹"), caption("下｜榕樹")], [one, PARTED, two, caption("上｜木橋"), caption("下｜榕樹")]]) expect(paired(...parts)).toEqual(parts);
+    for (const parts of [[one, two, caption("上｜木橋")], [one, two, caption("木橋和榕樹"), caption("下｜榕樹")], [one, PARTED, two, caption("上｜木橋"), caption("下｜榕樹")], [one, two, caption("下｜榕樹"), caption("上｜木橋")]]) expect(paired(...parts)).toEqual(parts);
   });
 });
 
 describe("the title of the book itself", () => {
   const find = (lines: [text: string, level: number, page: number, story?: string][], contents: number[]): number[] =>
-    bookTitlesIn({ paragraphs: lines.map(([text, , page, story = "s"]) => ({ inlines: [{ kind: "text", text }], page, story })) as unknown as BookPara[], contents: new Set(contents) } as never, lines.map(([, level]) => level), ["山谷來信", undefined]);
+    bookTitlesIn({ paragraphs: lines.map(([text, , page, story = "s"]) => ({ inlines: [{ kind: "text", text }], page, story })) as unknown as BookPara[], contents: new Set(contents) } as never, lines.map(([, level]) => level), { title: "山谷來信", subtitle: "晨霧之書", fullTitle: "山谷來信──晨霧之書" });
 
   it("is no chapter, even where it adorns the list of contents", () => {
     expect(find([["山谷來信", 1, 0], ["木橋 5", 0, 1], ["山谷來信", 0, 1, "t"], ["木橋", 1, 2]], [1, 2])).toEqual([0]);
   });
 
   it("is one that the list has, that comes after another or that text follows on its page", () => {
-    expect(find([["山谷來信", 1, 0], ["山谷來信 5", 0, 1], ["木橋 9", 0, 1]], [1, 2])).toEqual([]);
+    for (const entry of ["山谷來信 5", "第一章　山谷來信 5", "山谷來信／林溪 5"]) expect(find([["山谷來信", 1, 0], [entry, 0, 1], ["木橋 9", 0, 1], ["木橋", 1, 2]], [1, 2])).toEqual([]);
+    // Its page numbers may be a text of their own.
+    expect(find([["山谷來信", 1, 0], ["山谷來信", 0, 1], ["5", 0, 1, "t"], ["木橋", 1, 2]], [1, 2])).toEqual([]);
     expect(find([["木橋", 1, 0], ["山谷來信", 1, 1]], [])).toEqual([]);
-    expect(find([["山谷來信", 1, 0], ["晨霧籠罩山谷。".repeat(40), 0, 0]], [])).toEqual([]);
+    expect(find([["山谷來信", 1, 0], ["晨霧籠罩山谷。".repeat(40), 0, 0], ["木橋", 1, 1]], [])).toEqual([]);
+  });
+
+  it("goes with its subtitle, and stays where the contents would have nothing without it", () => {
+    expect(find([["山谷來信", 1, 0], ["晨霧之書", 1, 0], ["木橋", 1, 1]], [])).toEqual([0, 1]);
+    expect(find([["山谷來信", 1, 0], ["晨霧之書", 1, 1], ["木橋", 1, 2]], [])).toEqual([0]);
+    expect(find([["山谷來信", 1, 0], ["晨霧籠罩山谷。", 0, 1]], [])).toEqual([]);
   });
 });
 

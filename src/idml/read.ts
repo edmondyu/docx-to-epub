@@ -337,7 +337,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   writeCharges([...paragraphs.flatMap((para) => [para, ...(para.cells ?? [])]), ...[...stories.notes.values()].flat()]);
   const book = { paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical, colours, grounds, framed, cleared, running: runningLines(drawn), usual: usualOf(paragraphs, { print, layout, match, isVertical }) };
   const named = namedIn(book);
-  for (const at of bookTitlesIn({ paragraphs, contents }, infos.map(({ headingLevel }) => headingLevel), [named.title, named.fullTitle])) infos[at]!.headingLevel = 0;
+  for (const at of bookTitlesIn({ paragraphs, contents }, infos.map(({ headingLevel }) => headingLevel), named)) infos[at]!.headingLevel = 0;
   const only = await strayPictures({ layout, print, offset: match.offset, paragraphs, found, split: byLook(pdf) });
   const matched = new Set(paged.titles.flatMap(({ own }) => own));
   // A title may stand on the page that faces the one named, if it is not of another entry.
@@ -726,10 +726,12 @@ function bySpot(lines: BookPara[], pictures: Placed[]): Map<Placed, BookPara[]> 
 /** Puts the caption of each picture right after it, and one that several share after the last. */
 function bindCaptions(own: BookPara[], apart: Placed[], body: number): void {
   const isPicture = ({ paragraphs: [first] }: Placed): boolean => first?.isPicture ?? false;
+  const lettersIn = (paras: BookPara[]): number => paras.reduce((sum, para) => sum + lettersOf(textOf(para)).length, 0);
+  const isLarger = ({ paragraphs }: Placed): boolean => body > 0 && lettersIn(paragraphs.filter(({ size }) => (size ?? 0) > OVER_TEXT * body)) * 2 > lettersIn(paragraphs);
   const taken = new Set<Placed>();
   for (const { box, paragraphs } of apart.filter(isPicture)) {
-    // What is set larger than the text is a title beside a picture.
-    const caption = captionOf(box, apart.filter((one) => !isPicture(one) && !taken.has(one) && (!body || one.paragraphs.every(({ size }) => (size ?? 0) <= OVER_TEXT * body))));
+    // What is mostly set larger than the text is a title beside a picture.
+    const caption = captionOf(box, apart.filter((one) => !isPicture(one) && !taken.has(one) && !isLarger(one)));
     if (!caption) continue;
     taken.add(caption);
     own.splice(own.indexOf(caption.paragraphs[0]!), caption.paragraphs.length);

@@ -1,4 +1,5 @@
 import { hasFolio, withoutFolio } from "./headings.js";
+import type { Named } from "./imprint.js";
 import { lettersOf } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import type { Setting } from "./setting.js";
@@ -21,24 +22,26 @@ const OFF = 1.5;
 /** The name of a book without its subtitle, which may stand apart from it. */
 export const mainTitle = (title: string): string => title.split(/——|──|――|[：:｜|]/)[0]!;
 
-/** The titles that are the book's own, on a title page before the first of its chapters, which the printed contents does not list. */
-export function bookTitlesIn({ paragraphs, contents }: Pick<IdmlBook, "paragraphs" | "contents">, levels: number[], names: (string | undefined)[]): number[] {
-  const own = new Set(names.map((name) => lettersOf(name ?? "")).filter((name) => name.length > 1));
+/** The titles that are the book's own, with its subtitle, on a title page before the first of its chapters. One that the printed contents may have is a chapter, and so is one with no other title after it. */
+export function bookTitlesIn({ paragraphs, contents }: Pick<IdmlBook, "paragraphs" | "contents">, levels: number[], named: Named, typed = ""): number[] {
+  const own = new Set([typed, mainTitle(typed), named.title, named.fullTitle].map((name) => lettersOf(name ?? "")).filter((name) => name.length > 1));
+  const under = lettersOf(named.subtitle ?? "");
   const lines = [...contents].flatMap((at) => textOf(paragraphs[at]!).split("\n").map((line) => ({ line, story: paragraphs[at]!.story })));
   // The book's name may stand by its contents to adorn them, apart from the text that has the page numbers.
-  const numbered = new Set(lines.flatMap(({ line, story }) => (hasFolio(line) ? [story] : [])));
-  const listed = new Set(lines.flatMap(({ line, story }) => (!numbered.size || numbered.has(story) ? [lettersOf(withoutFolio(line).replace(/^\s*\d+/, ""))] : [])));
+  const numbered = new Set(lines.flatMap(({ line, story }) => (hasFolio(line) && lettersOf(withoutFolio(line)) ? [story] : [])));
+  const listed = lines.flatMap(({ line, story }) => (!numbered.size || numbered.has(story) ? [lettersOf(withoutFolio(line))] : []));
+  // An entry may have its number before the title, or the author after it.
+  const isListed = (letters: string): boolean => listed.some((entry) => entry.startsWith(letters) || entry.endsWith(letters));
   const out: number[] = [];
   for (const [at, level] of levels.entries()) {
     if (!level) continue;
     const letters = lettersOf(textOf(paragraphs[at]!));
-    // Any other begins the book.
-    if (listed.has(letters) || !own.has(letters)) break;
     const { page } = paragraphs[at]!;
-    if (lettersOf(paragraphs.filter((para) => para.page === page).map(textOf).join("")).length > TITLE_PAGE_LETTERS) break;
+    const isUnder = under.length > 1 && letters === under && out.some((one) => paragraphs[one]!.page === page);
+    if ((!own.has(letters) && !isUnder) || isListed(letters) || lettersOf(paragraphs.filter((para) => para.page === page).map(textOf).join("")).length > TITLE_PAGE_LETTERS) return out;
     out.push(at);
   }
-  return out;
+  return [];
 }
 
 /** Where the middle of each printed line of a paragraph is across the page. */

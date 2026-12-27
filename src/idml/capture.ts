@@ -482,7 +482,7 @@ export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor:
     onPicture?.(done += 1, book.pictures.size);
     const page = book.print[graphic.page + book.match.offset]!;
     const beside = graphic.isUnderCaption ? "apart" : await besideText(graphic);
-    const { data, low: size, isCode: isOne, code } = await cut(piecesOf(book, graphic), beside === "apart" ? "all-but-images" : undefined);
+    const { data, low: size, isCode: isOne, code } = await cut(piecesOf(book, graphic), beside === "apart" ? "all-but-images" : undefined, graphic.isLetter ? "page" : "picture");
     if (!data) {
       flaws.set(id, { number: page.number, isBlank: true });
       continue;

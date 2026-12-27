@@ -14,7 +14,7 @@ import { flowCaptions, labelsOver } from "./flow-captions.js";
 import { cutPlates, type JudgedPage } from "./plates.js";
 import { sideItems, type IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
-import { bookTitlesIn, mainTitle } from "./title-page.js";
+import { bookTitlesIn } from "./title-page.js";
 import { cutTables } from "./tables.js";
 import type { LeftOut } from "./types.js";
 import { imprintOf } from "./imprint.js";
@@ -103,7 +103,7 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   const pictures = await picturesOf(book, () => capturePictures(read, pdf, processor, input.onPicture));
   // What the page of its title says is not a chapter, whatever else was said of it.
   const labelled = input.structure ?? [];
-  const ownTitles = bookTitlesIn(book, levelsOf(book, labelled), [meta.title, mainTitle(meta.title), book.named.title, book.named.fullTitle]);
+  const ownTitles = bookTitlesIn(book, levelsOf(book, labelled), book.named, meta.title);
   const structure = [...labelled, ...ownTitles.map((index) => ({ index, role: "body" as const }))];
   const roles = new Map(structure.map(({ index, role }) => [index, role]));
   const titles = new Set(book.infos.filter(({ index, headingLevel }) => (roles.has(index) ? roles.get(index) !== "body" : headingLevel > 0)).map(({ index }) => index));
@@ -134,7 +134,7 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   const plates = [...tabled.plates, ...[...front.plates, ...adverts.plates, ...chosen.plates].sort((one, other) => one.page - other.page)];
   const imprint = imprintOf(book);
   const labels = labelsOver(book, (id) => images.has(id));
-  const bound = flowCaptions(book, shown.pictures, plates, (index) => titles.has(index) || book.contents.has(index) || imprint.has(index));
+  const bound = flowCaptions(book, new Map([...shown.pictures].filter(([id]) => images.has(id))), plates, (index) => titles.has(index) || book.contents.has(index) || imprint.has(index));
   // What a model settled is told of in its own words.
   const isOpen = ({ number }: { number: number | null }): boolean => number === null || !(chosen.settled.has(number) || settled.has(number));
   const skipped = book.skipped.filter(isOpen);

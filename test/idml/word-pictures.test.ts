@@ -1,5 +1,7 @@
+import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { buildIdmlWith } from "../../src/idml/build.js";
+import { capturePictures } from "../../src/idml/capture.js";
 import { readIdml } from "../../src/idml/read.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
 import type { PdfSource } from "../../src/tables/pdf.js";
@@ -62,6 +64,15 @@ describe("small drawings among words", () => {
     expect(html).toMatch(/山谷的名字是<img class="word-\d+-\d+" src="[^"]+" alt="圖片"\/>，沒有人記得。/);
     expect(css).toMatch(/img\.word-\d+-\d+ \{[^}]*height: (?:0\.9|1)[^}]*em;[^}]*vertical-align: -0\.[01]/);
     expect(codes).not.toContain("picture-in-text");
+  });
+
+  it("are cut out as large as their box, whatever paper is in it, as the line gives them that height", async () => {
+    const seen = withDrawings(fakePdf(print), [...drawn, [113, 78, 115, 80]]);
+    const pdf = { ...seen, pictures: async (number: number) => ({ ...(await seen.pictures!(number)), sizes: [] }), render: paintedRender((x, y) => (Math.floor(x / 8) + Math.floor(y / 8)) % 3 ? [255, 255, 255] : [0, 0, 0]) };
+    const book = await readIdml({ idml: await makeIdml({ pages: 1, stories: { body: text }, styles: TITLE, items: [{ page: 0, box: FRAME, story: "body" }] }), pdf });
+    const [[id, { box }]] = [...book.pictures] as [[string, { box: { x0: number; y0: number; x1: number; y1: number } }]];
+    const { width, height } = await sharp((await capturePictures(book, pdf, await nodeImageProcessor())).images.get(id)!.data).metadata();
+    expect(width! / height!).toBeCloseTo((box.x1 - box.x0) / (box.y1 - box.y0), 1);
   });
 
   const placed = (width: number): string => `<Content>山谷的名字是</Content><Rectangle Self="r" ItemTransform="1 0 0 1 0 0">${corners(box(width, width))}<Image><Link LinkResourceURI="file:/x/sign.ai"/></Image></Rectangle><Content>，沒有人記得。</Content>`;

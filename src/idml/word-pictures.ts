@@ -202,7 +202,7 @@ export function settleWordPictures({ paragraphs, infos, contents, upright, layou
         if (letter === undefined) continue;
         const isThere = thereBy(own, letter, before !== "", size, isDown);
         // A file is right by the letter, with nothing of the page beside it.
-        const isBeside = (box: Box): boolean => isThere(box) && box.y1 - box.y0 <= HIGH * size && (isDown || (Math.abs(box.y1 - own.y[letter]!) < size && (box.x0 + box.x1) / 2 > own.x[letter]! && box.x0 < own.x[letter]! + 3 * size));
+        const isBeside = (box: Box): boolean => isThere(box) && box.y1 - box.y0 <= HIGH * size && (isDown || (Math.abs(box.y1 - own.y[letter]!) < size && (before ? (box.x0 + box.x1) / 2 > own.x[letter]! && box.x0 < own.x[letter]! + 3 * size : (box.x0 + box.x1) / 2 < own.x[letter]! && box.x1 > own.x[letter]! - 2 * size)));
         const box = first!.placed ? fileBox(first!, [...boxes, ...plain, ...images], isBeside) : drawnBoxes(shapes, boxes, plain, isThere, size);
         if (!box) continue;
         // The foot of the letters it stands among, which may be on the line after that of the letter before.
@@ -213,7 +213,7 @@ export function settleWordPictures({ paragraphs, infos, contents, upright, layou
         const [y0, y1] = isDown ? [box.y0 - EDGE, box.y1 + EDGE] : [Math.min(box.y0 - EDGE, foot - ABOVE * size), Math.max(box.y1 + EDGE, foot + BELOW * size)];
         const { id } = first!;
         const parts = { high: Math.round((100 * (y1 - y0)) / size), under: Math.round((100 * (y1 - foot)) / size) };
-        pictures.push({ id, page, pages: [page], box: { x0: box.x0 - EDGE, y0, x1: box.x1 + EDGE, y1 }, file: "", isInText: true });
+        pictures.push({ id, page, pages: [page], box: { x0: box.x0 - EDGE, y0, x1: box.x1 + EDGE, y1 }, file: "", isInText: true, isLetter: true });
         put([{ kind: "graphic", id, ornament: null, inLine: parts }]);
         break;
       }
