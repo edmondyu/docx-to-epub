@@ -40,7 +40,7 @@ export function sectionNumber(text: string): { n: number; way: string } | null {
  * Finds the numbers that stand alone over the sections of a chapter, 1 and up in their order, there or on from the chapter before,
  * and makes each a title under that of its chapter. Those that open pages are chapters; those that miss one, or are alone, are text. Set on `infos`; `isOut` tells what is of no chapter or in a box.
  */
-export function settleSectionNumbers(infos: ParaInfo[], paragraphs: BookPara[], { listed, joined, isOut }: { listed: ReadonlySet<number>; joined: ReadonlyMap<number, number>; isOut: (at: number) => boolean }): { sections: Set<number>; chapters: Set<number>; unsure: number[] } {
+export function settleSectionNumbers(infos: ParaInfo[], paragraphs: BookPara[], { listed, joined, isOut }: { listed: ReadonlySet<number>; joined: ReadonlyMap<number, number>; isOut: (at: number) => boolean }): { sections: Set<number>; unsure: number[] } {
   const { size: body, bold } = bodyLook(infos);
   const { isPlain, hasRoom } = plainness(infos, paragraphs);
   const inJoined = new Set([...joined].flat());
@@ -76,7 +76,6 @@ export function settleSectionNumbers(infos: ParaInfo[], paragraphs: BookPara[], 
     parent.own.get(number.way)!.push({ at, ...number, level: Math.min(DEEPEST, parent.level + 1) as Level, isAsked: /[？?]\s*$/.test(next!.text) });
   });
   const sections = new Set<number>();
-  const chapters = new Set<number>();
   const unsure: number[] = [];
   /** The runs that go on from one chapter to the next, by how they are written. */
   const chains = new Map<string, Run[]>();
@@ -97,16 +96,9 @@ export function settleSectionNumbers(infos: ParaInfo[], paragraphs: BookPara[], 
     const isChapters = own.filter(({ at }) => infos[at]!.pageBreakBefore).length * 2 > own.length;
     for (const { at, level } of own) {
       infos[at]!.headingLevel = isInOrder ? level : 0;
-      if (isInOrder) (isChapters ? chapters : sections).add(at);
-      else unsure.push(at);
+      if (!isInOrder) unsure.push(at);
+      else if (!isChapters) sections.add(at);
     }
   }
-  return { sections, chapters, unsure: unsure.sort((a, b) => a - b) };
-}
-
-/** How deep the contents goes, down to the chapters that are only numbers, which a printed list may leave out, unless other titles are as deep. */
-export function depthWith(listed: Level | null, infos: ParaInfo[], chapters: ReadonlySet<number>): Level | null {
-  const [first] = chapters;
-  const level = first === undefined ? 0 : infos[first]!.headingLevel;
-  return listed !== null && level > listed && infos.every(({ index, headingLevel }) => headingLevel !== level || chapters.has(index)) ? (level as Level) : listed;
+  return { sections, unsure: unsure.sort((a, b) => a - b) };
 }

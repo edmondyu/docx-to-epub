@@ -50,13 +50,15 @@ describe("numbers alone over the sections of a chapter", () => {
     expect([read.sections.size, warned(read)]).toEqual([5, undefined]);
   });
 
-  it("are chapters in the contents where each opens a page, under the parts that the printed list has", async () => {
+  it("are chapters where each opens a page, in the contents only as deep as someone has it below the parts of the printed list", async () => {
     const parts = ["春之部", "秋之部", "冬之部"];
     const pages = [["目錄", ...parts.map((name, i) => `${name} ${i * 3 + 2}`)], ...parts.flatMap((name) => [[`#${name}`], ["#1", LINES[0]!], ["#2", LINES[1]!]])];
     const { read, pdf } = await make(pages);
     expect(titles(read)).toEqual(parts.flatMap((name) => [`1 ${name}`, "2 1", "2 2"]));
-    expect([read.sections.size, read.contentsLevel]).toEqual([0, 2]);
-    const { contents } = await buildIdmlWith({ book: read, pdf, meta: { title: "書", author: "甲" } as never, options: { splitLevels: [1, 2] } }, await nodeImageProcessor());
+    expect([read.sections.size, read.contentsLevel]).toEqual([0, 1]);
+    const built = async (navLevel?: 2) => (await buildIdmlWith({ book: read, pdf, meta: { title: "書", author: "甲" } as never, options: { splitLevels: [1, 2], navLevel } }, await nodeImageProcessor())).contents;
+    expect((await built()).map(({ title }) => title)).toEqual(parts);
+    const contents = await built(2);
     expect(contents.map(({ title }) => title)).toEqual(parts.flatMap((name) => [name, "1", "2"]));
     expect(new Set(contents.map(({ file }) => file.split("#")[0])).size).toBeGreaterThan(3);
   });
