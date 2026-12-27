@@ -1,6 +1,7 @@
 import { withClass } from "../build/page-breaks.js";
 import { CAPTION, type Page } from "../build/pages.js";
 import { escapeHtml, stripTags } from "../text/html.js";
+import { inLanguage } from "../text/language.js";
 import type { ImageRef } from "../types.js";
 import { bodyLook } from "./headings.js";
 import { mainOf } from "./lists.js";
@@ -10,10 +11,7 @@ import { KEPT, lengthName } from "./setting.js";
 import type { Box } from "./types.js";
 
 /** What a picture is called that nothing tells of. */
-export function pictureName(language = "zh"): string {
-  if (/^zh\b/i.test(language)) return /hans|cn|sg/i.test(language) ? "图片" : "圖片";
-  return /^ja\b/i.test(language) ? "画像" : "Picture";
-}
+export const pictureName = (language = "zh"): string => inLanguage(language, { hant: "圖片", hans: "图片", ja: "画像", other: "Picture" });
 
 /** 「圖 3」 or 「Figure 2.1」 at the head of a caption. */
 const NUMBERED = /^[\s〈《【〔（(▲△▼▽◀▶]*((?:(?:譯者|作者|編者)?附?圖表?|照片|圖片|相片|Fig(?:ure|\.)?|Plate|Photo)\s*(?:\d+(?:[.\-–—－‧・]\d+)*|[一二三四五六七八九十]+)[a-z]?)/iu;

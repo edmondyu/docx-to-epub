@@ -28,6 +28,8 @@ export interface Candidate {
   paragraphs: number[];
   /** Whether the book has this picture already. */
   isTaken: boolean;
+  /** The pictures that InDesign says are placed there, by their ids. */
+  graphics?: string[];
   /** The share of it that the PDF has as images, the rest being drawn as shapes or paper. */
   image?: number;
   /** Whether it goes on, on another page of the PDF. */
@@ -185,12 +187,13 @@ export async function pageCandidates(book: IdmlBook, source: PdfSource, number: 
     } else words.push({ box, whole, text, paragraphs: [index] });
   });
 
-  const pictures: Pick<Candidate, "kind" | "box" | "repeats" | "isTaken" | "isCut" | "source">[] = [];
+  const pictures: Pick<Candidate, "kind" | "box" | "repeats" | "isTaken" | "graphics" | "isCut" | "source">[] = [];
   const add = (one: (typeof pictures)[number]): void => {
     const same = pictures.find(({ box }) => likeness(box, one.box) >= SAME);
     if (!same) pictures.push(one);
     else if (one.repeats) Object.assign(same, { repeats: Math.max(same.repeats, one.repeats), isTaken: same.isTaken || one.isTaken });
     if (same && one.isCut) same.isCut = true;
+    if (same && one.graphics) same.graphics = [...(same.graphics ?? []), ...one.graphics];
   };
   const files = new Map<string, Set<number>>();
   // Those pasted in have no file, which makes them no more alike.
@@ -203,7 +206,7 @@ export async function pageCandidates(book: IdmlBook, source: PdfSource, number: 
     if (!half) continue;
     const { left, top } = half.page;
     const box = onPages(clipped(shifted(boxOn(layout, graphic, half.at - match.offset), left, top), trim));
-    if (areaOf(box) > 0) add({ kind: "picture", box, repeats: files.get(graphic.source ?? "")?.size ?? 0, isTaken: book.pictures.has(graphic.id), isCut: [half.at - match.offset, ...graphic.pages].some((page) => print[page + match.offset]?.number !== number), ...(graphic.source && { source: { file: graphic.source, crop: cropOf(box, shifted(boxOn(layout, { page: graphic.page, box: graphic.whole ?? graphic.box }, half.at - match.offset), left, top)) } }) });
+    if (areaOf(box) > 0) add({ kind: "picture", box, repeats: files.get(graphic.source ?? "")?.size ?? 0, isTaken: book.pictures.has(graphic.id), graphics: [graphic.id], isCut: [half.at - match.offset, ...graphic.pages].some((page) => print[page + match.offset]?.number !== number), ...(graphic.source && { source: { file: graphic.source, crop: cropOf(box, shifted(boxOn(layout, { page: graphic.page, box: graphic.whole ?? graphic.box }, half.at - match.offset), left, top)) } }) });
   }
   for (const { box, images, rules: lines } of all.filter(isGround)) if (!lines || lines >= RULES) add({ kind: lines ? "table" : images ? "picture" : "drawing", box, repeats: 0, isTaken: false });
   for (const { box, images, drawings, rules } of joined(all.filter((one) => !isGround(one)))) {

@@ -1,5 +1,6 @@
 import type { Raster } from "../tables/pdf.js";
 import { trimUrl } from "../text/autolink.js";
+import { inLanguage } from "../text/language.js";
 import type { ImageRef } from "../types.js";
 import { lettersOf } from "./print.js";
 import type { IdmlBook } from "./read.js";
@@ -102,10 +103,9 @@ function addressBy({ paragraphs, print, match }: Pick<IdmlBook, "paragraphs" | "
 }
 
 /** What a code is called, with the address it leads to where that is known. */
-export function codeName(language = "zh", address: string | null = null): string {
-  if (/^zh\b/i.test(language)) return /hans|cn|sg/i.test(language) ? `二维码${address ? `，链接至 ${address}` : ""}` : `二維碼${address ? `，連結至 ${address}` : ""}`;
-  return /^ja\b/i.test(language) ? `QRコード${address ? `：${address}` : ""}` : `QR code${address ? `, to ${address}` : ""}`;
-}
+export const codeName = (language = "zh", address: string | null = null): string => inLanguage(language, {
+  hant: `二維碼${address ? `，連結至 ${address}` : ""}`, hans: `二维码${address ? `，链接至 ${address}` : ""}`, ja: `QRコード${address ? `：${address}` : ""}`, other: `QR code${address ? `, to ${address}` : ""}`,
+});
 
 /** What the codes among a book's pictures are called, by their files. Which of two an address is of, nothing tells. */
 export function codeNames(book: Pick<IdmlBook, "paragraphs" | "print" | "match">, placed: PlacedImage[], language?: string): Map<string, string> {

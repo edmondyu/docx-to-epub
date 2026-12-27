@@ -11,7 +11,7 @@ import { ADDED_BREAK, SCENE_BREAK, isOrnament, isSceneBreak } from "../text/sepa
 import type { BlankLines, Chapter, FontClass, ImageRef, NavPlace, PanguOptions, ReportItem } from "../types.js";
 import { titleSizes, type TitleSizes } from "./sizes.js";
 import { NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, closedUp, isNextTitle, isNumber, gapAfter, joinedTitle, levelsOf, titleWords, type IdmlLabel, type Level } from "./headings.js";
-import { describedItems, descriptionsOf, publisherMarks } from "./described.js";
+import { describedItems, publisherMarks, usableDescription } from "./described.js";
 import { finishPictures, keepSources, keptCss, pictureName, smallPictures, textWidth, widthsCss } from "./figures.js";
 import { codeNames, type PlacedImage } from "./codes.js";
 import { findImprint, imprintTitle } from "./imprint.js";
@@ -28,7 +28,7 @@ import { titleColour, unkeptItems } from "./unkept.js";
 import { groundItems } from "./grounds.js";
 import { boxCss, boxesOf, isLongBox, type BookBoxes } from "./boxes.js";
 import { MarkedList, withMark, typed } from "./marks.js";
-import { placeOf, type JudgedPage, type Plate } from "./plates.js";
+import { placeOf, type Plate } from "./plates.js";
 import { notesOfTables } from "./tables.js";
 import type { Opener } from "./openers.js";
 import { byReading } from "./order.js";
@@ -55,8 +55,8 @@ export interface IdmlOptions {
   plates?: Plate[];
   /** The pages that go in as pictures of themselves. */
   designs?: Opener[];
-  /** What a model said of the pages it was shown, for what the pictures are of. */
-  judged?: JudgedPage[];
+  /** What a model says is shown by the pictures the book has, by their ids. */
+  described?: ReadonlyMap<string, string>;
 }
 
 export interface IdmlChapters {
@@ -391,14 +391,16 @@ class Builder {
       const one = this.book.pictures.get(id);
       if (one) shown.push({ image, page: one.page, box: one.box });
     }
-    const { language, judged = [] } = this.opts;
+    const { language } = this.opts;
     const first = this.book.paragraphs.find((_, index) => this.levels[index]! > 0)?.page ?? 0;
     const told = new Map([...publisherMarks(this.book, shown, { first, width: textWidth(this.book), language }), ...codeNames(this.book, shown, language)]);
-    const described = descriptionsOf(this.book, shown, judged, language);
+    const described = new Map([
+      ...plates.map(({ image, description }) => [image.href, description] as const), ...[...this.images].map(([id, image]) => [image.href, this.opts.described?.get(id)] as const),
+    ].flatMap(([href, text]) => { const said = usableDescription(text, language); return said ? [[href, said] as const] : []; }));
     const unnamed = pictureName(language);
-    const untold = this.pages.flatMap((page) => finishPictures(page, small, unnamed, told, described));
-    const nameless = new Set(untold.filter((href) => !described.has(href)));
-    this.report.push(...describedItems(this.book, shown, new Map(untold.flatMap((href) => (described.has(href) ? [[href, described.get(href)!] as const] : [])))));
+    const untold = new Set(this.pages.flatMap((page) => finishPictures(page, small, unnamed, told, described)));
+    const nameless = new Set([...untold].filter((href) => !described.has(href)));
+    this.report.push(...describedItems(this.book, shown.filter(({ image }) => untold.has(image.href)), described));
     if (nameless.size) {
       const pages = this.numbersOf(shown.filter(({ image }) => nameless.has(image.href)).map(({ page }) => page));
       this.report.push({ level: "green", code: "pictures-unnamed", message: `有 ${nameless.size} 幅圖沒有說明，圖片說明只寫「${unnamed}」；如需要，請自行補上`, detail: `PDF 第 ${pages.join("、")} 頁`, pages });

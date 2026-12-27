@@ -27,8 +27,6 @@ export interface PictureJudgement {
 const KINDS: ReadonlySet<string> = new Set<PictureKind>(["plate", "diagram", "photo", "table", "logo"]);
 /** No text of an item is longer than this. */
 export const PICTURE_TEXT_MAX = 200;
-/** Nor is a description that is of any use. */
-const DESCRIPTION_MAX = 300;
 
 const isList = (value: unknown): value is string[] => Array.isArray(value) && value.every((one) => typeof one === "string");
 
@@ -46,7 +44,7 @@ export function parsePictureResponse(reply: unknown, items: Pick<PictureItem, "i
   const own = (pictures as PictureJudgement["pictures"]).map(({ description, ...one }) => ({
     ...one, caption: one.caption ?? [], words: one.words ?? [],
     // One that is not as asked for goes, without the rest of the reply.
-    ...(typeof description === "string" && description.trim() && description.length <= DESCRIPTION_MAX && { description: description.trim() }),
+    ...(typeof description === "string" && { description }),
   }));
   // Every number once, and none that was not shown.
   const told = [...own.flatMap(({ parts }) => parts), ...decoration, ...unsure];

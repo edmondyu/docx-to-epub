@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { PageCandidates } from "../../src/idml/candidates.js";
 import type { PlacedImage } from "../../src/idml/codes.js";
-import { describedItems, descriptionsOf, publisherMarks, usableDescription } from "../../src/idml/described.js";
+import { describedItems, publisherMarks, usableDescription } from "../../src/idml/described.js";
 import { finishPictures } from "../../src/idml/figures.js";
+import { describedIn } from "../../src/idml/judge.js";
 import { parsePictureResponse } from "../../src/rules/index.js";
 import type { Box } from "../../src/idml/types.js";
 
-type Book = Parameters<typeof descriptionsOf>[0];
+type Book = Parameters<typeof describedItems>[0];
 const box = (x0: number, y0: number, x1: number, y1: number): Box => ({ x0, y0, x1, y1 });
-const trim = box(0, 0, 400, 600);
 /** Pages of the INDD, the first on the second of the PDF, with what is written on each. */
 const bookOf = (...texts: string[]): Book => ({
   match: { offset: 1 },
@@ -17,14 +17,13 @@ const bookOf = (...texts: string[]): Book => ({
   paragraphs: texts.flatMap((text, page) => (text ? [{ page, opensPage: true, story: `s${page}`, inlines: [{ kind: "text", text }] }] : [])),
 }) as unknown as Book;
 const placed = (page: number, own: Box, more: Partial<PlacedImage["image"]> = {}): PlacedImage => ({ page, box: own, image: { id: `i${page}`, href: `Images/${page}-${own.x0}.jpg`, data: new Uint8Array(), mediaType: "image/jpeg", alt: "", ...more } });
-const page = (number: number, ...boxes: Box[]): PageCandidates => ({ number, trim, candidates: boxes.map((own, i) => ({ id: `P${i + 1}`, kind: "picture", box: own, share: 0.3, repeats: 0, isTaken: true, text: "", paragraphs: [] })) });
-const saying = (...said: [string, unknown][]) => ({ pictures: said.map(([id, description]) => ({ parts: [id], kind: "photo", caption: [], words: [], description })), decoration: [], unsure: [] });
+const saying = (...said: [string, unknown][]) => ({ pictures: said.map(([id, description]) => ({ parts: [id], kind: "photo", caption: [], words: [], description })), decoration: [] as string[], unsure: [] as string[] });
 
 describe("a reply with descriptions", () => {
   const items = [{ id: "P1", kind: "picture" as const }];
   it("keeps one that is text, and is no worse for one that is not", () => {
-    expect(parsePictureResponse(saying(["P1", " 山谷裏的羊羣 "]), items)!.pictures[0]!.description).toBe("山谷裏的羊羣");
-    for (const wrong of [undefined, null, 5, "", " ", ["山谷"], "山".repeat(500)]) {
+    expect(parsePictureResponse(saying(["P1", "山谷裏的羊羣"]), items)!.pictures[0]!.description).toBe("山谷裏的羊羣");
+    for (const wrong of [undefined, null, 5, ["山谷"]]) {
       expect(parsePictureResponse(saying(["P1", wrong]), items)).toEqual({ pictures: [{ parts: ["P1"], kind: "photo", caption: [], words: [] }], decoration: [], unsure: [] });
     }
   });
@@ -37,24 +36,21 @@ describe("a description", () => {
 
   it.each([
     ["in another language", "A shepherd crossing a bridge", "zh"], ["in the other script", "牧人赶着羊群走过木桥", "zh-Hant"], ["in the other script", "牧人趕着羊羣走過木橋", "zh-Hans"],
-    ["in Chinese for an English book", "牧人趕着羊羣", "en"], ["too long", "山".repeat(41), "zh"], ["too short", "山", "zh"], ["the plain name", "一幅圖片", "zh"],
+    ["in Chinese for an English book", "牧人趕着羊羣", "en"], ["too long", "山".repeat(41), "zh"], ["blank", " ", "zh"], ["none", undefined, "zh"], ["too short", "山", "zh"], ["the plain name", "一幅圖片", "zh"],
     ["of the boxes", "紅框內的山谷和羊羣", "zh"], ["of the numbers", "P1 是山谷和羊羣", "zh"], ["markup", "<b>山谷和羊羣</b>", "zh"],
   ])("is of no use %s", (_, text, language) => expect(usableDescription(text, language)).toBeNull());
 });
 
 describe("the descriptions of a book", () => {
-  const [left, right] = [box(50, 50, 180, 300), box(220, 50, 350, 300)];
+  const left = box(50, 50, 180, 300);
   const book = bookOf("", "");
-  it("go to the pictures in the same place, those the book has among them", () => {
-    const own = [placed(0, left), placed(0, right), placed(1, left)];
-    const judged = [{ page: page(2, left, box(222, 52, 350, 300)), reply: saying(["P1", "牧人趕着羊羣"], ["P2", "孩子坐在樹下"]) }];
-    expect([...descriptionsOf(book, own, judged, "zh")]).toEqual([["Images/0-50.jpg", "牧人趕着羊羣"], ["Images/0-220.jpg", "孩子坐在樹下"]]);
-  });
-
-  it("are not of a picture elsewhere, nor of one of two in one place, nor there without a reply", () => {
-    expect(descriptionsOf(book, [placed(0, right)], [{ page: page(2, left), reply: saying(["P1", "牧人趕着羊羣"]) }], "zh").size).toBe(0);
-    expect(descriptionsOf(book, [placed(0, left), placed(0, box(51, 50, 180, 300))], [{ page: page(2, left), reply: saying(["P1", "牧人趕着羊羣"]) }], "zh").size).toBe(0);
-    expect(descriptionsOf(book, [placed(0, left)], [{ page: page(2, left), reply: null }], "zh").size).toBe(0);
+  it("are of the pictures that the book has, unless they may be of others too", () => {
+    const own = [["P1", ["a"]], ["P2", ["b"]], ["P3", undefined], ["P4", ["c", "d"]], ["P5", ["e"]], ["P6", ["f"]]] as const;
+    const candidates = own.map(([id, graphics]) => ({ id, kind: "picture", box: left, share: 0.3, repeats: 0, isTaken: id !== "P2", text: "", paragraphs: [], ...(graphics && { graphics: [...graphics] }) })) as unknown as PageCandidates["candidates"];
+    const reply = saying(["P1", "牧人趕着羊羣"], ["P2", "沒有放入的圖"], ["P3", "沒有名字的圖"], ["P4", "兩幅疊起的圖"], ["P5", undefined]);
+    reply.unsure.push("P6");
+    expect(describedIn(candidates, reply)).toEqual([["a", "牧人趕着羊羣"]]);
+    expect(describedIn(candidates, null)).toEqual([]);
   });
 
   it("are told of with their pages and words", () => {
