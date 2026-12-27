@@ -173,12 +173,12 @@ function doubtOf(story: string, at: number, font: string, units: Unit[], index: 
 }
 
 /** A letter of the PDF with its run and the share of that it takes. */
-interface Glyph {
+export interface Glyph {
   run: Run;
   from: number;
   to: number;
 }
-interface Page {
+export interface Page {
   number: number;
   text: string;
   glyphs: Glyph[];
@@ -188,7 +188,8 @@ interface Page {
 /** Letters of the West are about this wide beside the others. */
 const NARROW = 0.55;
 
-async function readPage(pdf: PdfSource, number: number): Promise<Page> {
+/** The letters of a page of the PDF and where each stands. */
+export async function readPage(pdf: PdfSource, number: number): Promise<Page> {
   const { view, items } = await pdf.page(number);
   const page: Page = { number, text: "", glyphs: [], runs: [] };
   for (const item of items) {
@@ -286,7 +287,7 @@ type InkOf = (page: number, stretch: Stretch) => Promise<Ink>;
 const REACH = 1.5;
 const TABBED = 4;
 
-const lineOf = (run: Run): { start: number; middle: number } => (run.isDown ? { start: run.y, middle: run.x } : { start: run.x, middle: run.y });
+export const lineOf = (run: Run): { start: number; middle: number } => (run.isDown ? { start: run.y, middle: run.x } : { start: run.x, middle: run.y });
 
 /** The stretches of the page where the sign would be: the gap in a line, or the end of one and the start of the next. */
 function stretchesOf({ hasTab }: Doubt, [before, after]: Spot): { isOneLine: boolean; ends: [Stretch | null, Stretch | null] } {
