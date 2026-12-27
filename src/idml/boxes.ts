@@ -1,4 +1,5 @@
 import { areaOf, around, holds, likeness, overlap, turned } from "./layout.js";
+import { PROSE, TITLE_CHARS } from "./headings.js";
 import { append } from "./lists.js";
 import { DESIGN_SHARE, type BoxKind } from "./print-boxes.js";
 import { PROBE_MIN, lettersOf, reachIn } from "./print.js";
@@ -33,6 +34,8 @@ export interface BookBoxes {
   pages: number[];
   /** The paragraphs of each, which may go on over several pages. */
   made: BookPara[][];
+  /** Those with the title of a chapter in them, and what is said under it, which are no boxes of the text. */
+  titled: BookPara[][];
   /** What print has around each of these. */
   kinds: Map<BookPara[], BoxKind>;
   /** Those of them that are on grounds the PDF has as images, with the notes printed under these between them. */
@@ -157,10 +160,11 @@ function groundsUnder({ paragraphs, layout, print }: Pick<IdmlBook, "paragraphs"
  * Which paragraphs of the text print has in boxes, `runs` being those that follow each other with only pictures between them,
  * each with the title of a chapter before it, if any. `isTitle` tells the titles within a chapter.
  */
-export function boxesOf({ paragraphs, layout, print, grounds, framed }: Pick<IdmlBook, "paragraphs" | "layout" | "print" | "grounds" | "framed">, runs: { title: BookPara | null; own: BookPara[] }[], isTitle: (para: BookPara) => boolean): BookBoxes {
+export function boxesOf({ paragraphs, layout, print, grounds, framed, isVertical }: Pick<IdmlBook, "paragraphs" | "layout" | "print" | "grounds" | "framed" | "isVertical">, runs: { title: BookPara | null; own: BookPara[] }[], isTitle: (para: BookPara) => boolean): BookBoxes {
   const chars = new Map<string, number>();
   for (const para of paragraphs) chars.set(para.story, (chars.get(para.story) ?? 0) + textOf(para).trim().length);
-  const isText = ({ story }: { story: string }): boolean => (chars.get(story) ?? 0) >= BOX_CHARS;
+  const titled = new Set(runs.flatMap(({ title }) => (title ? [title.story] : [])));
+  const isText = ({ story }: { story: string }): boolean => (chars.get(story) ?? 0) >= BOX_CHARS || titled.has(story);
   const { found: drawn, kinds } = drawnBoxes(layout, layout.frames.filter(isText));
   // What the PDF has around a text, where the file told of none.
   const lined = new Map<number, Box[]>();
@@ -201,12 +205,36 @@ export function boxesOf({ paragraphs, layout, print, grounds, framed }: Pick<Idm
     const [frame, ...more] = layout.frames.filter((one) => one.story === story && one.page === page);
     return frame && !more.length ? own?.find((box) => overlap(frame.box, box) >= COVERED * areaOf(frame.box)) : undefined;
   };
+  /** The lines around the frame that a title begins its text in, where the PDF has its page as outlines and tells no place of any letter. */
+  const unseenBox = (title: BookPara): Box | undefined => {
+    if (title.place || paragraphs.find(({ story }) => story === title.story) !== title) return undefined;
+    const from = ({ x1, y0 }: Box): number => (isVertical ? -x1 : y0);
+    const [first] = layout.frames.filter(({ story, page }) => story === title.story && page === title.page).sort((a, b) => from(a.box) - from(b.box));
+    return first && drawn.get(title.page)?.find((box) => kinds.get(box) === "lines" && overlap(first.box, box) >= COVERED * areaOf(first.box));
+  };
   const notes = new Map<BookPara[], BookPara[]>();
   const made: BookPara[][] = [];
   const adorned = new Set<Box>();
   // What is around the title of a chapter is there to adorn it, with the short lines above it.
   const ofTitles = runs.map(({ title }) => title && boxAt(title));
   for (const box of ofTitles) if (box) adorned.add(box);
+  // Lines all around the title and what is under it, as whom it is by, are a box of the two.
+  const framedTitles = runs.flatMap(({ title, own }, at) => {
+    if (!title) return [];
+    const box = ofTitles[at];
+    if (box && (kinds.get(box) !== "lines" || runs[at - 1]?.own.some((para) => boxAt(para) === box))) return [];
+    const unseen = box ? undefined : unseenBox(title);
+    const isIn = (para: BookPara): boolean => {
+      if (box) return boxAt(para) === box;
+      const words = textOf(para).trim();
+      return para.story === title.story && para.page === title.page && words.length <= TITLE_CHARS && !PROSE.test(words) && !/[。！？]$/.test(words);
+    };
+    const end = box || unseen ? own.findIndex((para) => !isIn(para)) : 0;
+    const under = end < 0 ? own : own.slice(0, end);
+    if (!under.length) return [];
+    if (unseen) adorned.add(unseen);
+    return [[title, ...under]];
+  });
   for (const [at, { own }] of runs.entries()) {
     const next = ofTitles[at + 1];
     const above = next ? charsOf(own.filter((para) => boxAt(para) === next)) : 0;
@@ -238,13 +266,13 @@ export function boxesOf({ paragraphs, layout, print, grounds, framed }: Pick<Idm
   // A few words on one, as on a title page, are a label.
   const boxes = made.filter((own) => !isOnGround(own) || charsOf(own) >= BOX_CHARS);
   const inMade = new Set(made.flat());
-  const titled = new Set(runs.map(({ title }) => title));
+  const ofRuns = new Set(runs.map(({ title }) => title));
   const used = new Set([...inMade].map(boxAt));
   for (const para of paragraphs) if (para.isCaption) {
     const own = boxAt(para);
     if (own && !used.has(own)) adorned.add(own);
   }
-  return { kinds: new Map(boxes.map((own) => [own, kindOf(own)])), pages: [...[...drawn].flatMap(([page, own]) => (own.every((box) => adorned.has(box)) ? [] : [page])), ...[...linedBy].flatMap(([para, box]) => (inMade.has(para) || adorned.has(box) || para.table !== null || isTitle(para) || titled.has(para) ? [] : [para.page]))], made: boxes, grounded: boxes.filter(isOnGround).map((own) => ({ own, notes: notes.get(own) ?? [] })), isGroundDesign };
+  return { titled: framedTitles, kinds: new Map([...boxes.map((own) => [own, kindOf(own)] as const), ...framedTitles.map((own) => [own, "lines"] as const)]), pages: [...[...drawn].flatMap(([page, own]) => (own.every((box) => adorned.has(box)) ? [] : [page])), ...[...linedBy].flatMap(([para, box]) => (inMade.has(para) || adorned.has(box) || para.table !== null || isTitle(para) || ofRuns.has(para) ? [] : [para.page]))], made: boxes, grounded: boxes.filter(isOnGround).map((own) => ({ own, notes: notes.get(own) ?? [] })), isGroundDesign };
 }
 
 /** Whether a box is so long that it may go on over the page. */

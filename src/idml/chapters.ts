@@ -36,7 +36,7 @@ import { noteMarks, numberNotes } from "./note-numbers.js";
 import { lettersOf, pageAt } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { withLabel } from "./rows.js";
-import { fontOfAll, SPACE, setInBox, isSource, settingsOf, usualCss, type Setting } from "./setting.js";
+import { fontOfAll, KEPT, SPACE, setInBox, isSource, settingsOf, usualCss, type Setting } from "./setting.js";
 import { excerpt, excerptOn, notesOf, replaced, runsOf, textOf, unbroken } from "./stories.js";
 import { OFTEN, lookPages } from "./candidates.js";
 import { setTitlePages } from "./title-page.js";
@@ -969,14 +969,23 @@ class Builder {
     setTitlePages(this.book, order.slice(0, Math.max(0, first)).flatMap(([index]) => (imprint.has(index!) ? [] : [paragraphs[index!]!])), this.bookTitle, this.settings);
     // Titles within a chapter may be in a box, and pictures do not part one.
     const inChapters: { title: BookPara | null; own: BookPara[] }[] = [{ title: null, own: [] }];
+    let isImprint = false;
     for (const one of order) {
       const para = paragraphs[one[0]!]!;
-      if (imprint.has(one[0]!)) inChapters.push({ title: null, own: [] });
+      if (imprint.has(one[0]!) !== isImprint) {
+        isImprint = !isImprint;
+        inChapters.push({ title: null, own: [] });
+      }
+      if (isImprint) inChapters.at(-1)!.own.push(para);
       else if (this.openers.has(one[0]!)) inChapters.push({ title: para, own: [] });
       else if (!para.isPicture && !para.isCaption) inChapters.at(-1)!.own.push(para);
     }
     const titles = new Set(paragraphs.filter((_, index) => this.levels[index]! > 0));
     const boxes = boxesOf(this.book, inChapters, (para) => titles.has(para));
+    // Within an imprint one sets some of it apart, as the record of the library, and none that is around it all does.
+    const ofImprint = new Set([...imprint].map((index) => paragraphs[index]!));
+    const isPart = (own: BookPara[]): boolean => boxes.kinds.get(own) !== "ground" && [...ofImprint].some((para) => !own.includes(para) && textOf(para).trim());
+    boxes.made = [...boxes.made.filter((own) => !ofImprint.has(own[0]!) || isPart(own)), ...boxes.titled];
     for (const { labels, caption } of this.opts.unplaced ?? []) if (labels.length) {
       const words = new Set([...labels, ...caption].map((index) => paragraphs[index]!));
       // The words of a picture that is not there end the box around it, but do not part one that goes on.
@@ -990,6 +999,8 @@ class Builder {
       if (own.some((para) => para.isPicture)) this.pictured.add(own);
       setInBox(own, this.settings, (para) => titles.has(para));
     }
+    // It is under the end of the piece before.
+    for (const para of paragraphs) if (para.isLabel) this.settings.get(para)?.classes.push("m-top-2em", KEPT);
     this.boxKinds = boxes.kinds;
     // A picture and its caption are in the box that goes on after them.
     let last: BookPara[] | null = null;

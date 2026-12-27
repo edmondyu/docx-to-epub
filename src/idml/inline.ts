@@ -52,21 +52,24 @@ function wrapped(html: string, marks: Marks, ctx: InlineContext): string {
 }
 
 const HAN = String.raw`\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}`;
-const CHINESE = new RegExp(`[${HAN}]`, "u");
-/** Neither Chinese nor its signs. */
-const OTHER = String.raw`[^${HAN}\u2014\u2026\u3000-\u303f\uff00-\uffef]*`;
+const SIGNS = String.raw`\u2014\u2026\u3000-\u303f\uff00-\uffef`;
+/** Chinese, or a sign that only it has. */
+const CHINESE = new RegExp(String.raw`[${HAN}\u3000-\u303f\uff00-\uffef]`, "u");
+const LETTERS = String.raw`\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Hebrew}`;
 /** Words of another script, with the signs and the numbers among them. */
-const FOREIGN = new RegExp(String.raw`(${OTHER}[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Hebrew}]${OTHER})`, "u");
+const FOREIGN = new RegExp(String.raw`([^${HAN}${SIGNS}]*[${LETTERS}][^${HAN}${SIGNS}]*)`, "u");
 
 /** Chinese has no italics: what print slants is in 楷體, and only the foreign words among it stay slanted. */
 function upright(inlines: Inline[], ctx: InlineContext): Inline[] {
   // A heading has no fonts, and in a book set in 楷體 that tells nothing.
   if (ctx.isHeading || (ctx.dominantFont === "k" && !ctx.isCaption)) return inlines;
   const isAll = ctx.isCaption && inlines.every((one) => one.kind !== "text" || !one.text.trim() || one.marks.italic) && inlines.some((one) => one.kind === "text" && CHINESE.test(one.text));
-  return inlines.flatMap((one): Inline[] => {
+  const isChinese = (one: Inline | undefined): boolean => one?.kind === "text" && one.marks.italic && CHINESE.test(one.text);
+  return inlines.flatMap((one, at): Inline[] => {
     if (one.kind !== "text" || !one.marks.italic) return [one];
     if (isAll) return [{ ...one, marks: { ...one.marks, italic: false } }];
-    if (!CHINESE.test(one.text)) return [one];
+    // A number is of the words beside it.
+    if (!isChinese(one) && (FOREIGN.test(one.text) || ![inlines[at - 1], inlines[at + 1]].some(isChinese))) return [one];
     const marks = { ...one.marks, italic: false, font: ctx.isCaption ? one.marks.font : ("k" as const) };
     if (one.marks.ruby !== null) return [{ ...one, marks }];
     // Every second piece is foreign.

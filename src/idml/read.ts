@@ -55,6 +55,8 @@ export interface BookPara extends StoryPara {
   isPicture: boolean;
   /** Whether it is the caption of the picture before it. */
   isCaption: boolean;
+  /** Whether it is the name of a part, printed small over a piece of it that is not the first. */
+  isLabel?: true;
   /** Whether it is the author's name, set apart from the title it was one paragraph with. */
   isByline?: boolean;
   /** Whether it is what was set smaller under a title in one paragraph with it. */
@@ -305,10 +307,11 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const body = bodyLook(infos).size;
   const signed = signedIn(paragraphs, body);
   const paged = pagedContents(infos, paragraphs, print, layout.pages.map(folioOf), { body, isVertical });
+  for (const at of paged.labels) paragraphs[at]!.isLabel = true;
   const { contents, joined, gaps, loose, contentsLevel, listed: onList, moved } = suggestTitles(infos, pagesNow(), paged, new Set(paragraphs.flatMap((para, at) => (para.isByline || para.isUnderTitle || signed.has(para) ? [at] : []))), paragraphs.map(({ charStyle, isCaption }) => (isCaption ? undefined : charStyle)));
   const framed = isVertical ? [] : printedBoxes({ layout, print, offset: match.offset, size: body }, (page) => foundOn(page)?.rules ?? []);
   // A small title within a box is of that, not of the book.
-  const boxed = boxedAmong(paragraphs, infos, (runs, isTitle) => boxesOf({ paragraphs, layout, print, grounds, framed }, runs, isTitle).made, loose);
+  const boxed = boxedAmong(paragraphs, infos, (runs, isTitle) => boxesOf({ paragraphs, layout, print, grounds, framed, isVertical }, runs, isTitle).made, loose);
   settleLooseTitles(infos, paragraphs, loose, boxed);
   // Only now, as the list of contents may well have the titles without their numbers.
   const numbered = writeNumbers(paragraphs, print, numberOf, unsureCells);
@@ -330,7 +333,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const text = paragraphs.filter((para, at) => !contents.has(at) && !imprint.has(at) && !infos[at]!.headingLevel && !para.isPicture && !para.isCaption && para.table === null);
   const colourItems = settleColours(text, [...paragraphs.flatMap((para) => [para, ...(para.cells ?? [])]), ...[...stories.notes.values()].flat().map((para) => para as BookPara)], body, (level, code, message, own) => paraItem(own, [], numberOf, { level, code, message }));
   let boxedText: Set<BookPara> | undefined;
-  const inBoxes = (): Set<BookPara> => (boxedText ??= new Set(boxesOf({ paragraphs, layout, print, grounds, framed }, [{ title: null, own: text }], () => false).made.flat()));
+  const inBoxes = (): Set<BookPara> => (boxedText ??= new Set(boxesOf({ paragraphs, layout, print, grounds, framed, isVertical }, [{ title: null, own: text }], () => false).made.flat()));
   const fontItems = await printFontItems(pdf, drawn, text, body, numberOf);
   const inJoined = new Set([...joined].flat());
   const possible = possibleTitles(infos, paragraphs, (at) => contents.has(at) || imprint.has(at) || inJoined.has(at) || inBoxes().has(paragraphs[at]!));
