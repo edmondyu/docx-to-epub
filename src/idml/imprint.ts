@@ -155,11 +155,13 @@ function unlabelledTitle(lines: Line[]): { full: string; next?: string } | null 
 
 /** The record of a library: the title, whoever made the book and how after a stroke, then the edition after a stop and two hyphens. */
 const RECORD = /^\s*(\S.*?)\s*[/／]\s*[^/／]+?[作著編编譯译繪绘撰]\s*[.．]\s*[-—–]{1,2}\s*\S/;
+/** What such a record is headed, which may stand on its line. */
+const RECORD_HEAD = /^.*?(?:在版|[預预]行)[編编]目\s*(?:[（(]\s*CIP\s*[）)])?\s*(?:資料|资料|數據|数据)?\s*(?:[（(]\s*CIP\s*[）)])?[\s：:]*/i;
 /** What parts a subtitle from its title. */
 const SUBTITLE = /\s*(?:[—–─]{2,}|[：:])\s*/;
 /** The title in such a record, where the imprint has it nowhere else. */
 function recordedTitle(lines: Line[]): { full: string; next?: string } | null {
-  const [full, ...others] = new Set(lines.flatMap(({ text }) => RECORD.exec(text)?.[1] ?? []));
+  const [full, ...others] = new Set(lines.flatMap(({ text }) => RECORD.exec(text.replace(RECORD_HEAD, ""))?.[1]?.replace(/\s*\[[^\]]*\]/g, "").split(/\s+[=＝]\s+/)[0]?.trim() || []));
   return full && !others.length ? { full } : null;
 }
 function titleIn(labelled: string[], lines: Line[]): Pick<Named, "title" | "subtitle" | "fullTitle"> {
@@ -173,7 +175,7 @@ function titleIn(labelled: string[], lines: Line[]): Pick<Named, "title" | "subt
 
 const BRAND = /^\s*品\s*牌\s*(?:[：:｜|／/]|—+|\s)\s*(\S.*)$/;
 /** The same name in another language after it. */
-const ASIDE = /\s*[（(][^）)]*[）)]\s*$/;
+const ASIDE = /\s*[（(][^）)\p{Script=Han}]*[）)]\s*$/u;
 const COMPANY = /公司|出版|書[店局坊屋房]|书[店局坊屋房]|社$|作室|文化|文藝|文艺|集團|集团|基金|大學|大学|[教協协學学]會|协会|中心/;
 const isPerson = (name: string): boolean => /^\p{Script=Han}{2,4}$/u.test(unspaced(name)) && !COMPANY.test(name);
 /** The publishers of a line without the people beside them, all of them where it has only people. */
@@ -183,16 +185,29 @@ function withoutPeople(line: string): string {
   return own.length && own.length < names.length ? own.join("／") : line;
 }
 
-/** The same name in English after a Chinese one, and what kind of company it is. */
-const ENGLISH = /(?<=\p{Script=Han})\s+[\p{Script=Latin}\p{N}][\p{Script=Latin}\p{N}\s.,&'’-]*$/u;
+/** The same name in English after a Chinese one, which takes two words or stands after a whole name, as one word or a number may be part of it. */
+const ENGLISH = /(?:(?<=[\p{Script=Han}）)])\s+(?=\p{Script=Latin}[^\s]*\s+\p{Script=Latin})|(?<=公司)\s*(?=\p{Script=Latin}))[^\p{Script=Han}]*$/u;
+/** What kind of company it is. */
 const LIMITED = /\s*(?:股份|責任|责任)?有限(?:責任|责任)?公司$/;
-/** So few letters may be any name. */
+/** So few letters without that may be any name. */
 const NAME_LEAST = 3;
-/** A publisher as books are listed by it, each of them where a line has several. */
-const shortName = (line: string): string => line.split("／").map((name) => {
-  const short = name.trim().replace(ASIDE, "").replace(ENGLISH, "").replace(LIMITED, "").trim();
-  return lettersOf(short).length < NAME_LEAST ? name.trim() : short;
-}).join("／");
+/** What parts the names on a line, and not the words within one or in brackets. */
+const BETWEEN = /(\s*(?:[／、；;]|(?<!\p{Script=Latin})\/|\/(?!\p{Script=Latin}))\s*)(?![^（(]*[）)])/u;
+function shortName(name: string): string {
+  const own = name.replace(ENGLISH, "").replace(ASIDE, "").trim() || name;
+  const short = own.replace(LIMITED, "").trim();
+  return lettersOf(short).length < NAME_LEAST ? own : short;
+}
+/** The publishers of a line, and what stands before each. */
+const namesOn = (line: string): { name: string; before: string }[] => {
+  const parts = line.trim().split(BETWEEN);
+  return parts.flatMap((name, at) => (at % 2 || !name.trim() ? [] : [{ name: name.trim(), before: parts[at - 1] ?? "" }]));
+};
+/** A line of them as books are listed by it, each once. */
+const shortNames = (line: string): string => namesOn(line).map(({ name, before }) => ({ name: shortName(name), before }))
+  .filter(({ name }, at, all) => all.findIndex((one) => one.name === name) === at).map(({ name, before }, at) => (at ? before : "") + name).join("");
+/** All that may be given for it: the line as it is or short, and each of its names. */
+const everyName = (line: string): string[] => [line, shortNames(line), ...namesOn(line).flatMap(({ name }) => [name, shortName(name)])];
 
 /** What a book is called, by whom and from where, as its imprint has them, none of what it does not say or says in two ways. */
 export function namedIn(book: { paragraphs: BookPara[] }): Named {
@@ -203,13 +218,13 @@ export function namedIn(book: { paragraphs: BookPara[] }): Named {
   const publishers = [...new Set(said(NAMES.publisher).map(withoutPeople))];
   const [author, company, brand] = [only(said(NAMES.author)), only(publishers), only([...new Set(said(BRAND))])];
   const full = brand ?? company;
-  const publisher = full && shortName(full);
-  const publisherNames = [...new Set([brand, company].flatMap((name) => (name ? [name, shortName(name)] : [])))];
+  const publisher = full && shortNames(full);
+  const publisherNames = [...new Set([...(brand ? [brand] : []), ...publishers].flatMap(everyName))];
   const date = only([...new Set(lines.flatMap((line) => {
     const [, year, ...rest] = EBOOK.exec(line) ?? [];
     return year ? [[year, ...rest.flatMap((part) => part?.padStart(2, "0") ?? [])].join("-")] : [];
   }))]);
-  return { ...titleIn(said(NAMES.title), rows), ...(author && { author }), ...(publisher && { publisher, publisherNames }), ...(brand && company && shortName(brand) !== shortName(company) && { company }), ...(!brand && publishers.length > 1 && { publishers }), ...(date && { date }) };
+  return { ...titleIn(said(NAMES.title), rows), ...(author && { author }), ...(publisher && { publisher }), ...(publisherNames.length && { publisherNames }), ...(brand && company && shortNames(brand) !== shortNames(company) && { company }), ...(!brand && publishers.length > 1 && { publishers }), ...(date && { date }) };
 }
 
 /** What the chapter is called in the contents, as print seldom gives the page a title. */
