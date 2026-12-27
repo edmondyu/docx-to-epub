@@ -23,8 +23,14 @@ describe("slanted words", () => {
     expect(html([text("學名是 A. muscaria var. 1，常見", true)])).toBe('<span class="kfont">學名是</span><span class="italic"> A. muscaria var. 1</span><span class="kfont">，常見</span>');
   });
 
-  it("stay as they are in a title, and in a book set in 楷體", () => {
-    expect(html([text("晨霧", true)], { isHeading: true })).toBe('<span class="italic">晨霧</span>');
+  it("are so in a title too, which has no other font, nor one for its signs alone", () => {
+    const isHeading = true;
+    expect(html([text("晨霧 Mist", true)], { isHeading })).toBe('<span class="kfont">晨霧</span><span class="italic"> Mist</span>');
+    expect(html([text("晨霧", false, "k")], { isHeading })).toBe('<span class="kfont">晨霧</span>');
+    expect(html([text("晨霧", false, "g"), text("！", false, "k")], { isHeading })).toBe("晨霧！");
+  });
+
+  it("stay as they are in a book set in 楷體", () => {
     expect(html([text("晨霧", true, "k")], { dominantFont: "k" })).toBe('<span class="italic">晨霧</span>');
   });
 
