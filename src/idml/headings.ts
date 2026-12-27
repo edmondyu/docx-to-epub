@@ -306,7 +306,7 @@ export function printedContents(given: ParaInfo[], pages: string[]): { paragraph
     for (const at of end < 0 ? tail : tail.slice(0, end)) paragraphs.add(at);
   }
   const listed = lines.filter((line, at) => !CONTENTS.test(line.text.trim()) && !isSaid(line, at));
-  return { paragraphs, entries: entriesOf(inParts(listed, infos.filter(({ index, text }) => !paragraphs.has(index) && lettersOf(text)), pages)) };
+  return { paragraphs, entries: entriesOf(inParts(withSecondLines(listed, infos.filter(({ index, inTable, text }) => !paragraphs.has(index) && !inTable && lettersOf(text)), pages), infos.filter(({ index, text }) => !paragraphs.has(index) && lettersOf(text)), pages)) };
 }
 
 /** Whoever wrote a preface, as the list names them after its title. */
@@ -324,6 +324,39 @@ const partUnitOf = (title: string): string | null => {
   const found = /^(?:第\s*[\d〇零一二三四五六七八九十百]{1,5}\s*([部篇卷輯辑])|([部篇卷輯辑])\s*[\d〇零一二三四五六七八九十百]{1,5})(?=$|[\s\p{P}])/u.exec(title.trim());
   return found && (found[1] ?? found[2]!);
 };
+
+/** An entry as one line whose title goes on under the number of its page, with whoever wrote it still at the end; null where `isTitle` knows no title of such parts. */
+export function withSecondLine(line: string, more: string, isTitle: (first: string, second: string) => boolean): string | null {
+  const second = more.trim();
+  if (!hasFolio(line) || hasFolio(second) || !lettersOf(second)) return null;
+  const entry = withoutFolio(line).trimEnd();
+  const signed = signedEntry(entry);
+  const title = (signed?.title ?? entry).trimEnd();
+  if (![title, nameAfterNumber(title)].some((one) => one && isTitle(lettersOf(one), lettersOf(second)))) return null;
+  return `${title}${/^[—–―─]/.test(second) ? "" : " "}${second}${signed ? `\u3000${signed.author}` : ""}${line.slice(entry.length)}`;
+}
+
+/**
+ * The list with the entries as one line each whose title goes on under the number of its page, as 「山谷 林溪 5」 over 「與漁網」.
+ * Only the book tells it from the name of a part: there the two are one title, on the lines of a paragraph or of two set alike.
+ */
+function withSecondLines(lines: Line[], infos: ParaInfo[], pages: string[]): Line[] {
+  const [whole, paired] = [new Set<string>(), new Set<string>()];
+  infos.forEach(({ index, text, styleName, fontSizePt }, i) => {
+    if (text.length > TITLE_CHARS * 2) return;
+    if (text.includes("\n")) whole.add(lettersOf(text));
+    const next = infos[i + 1];
+    if (next && pages[next.index] === pages[index] && next.styleName === styleName && next.fontSizePt === fontSizePt) paired.add(`${lettersOf(text)}|${lettersOf(next.text)}`);
+  });
+  const out: Line[] = [];
+  for (const line of lines) {
+    const before = out.at(-1);
+    const both = before && withSecondLine(before.text, line.text, (first, second) => whole.has(first + second) || paired.has(`${first}|${second}`));
+    if (both) out[out.length - 1] = { ...before, text: both };
+    else out.push(line);
+  }
+  return out;
+}
 
 /** The list with an entry for each part whose name stands on the line of its first chapter, and without the names of those who wrote the prefaces. */
 function inParts(lines: Line[], infos: ParaInfo[], pages: string[]): Line[] {
