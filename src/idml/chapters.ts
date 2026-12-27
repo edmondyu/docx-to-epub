@@ -12,7 +12,7 @@ import type { BlankLines, Chapter, FontClass, ImageRef, NavPlace, PanguOptions, 
 import { titleSizes, type TitleSizes } from "./sizes.js";
 import { NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, closedUp, isNextTitle, isNumber, gapAfter, joinedTitle, levelsOf, titleWords, type IdmlLabel, type Level } from "./headings.js";
 import { describedItems, markItems, publisherMarks, usableDescription } from "./described.js";
-import { finishPictures, keptCss, pictureName, smallPictures, textWidth, widthsCss } from "./figures.js";
+import { finishPictures, keptCss, keptWithNext, pictureName, smallPictures, textWidth, widthsCss } from "./figures.js";
 import { codeNames, type PlacedImage } from "./codes.js";
 import { findImprint, imprintTitle } from "./imprint.js";
 import { wordPicture, wordsCss } from "./word-pictures.js";
@@ -35,7 +35,7 @@ import { byReading } from "./order.js";
 import { noteMarks, numberNotes } from "./note-numbers.js";
 import { lettersOf, pageAt } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
-import { SPACE, setInBox, settingsOf, usualCss, type Setting } from "./setting.js";
+import { SPACE, setInBox, isSource, settingsOf, usualCss, type Setting } from "./setting.js";
 import { excerpt, excerptOn, notesOf, replaced, runsOf, textOf, unbroken } from "./stories.js";
 import { OFTEN, lookPages } from "./candidates.js";
 import { setTitlePages } from "./title-page.js";
@@ -794,8 +794,11 @@ class Builder {
     }
     const classes = para.isCaption ? ["caption"] : own ? inBox(setting!.classes, para === own[0], para === own.at(-1)) : (setting?.classes ?? (para.align ? [para.align] : []));
     const line = classes.length ? `<p class="${classes.join(" ")}">${html(withMark(para))}</p>` : `<p>${html(withMark(para))}</p>`;
-    if (own) this.page().parts.push(line);
-    else this.push(line);
+    if (!own) this.closeOpen();
+    const { parts } = this.page();
+    // Where words or a picture are from stays on the page of these.
+    if (setting && parts.length && isSource(para, setting)) parts.push(keptWithNext(parts.pop()!));
+    parts.push(line);
   }
 
   /** Moves notes right after a paragraph, and gives where that is. */

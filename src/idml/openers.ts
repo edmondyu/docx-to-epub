@@ -224,19 +224,18 @@ const saidBy = ({ paragraphs }: IdmlBook, { spots }: Sparse, index: number): Sai
 
 /** Letters so many times as large as the text are set for show, as those of a running head are not. */
 const SHOWN = 1.4;
-/** How far each of some letters of a page is from the one before it. */
-const stepsOf = ({ x, y }: PrintedPage, spots: number[]): number[] => spots.slice(1).map((at, i) => Math.hypot(x[at]! - x[spots[i]!]!, y[at]! - y[spots[i]!]!));
 
-/** What is printed large beside the title of a page of what the pages have in common, `repeated`, with where it begins. */
-function shownOn({ print, match, usual }: IdmlBook, { page, loose }: Bare, repeated: ReadonlySet<string>): (Spot & { said: string })[] {
-  const printed = print[page + match.offset]!;
-  const { letters, x, y } = printed;
-  const all = loose.map((i) => letters[i]!).join("");
-  return [...repeated].flatMap((said) => {
+/** What is printed large beside the title of a page of what the pages have in common, `repeated`, with where it is and begins. */
+function shownOn({ print, match }: IdmlBook, { page, loose, heads }: Bare, repeated: string[]): (Spot & { said: string; own: number[] })[] {
+  const { letters, x, y } = print[page + match.offset]!;
+  // So large, it is no running head wherever it stands.
+  const open = [...heads, ...loose].sort((a, b) => a - b);
+  const all = open.map((i) => letters[i]!).join("");
+  return repeated.flatMap((said) => {
     const from = said.length > 1 ? all.indexOf(said) : -1;
     if (from < 0) return [];
-    const own = loose.slice(from, from + said.length);
-    return middleOf(stepsOf(printed, own)) >= SHOWN * usual.size ? [{ said, x: x[own[0]!]!, y: y[own[0]!]! }] : [];
+    const own = open.slice(from, from + said.length);
+    return [{ said, own, x: x[own[0]!]!, y: y[own[0]!]! }];
   });
 }
 
@@ -340,14 +339,19 @@ export async function cutOpeners(book: IdmlBook, pdf: PdfSource, processor: Imag
   // What is in one story with its title is the text it stands over, not an epigraph.
   const isOverText = ({ titles, words }: Bare): boolean => words.some((word) => titles.some((title) => paragraphs[word]!.story === paragraphs[title]!.story));
   const found: { bare: Bare; level: number; look: Look; isDrawn: boolean; isOverText: boolean }[] = [];
-  const repeated = repeatedWords(book.leftOut);
+  const repeated = [...repeatedWords(book.leftOut.filter(({ size = 0 }) => size >= SHOWN * book.usual.size))];
   const bares = barePages(book, levels, bookTitle).map((bare) => ({ ...bare, level: Math.min(...bare.titles.map((index) => levels[index]!)), shown: shownOn(book, bare, repeated) }));
-  const title = lettersOf(bookTitle);
+  const [title, name] = [bookTitle, mainTitle(bookTitle)].map(lettersOf) as [string, string];
   for (const { level, shown, ...bare } of bares) {
     // The title of the book over that of a part is one design with it, though all of it is text on white paper.
     const elsewhere = bares.filter((other) => other.page !== bare.page && other.level === level).flatMap((other) => other.shown);
     const again = shown.filter((one) => elsewhere.some((other) => other.said === one.said && isSamePlace(one, other)));
-    const isTitled = again.some(({ said }) => title.includes(said));
+    const isTitled = again.some(({ said }) => title.includes(said) || (name.length > 1 && said.includes(name)));
+    if (isTitled) {
+      const own = new Set(again.flatMap((one) => one.own));
+      bare.heads = bare.heads.filter((i) => !own.has(i));
+      bare.loose = [...new Set([...bare.loose, ...own])].sort((a, b) => a - b);
+    }
     const { page, spots, titles, words, loose, heads, isLong } = bare;
     const printed = print[page + match.offset]!;
     const boxOf = (own: number[], size: number): Box[] => (own.length ? [boxesAt(printed, own, size, book.isVertical).reduce(around)] : []);
@@ -448,10 +452,11 @@ function letteredPage({ paragraphs, print, match, layout, lettering }: IdmlBook,
 const APART = 1.6;
 
 /** Some letters of a page as they are printed, those apart from the rest told apart. */
-function saidAt(printed: PrintedPage, spots: number[]): string {
-  const steps = stepsOf(printed, spots);
-  const usual = middleOf(steps);
-  return spots.map((at, i) => (i && steps[i - 1]! > APART * usual ? " " : "") + printed.letters[at]!).join("");
+function saidAt({ letters, x, y }: PrintedPage, spots: number[]): string {
+  const step = (i: number): number => Math.hypot(x[spots[i]!]! - x[spots[i - 1]!]!, y[spots[i]!]! - y[spots[i - 1]!]!);
+  const steps = spots.map((_, i) => (i ? step(i) : 0));
+  const usual = middleOf(steps.slice(1));
+  return spots.map((at, i) => (i && steps[i]! > APART * usual ? " " : "") + letters[at]!).join("");
 }
 
 /**

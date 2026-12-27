@@ -157,7 +157,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const leave = (reason: LeftOut["reason"], paragraphs: StoryPara[], page: number | null): void => {
     for (const para of paragraphs) {
       const text = textOf({ inlines: typedRuns(para.inlines) }).trim();
-      if (text) leftOut.push({ reason, text, page: page === null ? null : layout.pages[page]!.label });
+      if (text) leftOut.push({ reason, text, page: page === null ? null : layout.pages[page]!.label, ...(para.size && { size: para.size }) });
       // Its notes go along.
       for (const one of para.inlines) {
         const own = one.kind === "note" ? stories.notes.get(one.id) : undefined;

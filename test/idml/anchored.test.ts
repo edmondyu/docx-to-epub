@@ -136,6 +136,12 @@ describe("where a picture in the text goes", () => {
     expect(/<div class="quote[^]*?<\/div>/.exec(html)![0]).toContain("<img ");
   });
 
+  it("stays on the page of the line that tells where it is from", async () => {
+    const source = para("——林溪").replace("<ParagraphStyleRange ", '<ParagraphStyleRange Justification="RightAlign" ');
+    const { html } = await books([title + para(LINES[1]) + alone("a") + source, para(LINES[2])], { 1: [image(60, 300, 90, 60)] });
+    expect(html).toMatch(/<p class="[^"]*with-next[^"]*"><img [^>]*><\/p>\s*<p class="align-right/);
+  });
+
   it("has the size that a group around it gives it", async () => {
     const group = `<Group Self="g" ItemTransform="0.5 0 0 0.5 0 0">${placed("a", 180, 120)}</Group>`;
     const { html } = await books([title + para(`<Content>${LINES[1]}</Content>${group}`)], { 1: [image(60, 300, 90, 60)] });

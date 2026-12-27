@@ -99,6 +99,8 @@ export interface LeftOut {
   text: string;
   /** The page it is on as InDesign names it, null when on none. */
   page: string | null;
+  /** The largest of its letters, in points, where known. */
+  size?: number;
 }
 
 /** A note typed at the foot of a page or the end of a chapter, as the file has it, which became one of the book: what the check works out the rest from. */

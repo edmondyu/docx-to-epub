@@ -430,12 +430,12 @@ describe("a title page", () => {
 
 describe("the title of the book over that of a part", () => {
   const PARTS = ["人間", "山河", "歸途"];
-  /** Parts of a white page each, on which the master has `shown`, and is as large as `wide` letters of the text for each of its own. */
-  const parted = (shown: string, { wide = 3, meta = "晨霧：山谷紀事", at = [80, 80, 80] } = {}): ReturnType<typeof build> => {
-    const lines = PARTS.flatMap((name, i): Line[][] => [[[at[i]!, 200, shown, shown.length * wide] as unknown as Line, [200, 300, name]], [[40, 80, `${i}${BODY}`]]]);
+  /** Parts of a white page each, on which the master has `shown`, each letter taking the room of `wide` of the text. */
+  const parted = (shown: string, { size = 30, wide = 3, y = 200, meta = "晨霧：山谷紀事", at = [80, 80, 80] } = {}): ReturnType<typeof build> => {
+    const lines = PARTS.flatMap((name, i): Line[][] => [[[at[i]!, y, shown, shown.length * wide] as unknown as Line, [200, 300, name]], [[40, 80, `${i}${BODY}`]]]);
     return build({
       pages: 6, styles, masterStories: ["m"],
-      stories: { m: para(shown, { size: 30 }), body: PARTS.map((_, i) => para(`${i}${BODY}`)).join(""), ...Object.fromEntries(PARTS.map((name, i) => [`t${i}`, para(name, { style: "title", size: 24 })])) },
+      stories: { m: para(shown, { size }), body: PARTS.map((_, i) => para(`${i}${BODY}`)).join(""), ...Object.fromEntries(PARTS.map((name, i) => [`t${i}`, para(name, { style: "title", size: 24 })])) },
       items: PARTS.flatMap((_, i): ItemSpec[] => [
         { page: 2 * i, story: `t${i}`, box: [190, 280, 300, 310] },
         { page: 2 * i + 1, id: `f${i}`, previous: i ? `f${i - 1}` : "n", next: i < 2 ? `f${i + 1}` : "n", story: "body", box: [40, 60, 360, 540] },
@@ -449,6 +449,12 @@ describe("the title of the book over that of a part", () => {
     expect(html.join("")).toMatch(/<h1 class="displaynone">山河<\/h1>[^]*?alt="山河[^"]*晨霧"/);
   });
 
+  it("is so near the edge of the page, with more under it, and in Latin letters too", async () => {
+    for (const { built } of [await parted("晨霧", { y: 60 }), await parted("晨霧筆記", { meta: "晨霧" }), await parted("Mist", { wide: 1.5, meta: "Morning Mist" })]) {
+      expect(find(built, "opener-pages")).toMatchObject({ pages: [1, 3, 5] });
+    }
+  });
+
   it("is told of where the words are not of the title", async () => {
     const { built } = await parted("鐘聲");
     expect(find(built, "opener-pages")).toBeUndefined();
@@ -456,6 +462,7 @@ describe("the title of the book over that of a part", () => {
   });
 
   it("is no design where it is as small as a running head, or is elsewhere on each page", async () => {
-    for (const { built } of [await parted("晨霧", { wide: 1 }), await parted("晨霧", { at: [80, 120, 160] })]) for (const code of ["opener-pages", "opener-unsure"]) expect(find(built, code)).toBeUndefined();
+    // Set wide apart, small letters are small still.
+    for (const { built } of [await parted("晨霧", { size: 9 }), await parted("晨霧", { size: 9, wide: 1 }), await parted("晨霧", { at: [80, 120, 160] })]) for (const code of ["opener-pages", "opener-unsure"]) expect(find(built, code)).toBeUndefined();
   });
 });

@@ -77,6 +77,14 @@ describe("the source of a quotation", () => {
     expect(await kept("——林溪《山谷集》")).toBe(true);
     for (const own of [kept("——窗外下着雨。"), kept("林溪"), kept("——林溪", "LeftAlign")]) expect(await own).toBe(false);
   });
+
+  it("stays with them beside the line of a quotation", async () => {
+    const [ruled, right] = ['<ParagraphStyleRange ParagraphBorderOn="true" ParagraphBorderLeftLineWeight="2" LeftIndent="10" ', 'Justification="RightAlign" '];
+    const quoted = [LINES[1], "——林溪《山谷集》"].map((one, i) => para(one).replace("<ParagraphStyleRange ", ruled + (i ? right : ""))).join("");
+    const lines = [LINES[0], LINES[1], "——林溪《山谷集》", LINES[2]];
+    const { html } = await make([{ story: para(LINES[0]) + quoted + para(LINES[2]), print: lines.map(plain) }]);
+    expect(html).toMatch(new RegExp(`<div class="quote[^>]*>\\s*<p class="[^"]*with-next[^"]*">${LINES[1]}`));
+  });
 });
 
 describe("a picture without words", () => {

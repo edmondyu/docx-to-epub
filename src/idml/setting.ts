@@ -232,7 +232,8 @@ function settleSigned(run: BookPara[], settings: Map<BookPara, Setting>): void {
 /** Who said what stands before it, on a line of its own at the end of a verse or a quotation. */
 const SAID_BY = /^\s*(?:——|──|――|—)\s*\p{L}[^。！？]*$/u;
 const SAID_BY_MAX = 60;
-const isSource = (para: BookPara, own: Setting): boolean => {
+/** Whether a line tells where what stands before it is from. */
+export const isSource = (para: BookPara, own: Setting): boolean => {
   if (!isRight(own)) return false;
   const said = textOf(para);
   return said.length <= SAID_BY_MAX && SAID_BY.test(said);
@@ -272,8 +273,6 @@ export function settingsOf(runs: BookPara[][], usual: Usual, designed = new Set<
       const own = settings.get(para)!;
       // Under the picture of its page, an epigraph would else read as the first of the text, which print has on the next.
       if (designed.has(para.page) && !designed.has(next.page)) own.classes = [...own.classes.filter((name) => !name.startsWith("m-bottom-")), "m-bottom-2em"];
-      // The line that tells where words are from stays on the page of these.
-      if (isSource(next, settings.get(next)!) && !own.classes.includes(KEPT)) own.classes.push(KEPT);
     });
   }
   return settings;
