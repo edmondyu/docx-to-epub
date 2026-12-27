@@ -233,8 +233,9 @@ function settleSigned(run: BookPara[], settings: Map<BookPara, Setting>): void {
 const SAID_BY = /^\s*(?:——|──|――|—)\s*\p{L}[^。！？]*$/u;
 const SAID_BY_MAX = 60;
 const isSource = (para: BookPara, own: Setting): boolean => {
+  if (!isRight(own)) return false;
   const said = textOf(para);
-  return isRight(own) && said.length <= SAID_BY_MAX && SAID_BY.test(said);
+  return said.length <= SAID_BY_MAX && SAID_BY.test(said);
 };
 
 /**

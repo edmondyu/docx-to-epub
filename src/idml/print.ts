@@ -419,6 +419,9 @@ export function uncovered(letters: string, grams: { has: (gram: string) => boole
 const listed = (lines: string[]): string => [...lines.slice(0, LISTED), ...(lines.length > LISTED ? [`⋯⋯另有 ${lines.length - LISTED} 處`] : [])].join("\n");
 const excerpt = (text: string): string => `「${text.slice(0, EXCERPT).replaceAll(UNNAMED, "□")}${text.length > EXCERPT ? "⋯⋯" : ""}」`;
 
+/** What the running heads and the masters say, by its letters. */
+export const repeatedWords = (leftOut: Pick<IdmlBook["leftOut"][number], "reason" | "text">[]): Set<string> => new Set(leftOut.filter(({ reason }) => reason === "running-head" || reason === "master").map(({ text }) => lettersOf(text)));
+
 /** What the file and the PDF say differently, `there` being the lines of the printed imprint. */
 export function compareWithPrint({ paragraphs, notes, leftOut, layout, print, match }: Pick<IdmlBook, "paragraphs" | "notes" | "leftOut" | "layout" | "print" | "match">, there: string[] = []): ReportItem[] {
   const items: ReportItem[] = [];
@@ -484,7 +487,7 @@ export function compareWithPrint({ paragraphs, notes, leftOut, layout, print, ma
   const differing = extra.filter(({ key }) => isNamed(key) && repeats.get(key)! < 3);
   const only = differing.filter(({ at }) => !imprint.has(at));
   if (imprint.size) {
-    const heads = new Set(leftOut.filter(({ reason }) => reason === "running-head" || reason === "master").map(({ text }) => lettersOf(text)));
+    const heads = repeatedWords(leftOut);
     const rows = imprintRows(imprintParas.flatMap((para) => textOf(para).split("\n")), there, heads);
     const pages = [...new Set([...imprint].map((at) => print[at]!.number))].sort((a, b) => a - b);
     if (rows === null) {

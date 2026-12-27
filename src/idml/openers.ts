@@ -7,7 +7,7 @@ import { around, clipped, grown, overlap, shifted } from "./layout.js";
 import { append, middleOf, pagesOf } from "./lists.js";
 import { originsOf, type Origin } from "./origins.js";
 import type { Plate } from "./plates.js";
-import { letterBox, lettersOf, ownersOf, reachIn, type PrintedPage } from "./print.js";
+import { letterBox, lettersOf, ownersOf, reachIn, repeatedWords, type PrintedPage } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { remembered } from "./remember.js";
 import { notesOf, textOf } from "./stories.js";
@@ -179,6 +179,9 @@ function sparseOn(book: IdmlBook, at: number, all: number[], ownedOn: ReturnType
   return { spots, heads: of("head"), loose: of("file", "again") };
 }
 
+interface Spot { x: number; y: number }
+const isSamePlace = (one: Spot, other: Spot): boolean => Math.abs(one.x - other.x) <= SAME_PLACE && Math.abs(one.y - other.y) <= SAME_PLACE;
+
 /** Where the letters of paragraphs are on a page. One too short to be looked for through the book is found among the letters no other has, where they say it in one place, which print may do twice over. */
 function spotsOn({ paragraphs, print }: IdmlBook, at: number, all: number[], owned: ReadonlyMap<number, number> | undefined): Map<number, number[]> {
   const { letters, x, y } = print[at]!;
@@ -188,7 +191,7 @@ function spotsOn({ paragraphs, print }: IdmlBook, at: number, all: number[], own
     if (para.place) return [index, para.place.page === at ? run(para.place.at, reachIn(print, para.place, para)) : []];
     const own = lettersOf(textOf(para));
     const found = own ? run(0, letters.length).filter((from) => letters.startsWith(own, from) && run(from, own.length).every((i) => !owned?.has(i))) : [];
-    const isOnePlace = found.every((from) => Math.abs(x[from]! - x[found[0]!]!) <= SAME_PLACE && Math.abs(y[from]! - y[found[0]!]!) <= SAME_PLACE);
+    const isOnePlace = found.every((from) => isSamePlace({ x: x[from]!, y: y[from]! }, { x: x[found[0]!]!, y: y[found[0]!]! }));
     return [index, isOnePlace ? found.flatMap((from) => run(from, own.length)) : []];
   }));
 }
@@ -221,17 +224,19 @@ const saidBy = ({ paragraphs }: IdmlBook, { spots }: Sparse, index: number): Sai
 
 /** Letters so many times as large as the text are set for show, as those of a running head are not. */
 const SHOWN = 1.4;
+/** How far each of some letters of a page is from the one before it. */
+const stepsOf = ({ x, y }: PrintedPage, spots: number[]): number[] => spots.slice(1).map((at, i) => Math.hypot(x[at]! - x[spots[i]!]!, y[at]! - y[spots[i]!]!));
 
-/** What is printed large beside the title of a page and is no paragraph of the book, being on the master or the same on other pages, with where it begins. */
-function shownOn({ leftOut, print, match, usual }: IdmlBook, { page, loose }: Bare): { said: string; x: number; y: number }[] {
-  const { letters, x, y } = print[page + match.offset]!;
+/** What is printed large beside the title of a page of what the pages have in common, `repeated`, with where it begins. */
+function shownOn({ print, match, usual }: IdmlBook, { page, loose }: Bare, repeated: ReadonlySet<string>): (Spot & { said: string })[] {
+  const printed = print[page + match.offset]!;
+  const { letters, x, y } = printed;
   const all = loose.map((i) => letters[i]!).join("");
-  return [...new Set(leftOut.filter(({ reason }) => reason === "running-head" || reason === "master").map(({ text }) => lettersOf(text)))].flatMap((said) => {
+  return [...repeated].flatMap((said) => {
     const from = said.length > 1 ? all.indexOf(said) : -1;
     if (from < 0) return [];
     const own = loose.slice(from, from + said.length);
-    const step = middleOf(own.slice(1).map((at, i) => Math.hypot(x[at]! - x[own[i]!]!, y[at]! - y[own[i]!]!)));
-    return step >= SHOWN * usual.size ? [{ said, x: x[own[0]!]!, y: y[own[0]!]! }] : [];
+    return middleOf(stepsOf(printed, own)) >= SHOWN * usual.size ? [{ said, x: x[own[0]!]!, y: y[own[0]!]! }] : [];
   });
 }
 
@@ -334,12 +339,14 @@ export async function cutOpeners(book: IdmlBook, pdf: PdfSource, processor: Imag
   const hasLetters = (index: number): boolean => lettersOf(textOf(paragraphs[index]!)) !== "";
   // What is in one story with its title is the text it stands over, not an epigraph.
   const isOverText = ({ titles, words }: Bare): boolean => words.some((word) => titles.some((title) => paragraphs[word]!.story === paragraphs[title]!.story));
-  const found: { bare: Bare; level: number; isUnsure: boolean; look: Look; isDrawn: boolean; isOverText: boolean }[] = [];
-  const bares = barePages(book, levels, bookTitle).map((bare) => ({ ...bare, level: Math.min(...bare.titles.map((index) => levels[index]!)), shown: shownOn(book, bare) }));
+  const found: { bare: Bare; level: number; look: Look; isDrawn: boolean; isOverText: boolean }[] = [];
+  const repeated = repeatedWords(book.leftOut);
+  const bares = barePages(book, levels, bookTitle).map((bare) => ({ ...bare, level: Math.min(...bare.titles.map((index) => levels[index]!)), shown: shownOn(book, bare, repeated) }));
   const title = lettersOf(bookTitle);
   for (const { level, shown, ...bare } of bares) {
     // The title of the book over that of a part is one design with it, though all of it is text on white paper.
-    const again = shown.filter((one) => bares.some((other) => other.page !== bare.page && other.level === level && other.shown.some(({ said, x, y }) => said === one.said && Math.abs(x - one.x) <= SAME_PLACE && Math.abs(y - one.y) <= SAME_PLACE)));
+    const elsewhere = bares.filter((other) => other.page !== bare.page && other.level === level).flatMap((other) => other.shown);
+    const again = shown.filter((one) => elsewhere.some((other) => other.said === one.said && isSamePlace(one, other)));
     const isTitled = again.some(({ said }) => title.includes(said));
     const { page, spots, titles, words, loose, heads, isLong } = bare;
     const printed = print[page + match.offset]!;
@@ -354,8 +361,8 @@ export async function cutOpeners(book: IdmlBook, pdf: PdfSource, processor: Imag
     const isLost = !own && words.some((index) => hasLetters(index) && !at.has(index));
     const isMixed = new Set(titles.map((index) => levels[index])).size > 1;
     found.push({
-      bare: own ? { ...bare, words: [] } : bare, level, isUnsure: again.length > 0, isDrawn: drawn.size > 0, isOverText: isOverText(bare),
-      look: { ...seen, doubt: isLost ? "unfound" : seen.doubt ?? (isMixed ? "levels" : null) },
+      bare: own ? { ...bare, words: [] } : bare, level, isDrawn: drawn.size > 0, isOverText: isOverText(bare),
+      look: { ...seen, doubt: !seen.isDesign ? (again.length ? "set" : null) : isLost ? "unfound" : seen.doubt ?? (isMixed ? "levels" : null) },
     });
   }
   /** How many pages of a level can be kept, and whether they are most of it, by those with no more than an epigraph. */
@@ -368,10 +375,10 @@ export async function cutOpeners(book: IdmlBook, pdf: PdfSource, processor: Imag
   const openers: Opener[] = [];
   const told: number[] = [];
   const cut = cutter(book, pdf, processor);
-  for (const { bare, level, isUnsure, isDrawn, look: { isDesign, box, pages, isAlone, doubt } } of found) {
+  for (const { bare, level, isDrawn, look: { isDesign, box, pages, isAlone, doubt } } of found) {
     const { number } = print[bare.page + match.offset]!;
     if (!isDesign) {
-      if (isUnsure) doubts.push({ number, why: "set" });
+      if (doubt) doubts.push({ number, why: doubt });
       continue;
     }
     const { length, isMost } = kept.get(level)!;
@@ -441,11 +448,10 @@ function letteredPage({ paragraphs, print, match, layout, lettering }: IdmlBook,
 const APART = 1.6;
 
 /** Some letters of a page as they are printed, those apart from the rest told apart. */
-function saidAt({ letters, x, y }: PrintedPage, spots: number[]): string {
-  const step = (i: number): number => Math.hypot(x[spots[i]!]! - x[spots[i - 1]!]!, y[spots[i]!]! - y[spots[i - 1]!]!);
-  const steps = spots.map((_, i) => (i ? step(i) : 0));
-  const usual = middleOf(steps.slice(1));
-  return spots.map((at, i) => (i && steps[i]! > APART * usual ? " " : "") + letters[at]!).join("");
+function saidAt(printed: PrintedPage, spots: number[]): string {
+  const steps = stepsOf(printed, spots);
+  const usual = middleOf(steps);
+  return spots.map((at, i) => (i && steps[i - 1]! > APART * usual ? " " : "") + printed.letters[at]!).join("");
 }
 
 /**
