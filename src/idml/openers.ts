@@ -435,7 +435,7 @@ export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: I
   const first = paragraphs.find((_, index) => titles.has(index) && !isBookTitle(index))?.page ?? -1;
   const ownedOn = ownedIn(book);
   const cut = cutter(book, pdf, processor);
-  let [isTitleDrawn, isTitleSaid, isTitleSet] = [false, false, false];
+  let [isTitleDrawn, isTitleSaid, isTitleSet, isNamed] = [false, false, false, false];
   const texts: number[] = [];
   /** Puts a page in as a picture of itself that says so much, and tells whether it could. */
   const add = async (page: number, seen: Pick<Look, "box" | "isAlone">, said: string[], words: number[]): Promise<boolean> => {
@@ -454,8 +454,9 @@ export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: I
     const printed = print[at];
     if (!printed) continue;
     isTitleSet ||= paragraphs.some((para) => para.page === page && (para.size ?? 0) >= TITLE_SIZE && lettersOf(textOf(para)).startsWith(name));
-    if (printed.letters.length > OTHER_LETTERS) continue;
     const { letters } = printed;
+    isNamed ||= [name, ...authors].some((one) => one.length > 1 && letters.includes(one));
+    if (letters.length > OTHER_LETTERS) continue;
     // Two names or more are seldom in the order print has them.
     const all = wordsOn(paragraphs, page);
     // It may be on lines of its own, but a word of a sentence is none.
@@ -503,6 +504,10 @@ export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: I
   }
   if (!isFound && texts.length && !isTitleSaid) {
     out.report.push({ level: "yellow", code: "title-page-lacks", pages: pagesOf(texts), message: `書名頁的文字沒有書名「${meta.title}」，可能是圖形，請自行補上` });
+  }
+  // Neither is anywhere before the first chapter, so either there is no title page or what was typed in is not what print has.
+  if (first > 0 && !isFound && !isNamed && !isTitleSet && !isTitleDrawn) {
+    out.report.push({ level: "yellow", code: "title-page-unfound", message: `找不到書名頁：書內沒有你輸入的書名「${meta.title}」${meta.author ? `和作者「${meta.author}」` : ""}，請核對輸入的資料` });
   }
   return out;
 }

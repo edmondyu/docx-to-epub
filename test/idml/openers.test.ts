@@ -403,6 +403,13 @@ describe("a title page", () => {
     expect(find(built, "title-page-lacks")).toMatchObject({ level: "yellow", pages: [2] });
   });
 
+  it("is told of where print has neither the title nor the author typed in", async () => {
+    const page = (own: typeof meta): ReturnType<typeof front> => front([[60, 100, "山谷來信"], [60, 500, "林晚晴著"]], { title: para("山谷來信"), name: para("林晚晴著") }, [], own);
+    const wrong = await page({ title: "海邊的燈塔", author: "周遠" });
+    expect(find(wrong.built, "title-page-unfound")).toMatchObject({ level: "yellow", message: "找不到書名頁：書內沒有你輸入的書名「海邊的燈塔」和作者「周遠」，請核對輸入的資料" });
+    for (const own of [meta, { ...meta, title: "海邊的燈塔" }, { ...meta, author: "周遠" }]) expect(find((await page(own)).built, "title-page-unfound")).toBeUndefined();
+  });
+
   it("says who wrote it as they are credited", async () => {
     const said = async (author: string): Promise<string | undefined> => /alt="([^"]*)"/.exec((await lettered([33], { author })).html[0]!)?.[1];
     expect(await said("林晚晴 主编")).toBe("山谷來信｜林晚晴 主编");

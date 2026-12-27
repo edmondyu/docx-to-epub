@@ -397,9 +397,9 @@ class Builder {
       ...plates.map(({ image, description }) => [image.href, description] as const), ...[...this.images].map(([id, image]) => [image.href, this.opts.described?.get(id)] as const),
     ].flatMap(([href, text]) => { const said = usableDescription(text, language); return said ? [[href, said] as const] : []; }));
     const marks = publisherMarks(this.book, shown, described, { title: this.bookTitle, first, width: textWidth(this.book), language });
-    const told = new Map([...marks, ...codeNames(this.book, shown, language)]);
+    const known = new Map([...marks, ...codeNames(this.book, shown, language)]);
     const unnamed = pictureName(language);
-    const untold = new Set(this.pages.flatMap((page) => finishPictures(page, small, unnamed, told, described)));
+    const untold = new Set(this.pages.flatMap((page) => finishPictures(page, small, unnamed, known, described)));
     const nameless = new Set([...untold].filter((href) => !described.has(href)));
     this.report.push(...describedItems(this.book, shown.filter(({ image }) => untold.has(image.href)), described), ...markItems(this.book, shown, marks));
     if (nameless.size) {
