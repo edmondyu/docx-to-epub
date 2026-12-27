@@ -58,6 +58,9 @@ interface Name {
   isCaption: boolean;
 }
 
+/** Shapes no further apart than this touch. */
+const TOUCH = 1;
+
 /** Whether some of a few names stand apart from each other both across the page and down it; a list or a verse has them all in one row. */
 function areSpread(spots: Box[]): boolean {
   const apart = (from: (box: Box) => number, to: (box: Box) => number): number => {
@@ -66,6 +69,14 @@ function areSpread(spots: Box[]): boolean {
     return count;
   };
   return apart(({ x0 }) => x0, ({ x1 }) => x1) > 1 && apart(({ y0 }) => y0, ({ y1 }) => y1) > 1;
+}
+
+/** Whether all that is drawn is a frame around each of the names, which are then words set in frames and no names of parts of a picture. */
+function areFramed(lines: Box[], spots: Box[]): boolean {
+  const among = (box: Box): number => spots.filter((one) => overlap(one, box) > 0.5 * areaOf(one)).length;
+  // One around several of them is the ground they are on.
+  const frames = joinedBy(lines.filter((one) => among(one) < 2).map((box) => ({ box })), (a, b) => ({ box: around(a.box, b.box) }), TOUCH);
+  return frames.length > 1 && frames.every(({ box }) => among(box) === 1);
 }
 
 /** Finds the drawings and images that have names on and around them, on pages where nothing else stands among those. */
@@ -113,6 +124,8 @@ export function diagramsIn({ paragraphs, layout, print, offset, body, isVertical
       if (caption) on.splice(on.indexOf(caption), 1);
       const spots = on.flatMap((one) => one.spots);
       if (spots.length < NAMES || !areSpread(spots) || areRead(on.flatMap(({ texts }) => texts))) continue;
+      const parts = lines.filter((one) => isThere(one) && overlap(grown(one, 1), drawn) > 0);
+      if (!images.some((one) => overlap(one, drawn) > 0) && areFramed(parts, spots)) continue;
       const box = clipped(on.map((one) => one.box).reduce(around, drawn), whole);
       const words = on.flatMap(({ indexes }) => indexes).sort((a, b) => a - b);
       const mine = new Set([...words, ...(caption?.indexes ?? [])]);
@@ -123,7 +136,7 @@ export function diagramsIn({ paragraphs, layout, print, offset, body, isVertical
       const hasFrames = own.some((index) => !mine.has(index) && !paragraphs[index]!.place && textOf(paragraphs[index]!).trim() && layout.frames.some((one) => one.page === page && one.story === paragraphs[index]!.story && overlap(one.box, box) > 0));
       if (hasOthers || hasFrames) continue;
       for (const one of [...on, ...(caption ? [caption] : [])]) taken.add(one);
-      out.push({ page, box, words, caption: caption?.indexes ?? [], isTable: !!gridOf(drawn, (pictures.rules ?? []).map((one) => here(fromPdf(one, printed.view))).filter((one) => overlap(grown(one, 1), drawn) > 0)) });
+      out.push({ page, box, words, caption: caption?.indexes ?? [], isTable: !!gridOf(drawn, (pictures.rules ?? []).map((one) => here(fromPdf(one, printed.view))).filter((one) => overlap(grown(one, 1), drawn) > 0), spots.map(({ x0, y0, x1, y1 }) => ({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 }))) });
     }
   }
   return out;

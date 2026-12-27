@@ -173,6 +173,37 @@ describe("tables of an InDesign book", () => {
       }
     });
 
+    it("say which cells are left blank", async () => {
+      const rows = [["星期一", "早上", "下雨天"], ["星期二", "", "大晴天"]];
+      const isIn = (rows: string[][]): Pick<Parameters<typeof make>[0], "stories" | "items"> => {
+        const { stories, items } = inFrames(rows);
+        return { stories: Object.fromEntries(Object.entries(stories!).filter(([, xml]) => xml !== para(""))), items: items!.filter(({ story }) => stories![story!] !== para("")) };
+      };
+      const said = async (all: string[][], rules = grid(all.length, 3)): Promise<string> => /alt="(表格[^"]*)"/.exec((await make({ body: para(LONG) + para(LAST), rows: all, rules, ...isIn(all) })).html)?.[1] ?? "";
+      expect(await said(rows)).toBe("表格：星期一、早上、下雨天；星期二、（空）、大晴天");
+      // One that goes on over the next has no line between them.
+      const header = [["星期一", "", "下雨天"], ["星期二", "早上", "大晴天"]];
+      const joined = grid(2, 3).flatMap(([x0, y0, x1, y1]) => (x0 === 134 && y1! - y0! > 1 ? [[x0, 206, x1!, y1!]] : [[x0!, y0!, x1!, y1!]]));
+      expect(await said(header, joined)).toBe("表格：星期一、下雨天；星期二、早上、大晴天");
+      // Nothing of a column or a row that has no words at all.
+      expect(await said(rows.map(([a, , c]) => [a!, "", c!]))).toBe("表格：星期一、下雨天；星期二、大晴天");
+      const tabs = await make({ body: para(LONG) + rows.map((row) => para(row.join("\t"))).join("") + para(LAST), rows, rules: grid(2, 3) });
+      expect(tabs.html).toContain('alt="表格：星期一、早上、下雨天；星期二、（空）、大晴天"');
+    });
+
+    it.each([4, 8, 14])("are none where each cell has a frame of its own, %i points from the next", async (gap) => {
+      const rows = PAIRS.slice(0, 2);
+      const at = (i: number, j: number): number[] => [34 + j * (90 + gap), 186 + i * (18 + gap), 124 + j * (90 + gap), 204 + i * (18 + gap)];
+      const spots = rows.flatMap((row, i) => row.map((text, j) => ({ text, i, j, box: at(i, j) })));
+      const { html, report } = await make({
+        body: para(LONG) + para(LAST), rows: [], rules: spots.map(({ box }) => box), more: spots.map(({ text, box }): Line => [box[0]! + 4, box[1]! + 13, text]),
+        stories: Object.fromEntries(spots.map(({ text, i, j }) => [`c${i}${j}`, para(text)])), items: spots.map(({ i, j, box }): ItemSpec => ({ page: 0, story: `c${i}${j}`, box: box as [number, number, number, number] })),
+      });
+      for (const { text } of spots) expect(html.replace(/alt="[^"]*"/g, "")).toContain(text);
+      expect(html).not.toContain('alt="表格');
+      expect(has(report, "labels-pictured")).toBe(false);
+    });
+
     it("stay text in a box without lines within, or with something else in it", async () => {
       const box = [...grid(1, 1, 200).map(([x0, y0, x1, y1]) => [x0!, y0!, x1!, y1! > 200 ? 246 : y1!]), [34, 246, 234, 246.5]];
       expect((await make({ body: para(LONG) + para(LAST), rows: PAIRS, rules: box, ...inFrames(PAIRS) })).html).not.toContain("alt=\"表格");
