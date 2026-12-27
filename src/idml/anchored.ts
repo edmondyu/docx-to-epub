@@ -63,7 +63,7 @@ function pagesIn(para: Pick<BookPara, "inlines" | "page" | "place">, print: Prin
   const all = lettersOf(textOf(para)).length;
   // A paragraph with no letters is found in print by those on either side of it, which are on its page or the one beside.
   const near = all ? [] : around.filter((at) => at !== null && Math.abs(at - para.page - offset) <= 1) as number[];
-  if (near.length) return placedIn([para]).map((one) => ({ one, pages: [...new Set([...near, para.page + offset])] }));
+  if (near.length) return placedIn([para]).map((one) => ({ one, pages: [...new Set([...near, para.page + offset, para.page + offset + 1])] }));
   return placedIn([para]).map((one) => {
     const before = lettersOf(textOf({ inlines: para.inlines.slice(0, para.inlines.indexOf(one)) })).length;
     const first = pageAt(print, para, before - 1) ?? para.page + offset;

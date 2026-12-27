@@ -500,6 +500,8 @@ describe("the pictures a model chose", () => {
     const none = await make({ images: [LARGE], reply: () => null });
     expect(find(none.built, "pictures-unsure")).toMatchObject({ level: "yellow", pages: [2], detail: "PDF 第 2 頁：AI 服務暫時未能回應，圖片可能沒有放入，請稍後再轉一次" });
     expect(none.built.counts).toMatchObject({ pictures: 0, skipped: 1 });
+    const refused = await cutPlates(none.book, none.pdf, await nodeImageProcessor(), none.judged.map((one) => ({ ...one, isRefused: true as const })), new Set(), 0);
+    expect(refused.report.find(({ code }) => code === "pictures-unsure")!.detail).toBe("PDF 第 2 頁：這一頁不能交給 AI 判斷，再轉一次也一樣，圖片可能沒有放入，請對照 PDF 核對");
     // Told of once.
     expect(find(none.built, "pdf-only-picture")).toBeUndefined();
     const decoration = await make({ images: [LARGE], reply: ({ candidates }) => saying([], candidates.filter(({ kind }) => kind !== "text").map(({ id }) => id)) });

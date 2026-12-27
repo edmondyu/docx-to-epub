@@ -2,7 +2,7 @@ import JSZip from "jszip";
 import type { Element } from "@xmldom/xmldom";
 import { parseXml } from "../docx/xml.js";
 import type { PdfSource, Raster } from "../tables/pdf.js";
-import { lettersOf, unspaced } from "../text/letters.js";
+import { HAS_LETTERS, lettersOf, unspaced } from "../text/letters.js";
 import type { ReportItem } from "../types.js";
 import { cropped } from "./capture.js";
 import { append, middleOf, pagesOf } from "./lists.js";
@@ -182,6 +182,7 @@ interface Page {
   number: number;
   text: string;
   glyphs: Glyph[];
+  runs: Run[];
 }
 
 /** Letters of the West are about this wide beside the others. */
@@ -189,10 +190,11 @@ const NARROW = 0.55;
 
 async function readPage(pdf: PdfSource, number: number): Promise<Page> {
   const { view, items } = await pdf.page(number);
-  const page: Page = { number, text: "", glyphs: [] };
+  const page: Page = { number, text: "", glyphs: [], runs: [] };
   for (const item of items) {
     const run = runOf(item, item.transform[4]! - view[0]!, view[3]! - item.transform[5]!);
     const letters = [...item.str];
+    if (HAS_LETTERS.test(item.str)) page.runs.push(run);
     const widths = letters.map((letter) => (letter > "\u2e7f" ? 1 : NARROW));
     const all = widths.reduce((sum, width) => sum + width, 0);
     let at = 0;
@@ -213,7 +215,7 @@ async function inPrint(doubts: Doubt[], pdf: PdfSource, print: PrintedPage[]): P
   const seen = new Map<Doubt, boolean>();
   const open = doubts.filter(({ before, after, isClear }) => isClear && before.length + after.length >= LEAST);
   if (!open.length) return seen;
-  const places = new Map<Doubt, { page: number; near: number; spot: [Glyph | null, Glyph | null] }[]>();
+  const places = new Map<Doubt, { page: number; near: number; spot: Spot; isCrowded: boolean }[]>();
   const numbers = [...new Set(print.map(({ number }) => number))];
   for (const number of numbers) {
     const said = print.filter((one) => one.number === number).map(({ letters }) => letters).join("");
@@ -222,7 +224,7 @@ async function inPrint(doubts: Doubt[], pdf: PdfSource, print: PrintedPage[]): P
     const page = await readPage(pdf, number);
     for (const doubt of here) for (const [near, count] of NEAR.entries()) {
       const spots = spotsOf(page, doubt, count);
-      append(places, doubt, ...spots.map((spot) => ({ page: number, near, spot })));
+      append(places, doubt, ...spots.map((spot) => ({ page: number, near, spot, isCrowded: isCrowded(page, doubt, spot) })));
       if (spots.length) break;
     }
   }
@@ -231,11 +233,11 @@ async function inPrint(doubts: Doubt[], pdf: PdfSource, print: PrintedPage[]): P
   // Page by page, as few pages are held at a time.
   const bestOf = new Map([...places].map(([doubt, all]) => [doubt, Math.min(...all.map(({ near }) => near))]));
   for (const number of numbers) for (const [doubt, all] of places) {
-    for (const { spot } of all.filter((one) => one.page === number && one.near === bestOf.get(doubt))) {
+    for (const { spot, isCrowded } of all.filter((one) => one.page === number && one.near === bestOf.get(doubt))) {
       const own = told.get(doubt) ?? new Set();
       // Nothing more can settle it.
       if (own.has(null) || own.size > 1) break;
-      told.set(doubt, own.add(await isSignAt(drawn, number, doubt, spot)));
+      told.set(doubt, own.add(isCrowded ? null : await isSignAt(drawn, number, doubt, spot)));
     }
   }
   // Where the same words are printed twice, both must say the same.
@@ -248,17 +250,22 @@ function mayHave(said: string, { before, after }: Doubt): boolean {
   return [before.slice(-NEAR.at(-1)!), after.slice(0, NEAR.at(-1))].every((words) => said.includes(lettersOf(words)));
 }
 
-/** Where the words around it stand on a page, the letter before the gap and the one after it. */
-function spotsOf({ text, glyphs }: Page, { before, after }: Doubt, near: number): [Glyph | null, Glyph | null][] {
+/** The letter before a gap and the one after it, null where the paragraph begins or ends there. */
+type Spot = [Glyph | null, Glyph | null];
+
+/** Where the words around it stand on a page. With words on one side alone, their run must begin or end there, as in the middle of a line they are others. */
+function spotsOf({ text, glyphs }: Page, { before, after }: Doubt, near: number): Spot[] {
   const [head, tail] = [before.slice(-near), after.slice(0, near)];
-  const spots: [Glyph | null, Glyph | null][] = [];
+  const spots: Spot[] = [];
   const first = head || tail;
   for (let at = text.indexOf(first); at >= 0; at = text.indexOf(first, at + 1)) {
-    if (!head) spots.push([null, glyphs[at]!]);
+    if (!head) {
+      if (glyphs[at - 1]?.run !== glyphs[at]!.run) spots.push([null, glyphs[at]!]);
+    }
     else {
       const end = at + head.length;
       const next = tail ? text.slice(end, end + NAMED + tail.length).indexOf(tail) : 0;
-      if (next >= 0) spots.push([glyphs[end - 1]!, tail ? glyphs[end + next]! : null]);
+      if (next >= 0 && (tail || glyphs[end]?.run !== glyphs[end - 1]!.run)) spots.push([glyphs[end - 1]!, tail ? glyphs[end + next]! : null]);
     }
   }
   return spots;
@@ -279,19 +286,37 @@ type InkOf = (page: number, stretch: Stretch) => Promise<Ink>;
 const REACH = 1.5;
 const TABBED = 4;
 
+const lineOf = (run: Run): { start: number; middle: number } => (run.isDown ? { start: run.y, middle: run.x } : { start: run.x, middle: run.y });
+
+/** The stretches of the page where the sign would be: the gap in a line, or the end of one and the start of the next. */
+function stretchesOf({ hasTab }: Doubt, [before, after]: Spot): { isOneLine: boolean; ends: [Stretch | null, Stretch | null] } {
+  const end = before && lineOf(before.run).start + before.run.length * before.to;
+  const start = after && lineOf(after.run).start + after.run.length * after.from;
+  const stretch = (one: Glyph, from: number, to: number): Stretch => ({ from, to, middle: lineOf(one.run).middle, height: one.run.height, isDown: one.run.isDown });
+  const isOneLine = before && after && before.run.isDown === after.run.isDown && Math.abs(lineOf(before.run).middle - lineOf(after.run).middle) < Math.max(before.run.height, after.run.height) / 2 && start! > end! - before.run.height / 2;
+  const reach = hasTab ? TABBED : REACH;
+  if (isOneLine) return { isOneLine, ends: [stretch(before, end!, start!), null] };
+  return { isOneLine: false, ends: [before && stretch(before, end!, end! + reach * before.run.height), after && stretch(after, start! - reach * after.run.height, start!)] };
+}
+
+/** Whether other words stand where the sign at the end or the start of a line would, as those of the next column or the number of an item. */
+function isCrowded({ runs }: Page, doubt: Doubt, spot: Spot): boolean {
+  const { isOneLine, ends } = stretchesOf(doubt, spot);
+  return !isOneLine && ends.some((one, i) => one && runs.some((run) => {
+    const { start, middle } = lineOf(run);
+    return run !== spot[i]!.run && run.isDown === one.isDown && Math.abs(middle - one.middle) < Math.max(run.height, one.height) / 2 && start < one.to && start + run.length > one.from;
+  }));
+}
+
 /** Whether print has a sign in a gap, null where it does not tell. */
-async function isSignAt(inkAt: InkOf, page: number, { letter, hasTab, isShared, isWithin }: Doubt, [before, after]: [Glyph | null, Glyph | null]): Promise<boolean | null> {
+async function isSignAt(inkAt: InkOf, page: number, doubt: Doubt, spot: Spot): Promise<boolean | null> {
+  const { letter, isShared, isWithin } = doubt;
+  const [before, after] = spot;
   // All of one run is of one font, where the sign is not told from the letters.
   if (before && after && before.run === after.run) return null;
-  const lineOf = ({ run }: Glyph): { start: number; middle: number } => (run.isDown ? { start: run.y, middle: run.x } : { start: run.x, middle: run.y });
-  const end = before && lineOf(before).start + before.run.length * before.to;
-  const start = after && lineOf(after).start + after.run.length * after.from;
-  const stretch = (one: Glyph, from: number, to: number): Stretch => ({ from, to, middle: lineOf(one).middle, height: one.run.height, isDown: one.run.isDown });
-  const isOneLine = before && after && before.run.isDown === after.run.isDown && Math.abs(lineOf(before).middle - lineOf(after).middle) < Math.max(before.run.height, after.run.height) / 2 && start! > end! - before.run.height / 2;
-  const reach = hasTab ? TABBED : REACH;
-  const inks = isOneLine
-    ? [await inkAt(page, stretch(before, end!, start!))]
-    : [before ? await inkAt(page, stretch(before, end!, end! + reach * before.run.height)) : "none", after ? await inkAt(page, stretch(after, start! - reach * after.run.height, start!)) : "none"];
+  const { isOneLine, ends } = stretchesOf(doubt, spot);
+  const inks: Ink[] = [];
+  for (const one of ends) inks.push(one ? await inkAt(page, one) : "none");
   if (inks.includes("unsure")) return null;
   // The hyphen of a word that goes on in the next line.
   if (letter === HYPHEN && isWithin && before && after && !isOneLine && inks[0] === "dash" && inks[1] === "none") return false;
@@ -370,12 +395,14 @@ const TOLD = 6;
 export function unsureSignItems(unsure: Doubt[], paragraphs: BookPara[], notes: StoryPara[], numberOf: (page: number) => number | null): ReportItem[] {
   const rows = unsure.flatMap(({ story, letter, font, before, after, isSign }) => {
     const [head, tail] = [before.slice(-TOLD), after.slice(0, TOLD)];
-    const isOwn = (para: StoryPara): boolean => {
+    const isOwn = (isEnough: (words: string[], text: string) => boolean) => (para: StoryPara): boolean => {
       const text = unspaced(textOf(para));
-      return para.story === story && (head || tail ? text.includes(head) && text.includes(tail) : !/[\p{L}\p{N}]/u.test(text));
+      return para.story === story && (head || tail ? isEnough([head, tail].filter(Boolean), text) : !/[\p{L}\p{N}]/u.test(text));
     };
-    const own = paragraphs.find(isOwn);
-    const isNote = !own && notes.some(isOwn);
+    // The paragraph may have been parted there since.
+    const ways = [isOwn((words, text) => words.every((one) => text.includes(one))), isOwn((words, text) => words.some((one) => text.includes(one)))];
+    const own = ways.map((way) => paragraphs.find(way)).find((one) => one !== undefined);
+    const isNote = !own && ways.some((way) => notes.some(way));
     if (!own && !isNote && (head || tail)) return [];
     const page = own ? numberOf(own.page) : null;
     const sign = signOf(String.fromCodePoint(0xf000 + letter.codePointAt(0)!), font);

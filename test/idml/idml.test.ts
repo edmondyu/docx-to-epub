@@ -727,18 +727,24 @@ describe("a book from InDesign", () => {
 
     it("leaves out a paragraph that is all in no colour where print has the words around it and not that", async () => {
       const { spec } = at(3, IMPRINT);
-      const line = `${NOT_SEEN.replace("FillColor", 'PointSize="20" FontStyle="Bold" FillColor')}<Content>整行沒有填色</Content></CharacterStyleRange>`;
-      spec.stories.imprint += para(line) + para("設計：丙丁");
+      const line = (size: number): string => para(`${NOT_SEEN.replace("FillColor", `PointSize="${size}" FontStyle="Bold" FillColor`)}<Content>整行沒有填色</Content></CharacterStyleRange>`);
+      const { imprint } = spec.stories;
+      spec.stories.imprint = imprint + line(11) + para("設計：丙丁");
       const [gone, seen, unread] = await Promise.all([[...IMPRINT, "設計：丙丁"], [...IMPRINT, "整行沒有填色", "設計：丙丁"], []].map(async (lines) => make(spec, at(3, lines).pdf)));
       expect(gone!.html.join("")).not.toContain("整行沒有填色");
       expect(item(gone!, "unpainted-paragraphs")).toMatchObject({ level: "green", pages: [4], detail: "PDF 第 4 頁：整行沒有填色" });
       for (const one of [seen!, unread!]) {
         expect(one.html.at(-1)).toContain("整行沒有填色");
-        expect(one.read.paragraphs.find((own) => own.unseen)).toMatchObject({ size: 20, bold: true });
+        expect(one.read.paragraphs.find((own) => own.unseen)).toMatchObject({ size: 11, bold: true });
       }
       expect(item(seen!, "unpainted-kept")).toBeUndefined();
       expect(item(unread!, "unpainted-kept")).toMatchObject({ level: "yellow", pages: [4] });
-      for (const one of [gone!, seen!, unread!]) expect(one.codes).not.toContain("conservation-failed");
+      // Print may have a title as a drawing, whose words the file has in no colour.
+      spec.stories.imprint = imprint + line(20) + para("設計：丙丁");
+      const title = await make(spec, at(3, [...IMPRINT, "設計：丙丁"]).pdf);
+      expect(title.html.join("")).toContain("整行沒有填色");
+      expect(item(title, "unpainted-kept")).toMatchObject({ level: "yellow", pages: [4] });
+      for (const one of [gone!, seen!, unread!, title]) expect(one.codes).not.toContain("conservation-failed");
     });
 
     it("keeps the room in no colour between words, and the line to write on that is drawn along such letters", async () => {
@@ -801,6 +807,10 @@ describe("a book from InDesign", () => {
       for (const lines of [["作者簡介", "甲，住在北岸。", "電郵：a@b.example"], ["獻給山谷的孩子"]]) expect((await two(lines)).html.at(-1)).not.toContain("燈塔街");
       const unsure = await two(["電話：2345 6789", "定價：HK$100", "晨霧籠罩山谷", "牧人走過木橋", "黃昏的鐘聲"]);
       expect(item(unsure, "imprint-beside")).toMatchObject({ level: "yellow", pages: [5] });
+      // A list of books says who published each, and no more.
+      const listed = await two(["甲：晨霧，山谷出版社", "乙：木橋，山谷出版社", "丙：鐘聲，北岸出版社"]);
+      expect(listed.html.at(-1)).not.toContain("北岸出版社");
+      expect(listed.codes).toContain("imprint-chapter");
     });
 
     it("is last in the book where print has it first", async () => {

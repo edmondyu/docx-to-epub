@@ -23,6 +23,8 @@ import type { Box } from "./types.js";
 export interface JudgedPage {
   page: PageCandidates;
   reply: unknown;
+  /** Whether the page was not taken at all, so that asking again is of no use. */
+  isRefused?: true;
 }
 
 /** A picture a model chose, cut out and ready to stand in the text. */
@@ -83,11 +85,12 @@ const MARK = 24;
 /** Of its page, what is taken for decoration must take this much to be told of page by page. */
 const NOTICED = 0.1;
 
-type Why = "lettering" | "unsure" | "no-reply" | "table" | "taken" | "cut" | "words" | "blank" | "no-page";
+type Why = "lettering" | "unsure" | "no-reply" | "not-taken" | "table" | "taken" | "cut" | "words" | "blank" | "no-page";
 const WHY: Record<Why, string> = {
   lettering: "同頁的字是圖形，EPUB 沒有收入，所以這個也沒有放入",
   unsure: "AI 沒有把握",
   "no-reply": "AI 服務暫時未能回應，圖片可能沒有放入，請稍後再轉一次",
+  "not-taken": "這一頁不能交給 AI 判斷，再轉一次也一樣，圖片可能沒有放入，請對照 PDF 核對",
   table: "表格，未能從 PDF 擷取，文字保留在正文",
   taken: "和已放入的圖重疊",
   cut: "跨頁圖，PDF 分在兩頁",
@@ -169,13 +172,13 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     else rows.push({ numbers: [page.number], text, ...(group && { group }) });
   };
 
-  for (const { page: offered, reply } of same) {
+  for (const { page: offered, reply, isRefused } of same) {
     const { number } = offered;
     const shown = [...(known.tables ?? []).map((one) => printedAt(book, one)), ...(known.whole ?? [])].filter((one) => one.number === number);
     const candidates = offered.candidates.map((one) => (isWithin({ number, box: one.box }, shown) ? { ...one, isTaken: true } : one));
     const page = { ...offered, candidates };
     const [told, small] = [plates.length + noted, decoration.small.length];
-    const result = settle(page, reply);
+    const result = settle(page, reply, isRefused);
     const byId = new Map(candidates.map((one) => [one.id, one]));
     const doubt = (why: Why, ids: string[]): void => note(unsure, offered, ids, WHY[why]);
     settled.add(number);

@@ -93,6 +93,17 @@ describe("the codes of a no-break space and a soft hyphen in a font of signs", (
     expect((await make(start(SPACE), pdf)).item("unknown-signs")).toMatchObject({ level: "yellow", pages: [1], message: expect.stringContaining("Zapf Dingbats U+F0A0") as string });
   });
 
+  it("are not told by the words of the next column, nor by the same words within a line", async () => {
+    const pdf = fakePdf([[[320, 80, "晨霧籠罩"], [370, 80, "次欄的字"], [40, 110, "山谷小鎮"], [40, 140, LINE]]]);
+    const crowded = await make(between(SPACE), inked(pdf, [[371, 72, 380, 80]]));
+    expect(crowded.html).toMatch(/晨霧籠罩\s山谷小鎮/);
+    expect(crowded.item("signs-unsure")).toMatchObject({ pages: [1] });
+    const within = inked(fakePdf([[[40, 80, "晨霧籠罩"], [40, 110, "晨霧籠罩山谷"], [40, 140, LINE]]]), [[81, 102, 90, 110]]);
+    const { html, item } = await make(para(`<Content>晨霧籠罩</Content>${zapf(SPACE)}`) + para("晨霧籠罩山谷") + para(LINE), within);
+    expect(html).not.toContain("\uf0a0");
+    expect([item("signs-unsure"), item("unknown-signs")]).toEqual([undefined, undefined]);
+  });
+
   it("are left alone in a font of letters and in what is hidden", async () => {
     const hidden = `</CharacterStyleRange><CharacterStyleRange AppliedConditions="off"><Properties><AppliedFont type="string">Zapf Dingbats</AppliedFont></Properties><Content>隱${HYPHEN}</Content>`;
     const { html, item } = await make(para(`<Content>晨霧${HYPHEN}籠罩${SPACE}山谷</Content>${hidden}`) + para(LINE), fakePdf([HALVES]), { map: `<Condition Self="off" Visible="false"/>` });

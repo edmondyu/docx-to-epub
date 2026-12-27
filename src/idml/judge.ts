@@ -19,7 +19,7 @@ export interface PageJudgement {
   judged: Judged[];
   decoration: string[];
   /** Left out for someone to look at, with the reason. */
-  unsure: { ids: string[]; reason: "unsure" | "no-reply" | "table" }[];
+  unsure: { ids: string[]; reason: "unsure" | "no-reply" | "not-taken" | "table" }[];
   /** Chosen, but cannot go in whole: the book has some of it, or it goes on over the page. */
   refused: { one: Judged; reason: "taken" | "cut" }[];
 }
@@ -54,12 +54,12 @@ function apart(candidates: PageCandidates["candidates"]): string[][] {
   return groups.map(({ ids }) => ids);
 }
 
-/** Settles what to do with a page: the model only names numbers, and a reply that is not as asked for counts as none. */
-export function settle({ candidates }: PageCandidates, reply: unknown): PageJudgement {
+/** Settles what to do with a page: the model only names numbers, and a reply that is not as asked for counts as none, which `isRefused` says asking again will not change. */
+export function settle({ candidates }: PageCandidates, reply: unknown, isRefused = false): PageJudgement {
   const found = parsePictureResponse(reply, candidates);
   if (!found) {
     const all = candidates.filter(({ kind, isTaken }) => kind !== "text" && !isTaken);
-    return { judged: [], decoration: [], unsure: apart(all).map((ids) => ({ ids, reason: "no-reply" })), refused: [] };
+    return { judged: [], decoration: [], unsure: apart(all).map((ids) => ({ ids, reason: isRefused ? "not-taken" : "no-reply" })), refused: [] };
   }
   const byId = new Map(candidates.map((one) => [one.id, one]));
   const judged: Judged[] = [];

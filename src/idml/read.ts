@@ -150,7 +150,9 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const gone = unprintedParas(stories.paragraphs, frames, print, match.offset);
   for (const { para, page } of gone) {
     const all = stories.paragraphs.get(para.story)!;
-    all.splice(all.indexOf(para), 1);
+    const at = all.indexOf(para);
+    all.splice(at, 1);
+    if (para.startsPage && all[at]) all[at].startsPage = true;
     leave("unpainted", [para], page);
   }
 
@@ -943,8 +945,17 @@ function paraItem(own: BookPara[], inNotes: StoryPara[], numberOf: (page: number
   }];
 }
 
-/** The paragraphs that are all in no colour and that print has not, each with its page: print must have the nearest words of their story there to tell. */
+/** Letters this many times as large as those on either side may be a title that print has as a drawing. */
+const TITLED = 1.2;
+
+/**
+ * The paragraphs that are all in no colour and that print has not, each with its page: print must have the nearest words of their story there to tell.
+ * A title may be there as a drawing over them, and stays.
+ */
 function unprintedParas(stories: Map<string, StoryPara[]>, frames: Map<string, TextFrame[]>, print: PrintedPage[], offset: number): { para: StoryPara; page: number }[] {
+  /** What a list of contents may have: a line of its own in another story, but for the number of a page. */
+  const named = (para: StoryPara): string => lettersOf(textOf(para)).replace(/\p{N}+$/u, "");
+  const isNamed = (para: StoryPara, id: string): boolean => [...stories].some(([other, all]) => other !== id && all.some((one) => named(one) === named(para)));
   return [...stories].flatMap(([id, all]) => {
     if (!all.some(({ unseen }) => unseen)) return [];
     const pages = [...new Set((frames.get(id) ?? []).map(({ page }) => page))].filter((page) => print[page + offset]);
@@ -957,7 +968,9 @@ function unprintedParas(stories: Map<string, StoryPara[]>, frames: Map<string, T
     return all.flatMap((para, at) => {
       // Rows, and those that hold something else, stay as they are.
       if (!para.unseen || para.table !== null || para.story !== id || para.inlines.some(({ kind }) => kind === "graphic" || kind === "note") || said.includes(lettersOf(textOf(para)))) return [];
-      const near = [all.slice(0, at).reverse().find(canTell), all.slice(at + 1).find(canTell)].filter((one) => one !== undefined).map(pageOf);
+      const beside = [all.slice(0, at).reverse().find(canTell), all.slice(at + 1).find(canTell)].filter((one) => one !== undefined);
+      if (beside.length && beside.every(({ size }) => (para.size ?? 0) > (size ?? Infinity) * TITLED) || isNamed(para, id)) return [];
+      const near = beside.map(pageOf);
       const [page] = near;
       return page !== undefined && !near.includes(undefined) ? [{ para, page }] : [];
     });

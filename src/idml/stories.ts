@@ -591,7 +591,7 @@ function dropUnpainted(para: StoryPara): string[] {
     });
   });
   // The line is there to write on, and is no text of the file.
-  para.inlines = para.inlines.map((one) => (one.kind === "text" && one.isLined ? { ...one, isBlank: true, marks: { ...one.marks, underline: null, strike: false } } : one));
+  para.inlines = para.inlines.map((one) => (one.kind === "text" && one.isLined && one.text.includes("＿") ? { ...one, isBlank: true, marks: { ...one.marks, underline: null, strike: false } } : one));
   const runs = gone.map(({ text }) => text.replaceAll(UNCODED, "").trim()).filter(Boolean);
   if (runs.length) para.unpainted = [{ text: runs.join(""), whole, kept: textOf(para) }];
   return runs;

@@ -382,7 +382,7 @@ class Builder {
 
   /** The paragraphs of the imprint, unless someone made a title of one of them. */
   private imprint(): Set<number> {
-    const { own, unsure, beside } = findImprint(this.book.paragraphs);
+    const { own, unsure, beside } = findImprint(this.book.paragraphs, (index) => !!this.levels[index] || this.book.contents.has(index));
     if (unsure.length) {
       const pages = this.numbersOf(unsure);
       this.report.push({ level: "yellow", code: "imprint-unsure", message: "找不到可以肯定的版權頁，沒有獨立成章，請核對", detail: pages.map((number) => `PDF 第 ${number} 頁可能是版權頁`).join("\n"), pages });
@@ -601,7 +601,7 @@ class Builder {
     const classes = [align, isOne && colours[0], isSeen ? "displaynone" : this.titleSizes.classOf(at[0]!)].filter(Boolean).join(" ");
     this.push(`<h${level}${isSeen ? "" : id}${classes ? ` class="${classes}"` : ""}>${inner}</h${level}>`);
     // One in the picture of its page is seen there.
-    if (!isSeen) for (const image of all.flatMap((para) => this.picturesIn(para))) this.push(imageHtml(image, [], ""));
+    if (!isSeen) for (const image of all.flatMap((para) => this.picturesIn(para))) this.push(imageHtml(image, [], image.alt));
     for (const design of designs) {
       this.placed.add(design);
       // What is not seen is nowhere to go to.
@@ -613,7 +613,7 @@ class Builder {
   private picture({ image, words, pages, loose }: Opener, title: string, id: string): void {
     const said = [title, ...words.map((index) => this.spaced(textOf(this.book.paragraphs[index]!).replace(/\s+/g, " ").trim())), loose].filter(Boolean);
     this.push(`<div class="figure"${id}>`);
-    this.push(imageHtml(image, [], said.join("｜")));
+    this.push(imageHtml(image, [], said.join("｜") || image.alt));
     this.push("</div>");
     this.push(pageBreakAt(pages[0]!));
   }

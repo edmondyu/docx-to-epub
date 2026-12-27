@@ -30,8 +30,10 @@ export interface Imprint {
 
 /** What a page that goes on with an imprint says, line by line. */
 const GOES_ON = /出版|發行|发行|印刷|印製|印制|版次|[初再]版|版權|版权|著作權|翻印|定價|定价|售價|售价|地址|電話|电话|傳真|传真|電郵|电邮|網址|网址|書號|书号|ISBN|\bCIP\b|分類|分类|\bcopyright\b|©|all rights reserved|publish|printed|printing|edition|address|\btel\b|\bfax\b|e-?mail|https?:|www\.|@/i;
+/** The kinds of what it says, as a list of books has a publisher in each line and no more. */
+const KINDS = [/出版|發行|发行|publish/i, /印刷|印製|印制|版次|[初再]版|printed|printing|edition/i, /版權|版权|著作權|翻印|copyright|©|all rights reserved/i, /定價|定价|售價|售价/, /地址|address/i, /電話|电话|傳真|传真|\btel\b|\bfax\b/i, /電郵|电邮|e-?mail|@|網址|网址|https?:|www\./i, /書號|书号|ISBN|\bCIP\b|分類|分类/i];
 /** What is none of it, however near it stands. */
-const OTHER = /^(?:謹?獻給|谨?献给|目[錄录次]|contents|(?:作者|譯者|译者|繪者|绘者)?(?:簡介|简介)|關於作者|关于作者|about the|for my\b|to my\b|題辭|题辞|鳴謝|鸣谢|致謝|致谢)/i;
+const OTHER = /^(?:參考(?:書目|文獻|資料)|参考(?:书目|文献|资料)|(?:引用)?[書书]目|延伸閱讀|延伸阅读|references|bibliography|also by|works cited|謹?獻給|谨?献给|目[錄录次]|contents|(?:作者|譯者|译者|繪者|绘者)?(?:簡介|简介)|關於作者|关于作者|about the|for my\b|to my\b|題辭|题辞|鳴謝|鸣谢|致謝|致谢)/i;
 /** Letters this many times as large as those of the imprint are a title. */
 const TITLE = 1.3;
 
@@ -44,12 +46,15 @@ function goesOn(own: BookPara[], imprint: BookPara[]): boolean | null {
   const size = Math.max(...imprint.map((para) => para.size ?? 0));
   if (size && own.some((para) => (para.size ?? 0) > size * TITLE)) return said * 2 >= lines.length ? null : false;
   // One line that says so may be the address of a shop in a text.
-  if (said * 2 >= lines.length && (said > 1 || own[0]!.story === imprint[0]!.story)) return true;
+  if (said * 2 >= lines.length && (said > 1 ? KINDS.filter((kind) => lines.some((line) => says(kind, line))).length > 1 : own[0]!.story === imprint[0]!.story)) return true;
   return said > 1 && said * 4 >= lines.length ? null : false;
 }
 
-/** Finds the page with the book's imprint: a page of its own that has its number, and most of what else an imprint says. */
-export function findImprint(paragraphs: BookPara[]): Imprint {
+/**
+ * Finds the page with the book's imprint: a page of its own that has its number, and most of what else an imprint says.
+ * A page beside it that has a title or is in the contents, by `isTaken`, is no part of it for sure.
+ */
+export function findImprint(paragraphs: BookPara[], isTaken: (index: number) => boolean = () => false): Imprint {
   const pages = new Map<number, number[]>();
   paragraphs.forEach(({ page }, index) => append(pages, page, index));
   const sure: number[] = [];
@@ -71,8 +76,8 @@ export function findImprint(paragraphs: BookPara[]): Imprint {
   for (const page of [first - 1, first + 1]) {
     const next = pages.get(page) ?? [];
     const isOn = next.length && paragraphs[next[0]!]!.opensPage ? goesOn(next.map((index) => paragraphs[index]!), imprint) : false;
-    if (isOn) own.push(...next);
-    else if (isOn === null) beside.push(page);
+    if (isOn && !next.some(isTaken)) own.push(...next);
+    else if (isOn !== false) beside.push(page);
   }
   return { own: new Set(own.sort((a, b) => a - b)), unsure: [], beside };
 }
@@ -110,7 +115,7 @@ function columnsOf(line: string): string[] {
   return parts.length > 1 && parts.every((part) => lettersOf(part).length >= ALIKE && !/[：:]$/.test(part.trim())) ? parts : [];
 }
 
-const TWO_NUMBERS = /(?<=\p{N})\s+(?=\p{N})/u;
+const TWO_NUMBERS = /(?<=\p{N})\s*[\s/／、|｜]\s*(?=\p{N})/u;
 
 /** The lines that the other side has not, whichever order it has its own in and wherever it breaks them. */
 function missingIn(lines: string[], others: string[]): string[] {
@@ -124,8 +129,8 @@ function missingIn(lines: string[], others: string[]): string[] {
   const pieces = own.filter(({ length }) => length > 1).sort((a, b) => b.length - a.length).map((piece) => new RegExp(finder(piece), "gu"));
   return lines.filter((line) => {
     const words = lettersAndUnnamed(line);
-    const columns = columnsOf(line).map(lettersAndUnnamed);
-    return isTold(words) && !isThere(words) && !(columns.length && columns.every(isThere)) && !pieces.reduce((rest, piece) => rest.replace(piece, "\n"), words).split("\n").every(isRestThere);
+    const parts = [columnsOf(line), TWO_NUMBERS.test(line) ? line.split(TWO_NUMBERS) : []].map((own) => own.map(lettersAndUnnamed));
+    return isTold(words) && !isThere(words) && !parts.some((own) => own.length && own.every(isThere)) && !pieces.reduce((rest, piece) => rest.replace(piece, "\n"), words).split("\n").every(isRestThere);
   });
 }
 
