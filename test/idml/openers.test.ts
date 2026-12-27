@@ -427,3 +427,35 @@ describe("a title page", () => {
     expect(find(part.built, "title-page-lacks")).toMatchObject({ level: "yellow" });
   });
 });
+
+describe("the title of the book over that of a part", () => {
+  const PARTS = ["人間", "山河", "歸途"];
+  /** Parts of a white page each, on which the master has `shown`, and is as large as `wide` letters of the text for each of its own. */
+  const parted = (shown: string, { wide = 3, meta = "晨霧：山谷紀事", at = [80, 80, 80] } = {}): ReturnType<typeof build> => {
+    const lines = PARTS.flatMap((name, i): Line[][] => [[[at[i]!, 200, shown, shown.length * wide] as unknown as Line, [200, 300, name]], [[40, 80, `${i}${BODY}`]]]);
+    return build({
+      pages: 6, styles, masterStories: ["m"],
+      stories: { m: para(shown, { size: 30 }), body: PARTS.map((_, i) => para(`${i}${BODY}`)).join(""), ...Object.fromEntries(PARTS.map((name, i) => [`t${i}`, para(name, { style: "title", size: 24 })])) },
+      items: PARTS.flatMap((_, i): ItemSpec[] => [
+        { page: 2 * i, story: `t${i}`, box: [190, 280, 300, 310] },
+        { page: 2 * i + 1, id: `f${i}`, previous: i ? `f${i - 1}` : "n", next: i < 2 ? `f${i + 1}` : "n", story: "body", box: [40, 60, 360, 540] },
+      ]),
+    }, printed(lines, {}), Object.fromEntries(PARTS.map((name) => [name, "h1"])), { meta: { title: meta } });
+  };
+
+  it("is one design with it, though all is text on white paper", async () => {
+    const { built, html } = await parted("晨霧");
+    expect(find(built, "opener-pages")).toMatchObject({ pages: [1, 3, 5] });
+    expect(html.join("")).toMatch(/<h1 class="displaynone">山河<\/h1>[^]*?alt="山河[^"]*晨霧"/);
+  });
+
+  it("is told of where the words are not of the title", async () => {
+    const { built } = await parted("鐘聲");
+    expect(find(built, "opener-pages")).toBeUndefined();
+    expect(find(built, "opener-unsure")).toMatchObject({ level: "yellow", pages: [1, 3, 5] });
+  });
+
+  it("is no design where it is as small as a running head, or is elsewhere on each page", async () => {
+    for (const { built } of [await parted("晨霧", { wide: 1 }), await parted("晨霧", { at: [80, 120, 160] })]) for (const code of ["opener-pages", "opener-unsure"]) expect(find(built, code)).toBeUndefined();
+  });
+});
