@@ -462,7 +462,7 @@ export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor:
     }
     const isLettered = beside === "mixed";
     if (size || isLettered) flaws.set(id, { number: page.number, ...(size && { size }), ...(isLettered && { isLettered }) });
-    images.set(id, pictureFile(images.size + 1, data));
+    images.set(id, pictureFile(images.size + 1, data, graphic.alt));
   }
   return { images, flaws };
 }

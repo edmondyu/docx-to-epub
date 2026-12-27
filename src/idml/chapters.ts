@@ -515,7 +515,7 @@ class Builder {
       const shapes = inlines.flatMap((one) => (one.kind === "graphic" ? [one.ornament] : one.kind === "text" && one.isArrow ? [one.ornament ?? null] : []));
       // In a frame of its own, only between paragraphs there.
       const isWithin = !para.isPlaced || [paragraphs[index - 1], paragraphs[index + 1]].every((one) => one?.story === para.story);
-      if (!isWithin || !shapes.length || shapes.includes(null) || textOf({ inlines: inlines.filter((one) => one.kind !== "text" || !one.isArrow) }).trim() || inlines.some(({ kind }) => kind === "note")) return;
+      if (!isWithin || !shapes.length || shapes.includes(null) || inlines.some((one) => one.kind === "graphic" && one.isFigure) || textOf({ inlines: inlines.filter((one) => one.kind !== "text" || !one.isArrow) }).trim() || inlines.some(({ kind }) => kind === "note")) return;
       const key = shapes.join();
       append(alike, key, para);
     });

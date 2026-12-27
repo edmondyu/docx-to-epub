@@ -17,15 +17,18 @@ const KNOWN = 0.2;
 
 type Placed = Extract<Inline, { kind: "graphic" }> & { placed: NonNullable<Extract<Inline, { kind: "graphic" }>["placed"]> };
 const placedIn = (paragraphs: Pick<StoryPara, "inlines">[]): Placed[] =>
-  paragraphs.flatMap(({ inlines }) => inlines.flatMap((one) => (one.kind === "graphic" && one.placed && one.ornament === null ? [one as Placed] : [])));
+  paragraphs.flatMap(({ inlines }) => inlines.flatMap((one) => (one.kind === "graphic" && one.placed && (one.ornament === null || one.isFigure) ? [one as Placed] : [])));
+
+type Size = Placed["placed"] & Pick<Placed, "isFigure">;
+const sizeOf = ({ placed, isFigure }: Placed): Size => ({ ...placed, ...(isFigure && { isFigure }) });
 
 /** The boxes that print has of a size, whole images first and else what is drawn close together. */
-function ofSize({ images, drawings, rules = [] }: PdfPictures, view: number[], { width, height }: Placed["placed"], isFree: (box: Box) => boolean): Box[] {
+function ofSize({ images, drawings, rules = [] }: PdfPictures, view: number[], { width, height, isFigure }: Size, isFree: (box: Box) => boolean): Box[] {
   const boxes = (all: number[][], isPart: (box: Box) => boolean): Box[] => all.map((one) => fromPdf(one, view)).filter((box) => isPart(box) && isFree(box));
   const fits = (box: Box, white: number): boolean => {
     const [across, down] = [width - (box.x1 - box.x0), height - (box.y1 - box.y0)];
-    // What is left white is so on all sides.
-    return across >= -OFF && down >= -OFF && across <= OFF + width * white && down <= OFF + height * white && Math.abs(across / width - down / height) <= 0.06;
+    // What is left white is so on all sides, but for a scale, which is drawn from one side to the other with room above or below.
+    return across >= -OFF && down >= -OFF && across <= OFF + width * white && down <= OFF + height * white && (isFigure || Math.abs(across / width - down / height) <= 0.06);
   };
   const whole: Box[] = [];
   for (const box of boxes(images, (one) => fits(one, 0))) if (!whole.some((one) => overlap(one, box) > 0.9 * areaOf(box))) whole.push(box);
@@ -35,15 +38,32 @@ function ofSize({ images, drawings, rules = [] }: PdfPictures, view: number[], {
   return groupsOf(boxes([...drawings, ...rules], isPart)).flatMap(({ box, count }) => (count > 1 && fits(box, WHITE) ? [box] : []));
 }
 
+/** What says from where to where a scale goes, no further before it than this many paragraphs. */
+const SCALE = /(\d{1,3})\s*(?:至|到|[-–—~～])\s*(\d{1,3})(?=[^。！？\n]{0,4}(?:評分|评分|打分|計分|计分))/;
+const SCALE_NEAR = 12;
+
+/** What to call a scale, by the words before it that say how to mark it. */
+function scaleName(paragraphs: Pick<StoryPara, "inlines">[], index: number): string | null {
+  for (let i = index - 1; i >= Math.max(0, index - SCALE_NEAR); i -= 1) {
+    const [, from, to] = SCALE.exec(textOf(paragraphs[i]!).normalize("NFKC")) ?? [];
+    if (from) return `${from} 至 ${to} 量尺`;
+  }
+  return null;
+}
+
 interface Wanted {
   one: Placed;
+  alt?: string;
   /** Where in print it may be, as it is counted there, the likeliest first. */
   pages: number[];
 }
 
 /** The pages each picture in a paragraph may be on: from that of the letter before it to that of the one after, or the next where no more follow. */
-function pagesIn(para: Pick<BookPara, "inlines" | "page" | "place">, print: PrintedPage[], offset: number): Wanted[] {
+function pagesIn(para: Pick<BookPara, "inlines" | "page" | "place">, print: PrintedPage[], offset: number, around: (number | null)[]): Wanted[] {
   const all = lettersOf(textOf(para)).length;
+  // A paragraph with no letters is found in print by those on either side of it, which are on its page or the one beside.
+  const near = all ? [] : around.filter((at) => at !== null && Math.abs(at - para.page - offset) <= 1) as number[];
+  if (near.length) return placedIn([para]).map((one) => ({ one, pages: [...new Set([...near, para.page + offset])] }));
   return placedIn([para]).map((one) => {
     const before = lettersOf(textOf({ inlines: para.inlines.slice(0, para.inlines.indexOf(one)) })).length;
     const first = pageAt(print, para, before - 1) ?? para.page + offset;
@@ -58,12 +78,20 @@ function pagesIn(para: Pick<BookPara, "inlines" | "page" | "place">, print: Prin
  */
 export function anchoredPictures(paragraphs: Pick<BookPara, "inlines" | "page" | "place" | "cells">[], notes: ReadonlyMap<string, StoryPara[]>, { layout, print, match, isVertical }: { layout: Layout; print: PrintedPage[]; match: PageMatch; isVertical: boolean }, found: readonly (PdfPictures | undefined)[]): Graphic[] {
   const wanted = new Map<string, Wanted>();
-  const want = ({ one, pages }: Wanted): void => {
-    if (!wanted.has(one.id)) wanted.set(one.id, { one, pages: pages.filter((at) => print[at] && layout.pages[at - match.offset]) });
+  const want = ({ one, pages, alt }: Wanted): void => {
+    if (!wanted.has(one.id)) wanted.set(one.id, { one, ...(alt && { alt }), pages: pages.filter((at) => print[at] && layout.pages[at - match.offset]) });
   };
-  for (const para of paragraphs) {
+  /** Where the last or the first letter is printed of the nearest paragraph before or after that has any. */
+  const besides = (index: number, step: 1 | -1): number | null => {
+    for (let i = index + step; paragraphs[i]; i += step) {
+      const { length } = lettersOf(textOf(paragraphs[i]!));
+      if (length) return pageAt(print, paragraphs[i]!, step < 0 ? length - 1 : 0);
+    }
+    return null;
+  };
+  for (const [index, para] of paragraphs.entries()) {
     const at = para.place?.page ?? para.page + match.offset;
-    pagesIn(para, print, match.offset).forEach(want);
+    pagesIn(para, print, match.offset, placedIn([para]).length ? [besides(index, -1), besides(index, 1)] : []).forEach((own) => want({ ...own, alt: (own.one.isFigure && scaleName(paragraphs, index)) || undefined }));
     for (const one of placedIn(para.cells ?? [])) want({ one, pages: [at, at + 1] });
     for (const id of notesOf(para)) {
       const note = notes.get(id) ?? [];
@@ -79,7 +107,7 @@ export function anchoredPictures(paragraphs: Pick<BookPara, "inlines" | "page" |
   const sides = new Map<number, number>();
   for (const { number } of print) sides.set(number, (sides.get(number) ?? 0) + 1);
   const taken = new Map<number, Box[]>();
-  const boxesOn = (at: number, size: Placed["placed"]): Box[] => {
+  const boxesOn = (at: number, size: Size): Box[] => {
     const { number, view, left, top } = print[at]!;
     const pictures = found[number - 1];
     if (!pictures) return [];
@@ -89,12 +117,12 @@ export function anchoredPictures(paragraphs: Pick<BookPara, "inlines" | "page" |
     const known = [...layout.graphics.flatMap((one) => (one.pages.includes(page) ? [shifted(boxOn(layout, one, page), left, top)] : [])), ...(taken.get(at) ?? [])];
     return ofSize(pictures, view, size, (box) => isHere(box) && !known.some((one) => areaOf(box) > 0 && overlap(one, box) > KNOWN * areaOf(box)));
   };
-  const alike: { size: Placed["placed"]; own: Wanted[] }[] = [];
+  const alike: { size: Size; own: Wanted[] }[] = [];
   for (const one of wanted.values()) {
     const { width, height } = one.one.placed;
     const same = alike.find(({ size }) => Math.abs(size.width - width) <= OFF && Math.abs(size.height - height) <= OFF);
     if (same) same.own.push(one);
-    else alike.push({ size: one.one.placed, own: [one] });
+    else alike.push({ size: sizeOf(one.one), own: [one] });
   }
   for (const { size, own } of alike) {
     let left = own;
@@ -116,8 +144,8 @@ export function anchoredPictures(paragraphs: Pick<BookPara, "inlines" | "page" |
         append(taken, at, ...boxes);
         seen.delete(at);
         boxes.sort((a, b) => byReading(a, b, isVertical)).forEach((box, i) => {
-          const { id, placed } = here[i]!.one;
-          out.push({ id, page, pages: [page], box: shifted(box, -x, -y), file: placed.file, ...(placed.source && { source: placed.source }), isInText: true });
+          const { one: { id, placed }, alt } = here[i]!;
+          out.push({ id, page, pages: [page], box: shifted(box, -x, -y), file: placed.file, ...(placed.source && { source: placed.source }), isInText: true, ...(alt && { alt }) });
         });
         left = left.filter((one) => !here.includes(one));
         return true;
@@ -125,7 +153,7 @@ export function anchoredPictures(paragraphs: Pick<BookPara, "inlines" | "page" |
       return false;
     };
     for (let isMore = true; isMore && left.length; ) {
-      left = left.map(({ one, pages }) => ({ one, pages: pages.filter((at) => boxesAt(at).length) }));
+      left = left.map(({ pages, ...own }) => ({ ...own, pages: pages.filter((at) => boxesAt(at).length) }));
       isMore = settle((pages, at) => pages.length === 1 && pages[0] === at) || settle((pages, at) => pages[0] === at);
     }
   }

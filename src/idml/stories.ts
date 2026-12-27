@@ -202,7 +202,7 @@ class StoryReader {
     // A story of shapes alone is on no page of text, and the check of the PDF tells of those.
     const last = cursor.out.at(-1);
     if (last && cursor.drawn.length) last.drawn = [...(last.drawn ?? []), ...cursor.drawn];
-    return labelsApart(cursor.out.map((para, at) => underLine(para, cursor.out[at - 1])));
+    return labelsApart(cursor.out.map((para, at) => underLine(asFigures(para, cursor.out[at - 1], cursor.out[at + 1]), cursor.out[at - 1])));
   }
 
   private cursor(story: string): Cursor {
@@ -432,6 +432,11 @@ class StoryReader {
     });
   }
 
+  /** How wide the lines of a story may be, whatever they are where no page has it. */
+  private columnOf(story: string): number {
+    return Math.max(0, ...this.layout.frames.flatMap((frame) => (frame.story === story ? [frame.box.x1 - frame.box.x0] : []))) || Infinity;
+  }
+
   /** The rows of a table, each a paragraph with its cells in order, between the text before it and the text after it. */
   private table(node: Element, range: Element, cursor: Cursor): void {
     const cells = childrenOf(node, "Cell").map((cell) => {
@@ -492,7 +497,9 @@ class StoryReader {
       return;
     }
     if (file !== null || node.localName === "Polygon") {
-      draft.inlines.push({ kind: "graphic", id, ornament: ornamentOf(node, file), ...(file !== null && { placed: { file, ...(file && { source: sourceOf(node) }), ...sizeOfItem(node, outer) } }) });
+      const { width, height } = sizeOfItem(node, outer);
+      const isFigure = width > FIGURE.wide * this.columnOf(cursor.story) || height > FIGURE.high * (sizeOf(draft.properties) ?? 10);
+      draft.inlines.push({ kind: "graphic", id, ornament: ornamentOf(node, file), ...(isFigure && { isFigure }), ...(file !== null && { placed: { file, ...(file && { source: sourceOf(node) }), ...sizeOfItem(node, outer) } }) });
     } else if (node.localName !== "Group" && !childElements(node).some(isItem) && drawnAs(node, this.styles).colour) {
       const { width, height } = shapeOf(node);
       const look = [node.localName, width, height].join("|");
@@ -509,6 +516,18 @@ class StoryReader {
 
 /** How InDesign sets an item that is anchored in the text; those in a group are set with it. */
 const placeOf = (node: Element): string => childElements(node).find((one) => one.localName === "AnchoredObjectSetting")?.getAttribute("AnchoredPosition") ?? "InlinePosition";
+
+/** A drawing that parts two scenes takes no more than this of its column and no more than a line and a half, here to the size of the text. */
+const FIGURE = { wide: 1 / 3, high: 2.6 };
+/** What asks for a mark on a scale, and what stands along one. */
+const ASKS_MARK = /[0０]\s*(?:至|到|[-–—~～])\s*(?:10|１０|十)|評分|评分|打分|計分|计分|圈出|填寫|填写|填上/;
+const ALONG = /^\s*(?:\p{N}{1,3}\s+){2,}\p{N}{1,3}\s*$/u;
+
+/** A paragraph of drawings alone that is there to be read, by what stands before and after it. */
+function asFigures(para: StoryPara, before: StoryPara | undefined, after: StoryPara | undefined): StoryPara {
+  if (textOf(para).trim() || !((before && (ASKS_MARK.test(textOf(before)) || ALONG.test(textOf(before)))) || (after && ALONG.test(textOf(after))))) return para;
+  return { ...para, inlines: para.inlines.map((one) => (one.kind === "graphic" ? { ...one, isFigure: true } : one)) };
+}
 
 /** What tells an ornament from others, null for what is too high for one. */
 function ornamentOf(node: Element, file: string | null): string | null {
