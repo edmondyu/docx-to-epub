@@ -442,6 +442,8 @@ const TITLE_LETTERS = 30;
 const AHEAD = 5;
 /** One this many pages on from the one before it has leapt over a page. */
 const LEAP = 2;
+/** Fewer letters than this at the end of a paragraph are printed as outlines. */
+const OUTLINES = 5;
 
 /** Finds the page of each paragraph of running text, which the InDesign file does not say. */
 function placeFlow(paragraphs: StoryPara[], frames: TextFrame[], print: PrintedPage[], offset: number): BookPara[] {
@@ -464,6 +466,17 @@ function placeFlow(paragraphs: StoryPara[], frames: TextFrame[], print: PrintedP
     }
     return withPlace(para, page - offset, place, false);
   });
+  /** Where some letters are printed right after a paragraph on its page, as a name under a letter, whatever few of its own print has as outlines. */
+  const rightAfter = (para: BookPara | undefined, own: string): Place | null => {
+    if (!para?.place || !own) return null;
+    const { page, at } = para.place;
+    const { letters } = print[page]!;
+    const end = at + lettersOf(textOf(para)).length;
+    const found = letters.startsWith(own, end) ? end : letters.lastIndexOf(own, end - 1);
+    return found > end - OUTLINES && found > at ? { page, at: found } : null;
+  };
+  /** Whether a line at the end of its page is the last printed there, whatever is found of the one before it. */
+  const endsPage = (para: BookPara, own: string): boolean => own !== "" && para.align === "align-right" && !!print[para.page + offset]?.letters.endsWith(own);
   // A title not found goes with what follows it, as does a line printed there.
   for (let i = out.length - 2; i > 0; i -= 1) {
     const [para, next] = [out[i]!, out[i + 1]!];
@@ -472,8 +485,19 @@ function placeFlow(paragraphs: StoryPara[], frames: TextFrame[], print: PrintedP
     const isTitle = own.length <= TITLE_LETTERS && (para.size ?? 0) >= (next.size ?? 0);
     // One too short to be looked for is where print has it right before what follows.
     const isRightBefore = own !== "" && !!next.place && print[next.place.page]!.letters.slice(0, next.place.at).endsWith(own);
-    if (isTitle || isRightBefore) para.page = next.page;
+    if (isRightBefore || (isTitle && !(own.length < PROBE_MIN && (endsPage(para, own) || rightAfter(out[i - 1], own))))) para.page = next.page;
   }
+  // Such a line is right after the one before it, or right before the one after.
+  out.forEach((para, i) => {
+    const own = lettersOf(textOf(para));
+    if (para.place || !own || own.length >= PROBE_MIN) return;
+    const page = para.page + offset;
+    const before = rightAfter(out[i - 1], own);
+    const after = out[i + 1]?.place;
+    if (before?.page === page) para.place = before;
+    else if (after?.page === page && print[page]!.letters.slice(0, after.at).endsWith(own)) para.place = { page, at: after.at - own.length };
+    else if (endsPage(para, own)) para.place = { page, at: print[page]!.letters.length - own.length };
+  });
   return out;
 }
 

@@ -198,6 +198,33 @@ function settingOf(para: BookPara, usual: Usual): Setting {
   return { classes, first: align || isWhole || isHanging ? 0 : own, spaces: isSetIn && look.first === 0 ? spacesOf(para) : 0, isRuled: look.rules.left, isApart: isSetIn || look.rules.left || align !== null };
 }
 
+const LEFT = /^m-left-(\d+)per$/;
+/** The class of what stays on the page of what is under it. */
+export const KEPT = "with-next";
+/** A line set in this far, as a share of the page, is as one at its end beside another there. */
+const FAR_LEFT = 30;
+/** So few letters are a name with what its bearer does, or a date. */
+const SIGNED_CHARS = 30;
+
+/** Sets the names and dates that end a run alike, as one block apart from the text above it. */
+function settleSigned(run: BookPara[], settings: Map<BookPara, Setting>): void {
+  const isShort = (para: BookPara): boolean => para.look.mark === null && textOf(para).trim().length <= SIGNED_CHARS && !PROSE.test(textOf(para));
+  const isFarIn = ({ classes }: Setting): boolean => classes.some((name) => Number(LEFT.exec(name)?.[1] ?? 0) >= FAR_LEFT);
+  let from = run.length;
+  while (from > 0 && isShort(run[from - 1]!) && (isRight(settings.get(run[from - 1]!)!) || isFarIn(settings.get(run[from - 1]!)!))) from -= 1;
+  const own = run.slice(from);
+  const before = run[from - 1];
+  if (!before || !own.some((para) => isRight(settings.get(para)!))) return;
+  for (const [i, para] of own.entries()) {
+    const one = settings.get(para)!;
+    if (!isRight(one)) one.classes = ["align-right", ...one.classes.filter((name) => !LEFT.test(name) && !name.includes("indent-"))];
+    if (i < own.length - 1) one.classes.push(KEPT);
+  }
+  // The file tells how far it is only from what is in the same story. What is on another page may go with the title under it.
+  const [first] = own;
+  if (before.story !== first!.story && before.page === first!.page && !settings.get(before)!.classes.some((name) => name.startsWith("m-bottom"))) settings.get(first!)!.classes.push("m-top-1em50");
+}
+
 /**
  * How the paragraphs of the text are set apart from the usual, `runs` being those that follow each other
  * with nothing between them.
@@ -219,6 +246,7 @@ export function settingsOf(runs: BookPara[][], usual: Usual): Map<BookPara, Sett
       else if (gap > usual.gap) own.classes.push(gap >= 2.5 ? "m-top-3em" : `m-top-${lengthName(inSteps(gap, 0.25, 0.25, 2))}`);
       else last.classes.push(gap < SAME_GAP ? "m-bottom-0" : `m-bottom-${lengthName(inSteps(gap, 0.25, 0.25, 2))}`);
     });
+    settleSigned(run, settings);
     // A name or a date at the end of a letter would stick to the text after it where nothing else parts paragraphs.
     if (usual.gap < SAME_GAP) run.forEach((para, at) => {
       const own = settings.get(para)!;
@@ -229,11 +257,8 @@ export function settingsOf(runs: BookPara[][], usual: Usual): Map<BookPara, Sett
   return settings;
 }
 
-/** The class of what stays on the page of what is under it. */
-export const KEPT = "with-next";
 /** The first lines in a box, which the sheet has begin where the others do, set in as in print. */
 const boxFirst = (em: number): string => `box-first-${em}em`;
-const LEFT = /^m-left-(\d+)per$/;
 
 /** Sets the paragraphs of a box within it: as far in as they are from each other, and each small title with what is under it. */
 export function setInBox(own: BookPara[], settings: Map<BookPara, Setting>, isTitle: (para: BookPara) => boolean): void {
