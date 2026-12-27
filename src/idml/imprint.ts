@@ -94,10 +94,12 @@ export interface Named {
   title?: string;
   author?: string;
   publisher?: string;
+  /** Those it names, where it has more than one. */
+  publishers?: string[];
   /** When the ebook came out, such as 2026-12, or 2026-12-23 where the day is named; the date of the printed book is another. */
   date?: string;
 }
-const NAMES: Record<Exclude<keyof Named, "date">, RegExp> = {
+const NAMES: Record<"title" | "author" | "publisher", RegExp> = {
   title: /^\s*書\s*名\s*(?:[：:｜|／/]|—+|\s)\s*(\S.*)$/,
   author: /^\s*(?:原\s*)?(?:作\s*者|著\s*者)\s*(?:[：:｜|／/]|—+|\s)\s*(\S.*)$/,
   // The record of a library has the place before a colon.
@@ -110,16 +112,15 @@ const EBOOK = /^\s*電\s*子\s*(?:書|版)[^\d：:]{0,8}[：:｜|／/—\s]*((?:
 /** What a book is called, by whom and from where, as its imprint labels them, none of what it does not say or says in two ways. */
 export function namedIn(book: { paragraphs: BookPara[] }): Named {
   const lines = [...imprintOf(book)].flatMap((index) => textOf(book.paragraphs[index]!).split("\n"));
-  const said = (sign: RegExp): string | undefined => {
-    const [one, ...others] = new Set(lines.flatMap((line) => sign.exec(line)?.[1]?.trim() ?? []));
-    return others.length ? undefined : one;
-  };
-  const [title, author, publisher] = [said(NAMES.title), said(NAMES.author), said(NAMES.publisher)];
-  const [date, ...dates] = new Set(lines.flatMap((line) => {
+  const said = (sign: RegExp): string[] => [...new Set(lines.flatMap((line) => sign.exec(line)?.[1]?.trim() ?? []))];
+  const only = (found: string[]): string | undefined => (found.length === 1 ? found[0] : undefined);
+  const publishers = said(NAMES.publisher);
+  const [title, author, publisher] = [only(said(NAMES.title)), only(said(NAMES.author)), only(publishers)];
+  const date = only([...new Set(lines.flatMap((line) => {
     const [, year, ...rest] = EBOOK.exec(line) ?? [];
     return year ? [[year, ...rest.flatMap((part) => part?.padStart(2, "0") ?? [])].join("-")] : [];
-  }));
-  return { ...(title && { title }), ...(author && { author }), ...(publisher && { publisher }), ...(date && !dates.length && { date }) };
+  }))]);
+  return { ...(title && { title }), ...(author && { author }), ...(publisher && { publisher }), ...(publishers.length > 1 && { publishers }), ...(date && { date }) };
 }
 
 /** What the chapter is called in the contents, as print seldom gives the page a title. */
