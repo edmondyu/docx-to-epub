@@ -25,7 +25,7 @@ export interface Titles {
   loose: Map<number, Level>;
   /** The deepest level that the printed contents goes to, null where none was read. */
   contentsLevel: Level | null;
-  /** The titles that the book has in another place among the others than the printed contents does. */
+  /** The titles that the book has in another place among the others than the page numbers of the printed contents do. */
   moved: number[];
 }
 
@@ -326,6 +326,8 @@ export interface Entry {
   letters: string;
   /** All it says, its signs too. */
   text: string;
+  /** The number of its page there, null where it has none. */
+  folio: number | null;
 }
 
 /** The size that most lines have, 0 for none. */
@@ -337,7 +339,7 @@ function commonSize(sizes: number[]): number {
 
 /** Each entry by its letters, with its level by its number and its size beside the others'. */
 function entriesOf(lines: Line[]): Map<string, Entry> {
-  const own = lines.map(({ text, size, depth }) => ({ text: withoutFolio(text).trim(), size, depth, isNumbered: hasFolio(text) }))
+  const own = lines.map(({ text, size, depth }) => ({ text: withoutFolio(text).trim(), size, depth, isNumbered: hasFolio(text), folio: Number(/(\d{1,3})\s*$/.exec(text)?.[1] ?? NaN) || null }))
     .filter(({ text, isNumbered }, _, all) => (ROMAN.test(lettersOf(text)) ? isNumbered || (lettersOf(text).length > 1 && !all.some((one) => one.isNumbered)) : lettersOf(text).length > 1));
   // Where the others have numbers, one without is a part.
   const isPaged = own.filter(({ isNumbered }) => isNumbered).length * 2 >= own.length;
@@ -349,12 +351,12 @@ function entriesOf(lines: Line[]): Map<string, Entry> {
   const titles = new Map<string, Map<string, Entry>>();
   const parts: { key: string; entry: Entry }[] = [];
   let above = "";
-  for (const { text, size, depth, isNumbered } of own) {
+  for (const { text, size, depth, isNumbered, folio } of own) {
     const section = SECTION.exec(text);
     const letters = lettersOf(text);
     const isPart = above.length > 2 && letters !== above && letters.startsWith(above);
     const level: Level = section ? (section[1] || depth === 2 ? 3 : 2) : depth ?? (isPart ? 2 : 1);
-    const entry = { level, letters, text, isSmall: level === 1 && size < largest * 0.99 && !isMatter({ text: withoutSigns(text) }) };
+    const entry = { level, letters, text, folio, isSmall: level === 1 && size < largest * 0.99 && !isMatter({ text: withoutSigns(text) }) };
     if (level === 1) above = letters;
     if (!isNumbered && above === letters) parts.push({ key: keyOf(withoutSubtitle(text)), entry });
     for (const title of [text, withoutAuthor(text)]) {
@@ -476,8 +478,8 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
     const [{ at, own: chain }] = chains.sort((a, b) => b.isExact - a.isExact || sizeAt(b.at) - sizeAt(a.at) || a.at - b.at) as [(typeof chains)[number]];
     return { at, own: chain, ...entries.get(key)! };
   });
-  const listedAt = new Map([...new Set(entries.values())].map((entry, i) => [entry.text, i]));
-  const moved = outOfOrder(places.map(({ at, text }) => ({ at, listed: listedAt.get(text)! })));
+  // The list may be read in another order than it stands in, as over its columns, but its page numbers tell.
+  const moved = outOfOrder(places.flatMap(({ at, folio }) => (folio === null ? [] : [{ at, listed: folio }])));
   /** The size in the book of the last title at the top that smaller ones on the list are under. */
   let above: number | null = null;
   /** The looks of the titles at the top. One as large as that has its place there too, where the list has it smaller. */

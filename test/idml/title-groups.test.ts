@@ -66,3 +66,14 @@ describe("titles that only their looks tell", () => {
     expect(contents.map(({ title, level }) => [title, level])).toEqual([["春之部", 1], ["木橋", 2], ["燈塔", 2], ["秋之部", 1], ["渡口", 2], ["石塔", 2]]);
   });
 });
+
+describe("the order of the printed contents", () => {
+  it("is told of only where its page numbers have another than the book", async () => {
+    const codes = async (pages: string[][]) => (await read(pages)).book.report.filter(({ code }) => code === "contents-order").map(({ message, detail }) => [message, detail]);
+    expect(await codes(BOOK)).toEqual([]);
+    const columns = [["目錄", "渡口 5", "石塔 6", "!秋之部 4", "!春之部 1", "木橋 2", "燈塔 3"], ...BOOK.slice(1)];
+    expect(await codes(columns)).toEqual([]);
+    const other = [["目錄", "!春之部 1", "木橋 3", "燈塔 2", "!秋之部 4", "渡口 5", "石塔 6"], ...BOOK.slice(1)];
+    expect(await codes(other)).toEqual([[expect.stringContaining("有 1 項的次序"), expect.stringMatching(/木橋|燈塔/)]]);
+  });
+});
