@@ -70,6 +70,9 @@ function columnsOf({ layout, paragraphs }: IdmlBook): { usual: number; on: (page
   return { usual: mainOf(widths) ?? 0, on: (page) => widest.get(page) ?? null };
 }
 
+/** The width most of the running text is set in, in points, 0 where there is none. */
+export const textWidth = (book: IdmlBook): number => columnsOf(book).usual;
+
 /**
  * How the small pictures are shown, by their files: signatures, seals and codes. What has many words in it is not made small,
  * nor one that shares its page with another, which may be a group, unless it is a code or stands in the text.
@@ -109,8 +112,8 @@ const className = (width: number): string => `wide-${lengthName(width)}`;
 export const widthsCss = (small: Iterable<Shown>, html: string): string =>
   [...new Set([...small].map(({ width }) => width))].filter((width) => html.includes(`${className(width)}"`)).sort((a, b) => a - b).map((width) => `img.fit.${className(width)} { width: ${width}em; height: auto; }\n`).join("");
 
-/** Gives the pictures of a page their size and side in print, and those that say nothing what `named` or their caption calls them. The files that nothing does are returned. */
-export function finishPictures({ parts }: Page, small: ReadonlyMap<string, Shown>, unnamed: string, named: ReadonlyMap<string, string> = new Map()): string[] {
+/** Gives the pictures of a page their size and side in print, and those that say nothing what `named`, their caption or else `described` calls them. The files that nothing of the book tells of are returned. */
+export function finishPictures({ parts }: Page, small: ReadonlyMap<string, Shown>, unnamed: string, named: ReadonlyMap<string, string> = new Map(), described: ReadonlyMap<string, string> = new Map()): string[] {
   const nameless: string[] = [];
   let from = -1;
   const finish = (first: number, end: number, isFigure: boolean): void => {
@@ -122,7 +125,7 @@ export function finishPictures({ parts }: Page, small: ReadonlyMap<string, Shown
         const shown = isFigure ? undefined : small.get(href);
         const known = alt || escapeHtml(named.get(href) ?? numbers[Math.min(seen, numbers.length - 1)] ?? "");
         if (!known) nameless.push(href);
-        const name = known || unnamed;
+        const name = known || escapeHtml(described.get(href) ?? unnamed);
         seen += 1;
         if (shown?.isFigure && at > 0) parts[at - 1] = keptWithNext(parts[at - 1]!);
         // One of a note stands with its words.

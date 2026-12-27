@@ -53,6 +53,8 @@ export interface Plates {
   /** What was left out for someone to look at. */
   unsure: number;
   report: ReportItem[];
+  /** The replies as they were gone by, those for pages with the same pictures among them. */
+  judged: JudgedPage[];
 }
 
 const FULL = 0.6;
@@ -408,7 +410,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
   add("yellow", "opener-decoration", `有 ${decoration.openers.length} 頁章名頁的插圖沒有放入 EPUB（AI 認為是裝飾），請按頁碼核對`, decoration.openers);
   if (decoration.small.length) report.push({ level: "green", code: "small-decoration", message: `AI 認為有 ${decoration.small.length} 個細小圖案是裝飾，沒有放入 EPUB`, detail: linesOf(counted(decoration.small)), pages: pagesOf(decoration.small) });
   add("yellow", "judged-low-resolution", `由 AI 判斷放入的圖片有 ${low.length} 張解像度偏低，放大會不清晰；如有原圖，請更換`, low);
-  return { plates, settled, unsure: unsure.length, report };
+  return { plates, settled, unsure: unsure.length, report, judged: same };
 }
 
 /** Before which group of `order`, the paragraphs as they are read, a picture stands. */
