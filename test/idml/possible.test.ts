@@ -24,7 +24,8 @@ describe("lines that may be titles", () => {
     expect(listed([["過橋", { bold: true }], ["提燈", { bold: true }]])).toEqual([]);
   });
   it("are none that say again the title of a chapter", () => {
-    expect(listed([["要點燈", { size: 16 }, 1], [TEXT], ["隨想", { size: 16 }, 1], [TEXT], ["要點燈", { bold: true }]])).toEqual([]);
+    expect(listed([["1. 要點燈", { size: 16 }, 1], [TEXT], ["隨想", { size: 16 }, 1], [TEXT], ["1. 要點燈", { bold: true }]])).toEqual([]);
+    expect(listed([["討論問題", { size: 12 }, 2], [TEXT], ["第二章", { size: 16 }, 1], [TEXT], ["討論問題", { bold: true }]])).toEqual([["討論問題"]]);
     expect(listed([["第一章", { bold: true }], [TEXT], ["提燈", { bold: true }]])).toEqual([["提燈"]]);
     expect(listed([["後記", { size: 14 }, 2], [TEXT], ["第二章", { size: 16 }, 1], [TEXT], ["後記", { bold: true }]])).toEqual([["後記"]]);
   });

@@ -26,7 +26,7 @@ describe("the title page as text", () => {
   });
 
   it("is found with a letter of its title in another form, and is none without the title", async () => {
-    expect(await front([["猫教授的故事", 30, 60]], "貓教授的故事")).toContain("font-1em80");
+    expect(await front([["灯下的故事", 30, 60]], "燈下的故事")).toContain("font-1em80");
     expect(await front([["獻給牧人", 30, 60]], "山谷來信")).not.toContain("font-1em");
   });
 });
