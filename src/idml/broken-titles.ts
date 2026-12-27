@@ -1,4 +1,4 @@
-import { PROSE, chainFrom, isMatter, isNextTitle, isNumber, nameAfterNumber, type Titles } from "./headings.js";
+import { PROSE, TITLE_CHARS, chainFrom, isMatter, isNextTitle, isNumber, nameAfterNumber, type Titles } from "./headings.js";
 import { lettersOf } from "./print.js";
 import type { IdmlBook } from "./read.js";
 
@@ -33,6 +33,14 @@ function lineOf(book: Book, at: number): { page: number; across: number; share: 
   return { page: place.page, across: across[place.at]!, share: widest > 0 ? wide / widest : 0 };
 }
 
+/** The line right after a title, and all that is joined to it, which may be more of it; null where none may be. */
+export function lineAfterTitle({ infos, paragraphs, joined, contents }: Pick<IdmlBook, "infos" | "paragraphs" | "joined" | "contents">, first: number): number | null {
+  const last = chainFrom(joined, first).at(-1)!;
+  const next = infos.find(({ index, text }) => index > last && text.trim() !== "");
+  if (!next || contents.has(next.index) || next.inTable || next.text.trim().length > TITLE_CHARS || isNumber(next.text)) return null;
+  return paragraphs[next.index]!.page - paragraphs[first]!.page <= 1 ? next.index : null;
+}
+
 /** Joins the title on a line, with all that is joined to it, to that on another, as whoever makes the book says they are one. */
 export function joinTitles(book: Book, first: number, second: number): void {
   const last = chainFrom(book.joined, first).at(-1)!;
@@ -41,11 +49,13 @@ export function joinTitles(book: Book, first: number, second: number): void {
   if ((lineOf(book, last)?.share ?? 0) >= WIDE) book.gaps.set(second, "");
 }
 
-/** Parts a title again into the lines it was joined from. */
-export function partTitle({ joined, gaps }: Pick<Book, "joined" | "gaps">, first: number): void {
+/** Parts a title again into the lines it was joined from, each a title where the first is, but for those joined `byHand`, which are what they were. */
+export function partTitle({ infos, joined, gaps }: Pick<Book, "infos" | "joined" | "gaps">, first: number, byHand: ReadonlySet<number> = new Set()): void {
   for (const at of chainFrom(joined, first)) {
     joined.delete(at);
-    if (at !== first) gaps.delete(at);
+    if (at === first) continue;
+    gaps.delete(at);
+    if (!byHand.has(at)) infos[at]!.headingLevel ||= infos[first]!.headingLevel;
   }
 }
 

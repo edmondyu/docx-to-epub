@@ -36,7 +36,9 @@ export interface Titles {
 export function levelsOf({ infos, joined }: { infos: ParaInfo[]; joined: ReadonlyMap<number, number> }, labels: IdmlLabel[]): (Level | 0)[] {
   const levels = infos.map(({ headingLevel }) => headingLevel);
   for (const { index, role } of labels) if (index in levels) levels[index] = role === "body" ? 0 : (Number(role[1]) as Level);
-  for (const [first, second] of joined) levels[second] = levels[first]!;
+  // Those joined by hand may come in any order.
+  const seconds = new Set(joined.values());
+  for (const first of joined.keys()) if (!seconds.has(first)) for (const at of chainFrom(joined, first)) levels[at] = levels[first]!;
   return levels;
 }
 

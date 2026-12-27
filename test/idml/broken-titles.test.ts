@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { joinTitles, partTitle } from "../../src/idml/broken-titles.js";
-import { titleInfos } from "../../src/idml/headings.js";
+import { joinTitles, lineAfterTitle, partTitle } from "../../src/idml/broken-titles.js";
+import { levelsOf, titleInfos } from "../../src/idml/headings.js";
 import { readIdml, type IdmlBook } from "../../src/idml/read.js";
 import { fakePdf, makeIdml, para, type BookSpec } from "../helpers/make-idml.js";
 
@@ -48,10 +48,19 @@ describe("a title that print has on two lines", () => {
     const [first, second] = read.infos.map(({ index }) => index);
     read.infos.slice(0, 3).forEach((info) => { info.headingLevel = 1; });
     read.joined.clear();
+    expect(read.infos.map(({ index }) => lineAfterTitle(read, index))).toEqual([1, 2, 3, null]);
     joinTitles(read, first!, second!);
     joinTitles(read, first!, second! + 1);
     joinTitles(read, second! + 1, first!);
     expect(titles(read)[0]!.replace(/\s/g, "")).toBe("山谷的燈火照着每一個晚歸的人渡口鐘聲");
+    partTitle(read, first!);
+    joinTitles(read, second!, second! + 1);
+    joinTitles(read, first!, second!);
+    expect(levelsOf(read, [{ index: first!, role: "h3" }]).slice(0, 3)).toEqual([3, 3, 3]);
+    read.infos[1]!.headingLevel = 0;
+    partTitle(read, first!, new Set([second!]));
+    expect(read.infos[1]!.headingLevel).toBe(0);
+    joinTitles(read, first!, second!);
     partTitle(read, first!);
     expect([read.joined.size, titles(read)]).toEqual([0, ["山谷的燈火照着每一個晚歸的人", "渡口", "鐘聲"]]);
   });
