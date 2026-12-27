@@ -315,7 +315,9 @@ describe("a sentence that is cut by hand where its line is full", () => {
     const within = "孩子圍坐   在樹下聽故事。";
     expect((await read(para(LINES[0]! + within), [LINES[0]!, within]))[0]).toBe(LINES[0] + within);
     // Names in a list stay apart, whichever line they are in.
-    const names = ["　　陳大文   李小明   王小華   張美玉", "林溪   周山"];
+    const twice = ["孩子圍坐在樹下聽老人慢慢說", "故事"];
+    expect((await read(para([LINES[0], ...twice, "黃昏   時分回家去。"].join("   ")), [LINES[0]!, ...twice, "黃昏   時分回家去。"]))[0]).toBe(`${LINES[0]}${twice.join("")}黃昏   時分回家去。`);
+    const names = ["　　感謝陳大文   李小明   王小華，以及", "林溪   周山"];
     expect((await read(para(names.join("   ")), names))[0]).toBe(names.join("   "));
     // Two labels in one frame stand far apart.
     expect((await read(para(`${LINES[0]}   ${line}`), [LINES[0]!, "", "", line]))[0]).toBe(`${LINES[0]}   ${line}`);

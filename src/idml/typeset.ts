@@ -188,12 +188,12 @@ export function closeLineEnds(paragraphs: BookPara[], print: PrintedPage[]): voi
   for (const para of paragraphs) {
     const { place, size, tab, columnsAt } = para;
     if (!place || !size || tab !== undefined || columnsAt || !isPlain(para)) continue;
-    // Several such gaps part the items of a list, whichever line they are in.
     const text = textOf(para);
-    if (text.match(LINE_END)?.length !== 1 || !STOPPED.test(text)) continue;
+    const gaps = text.match(LINE_END)?.length ?? 0;
+    if (!gaps || !STOPPED.test(text)) continue;
     const reach = reachIn(print, place, para);
-    let before = "";
-    para.inlines = para.inlines.map((one) => {
+    let [before, closed] = ["", 0];
+    const inlines = para.inlines.map((one) => {
       const from = before;
       before += textOf({ inlines: [one] });
       if (!isRun(one)) return one;
@@ -204,9 +204,11 @@ export function closeLineEnds(paragraphs: BookPara[], print: PrintedPage[]): voi
         const isFound = letters[end.at + 1] === one.text[at + spaces.length];
         // Those in the next line are near, and those of another label may be anywhere.
         const step = Math.min(Math.abs(x[end.at + 1]! - x[end.at]!), Math.abs(y[end.at + 1]! - y[end.at]!));
-        return isFound && step >= size && step <= LINE_STEP * size ? "" : spaces;
+        return isFound && step >= size && step <= LINE_STEP * size ? (closed += 1, "") : spaces;
       }) };
     });
+    // Those that part the items of a list are mostly within its lines.
+    if (closed * 2 > gaps) para.inlines = inlines;
   }
 }
 
