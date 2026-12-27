@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildIdmlWith } from "../../src/idml/build.js";
+import { joinTitles } from "../../src/idml/broken-titles.js";
 import { readIdml, type IdmlBook } from "../../src/idml/read.js";
 import { sectionNumber } from "../../src/idml/section-numbers.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
@@ -33,6 +34,14 @@ describe("numbers alone over the sections of a chapter", () => {
     const { contents, outline } = await buildIdmlWith({ book: read, pdf, meta: { title: "書", author: "甲" } as never, options: { splitLevels: [1, 2], navLevel: 4 } }, await nodeImageProcessor());
     for (const all of [contents, outline]) expect(all.map(({ title }) => title)).toEqual(["山谷的燈", "渡口與漁網", "石塔之夜"]);
     expect(new Set(contents.map(({ file }) => file)).size).toBe(3);
+  });
+
+  it("are titles as others are once joined by hand to what follows", async () => {
+    const { read, pdf } = await make(book("@1", "@2").map((lines) => lines.flatMap((line) => (line === "@1" ? [line, "燈下的人"] : [line]))));
+    const at = read.infos.findIndex(({ text }) => text === "1");
+    joinTitles(read, at, at + 1);
+    const { contents } = await buildIdmlWith({ book: read, pdf, meta: { title: "書", author: "甲" } as never, structure: [{ index: at, role: "h2" }], options: { navLevel: 2 } }, await nodeImageProcessor());
+    expect(contents.map(({ title }) => title)).toEqual(["山谷的燈", "1\u3000燈下的人", "渡口與漁網", "石塔之夜"]);
   });
 
   it("are text with a warning where one is missing or it is alone", async () => {
@@ -73,6 +82,7 @@ describe("numbers alone over the sections of a chapter", () => {
   });
 
   it("are read from many signs, but not from the number of a chapter", () => {
+    expect(sectionNumber("(i)")!.way).not.toBe(sectionNumber("i")!.way);
     expect(["Ⅳ", "iv", "XIV", "③", "十二", "12.", "第三章", "0", "xyz", "山"].map((one) => sectionNumber(one)?.n)).toEqual([4, 4, 14, 3, 12, 12, undefined, undefined, undefined, undefined]);
   });
 });

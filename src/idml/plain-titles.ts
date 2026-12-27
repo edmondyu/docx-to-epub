@@ -16,21 +16,20 @@ const SENTENCE = /。[」』”’）)]*\s*$/;
 /** How a line is set but for its size, as whoever reads sees it. */
 const settingOf = (para: BookPara): string => [para.bold, para.align, fontOf(para), para.look.left, para.look.first, para.look.colour, para.look.isShaded, (para.colours ?? []).join()].join("|");
 
-/** Tells whether a line is set as the text of its book is, with no room of its own. */
-export function plainness(infos: ParaInfo[], paragraphs: BookPara[]): { isPlain: (at: number) => boolean; hasRoom: (at: number) => boolean } {
+/** Tells whether a line is set as the text of its book is, with no room of its own over it. */
+export function plainness(infos: ParaInfo[], paragraphs: BookPara[]): (at: number) => boolean {
   const { size: body } = bodyLook(infos);
   const letters = new Map<string, number>();
-  const sameSize = (at: number): boolean => Math.abs((paragraphs[at]!.size ?? body) - body) <= SAME_SIZE * body;
+  const isSameSize = (at: number): boolean => Math.abs((paragraphs[at]!.size ?? body) - body) <= SAME_SIZE * body;
   infos.forEach(({ headingLevel, inTable, text }, at) => {
     const para = paragraphs[at]!;
-    if (!headingLevel && !inTable && !para.isPicture && !para.isCaption && sameSize(at)) letters.set(settingOf(para), (letters.get(settingOf(para)) ?? 0) + text.length);
+    if (headingLevel || inTable || para.isPicture || para.isCaption || !isSameSize(at)) return;
+    const setting = settingOf(para);
+    letters.set(setting, (letters.get(setting) ?? 0) + text.length);
   });
   const usual = mainOf(letters);
-  const hasRoom = (at: number): boolean => {
-    const [para, before] = [paragraphs[at]!, paragraphs[at - 1]];
-    return para.blanks > 0 || para.look.before > NO_ROOM || (before?.look.after ?? 0) > NO_ROOM;
-  };
-  return { hasRoom, isPlain: (at) => body > 0 && sameSize(at) && settingOf(paragraphs[at]!) === usual };
+  const hasRoom = (at: number): boolean => paragraphs[at]!.blanks > 0 || paragraphs[at]!.look.before > NO_ROOM || (paragraphs[at - 1]?.look.after ?? 0) > NO_ROOM;
+  return (at) => body > 0 && isSameSize(at) && settingOf(paragraphs[at]!) === usual && !hasRoom(at);
 }
 
 /**
@@ -39,16 +38,15 @@ export function plainness(infos: ParaInfo[], paragraphs: BookPara[]): { isPlain:
  * Those the printed contents has stay. Set on `infos`; gives the lines that may be titles yet.
  */
 export function dropPlainTitles(infos: ParaInfo[], paragraphs: BookPara[], listed: ReadonlySet<number>, joined: ReadonlyMap<number, number>, loose: Map<number, unknown>): Set<number> {
-  const { isPlain, hasRoom } = plainness(infos, paragraphs);
+  const isPlain = plainness(infos, paragraphs);
   const { size: body, bold } = bodyLook(infos);
   const inJoined = new Set([...joined].flat());
   const maybe = new Set<number>();
   for (const { index: at, headingLevel, styleName, text, pageBreakBefore } of infos) {
-    if (!headingLevel || listed.has(at) || inJoined.has(at) || !isTitleStyle(styleName) || !textOf(paragraphs[at]!).trim()) continue;
-    if (pageBreakBefore) continue;
+    if (!headingLevel || pageBreakBefore || listed.has(at) || inJoined.has(at) || !isTitleStyle(styleName) || !textOf(paragraphs[at]!).trim()) continue;
     const { size, bold: isBold } = paragraphs[at]!;
     const isSentence = SENTENCE.test(text) && (size ?? body) <= body * (1 + SAME_SIZE) && (!isBold || bold === "true");
-    const isAsText = isPlain(at) && !hasRoom(at) && !paragraphs[at + 1]?.blanks && !isMatter({ text }) && !isNumber(text) && !isNumberedTitle(text);
+    const isAsText = isPlain(at) && !paragraphs[at + 1]?.blanks && !isMatter({ text }) && !isNumber(text) && !isNumberedTitle(text);
     if (!isSentence && !isAsText) continue;
     infos[at]!.headingLevel = 0;
     loose.delete(at);

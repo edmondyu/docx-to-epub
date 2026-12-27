@@ -348,7 +348,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const fontItems = await printFontItems(pdf, drawn, text, body, numberOf);
   const inJoined = new Set([...joined].flat());
   const isOut = (at: number): boolean => contents.has(at) || imprint.has(at) || inJoined.has(at) || inBoxes().has(paragraphs[at]!);
-  const { sections, unsure: unsureSections } = settleSectionNumbers(infos, paragraphs, { listed: onList, joined, isOut });
+  const { sections, unsure: unsureSections } = settleSectionNumbers(infos, paragraphs, { listed: onList, isOut });
   const possible = possibleTitles(infos, paragraphs, isOut, plain);
   writeCharges([...paragraphs.flatMap((para) => [para, ...(para.cells ?? [])]), ...[...stories.notes.values()].flat()]);
   const book = { paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical, colours, grounds, framed, cleared, running: runningLines(drawn), usual: usualOf(paragraphs, { print, layout, match, isVertical }) };

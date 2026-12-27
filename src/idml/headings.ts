@@ -265,7 +265,11 @@ export function printedContents(given: ParaInfo[], pages: string[]): { paragraph
       const lookOf = (at: number): string => `${infos[at]!.styleName}|${infos[at]!.fontSizePt}`;
       const looks = new Set(run.slice(0, end).filter((at) => LEADING.test(infos[at]!.text)).map(lookOf));
       // A preface may begin right under the list, whose name is said nowhere else.
-      const isOnlyListed = (at: number): boolean => !run.some((one) => one > at && PROSE.test(infos[one]!.text)) || infos.some(({ text, index }) => pages[index] !== pages[at] && lettersOf(text) === lettersOf(infos[at]!.text));
+      const isOnlyListed = (at: number): boolean => {
+        if (!run.some((one) => one > at && PROSE.test(infos[one]!.text))) return true;
+        const own = lettersOf(infos[at]!.text);
+        return infos.some(({ text, index }) => text.length <= TITLE_CHARS && pages[index] !== pages[at] && lettersOf(text) === own);
+      };
       const isMore = (at: number): boolean => infos[at]!.text.length <= TITLE_CHARS && !PROSE.test(infos[at]!.text) && (looks.has(lookOf(at)) || (isMatter(infos[at]!) && isOnlyListed(at)) || !infos[at]!.text);
       if (isOfList !== hasFolio) while (end < run.length && isMore(run[end]!)) end += 1;
       const listed = run.slice(0, end);
@@ -416,8 +420,12 @@ export function signedEntry(entry: string): { title: string; author: string } | 
 export function isNamedBeside({ infos, contents }: { infos: Pick<ParaInfo, "index" | "text" | "headingLevel">[]; contents: ReadonlySet<number> }, title: number[], author: string): boolean {
   const name = lettersOf(author).toLowerCase();
   const last = title.at(-1)!;
-  const next = infos.findIndex(({ headingLevel }, at) => at > last && headingLevel > 0);
-  return infos.slice(Math.max(0, title[0]! - 1), next < 0 ? undefined : next).some(({ index, text }) => !contents.has(index) && text.length <= TITLE_CHARS && lettersOf(text).toLowerCase().includes(name));
+  for (let at = Math.max(0, title[0]! - 1); at < infos.length; at += 1) {
+    const { index, text, headingLevel } = infos[at]!;
+    if (at > last && headingLevel > 0) return false;
+    if (!contents.has(index) && text.length <= TITLE_CHARS && lettersOf(text).toLowerCase().includes(name)) return true;
+  }
+  return false;
 }
 /** What an entry may say of a title alone: all of it, and that without the number before it or the author after it. */
 export function sayingsOf(entry: string): string[] {

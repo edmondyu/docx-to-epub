@@ -53,27 +53,32 @@ export function possibleTitles(infos: ParaInfo[], paragraphs: BookPara[], isOut:
   const texts = infos.flatMap(({ index }) => (index > from && isText(index) ? [index] : []));
   const again = titlesAgain(infos);
   const looks = new Map<string, number[]>();
+  const fonts = new Map(texts.map((at) => [at, fontOf(paragraphs[at]!)]));
   const letters = new Map<string, number>();
-  for (const at of texts) if (!infos[at]!.headingLevel) letters.set(fontOf(paragraphs[at]!), (letters.get(fontOf(paragraphs[at]!)) ?? 0) + textOf(paragraphs[at]!).length);
+  for (const at of texts) if (!infos[at]!.headingLevel) letters.set(fonts.get(at)!, (letters.get(fonts.get(at)!) ?? 0) + textOf(paragraphs[at]!).length);
   const bodyFont = mainOf(letters);
-  const faceOf = (at: number): string => `${paragraphs[at]!.styleName}|${paragraphs[at]!.size}|${fontOf(paragraphs[at]!)}`;
-  /** The lines in another font than the text, by how they are set, and how many paragraphs are set so. */
-  const faces = new Map<string, { own: number[]; all: number }>();
+  const faceOf = (at: number): string => `${paragraphs[at]!.styleName}|${paragraphs[at]!.size}|${fonts.get(at)!}`;
+  /** The paragraphs in another font than the text, by how they are set, and the short lines among them that stand alone. */
+  const faces = new Map<string, number[]>();
+  const alone = new Set<number>();
   for (const [i, at] of texts.entries()) {
     const para = paragraphs[at]!;
     const text = textOf(para).trim();
-    const face = faceOf(at);
-    if (!infos[at]!.headingLevel && fontOf(para) !== bodyFont) {
-      if (!faces.has(face)) faces.set(face, { own: [], all: 0 });
-      faces.get(face)!.all += 1;
-    }
+    const isOther = !infos[at]!.headingLevel && fonts.get(at) !== bodyFont;
+    if (isOther) append(faces, faceOf(at), at);
     if (infos[at]!.headingLevel || para.isCaption || para.isByline || para.isUnderTitle || para.table !== null || para.look.mark !== null || para.align === "align-right") continue;
     if ([...text].length > MOST || text.includes("\n") || (ENDS.test(text) && !plain.has(at)) || STARTS.test(text) || DATE.test(text) || !/\p{L}/u.test(text)) continue;
-    const isApart = para.bold && [texts[i - 1], texts[i + 1]].every((beside) => beside === undefined || !paragraphs[beside]!.bold);
-    if (plain.has(at) || ((isApart || (para.size ?? 0) >= LARGER * body || CALLED.test(text)) && !again.has(at) && !isOut(at))) append(looks, `${para.styleName}|${para.size}|${para.bold}`, at);
+    const besides = [texts[i - 1], texts[i + 1]].filter((one) => one !== undefined);
+    const isTitleLike = plain.has(at) || (para.bold && besides.every((one) => !paragraphs[one]!.bold)) || (para.size ?? 0) >= LARGER * body || CALLED.test(text);
     // Two together are of a letter or a poem.
-    else if (!again.has(at) && !isOut(at) && [texts[i - 1], texts[i + 1]].every((beside) => beside === undefined || infos[beside]!.headingLevel || faceOf(beside) !== face)) faces.get(face)?.own.push(at);
+    const isAlone = !isTitleLike && isOther && besides.every((one) => infos[one]!.headingLevel || faceOf(one) !== faceOf(at));
+    if ((!isTitleLike && !isAlone) || (!plain.has(at) && (again.has(at) || isOut(at)))) continue;
+    if (isTitleLike) append(looks, `${para.styleName}|${para.size}|${para.bold}`, at);
+    else alone.add(at);
   }
-  for (const [face, { own, all }] of faces) if (own.length >= ALIKE && own.length >= all * SHARE) looks.set(face, own);
+  for (const [face, all] of faces) {
+    const own = all.filter((at) => alone.has(at));
+    if (own.length >= ALIKE && own.length >= all.length * SHARE) looks.set(face, own);
+  }
   return [...looks.values()].map((own) => ({ id: own[0]!, own })).sort((a, b) => a.id - b.id);
 }

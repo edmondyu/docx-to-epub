@@ -1,9 +1,9 @@
 import type { ReportItem } from "../types.js";
 import { PROSE, TITLE_CHARS, chainFrom, isLatinGap, isMatter, isNextTitle, isNumber, joinedTitle, nameAfterNumber, type Titles } from "./headings.js";
-import { pagesOf } from "./lists.js";
 import { lettersOf, reachIn } from "./print.js";
 import type { IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
+import { told } from "./structure.js";
 
 /** The lines of one title are no further apart than this, in their size. */
 const PITCH = 2.2;
@@ -52,27 +52,28 @@ export function joinTitles(book: Book, first: number, second: number): void {
   if (last === second || chainFrom(book.joined, second).includes(first)) return;
   book.joined.set(last, second);
   book.parted?.delete(last);
-  book.unproven?.delete(last);
   // Words in Latin letters have a space between them however full the line is.
   if (!isLatinGap(book.infos[last]!.text, book.infos[second]!.text) && (lineOf(book, last)?.share ?? 0) >= WIDE) book.gaps.set(second, "");
 }
 
 /**
  * Parts a title again where lines were joined to it `byHand`, each of which is then what it was; without any, into the lines
- * it was joined from, each a title where the first is.
+ * it was joined from, each a title where the first is. Gives the lines that are apart from now on.
  */
-export function partTitle(book: Pick<Book, "infos" | "joined" | "gaps" | "parted" | "unproven">, first: number, byHand: ReadonlySet<number> = new Set()): void {
+export function partTitle(book: Pick<Book, "infos" | "joined" | "gaps" | "parted" | "unproven">, first: number, byHand: ReadonlySet<number> = new Set()): number[] {
   const { infos, joined, gaps } = book;
   const chain = chainFrom(joined, first);
   const links = chain.slice(1).map((at, i) => [chain[i]!, at] as const);
   const added = links.filter(([, at]) => byHand.has(at));
-  for (const [before, at] of added.length ? added : links) {
+  const cut = added.length ? added : links;
+  for (const [before, at] of cut) {
     joined.delete(before);
     gaps.delete(at);
     book.unproven?.delete(before);
     book.parted = new Set([...(book.parted ?? []), before]);
     if (!added.length) infos[at]!.headingLevel ||= infos[first]!.headingLevel;
   }
+  return cut.map(([, at]) => at);
 }
 
 /** Joins the titles that print has on two lines, each a paragraph of its own set as the other is, but for those that are two in its contents. Gives the first line of each, as nothing proves that they are one. */
@@ -109,15 +110,9 @@ export function joinBrokenTitles(book: Book, listed: ReadonlySet<number>, loose:
 
 /** The titles made of two lines only because these are set alike, for someone to look over: they may be a part and its first chapter. */
 export function unprovenItems({ infos, paragraphs, print, match, gaps, joined, unproven }: Pick<IdmlBook, "infos" | "paragraphs" | "print" | "match" | "gaps" | "joined" | "unproven">, titles: number[][]): ReportItem[] {
-  const own = titles.filter((title) => title.some((at) => unproven?.has(at) && joined.has(at) && title.includes(joined.get(at)!)));
-  if (!own.length) return [];
-  const pageOf = (at: number): number | null => print[paragraphs[at]!.place?.page ?? paragraphs[at]!.page + match.offset]?.number ?? null;
-  return [{
-    level: "yellow", code: "titles-joined", message: `有 ${own.length} 個標題印成兩行，樣式相同，已合成一個標題。如果是兩個標題，請回到標題的步驟分開`,
-    detail: own.map((title) => {
-      const page = pageOf(title[0]!);
-      return `${page === null ? "" : `PDF 第 ${page} 頁`}「${joinedTitle(title.map((at) => ({ text: infos[at]!.text, gap: gaps.get(at) })))}」`;
-    }).join("\n"),
-    pages: pagesOf(own.flatMap((title) => pageOf(title[0]!) ?? [])),
-  }];
+  const own = titles.filter((title) => title.some((at) => unproven?.has(at) && title.includes(joined.get(at)!)));
+  return told("titles-joined", `有 ${own.length} 個標題印成兩行，樣式相同，已合成一個標題。如果是兩個標題，請回到標題的步驟分開`, own.map((title) => ({
+    number: print[paragraphs[title[0]!]!.place?.page ?? paragraphs[title[0]!]!.page + match.offset]?.number ?? null,
+    said: `「${joinedTitle(title.map((at) => ({ text: infos[at]!.text, gap: gaps.get(at) })))}」`,
+  })));
 }

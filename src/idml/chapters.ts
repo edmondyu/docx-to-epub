@@ -708,7 +708,7 @@ class Builder {
 
   /** Whether a title is the number of a section, which is neither in the contents nor starts a page, unless someone put it at the top. */
   private isSection(index: number): boolean {
-    return this.book.sections.has(index) && this.levels[index]! > 1;
+    return this.book.sections.has(index) && !this.book.joined.has(index) && this.levels[index]! > 1;
   }
 
   private heading(all: BookPara[], level: Level, isOpener: boolean): void {

@@ -1,3 +1,4 @@
+import { numberText } from "../docx/numbering.js";
 import { parseChineseNumber } from "../rules/chapter-numbers.js";
 import { plainDigits } from "../text/letters.js";
 import type { ParaInfo } from "../types.js";
@@ -7,8 +8,8 @@ import type { BookPara } from "./read.js";
 import { DEEPEST } from "./title-groups.js";
 
 const BRACKETED = /^[（(〔［[【]\s*([^\s（(〔［[【）)〕］\]】]+)\s*[）)〕］\]】]$/;
-const ROMAN = /^(?=[ivxlc])(?:c{0,3})(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})$/i;
-const ROMAN_DIGITS: Record<string, number> = { i: 1, v: 5, x: 10, l: 50, c: 100 };
+/** The numbers of Roman numerals up to a hundred. */
+const ROMANS = new Map(Array.from({ length: 100 }, (_, i) => [numberText(i + 1, "lowerRoman"), i + 1]));
 /** The signs of Unicode for Roman numerals, from Ⅰ and ⅰ, and those in circles. */
 const SIGNS = [[0x2160, 12], [0x2170, 12], [0x2460, 20]] as const;
 /** Of the lines under numbers, this share that ask tell the numbers are of questions. */
@@ -31,24 +32,25 @@ export function sectionNumber(text: string): { n: number; way: string } | null {
     const n = parseChineseNumber(bare);
     return n ? { n, way: `一${bracket}` } : null;
   }
-  if (!ROMAN.test(bare)) return null;
-  const values = [...bare.toLowerCase()].map((one) => ROMAN_DIGITS[one]!);
-  return { n: values.reduce((sum, one, i) => sum + (one < (values[i + 1] ?? 0) ? -one : one), 0), way: bare === bare.toLowerCase() ? "i" : "I" };
+  const lower = bare.toLowerCase();
+  const n = ROMANS.get(lower);
+  return n ? { n, way: `${bare === lower ? "i" : "I"}${bracket}` } : null;
 }
 
 /**
  * Finds the numbers that stand alone over the sections of a chapter, 1 and up in their order, there or on from the chapter before,
  * and makes each a title under that of its chapter. Those that open pages are chapters; those that miss one, or are alone, are text. Set on `infos`; `isOut` tells what is of no chapter or in a box.
  */
-export function settleSectionNumbers(infos: ParaInfo[], paragraphs: BookPara[], { listed, joined, isOut }: { listed: ReadonlySet<number>; joined: ReadonlyMap<number, number>; isOut: (at: number) => boolean }): { sections: Set<number>; unsure: number[] } {
+export function settleSectionNumbers(infos: ParaInfo[], paragraphs: BookPara[], { listed, isOut }: { listed: ReadonlySet<number>; isOut: (at: number) => boolean }): { sections: Set<number>; unsure: number[] } {
   const { size: body, bold } = bodyLook(infos);
-  const { isPlain, hasRoom } = plainness(infos, paragraphs);
-  const inJoined = new Set([...joined].flat());
+  const isPlain = plainness(infos, paragraphs);
   const texts = infos.filter(({ text, index }) => text && !paragraphs[index]!.isPicture && !paragraphs[index]!.isCaption);
   const numberAt = (at: number | undefined): ReturnType<typeof sectionNumber> => {
-    if (at === undefined || listed.has(at) || inJoined.has(at)) return null;
+    if (at === undefined || listed.has(at)) return null;
     const { table, look, align, isByline, isLabel } = paragraphs[at]!;
-    return table === null && !look.mark && align !== "align-right" && !isByline && !isLabel && !isOut(at) ? sectionNumber(infos[at]!.text) : null;
+    const number = sectionNumber(infos[at]!.text);
+    // What is in a box takes the longest to tell.
+    return number && table === null && !look.mark && align !== "align-right" && !isByline && !isLabel && !isOut(at) ? number : null;
   };
   const isText = (info: ParaInfo | undefined): boolean => !!info && !info.headingLevel && !info.inTable && !isOut(info.index) && numberAt(info.index) === null && Math.abs((info.fontSizePt ?? body) - body) <= NEAR_TEXT * body && String(info.bold) === bold;
   type Run = { at: number; n: number; way: string; level: Level; isAsked: boolean }[];
@@ -66,31 +68,33 @@ export function settleSectionNumbers(infos: ParaInfo[], paragraphs: BookPara[], 
       return;
     }
     const next = texts[i + 1];
-    if (!over.length || !isText(next) || (isPlain(at) && !hasRoom(at) && !headingLevel)) return;
+    if (!over.length || !isText(next) || (isPlain(at) && !headingLevel)) return;
     // A section may have titles of its own before the next number.
     const parent = [...over].reverse().find(({ own }) => own.get(number.way)?.at(-1)!.n === number.n - 1) ?? over.at(-1)!;
-    if (!parent.own.has(number.way)) {
-      parent.own.set(number.way, []);
-      runs.push(parent.own.get(number.way)!);
+    let run = parent.own.get(number.way);
+    if (!run) {
+      run = [];
+      parent.own.set(number.way, run);
+      runs.push(run);
     }
-    parent.own.get(number.way)!.push({ at, ...number, level: Math.min(DEEPEST, parent.level + 1) as Level, isAsked: /[？?]\s*$/.test(next!.text) });
+    run.push({ at, ...number, level: Math.min(DEEPEST, parent.level + 1) as Level, isAsked: /[？?]\s*$/.test(next!.text) });
   });
   const sections = new Set<number>();
   const unsure: number[] = [];
   /** The runs that go on from one chapter to the next, by how they are written. */
-  const chains = new Map<string, Run[]>();
-  const all: Run[][] = [];
+  const latest = new Map<string, Run>();
+  const chains: Run[] = [];
   for (const own of runs) {
     if (own.filter(({ isAsked }) => isAsked).length > own.length * ASKED) continue;
     const key = `${own[0]!.way}|${own[0]!.level}`;
-    const chain = chains.get(key);
-    if (chain && chain.at(-1)!.at(-1)!.n + 1 === own[0]!.n) chain.push(own);
+    const chain = latest.get(key);
+    if (chain && chain.at(-1)!.n + 1 === own[0]!.n) chain.push(...own);
     else {
-      chains.set(key, [own]);
-      all.push(chains.get(key)!);
+      latest.set(key, own);
+      chains.push(own);
     }
   }
-  for (const own of all.map((chain) => chain.flat())) {
+  for (const own of chains) {
     const isInOrder = own.length > 1 && own.every(({ n }, i) => n === i + 1);
     // Those that open pages of their own are the chapters of a part.
     const isChapters = own.filter(({ at }) => infos[at]!.pageBreakBefore).length * 2 > own.length;
