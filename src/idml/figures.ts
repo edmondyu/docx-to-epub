@@ -35,6 +35,19 @@ export interface Shown {
 export const keptCss = (html: string): string => (html.includes(KEPT) ? `.${KEPT} { page-break-after: avoid; break-after: avoid; }\n.${KEPT} + p { page-break-inside: avoid; break-inside: avoid; }\n` : "");
 const keptWithNext = (part: string): string => (/^<p[ >]/.test(part) ? withClass(part, KEPT) : part);
 
+/** Who said what stands before it, on a line of its own at the end of a verse or a quotation. */
+const SOURCE = /^\s*(?:——|──|――|—)\s*\p{L}[^。！？]*$/u;
+const SOURCE_MAX = 60;
+
+/** Keeps the lines that tell where words are from on the page of these. */
+export function keepSources({ parts }: Page): void {
+  parts.forEach((part, at) => {
+    if (!at || !/^<p class="(?:[^"]* )?align-right[ "]/.test(part)) return;
+    const said = stripTags(part);
+    if (said.length <= SOURCE_MAX && SOURCE.test(said)) parts[at - 1] = keptWithNext(parts[at - 1]!);
+  });
+}
+
 /** Words so few are those of a signature, a seal or a code, not of a diagram, which must stay legible. */
 const FEW_WORDS = 12;
 const fewWords = (alt: string): boolean => (alt.match(/[\p{L}\p{N}]/gu)?.length ?? 0) <= FEW_WORDS;

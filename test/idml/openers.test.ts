@@ -296,6 +296,20 @@ describe("a title page", () => {
     expect(html.join("")).toContain("獻給山谷裡的牧人</p>");
   });
 
+  it("is known by its lettering where all of it is drawn, but not by the small lettering of an imprint", async () => {
+    const drawn = async (high: number): ReturnType<typeof build> => {
+      const letters = [100, 180, 260].map((x, i): Shape => drawing(x, 100, x + 56 + i, 100 + high - i));
+      const pdf = printed([[], [[40, 80, title], [40, 110, BODY], [40, 140, NEXT]], []], { 1: letters });
+      const known = pdf.pictures!;
+      pdf.pictures = async (number) => { const found = await known(number); return { images: [], drawings: found.images, rules: [], parts: found.images.map(() => 1) }; };
+      return build({ pages: 3, styles, stories: { body: [para(title, { style: "title", size: 20 }), para(BODY), para(NEXT)].join("") }, items: [{ page: 1, story: "body", box: [40, 60, 360, 540] }] }, pdf, title, { meta });
+    };
+    const large = await drawn(33);
+    expect(large.html[0]).toContain('alt="山谷來信｜林晚晴 著"');
+    expect(find(large.built, "title-pages")).toMatchObject({ level: "yellow", pages: [1] });
+    expect(find((await drawn(9)).built, "title-pages")).toBeUndefined();
+  });
+
   it("is text where it has nothing but that, and is told of where that lacks the title", async () => {
     const whole = await front([[60, 100, "山谷來信"], [60, 500, "林晚晴著"]], { title: para("山谷來信"), name: para("林晚晴著") }, [], meta);
     expect(whole.html.join("")).not.toContain("<img");

@@ -11,7 +11,7 @@ import { ADDED_BREAK, SCENE_BREAK, isOrnament, isSceneBreak } from "../text/sepa
 import type { BlankLines, Chapter, FontClass, ImageRef, NavPlace, PanguOptions, ReportItem } from "../types.js";
 import { titleSizes, type TitleSizes } from "./sizes.js";
 import { NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, closedUp, isNextTitle, isNumber, gapAfter, joinedTitle, levelsOf, titleWords, type IdmlLabel, type Level } from "./headings.js";
-import { finishPictures, keptCss, pictureName, smallPictures, widthsCss } from "./figures.js";
+import { finishPictures, keepSources, keptCss, pictureName, smallPictures, widthsCss } from "./figures.js";
 import { codeName } from "./codes.js";
 import { findImprint, imprintTitle } from "./imprint.js";
 import { wordPicture, wordsCss } from "./word-pictures.js";
@@ -375,6 +375,7 @@ class Builder {
     classifyPages(this.pages, this.bookTitle);
     groupFigures(this.pages);
     const small = smallPictures(this.book, this.images, plates);
+    for (const page of this.pages) keepSources(page);
     const pageOf = new Map<string, number>([...[...this.images].flatMap(([id, { href }]): [string, number][] => { const one = this.book.pictures.get(id); return one ? [[href, one.page]] : []; }), ...plates.map(({ image, page }): [string, number] => [image.href, page])]);
     const codes = new Map([...this.images.values(), ...plates.map(({ image }) => image)].filter(({ isCode }) => isCode).map(({ href }) => [href, codeName(this.opts.language, paragraphs.filter(({ page }) => page === pageOf.get(href)))]));
     const nameless = this.pages.flatMap((page) => finishPictures(page, small, pictureName(this.opts.language), codes));

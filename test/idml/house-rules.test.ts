@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { finishPictures } from "../../src/idml/figures.js";
+import { finishPictures, keepSources } from "../../src/idml/figures.js";
 import { printFont } from "../../src/idml/styles.js";
 import { LINES, chapter, make, plain, type Print } from "../helpers/make-book.js";
 import { para, type ItemSpec } from "../helpers/make-idml.js";
@@ -63,6 +63,19 @@ describe("the table of contents", () => {
     const { order, files } = await make(rest);
     expect(order.indexOf("nav.xhtml")).toBeLessThan(order.indexOf("chapter_001.xhtml"));
     expect(files.get("nav.xhtml")).toContain("<h1>目錄</h1>");
+  });
+});
+
+describe("the source of a quotation", () => {
+  const kept = (line: string, classes = "align-right"): string => {
+    const page = { parts: ["<p>山在遠方等我。</p>", `<p class="${classes}">${line}</p>`] } as Parameters<typeof keepSources>[0];
+    keepSources(page);
+    return page.parts[0]!;
+  };
+
+  it("stays on the page of its words, where it is on a line of its own at the side", () => {
+    expect(kept("——林溪《山谷集》")).toBe('<p class="with-next">山在遠方等我。</p>');
+    for (const own of [kept("——窗外下着雨。"), kept("林溪"), kept("——林溪", "indent-0")]) expect(own).toBe("<p>山在遠方等我。</p>");
   });
 });
 

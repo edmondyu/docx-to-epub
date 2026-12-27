@@ -123,7 +123,8 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   const judged = (input.judged ?? []).filter(({ page }) => !settled.has(page.number));
   const framed = [...shown.pictures].flatMap(([id, one]) => (images.has(id) ? [one] : []));
   const chosen = await cutPlates(book, pdf, processor, judged, titles, count, { tables: tabled.plates, whole, framed });
-  const plates = [...tabled.plates, ...front.plates, ...adverts.plates, ...chosen.plates];
+  // Those before the first title have nothing but their pages to tell their order by.
+  const plates = [...tabled.plates, ...[...front.plates, ...adverts.plates, ...chosen.plates].sort((one, other) => one.page - other.page)];
   const built = buildIdmlChapters(book, meta.title, structure, images, { ...options, plates, designs: design.openers, pangu: options.pangu === false ? undefined : PANGU, language: meta.lang });
   const { epub, report: finished } = await packageBook({
     meta, chapters: built.chapters, images: built.images, cover: input.cover, dominantFont: built.dominantFont, css: built.css, autolink: options.autolink !== false, nav: built.nav, processor,
