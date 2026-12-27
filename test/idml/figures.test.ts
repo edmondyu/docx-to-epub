@@ -19,6 +19,9 @@ describe("a picture with a caption", () => {
     expect(alts(figure(image(1), image(2), caption("木橋"), caption("林溪攝")))).toEqual(["木橋 林溪攝", "木橋 林溪攝"]);
     expect(alts(figure(image(1), image(2), caption("圖 1　木橋"), caption("林溪攝"), caption("圖 2　榕樹")))).toEqual(["圖 1　木橋 林溪攝", "圖 2　榕樹"]);
     expect(alts(figure(image(1), image(2), image(3), caption("上｜木橋"), caption("下｜榕樹")))).toEqual(Array(3).fill("上｜木橋 下｜榕樹"));
+    // A credit is no place.
+    expect(alts(figure(image(1), image(2), caption("圖 1　木橋和榕樹"), caption("攝影｜林溪")))).toEqual(Array(2).fill("圖 1　木橋和榕樹 攝影｜林溪"));
+    for (const sign of ["图", "図", "照片"]) expect(alts(figure(image(1), image(2), caption(`${sign} 1　木桥`), caption(`${sign} 2　榕树`)))).toEqual([`${sign} 1　木桥`, `${sign} 2　榕树`]);
   });
 });
 
@@ -45,9 +48,11 @@ describe("a table set as a picture", () => {
   it("is described by its caption, with where it is from, or by a title with a number right beside it", () => {
     expect(alts(figure(caption("表 1　堂數"), table, caption("資料來源：林溪")))).toEqual(["表 1　堂數 資料來源：林溪"]);
     expect(alts(["<p>表 1　堂數</p>", table])).toEqual(["表 1　堂數"]);
+    // The next page of a table has none, rather than that of the next table.
+    expect(alts(["<p>表 1　堂數</p>", table, table, "<p>表 2　人數</p>", table])).toEqual(["表 1　堂數", "表格：甲、乙", "表 2　人數"]);
   });
 
   it("is else described by its words, as beside a sentence that leads to it, a title of the text or a source alone", () => {
-    for (const parts of [["<p>各班的堂數見下表：</p>", table], ["<h2>表 1　堂數</h2>", table], figure(table, caption("資料來源：林溪"))]) expect(alts(parts)).toEqual(["表格：甲、乙"]);
+    for (const parts of [["<p>各班的堂數見下表：</p>", table], ["<h2>表 1　堂數</h2>", table], figure(table, caption("資料來源：林溪")), figure(table, caption("註：括號內為百分比"))]) expect(alts(parts)).toEqual(["表格：甲、乙"]);
   });
 });

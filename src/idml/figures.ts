@@ -42,9 +42,9 @@ export class PictureNames {
 /** A caption without its marks and the numbers of its notes, on one line. */
 const plainCaption = (html: string): string => unescapeHtml(stripTags(html.replace(/<a [^>]*epub:type="noteref".*?<\/a>|<rt>.*?<\/rt>/gs, "").replace(/<br\s*\/?>/g, " "))).replace(/[ \t\n]+/g, " ").trim();
 /** 「圖 3」 or 「Figure 2.1」 at the head of a caption. */
-export const NUMBERED = /^[\s〈《【〔（(▲△▼▽◀▶]*((?:(?:譯者|作者|編者)?附?圖表?|照片|圖片|相片|Fig(?:ure|\.)?|Plate|Photo)\s*(?:\d+(?:[.\-–—－‧・]\d+)*|[一二三四五六七八九十]+)[a-z]?)/iu;
+export const NUMBERED = /^[\s〈《【〔（(▲△▼▽◀▶]*((?:(?:譯者|作者|編者)?附?[圖图図]表?|照片|[圖图]片|相片|写真|Fig(?:ure|\.)?|Plate|Photo)\s*(?:\d+(?:[.\-–—－‧・]\d+)*|[一二三四五六七八九十]+)[a-z]?)/iu;
 /** What a caption of several begins with to name its own picture, as 左上｜ or 前頁｜. */
-const POSITION = /^\p{Script=Han}{1,3}\s*[｜|︱]/u;
+const POSITION = /^[上下左右中前後后本對对頁页圖图]{1,3}\s*[｜|︱]/;
 
 /** The caption of each of `count` pictures in one box: its own where as many are told apart by numbers or places, or else all there is. */
 function captionsOf(count: number, lines: string[]): string[] {
@@ -146,14 +146,17 @@ export const notePictureCss = (html: string): string => (html.includes(NOTE_PICT
 /** The line of a picture, with what is before it in a note, but for a table, which is described by its words. */
 const PICTURE_LINE = /<p class="(align-center|word-wrap-break-word)( [^"]*)?">(<a href="#back_note_[^>]*>[^<]*<\/a> )?<img class="([^"]*)" src="\.\.\/([^"]+)" alt="[^"]*"\/><\/p>/g;
 
-/** A table set as a picture, and what is no caption of one: where its facts are from, by itself. */
+/** A table set as a picture. */
 const TABLE_ALT = /(<img data-table="[^>]* alt=")[^"]*(")/;
-const SOURCE = /^(?:資料|资料|圖片|图片|表格)?\s*(?:來源|来源|出處|出处|source)\s*[：:]/i;
+/** What stands beside a table and is no title of it: where its facts are from, their unit, a note or a credit. */
+const BESIDE_TABLE = /^[（(*＊※]?\s*(?:(?:資料|资料|圖片|图片|表格)?\s*(?:來源|来源|出處|出处)|(?:計量|计量)?(?:單位|单位)|[備备附]?[註注]\d*|說明|说明|攝影|摄影|製表|制表|sources?|units?|notes?)\s*[：:｜|]/i;
+export const isTableTitle = (text: string): boolean => !BESIDE_TABLE.test(text);
 
-/** The table at `at` described by the caption in its box or by the title with a number right beside it, where it has one, and not by all its words. */
+/** The table at `at` described by the caption in its box or by the title with a number right above it, or right under it and of no other, where it has one, and not by all its words. */
 function withTableCaption(parts: string[], at: number, inBox: string[]): string {
-  const beside = [at - 1, at + 1].flatMap((i) => (/^<p\b/.test(parts[i] ?? "") ? plainCaption(parts[i]!) : [])).find((text) => isTitle(text) && maybeCaption(text));
-  const said = inBox.some((line) => !SOURCE.test(line)) ? inBox.join(" ") : beside;
+  const isOfNext = isTablePicture(parts[at + 2] ?? "");
+  const beside = [at - 1, ...(isOfNext ? [] : [at + 1])].flatMap((i) => (/^<p\b/.test(parts[i] ?? "") ? plainCaption(parts[i]!) : [])).find((text) => isTitle(text) && maybeCaption(text));
+  const said = inBox.some(isTableTitle) ? inBox.join(" ") : beside;
   return said ? parts[at]!.replace(TABLE_ALT, (_, before: string, after: string) => `${before}${escapeHtml(said)}${after}`) : parts[at]!;
 }
 

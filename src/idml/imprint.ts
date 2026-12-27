@@ -194,7 +194,9 @@ const NAME_LEAST = 3;
 /** What parts the names on a line, and not the words within one or in brackets. */
 const BETWEEN = /(\s*(?:[／、；;]|(?<!\p{Script=Latin})\/|\/(?!\p{Script=Latin}))\s*)(?![^（(]*[）)])/u;
 function shortName(name: string): string {
-  const own = name.replace(ENGLISH, "").replace(ASIDE, "").trim() || name;
+  const cut = name.replace(ENGLISH, "").replace(ASIDE, "").trim();
+  // What is all in English has nothing to cut, its brackets being part of it.
+  const own = /\p{Script=Han}/u.test(cut) ? cut : name;
   const short = own.replace(LIMITED, "").trim();
   return lettersOf(short).length < NAME_LEAST ? own : short;
 }

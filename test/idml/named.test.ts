@@ -51,7 +51,7 @@ describe("what an imprint calls its book", () => {
 
   it("is short, without its name in English or the kind of company, unless too little is left", () => {
     const short = (line: string) => named(`出版：${line}`).publisher;
-    expect(["山谷工作室 valley workstation", "山谷出版有限公司", "山谷整合事業股份有限公司", "北岸書屋有限公司／山谷出版社 Valley Press", "北岸有限公司", "Valley Press Limited"].map(short)).toEqual(["山谷工作室", "山谷出版", "山谷整合事業", "北岸書屋／山谷出版社", "北岸有限公司", "Valley Press Limited"]);
+    expect(["山谷工作室 valley workstation", "山谷出版有限公司", "山谷整合事業股份有限公司", "北岸書屋有限公司／山谷出版社 Valley Press", "北岸有限公司", "Valley Press Limited", "Valley Publishing (H.K.) Co., Ltd."].map(short)).toEqual(["山谷工作室", "山谷出版", "山谷整合事業", "北岸書屋／山谷出版社", "北岸有限公司", "Valley Press Limited", "Valley Publishing (H.K.) Co., Ltd."]);
   });
 
   it("keeps what is part of the name, and shortens each of several", () => {
