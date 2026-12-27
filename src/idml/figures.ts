@@ -26,7 +26,15 @@ export interface Shown {
   /** In letters of the text. */
   width: number;
   side: "left" | "right" | null;
+  /** Whether it stays on the page of what it asks. */
+  isFigure?: true;
 }
+
+const KEPT = "with-next";
+/** Keeps a question on the page of the scale to mark under it. */
+export const KEPT_CSS = `.${KEPT} { page-break-after: avoid; break-after: avoid; }\n.${KEPT} + p { page-break-inside: avoid; break-inside: avoid; }\n`;
+export const hasKept = (html: string): boolean => html.includes(KEPT);
+const keptWithNext = (part: string): string => (/^<p[ >]/.test(part) ? part.replace(/^<p(?: class="([^"]*)")?/, (_, own?: string) => `<p class="${own ? `${own} ` : ""}${KEPT}"`) : part);
 
 /** Words so few are those of a signature, a seal or a code, not of a diagram, which must stay legible. */
 const FEW_WORDS = 12;
@@ -60,8 +68,10 @@ export function smallPictures(book: IdmlBook, images: ReadonlyMap<string, ImageR
   const out = new Map<string, Shown>();
   // Down the page, the text of an upright book is as wide as its lines are long.
   if (!size || !usual || book.isVertical) return out;
-  const look = (href: string, page: number, box: Box): void => {
+  const look = (href: string, page: number, box: Box, isFigure?: true): void => {
     const width = box.x1 - box.x0;
+    // As wide as the screen, the numbers of a scale would be far larger than the text.
+    if (isFigure) return void out.set(href, { width: Math.round((width / size) * 2) / 2, side: null, isFigure });
     if (width >= usual * SMALL) return;
     const column = on(page);
     const isWide = column && column.x1 - column.x0 >= usual * 0.9;
@@ -75,7 +85,7 @@ export function smallPictures(book: IdmlBook, images: ReadonlyMap<string, ImageR
   const isAlone = (page: number): boolean => counts.get(page) === 1;
   for (const [id, { href, alt }] of images) {
     const graphic = book.pictures.get(id);
-    if (graphic && fewWords(alt) && graphic.pages.length === 1 && (graphic.isInText || CODE.test(graphic.file) || isAlone(graphic.page))) look(href, graphic.page, graphic.box);
+    if (graphic && fewWords(alt) && graphic.pages.length === 1 && (graphic.isInText || CODE.test(graphic.file) || isAlone(graphic.page))) look(href, graphic.page, graphic.box, graphic.isFigure);
   }
   for (const { image, page, box, isFull } of own) if (!isFull && fewWords(image.alt) && (CODE.test(image.alt) || isAlone(page))) look(image.href, page, box);
   return out;
@@ -99,6 +109,7 @@ export function finishPictures({ parts }: Page, small: ReadonlyMap<string, Shown
         const shown = isFigure ? undefined : small.get(href);
         const name = alt || escapeHtml(numbers[Math.min(seen, numbers.length - 1)] ?? unnamed);
         seen += 1;
+        if (shown?.isFigure && at > 0) parts[at - 1] = keptWithNext(parts[at - 1]!);
         // One of a note stands with its words.
         const align = shown?.side && place === "align-center" ? `align-${shown.side}` : place;
         return `<p class="${align}${others ?? ""}">${back ?? ""}<img class="${classes}${shown ? ` ${className(shown.width)}` : ""}" src="../${href}" alt="${name}"/></p>`;

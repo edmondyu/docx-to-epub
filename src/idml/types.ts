@@ -145,6 +145,8 @@ export interface Graphic {
   isUnderCaption?: boolean;
   /** Whether it stands in the text or a note, by which its place in the book is known. */
   isInText?: boolean;
+  /** Whether it is there to be marked, as a scale is, so that it goes with what it asks. */
+  isFigure?: true;
   /** What it shows, where the text before it says so. */
   alt?: string;
   /** The name of the file it was placed from. */

@@ -144,8 +144,8 @@ export function anchoredPictures(paragraphs: Pick<BookPara, "inlines" | "page" |
         append(taken, at, ...boxes);
         seen.delete(at);
         boxes.sort((a, b) => byReading(a, b, isVertical)).forEach((box, i) => {
-          const { one: { id, placed }, alt } = here[i]!;
-          out.push({ id, page, pages: [page], box: shifted(box, -x, -y), file: placed.file, ...(placed.source && { source: placed.source }), isInText: true, ...(alt && { alt }) });
+          const { one: { id, placed, isFigure }, alt } = here[i]!;
+          out.push({ id, page, pages: [page], box: shifted(box, -x, -y), file: placed.file, ...(placed.source && { source: placed.source }), isInText: true, ...(isFigure && { isFigure }), ...(alt && { alt }) });
         });
         left = left.filter((one) => !here.includes(one));
         return true;

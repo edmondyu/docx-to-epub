@@ -73,8 +73,10 @@ describe("a scale to mark, which is as low as an ornament", () => {
 
   it("is a picture with a name each time, and parts no scenes", async () => {
     // Drawn from one side to the other, with room above alone.
-    const { html, report } = await make([{ story, print }], { images: { 1: [180, 260, 340].map((y) => image(60, y, 170, 26)) } });
-    expect(html.match(/alt="0 至 10 量尺"/g)).toHaveLength(3);
+    const { html, report, css } = await make([{ story, print }], { images: { 1: [180, 260, 340].map((y) => image(60, y, 170, 26)) } });
+    expect(html.match(/<img class="fit wide-17em" src="[^"]+" alt="0 至 10 量尺"/g)).toHaveLength(3);
+    expect(html).toContain(`<p class="with-next">${asked}</p>`);
+    expect(css).toMatch(/\.with-next \{[^}]*break-after: avoid/);
     expect(html).not.toContain('class="star"');
     expect(withoutPictures(report)).toEqual([]);
   });

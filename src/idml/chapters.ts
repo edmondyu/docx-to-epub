@@ -11,7 +11,7 @@ import { ADDED_BREAK, SCENE_BREAK, isOrnament, isSceneBreak } from "../text/sepa
 import type { BlankLines, Chapter, FontClass, ImageRef, NavPlace, PanguOptions, ReportItem, StructureLabel } from "../types.js";
 import { titleSizes, type TitleSizes } from "./sizes.js";
 import { NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, closedUp, isNextTitle, isNumber, gapAfter, joinedTitle, levelsOf, titleWords } from "./headings.js";
-import { finishPictures, pictureName, smallPictures, widthsCss } from "./figures.js";
+import { finishPictures, hasKept, KEPT_CSS, pictureName, smallPictures, widthsCss } from "./figures.js";
 import { findImprint, imprintTitle } from "./imprint.js";
 import { AUTO, inlinesHtml, UNDERLINE, type InlineContext } from "./inline.js";
 import { TYPED } from "./foot.js";
@@ -25,6 +25,7 @@ import { placeOf, type Plate } from "./plates.js";
 import { notesOfTables } from "./tables.js";
 import type { Opener } from "./openers.js";
 import { byReading } from "./order.js";
+import { noteMarks, numberNotes } from "./note-numbers.js";
 import { lettersOf, pageAt } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { SPACE, settingsOf, usualCss, type Setting } from "./setting.js";
@@ -114,6 +115,8 @@ class Builder {
   private readonly placed = new Set<Opener>();
   private readonly heads: Set<BookPara>;
   private readonly footnotes: Footnotes;
+  /** The numbers the notes are shown by, where they are not counted through the book. */
+  private readonly shownNumbers = new Map<string, number>();
   private readonly dominantFont: FontClass;
   private readonly isFangsongUsual: boolean;
   private readonly isBoldUsual: boolean;
@@ -163,7 +166,7 @@ class Builder {
     this.isBoldUsual = isMostlyBold(book.paragraphs);
     // The notes of a list of contents that goes are not numbered.
     const gone = new Set([...book.contents].flatMap((index) => notesOf(book.paragraphs[index]!)));
-    this.footnotes = new Footnotes(new Map([...book.notes].filter(([id]) => !gone.has(id)).map(([id, paragraphs]) => [id, this.note(paragraphs, id.startsWith(TYPED))])), this.printedNumbers(gone));
+    this.footnotes = new Footnotes(new Map([...book.notes].filter(([id]) => !gone.has(id)).map(([id, paragraphs]) => [id, this.note(paragraphs, id.startsWith(TYPED))])), this.shownNumbers);
   }
 
   build(): IdmlChapters {
@@ -185,6 +188,7 @@ class Builder {
     }
 
     this.openers = this.openersOf(order);
+    this.numberNotes(order);
     const imprint = this.imprint();
     this.notesToEnd(order, imprint);
     let imprintFrom = this.imprintToEnd(order, imprint);
@@ -361,7 +365,7 @@ class Builder {
     for (const page of this.pages) finishPictures(page, small, pictureName(this.opts.language));
     // Those in the contents have the apostrophes of the text.
     const chapters = this.pages.map(({ untitled: _untitled, parts, title, subnav, ...page }) => ({ ...page, title: fixText(title).text, subnav: subnav.map((one) => ({ ...one, title: fixText(one.title).text })), html: parts.join("\n") }));
-    return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image), ...designs.map(({ image }) => image)], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, nav: this.navPlace(), css: usualCss(this.book.usual, this.settings.values(), [...this.boxed.keys()].flatMap((para) => this.settings.get(para) ?? [])) + (chapters.some(({ html }) => html.includes(`<u class="${UNDERLINE}"`)) ? UNDERLINE_CSS : "") + widthsCss(small.values(), chapters.map(({ html }) => html).join("")) + this.titleSizes.css + this.titleColours.map((colour, i) => `.title-colour-${i + 1} { color: ${colour}; }\n`).join(""), report: this.report };
+    return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image), ...designs.map(({ image }) => image)], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, nav: this.navPlace(), css: usualCss(this.book.usual, this.settings.values(), [...this.boxed.keys()].flatMap((para) => this.settings.get(para) ?? [])) + (chapters.some(({ html }) => html.includes(`<u class="${UNDERLINE}"`)) ? UNDERLINE_CSS : "") + widthsCss(small.values(), chapters.map(({ html }) => html).join("")) + (chapters.some(({ html }) => hasKept(html)) ? KEPT_CSS : "") + this.titleSizes.css + this.titleColours.map((colour, i) => `.title-colour-${i + 1} { color: ${colour}; }\n`).join(""), report: this.report };
   }
 
   private begins(index: number): void {
@@ -522,11 +526,17 @@ class Builder {
     return new Set([...alike.values()].filter((same) => same.length >= ORNAMENT_USES).flat());
   }
 
-  /** The numbers the notes are typed with, where those count on through the whole book: one left out of the count, as in the picture of a table, would put the rest off. */
-  private printedNumbers(gone: ReadonlySet<string>): Map<string, number> {
-    const { paragraphs, typedNumbers } = this.book;
-    const numbers = [...new Set(paragraphs.flatMap((para) => [para, ...(para.cells ?? [])]).flatMap(notesOf))].filter((id) => !gone.has(id)).map((id) => typedNumbers.get(id));
-    return numbers.every((n, i) => n !== undefined && (!i || n > numbers[i - 1]!)) ? typedNumbers : new Map();
+  /** Settles the numbers of the notes, and which titles start a file for them to begin again in. */
+  private numberNotes(order: number[][]): void {
+    const { paragraphs, typedNumbers, print, match } = this.book;
+    const { shown, opens, report } = numberNotes(noteMarks(order, paragraphs, typedNumbers, print, match.offset), {
+      opensFile: (at) => this.openers.has(order[at]![0]!),
+      canOpen: (at) => { const index = order[at]![0]!; return this.levels[index] === 2 && paragraphs[index]!.opensPage && titleOf(paragraphs[index]!) !== ""; },
+      numbersOf: (own) => this.printedPages(own), paragraphs,
+    });
+    for (const [id, n] of shown) this.shownNumbers.set(id, n);
+    for (const at of opens) this.openers.add(order[at]![0]!);
+    this.report.push(...report);
   }
 
   private context(isHeading = false): InlineContext {
