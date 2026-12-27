@@ -2,10 +2,10 @@ import { inLanguage } from "../text/language.js";
 import type { ReportItem } from "../types.js";
 import { isMatter } from "./headings.js";
 import type { Layout } from "./layout.js";
-import { typed } from "./marks.js";
+import { PLAIN, typed } from "./marks.js";
 import { gramsOf, lettersOf, uncovered } from "./print.js";
 import { textOf } from "./stories.js";
-import type { Box, LeftOut, StoryPara } from "./types.js";
+import type { Box, Inline, LeftOut, StoryPara } from "./types.js";
 
 /** What a text of a jacket is, which someone says of it, in the order that these go in at the end of a book; how to read it goes before the first chapter. */
 export const JACKET_KINDS = ["endorsement", "author", "translator", "other", "reading"] as const;
@@ -35,7 +35,12 @@ const SAME = 0.8;
 /** Texts set alike and this near under one another, in lines, go on. */
 const NEAR = 1.2;
 const ALIGNED = 4;
-const NO_TEXT = /ISBN|定\s*價|售\s*價|Price\s*[:：]|(?:建議|圖書)?分類\s*[:：]|^\s*(?:https?:\/\/|www\.)?[\w-]+(?:\.[\w-]+)+(?:\/\S*)?\s*$/i;
+const NO_TEXT = /ISBN|定\s*價|售\s*價|Price\s*[:：]|(?:建議|圖書)?分類\s*[:：]/i;
+/** An address on a line of its own, which goes with the text above that sends its readers there. */
+const ADDRESS = /^\s*(?:https?:\/\/|www\.)?[\w-]+(?:\.[\w-]+)+(?:\/\S*)?\s*$/i;
+const SENDS = /網址|网址|網站|网站|QR|二維碼|二维码|掃描|扫描/i;
+/** It is no further under it than this, in points, as the code to scan stands between. */
+const FAR = 100;
 /** Who made the jacket, on a line of its own. */
 const CREDIT = /^\s*(?:(?:封面|書籍|裝幀|美術|版面)*設計|(?:cover |book )?des[gi]{2}n(?:ed)?(?: by)?\b)/i;
 const CREDIT_MAX = 40;
@@ -52,7 +57,7 @@ export function jacketTexts(stories: JacketStory[], { pages }: Pick<Layout, "pag
     .map((one) => ({ ...one, paragraphs: saidIn(one.paragraphs) }))
     .filter(({ paragraphs }) => {
       const text = wordsOf(paragraphs);
-      if (!paragraphs.length || NO_TEXT.test(text) || (text.length <= CREDIT_MAX && CREDIT.test(text))) return false;
+      if (!paragraphs.length || NO_TEXT.test(text) || ADDRESS.test(text) || (text.length <= CREDIT_MAX && CREDIT.test(text))) return false;
       const letters = lettersOf(text);
       const missing = uncovered(letters, grams).reduce((sum, gap) => sum + gap.length, 0);
       return missing > (1 - SAME) * letters.length;
@@ -65,6 +70,11 @@ export function jacketTexts(stories: JacketStory[], { pages }: Pick<Layout, "pag
     const isOn = last && last.page === one.page && last.paragraphs.at(-1)!.size === size && Math.abs(last.box.x0 - one.box.x0) < ALIGNED && one.box.y0 - last.box.y1 < NEAR * size;
     if (isOn) joined[joined.length - 1] = { ...last, box: { ...last.box, y1: one.box.y1 }, paragraphs: [...last.paragraphs, ...one.paragraphs] };
     else joined.push(one);
+  }
+  for (const { page, box, paragraphs } of stories) {
+    if (!ADDRESS.test(wordsOf(saidIn(paragraphs)))) continue;
+    const above = joined.filter((one) => one.page === page && Math.abs(one.box.x0 - box.x0) < ALIGNED && box.y0 >= one.box.y1 && box.y0 - one.box.y1 < FAR).at(-1);
+    if (above && SENDS.test(wordsOf(above.paragraphs))) above.paragraphs = [...above.paragraphs, ...saidIn(paragraphs)];
   }
   // A file may have the jacket and its flaps apart, or two versions of them.
   const seen: string[] = [];
@@ -97,7 +107,44 @@ export interface JacketChapter {
   title: string;
   /** Whether it is in print, or is added; one that is added to nothing in particular is only in the contents. */
   isPrinted: boolean;
-  paragraphs: StoryPara[];
+  /** The paragraphs of each text, or of each person a text tells of. */
+  parts: StoryPara[][];
+}
+
+/** A name on a line of its own is no longer than this. */
+const NAME_CHARS = 12;
+const isName = (para: StoryPara): boolean => { const text = textOf(para).trim(); return text.length <= NAME_CHARS && !/[。，、；：,;:]/.test(text); };
+/** Of the longest line of a paragraph, one this long is full. */
+const FULL = 0.85;
+/** A paragraph without the breaks print has only because a line is full, which one in the middle of its page keeps. */
+function joinedLines(para: StoryPara): StoryPara {
+  const lines = textOf(para).split("\n").map((line) => line.trim());
+  const most = Math.max(...lines.map(({ length }) => length));
+  if (para.align || lines.length < 2) return para;
+  let at = -1;
+  return { ...para, inlines: para.inlines.flatMap((one): Inline[] => {
+    if (one.kind !== "break") return [one];
+    at += 1;
+    const [line, next] = [lines[at] ?? "", lines[at + 1] ?? ""];
+    if (line.length < FULL * most || /[。！？.!?：:]$/.test(line)) return [one];
+    return /[\p{Script=Latin}\d,;]$/u.test(line) && /^[\p{Script=Latin}\d]/u.test(next) ? [{ kind: "text", text: " ", marks: PLAIN }] : [];
+  }) };
+}
+
+/** The address a line is, with what a browser needs before it, null for any other. */
+export const addressIn = (para: StoryPara): string | null => {
+  const text = textOf(para).trim();
+  return !ADDRESS.test(text) ? null : /^https?:/i.test(text) ? text : `https://${text}`;
+};
+
+/** The paragraphs of a text about several people, each from the name after what is said of another. */
+function byPerson(paragraphs: StoryPara[]): StoryPara[][] {
+  const parts: StoryPara[][] = [];
+  paragraphs.forEach((para, i) => {
+    if (!i || (isName(para) && !isName(paragraphs[i - 1]!) && /[。！？.!?]\s*$/.test(textOf(paragraphs[i - 1]!)))) parts.push([]);
+    parts.at(-1)!.push(para);
+  });
+  return parts;
 }
 
 /** The chapters of the texts that were asked for, by what each was said to be. */
@@ -105,10 +152,11 @@ export function jacketChapters(texts: JacketText[], chosen: Readonly<Record<stri
   return JACKET_KINDS.flatMap((kind) => {
     const own = texts.filter(({ id }) => chosen[id] === kind).map(({ paragraphs }) => paragraphs);
     if (!own.length) return [];
-    const [first, ...rest] = own.flat();
-    const said = textOf(first!).trim();
-    const isPrinted = TITLED.test(said) && rest.length > 0;
-    return [{ kind, title: isPrinted ? said.replace(/^[\s【〔［[]+|[\s】〕］\]：:]+$/g, "") : kindTitle(kind, language), isPrinted, paragraphs: isPrinted ? rest : [first!, ...rest] }];
+    const said = textOf(own[0]![0]!).trim();
+    const isPrinted = TITLED.test(said) && own.flat().length > 1;
+    if (isPrinted) own[0] = own[0]!.slice(1);
+    const parts = (kind === "author" || kind === "translator" ? own.flatMap(byPerson) : own).map((part) => part.map(joinedLines)).filter(({ length }) => length);
+    return [{ kind, title: isPrinted ? said.replace(/^[\s【〔［[]+|[\s】〕］\]：:]+$/g, "") : kindTitle(kind, language), isPrinted, parts }];
   });
 }
 

@@ -1,3 +1,4 @@
+import { escapeHtml } from "../text/html.js";
 import { blankLinesDetail, unusualBlankLines, type Spacing } from "../build/blank-lines.js";
 import { groupFigures } from "../build/figures.js";
 import { Footnotes } from "../build/footnotes.js";
@@ -40,7 +41,7 @@ import { excerpt, excerptOn, notesOf, replaced, runsOf, textOf, unbroken } from 
 import { OFTEN, lookPages } from "./candidates.js";
 import { setTitlePages } from "./title-page.js";
 import type { Inline, LeftOut, PrintFont, StoryPara } from "./types.js";
-import { jacketChapters, jacketItems, isPreface, withoutJacket, type JacketChapter, type JacketKind } from "./jacket.js";
+import { addressIn, jacketChapters, jacketItems, isPreface, withoutJacket, type JacketChapter, type JacketKind } from "./jacket.js";
 import type { Unplaced } from "./unplaced.js";
 
 export interface IdmlOptions {
@@ -488,14 +489,22 @@ class Builder {
   }
 
   /** A chapter of what the jacket says, whose title is print's or is added. */
-  private jacketChapter({ kind, title, isPrinted, paragraphs }: JacketChapter): void {
+  private jacketChapter({ kind, title, isPrinted, parts }: JacketChapter): void {
     this.endPage();
     const isUntitled = kind === "other" && !isPrinted;
     this.cur = { ...this.newPage(title, 1, true), hidden: isUntitled };
     this.push(isUntitled ? `<h1 class="displaynone" data-source="name">${title}</h1>` : `<h1>${isPrinted ? title : `<span class="${AUTO}">${title}</span>`}</h1>`);
     // Small letters on a jacket are often all bold, which then marks none of them.
-    const isBoldUsual = isMostlyBold(paragraphs);
-    for (const { inlines } of paragraphs) this.push(`<p>${inlinesHtml(inlines.filter((one) => one.kind !== "graphic"), { ...this.context(), isBoldUsual, note: () => "" })}</p>`);
+    for (const [at, own] of parts.entries()) {
+      const usual = usualFont(own);
+      const ctx: InlineContext = { ...this.context(), isBoldUsual: isMostlyBold(own), dominantFont: usual === "f" ? "m" : usual, isFangsongUsual: usual === "f", note: () => "" };
+      own.forEach((para, i) => {
+        const { inlines, align } = para;
+        const address = addressIn(para);
+        const classes = [...(align ? [align, "indent-0"] : []), ...(at && !i ? ["m-top-2em"] : []), ...(align && i < own.length - 1 ? ["m-bottom-0"] : [])];
+        this.push(`<p${classes.length ? ` class="${classes.join(" ")}"` : ""}>${address ? `<a href="${escapeHtml(address)}">${escapeHtml(textOf(para).trim())}</a>` : inlinesHtml(inlines.filter((one) => one.kind !== "graphic"), ctx)}</p>`);
+      });
+    }
     this.endPage();
   }
 
