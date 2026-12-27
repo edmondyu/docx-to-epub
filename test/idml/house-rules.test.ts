@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { finishPictures, keepSources } from "../../src/idml/figures.js";
+import { finishPictures } from "../../src/idml/figures.js";
 import { printFont } from "../../src/idml/styles.js";
 import { LINES, chapter, make, plain, type Print } from "../helpers/make-book.js";
 import { para, type ItemSpec } from "../helpers/make-idml.js";
@@ -67,15 +67,15 @@ describe("the table of contents", () => {
 });
 
 describe("the source of a quotation", () => {
-  const kept = (line: string, classes = "align-right"): string => {
-    const page = { parts: ["<p>山在遠方等我。</p>", `<p class="${classes}">${line}</p>`] } as Parameters<typeof keepSources>[0];
-    keepSources(page);
-    return page.parts[0]!;
+  const kept = async (line: string, align = "RightAlign"): Promise<boolean> => {
+    const lines = [LINES[0], LINES[1], line, LINES[2], LINES[3]];
+    const { html } = await make([{ story: lines.map((one, i) => (i === 2 ? para(one).replace("<ParagraphStyleRange ", `<ParagraphStyleRange Justification="${align}" `) : para(one))).join(""), print: lines.map(plain) }]);
+    return new RegExp(`<p class="[^"]*with-next[^"]*">${LINES[1]}`).test(html);
   };
 
-  it("stays on the page of its words, where it is on a line of its own at the side", () => {
-    expect(kept("——林溪《山谷集》")).toBe('<p class="with-next">山在遠方等我。</p>');
-    for (const own of [kept("——窗外下着雨。"), kept("林溪"), kept("——林溪", "indent-0")]) expect(own).toBe("<p>山在遠方等我。</p>");
+  it("stays on the page of its words, where it is on a line of its own at the side", async () => {
+    expect(await kept("——林溪《山谷集》")).toBe(true);
+    for (const own of [kept("——窗外下着雨。"), kept("林溪"), kept("——林溪", "LeftAlign")]) expect(await own).toBe(false);
   });
 });
 

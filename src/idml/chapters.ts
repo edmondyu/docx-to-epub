@@ -12,7 +12,7 @@ import type { BlankLines, Chapter, FontClass, ImageRef, NavPlace, PanguOptions, 
 import { titleSizes, type TitleSizes } from "./sizes.js";
 import { NUMBER_REACH, SECOND_NAME, TITLE_CHARS, bodyLook, chainFrom, closedUp, isNextTitle, isNumber, gapAfter, joinedTitle, levelsOf, titleWords, type IdmlLabel, type Level } from "./headings.js";
 import { describedItems, markItems, publisherMarks, usableDescription } from "./described.js";
-import { finishPictures, keepSources, keptCss, pictureName, smallPictures, textWidth, widthsCss } from "./figures.js";
+import { finishPictures, keptCss, pictureName, smallPictures, textWidth, widthsCss } from "./figures.js";
 import { codeNames, type PlacedImage } from "./codes.js";
 import { findImprint, imprintTitle } from "./imprint.js";
 import { wordPicture, wordsCss } from "./word-pictures.js";
@@ -390,7 +390,6 @@ class Builder {
     classifyPages(this.pages, this.bookTitle);
     groupFigures(this.pages);
     const small = smallPictures(this.book, this.images, plates);
-    for (const page of this.pages) keepSources(page);
     const shown: PlacedImage[] = [...plates];
     for (const [id, image] of this.images) {
       const one = this.book.pictures.get(id);
@@ -859,15 +858,7 @@ class Builder {
         run.push(para);
       }
     }
-    this.settings = settingsOf(runs, usual);
-    // Under the picture of its page, an epigraph would else read as the first of the text, which print has on the next.
-    const designed = new Set((this.opts.designs ?? []).flatMap(({ pages }) => pages));
-    for (const own of runs) own.forEach((para, at) => {
-      const next = own[at + 1];
-      if (!next || !designed.has(para.page) || designed.has(next.page)) return;
-      const setting = this.settings.get(para)!;
-      setting.classes = [...setting.classes.filter((name) => !name.startsWith("m-bottom-")), "m-bottom-2em"];
-    });
+    this.settings = settingsOf(runs, usual, new Set((this.opts.designs ?? []).flatMap(({ pages }) => pages)));
     const first = order.findIndex(isTitle);
     setTitlePages(this.book, order.slice(0, Math.max(0, first)).flatMap(([index]) => (imprint.has(index!) ? [] : [paragraphs[index!]!])), this.bookTitle, this.settings);
     // Titles within a chapter may be in a box, and pictures do not part one.

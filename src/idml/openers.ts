@@ -219,7 +219,7 @@ interface Said {
 const saidBy = ({ paragraphs }: IdmlBook, { spots }: Sparse, index: number): Said => ({ size: paragraphs[index]!.size ?? 10, isNumber: isNumber(textOf(paragraphs[index]!)), spots: spots.get(index)! });
 
 /** Whether nothing is drawn on a page but in some boxes, whatever the PDF tells of, as of a gradient it does not. */
-async function isAllOf(book: IdmlBook, pdf: PdfSource, page: number, boxes: Box[]): Promise<boolean> {
+async function seeIsAllOf(book: IdmlBook, pdf: PdfSource, page: number, boxes: Box[]): Promise<boolean> {
   const { number, left, top } = book.print[page + book.match.offset]!;
   const { width, height } = book.layout.pages[page]!;
   const bare = cropped(await withoutText(pdf, number, SCALE), scaled(shifted({ x0: 0, y0: 0, x1: width, y1: height }, left, top), SCALE));
@@ -227,6 +227,9 @@ async function isAllOf(book: IdmlBook, pdf: PdfSource, page: number, boxes: Box[
   const inside = { x0: BLEEDS, y0: BLEEDS, x1: bare.width - BLEEDS, y1: bare.height - BLEEDS };
   return !inkOf(bare, inside, undefined, boxes.map((box) => scaled(grown(box, EDGED), SCALE)));
 }
+
+const alone = new WeakMap<IdmlBook, Map<string, Promise<boolean>>>();
+const isAllOf = (book: IdmlBook, pdf: PdfSource, page: number, boxes: Box[]): Promise<boolean> => remembered(alone, book, JSON.stringify([page, boxes]), () => seeIsAllOf(book, pdf, page, boxes));
 
 interface Looked {
   isKept?: boolean;

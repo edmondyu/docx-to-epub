@@ -229,11 +229,19 @@ function settleSigned(run: BookPara[], settings: Map<BookPara, Setting>): void {
   if (before.story !== first!.story && before.page === first!.page && !settings.get(before)!.classes.some((name) => name.startsWith("m-bottom"))) settings.get(first!)!.classes.push("m-top-1em50");
 }
 
+/** Who said what stands before it, on a line of its own at the end of a verse or a quotation. */
+const SAID_BY = /^\s*(?:——|──|――|—)\s*\p{L}[^。！？]*$/u;
+const SAID_BY_MAX = 60;
+const isSource = (para: BookPara, own: Setting): boolean => {
+  const said = textOf(para);
+  return isRight(own) && said.length <= SAID_BY_MAX && SAID_BY.test(said);
+};
+
 /**
  * How the paragraphs of the text are set apart from the usual, `runs` being those that follow each other
- * with nothing between them.
+ * with nothing between them, and `designed` the pages kept as pictures.
  */
-export function settingsOf(runs: BookPara[][], usual: Usual): Map<BookPara, Setting> {
+export function settingsOf(runs: BookPara[][], usual: Usual, designed = new Set<number>()): Map<BookPara, Setting> {
   const settings = new Map<BookPara, Setting>();
   for (const run of runs) {
     run.forEach((para, at) => {
@@ -256,6 +264,15 @@ export function settingsOf(runs: BookPara[][], usual: Usual): Map<BookPara, Sett
       const own = settings.get(para)!;
       const next = run[at + 1];
       if (isRight(own) && next && !next.align && !isRight(settings.get(next)!) && !next.look.mark && ![...own.classes, ...settings.get(next)!.classes].some((name) => SPACE.test(name))) own.classes.push("m-bottom-1em");
+    });
+    run.forEach((para, at) => {
+      const next = run[at + 1];
+      if (!next) return;
+      const own = settings.get(para)!;
+      // Under the picture of its page, an epigraph would else read as the first of the text, which print has on the next.
+      if (designed.has(para.page) && !designed.has(next.page)) own.classes = [...own.classes.filter((name) => !name.startsWith("m-bottom-")), "m-bottom-2em"];
+      // The line that tells where words are from stays on the page of these.
+      if (isSource(next, settings.get(next)!) && !own.classes.includes(KEPT)) own.classes.push(KEPT);
     });
   }
   return settings;
