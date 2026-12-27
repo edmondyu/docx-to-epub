@@ -122,6 +122,9 @@ export function settleRepeatedTitles(infos: ParaInfo[], paragraphs: BookPara[], 
     for (const at of own) infos[at]!.headingLevel = level as Level;
     out.push({ level: level as Level, own });
   };
+  const isNextTo = (at: number, own: ReadonlySet<number>): boolean => [-1, 1].some((step) => own.has(texts[place.get(at)! + step]!));
+  /** Whether lines stand apart and mostly say different things, unlike the names of who speaks. */
+  const areApart = (own: number[], all: ReadonlySet<number>): boolean => new Set(own.map((at) => lettersOf(textOf(paragraphs[at]!)))).size >= DISTINCT * own.length && !own.some((at) => isNextTo(at, all));
   // Those set as titles that are sure have the level of these.
   for (const look of looks.values()) {
     for (const size of new Set(look.filter((at) => lines.has(at)).map(sizeOf))) {
@@ -132,7 +135,7 @@ export function settleRepeatedTitles(infos: ParaInfo[], paragraphs: BookPara[], 
       const counts = new Map<number, number>();
       for (const at of known) counts.set(levelAt(at), (counts.get(levelAt(at)) ?? 0) + 1);
       const level = mainOf(counts);
-      if (!own.length || known.length < KNOWN || !level || level < 2 || counts.get(level)! < ONE_LEVEL * known.length || known.length + own.length < SHARE * (known.length + alike.length)) continue;
+      if (!own.length || known.length < KNOWN || !level || level < 2 || counts.get(level)! < ONE_LEVEL * known.length || known.length + own.length < SHARE * (known.length + alike.length) || !areApart(own, new Set(alike))) continue;
       settle(own, level);
     }
   }
@@ -140,9 +143,7 @@ export function settleRepeatedTitles(infos: ParaInfo[], paragraphs: BookPara[], 
   const isTitled = (at: number): boolean => levelAt(at) > 0 || lines.has(at);
   const isSet = (own: number[], all: number[], room: number): boolean => {
     if (!own.length || own.length < SHARE * all.length) return false;
-    if (new Set(own.map((at) => lettersOf(textOf(paragraphs[at]!)))).size < DISTINCT * own.length) return false;
-    const isIn = new Set(all);
-    if (own.some((at) => isIn.has(texts[place.get(at)! + 1]!) || isIn.has(texts[place.get(at)! - 1]!))) return false;
+    if (!areApart(own, new Set(all))) return false;
     const under = own.filter((at) => {
       const next = texts[place.get(at)! + 1];
       if (next === undefined || paragraphs[next]!.isPicture) return false;

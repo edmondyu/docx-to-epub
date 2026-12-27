@@ -82,5 +82,8 @@ describe("lines set alike all through a book", () => {
     pages[1]!.push("~細雨", "");
     const { read } = await make(pages, { setAs: { ...SET, "~": { size: 11.45 } } });
     expect(titles(read).slice(2)).toEqual(["2 渡口二", "2 木橋二", "2 細雨", "2 渡口三", "2 木橋三"]);
+    // Not so the names of who speaks.
+    pages[1]!.push(..."阿明 小雲 阿明 小雲 阿明 小雲".split(" ").flatMap((name) => [`~${name}`, ""]));
+    expect(titles((await make(pages, { setAs: { ...SET, "~": { size: 11.45 } } })).read).filter((one) => /阿明|小雲/.test(one))).toEqual([]);
   });
 });

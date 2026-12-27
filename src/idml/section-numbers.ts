@@ -96,7 +96,8 @@ export function settleSectionNumbers(infos: ParaInfo[], paragraphs: BookPara[], 
     const own = sure.length * 2 > all.length || all.every(({ isOverName }) => isOverName) ? all : sure;
     if (!own.length) continue;
     if (own.filter(({ isAsked }) => isAsked).length > own.length * ASKED) continue;
-    const key = `${own[0]!.way}|${own[0]!.level}`;
+    // Numbers with names go on from no bare ones.
+    const key = `${own[0]!.way}|${own[0]!.level}|${own.every(({ isOverName }) => isOverName)}`;
     const chain = latest.get(key);
     if (chain && chain.at(-1)!.n + 1 === own[0]!.n) chain.push(...own);
     else {

@@ -388,8 +388,9 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   for (const at of bookTitlesIn({ paragraphs, contents }, infos.map(({ headingLevel }) => headingLevel), named)) infos[at]!.headingLevel = 0;
   const only = await strayPictures({ layout, print, offset: match.offset, paragraphs, found, split: byLook(pdf) });
   const matched = new Set(paged.titles.flatMap(({ own }) => own));
-  // A title may stand on the page that faces the one named, if it is not of another entry.
-  const isTitled = (page: number): boolean => infos.some(({ headingLevel }, at) => headingLevel > 0 && (paragraphs[at]!.page === page || (Math.abs(paragraphs[at]!.page - page) === 1 && !matched.has(at))));
+  // A title may stand on the page that faces the one named, if it is not of another entry. One within a chapter is of none.
+  const small = new Set([...signedTitles, ...repeated.flatMap(({ own }) => own)]);
+  const isTitled = (page: number): boolean => infos.some(({ headingLevel }, at) => headingLevel > 0 && !small.has(at) && (paragraphs[at]!.page === page || (Math.abs(paragraphs[at]!.page - page) === 1 && !matched.has(at))));
   const imprintPages = [...new Set([...imprint].map((at) => paragraphs[at]!.page + match.offset))].flatMap((at) => print[at] ?? []);
   const imprintLines = (await Promise.all(imprintPages.map((page) => printedLines(pdf, page, usualSize(own.pages))))).flat();
   const differ = versionItems(versions, { missing, kept: [...unprinted].sort((a, b) => a - b).map((page) => layout.pages[page]!.label) }, paragraphs.map(textOf), print, numberOf);

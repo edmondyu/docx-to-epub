@@ -72,6 +72,12 @@ describe("numbers alone over the sections of a chapter", () => {
     expect(contents.map(({ title }) => title)).toEqual(["山谷的燈", "燈下的人", "渡口與漁網", "船上的人", "石塔之夜"]);
   });
 
+  it("leave those with names as they are, though bare ones of the next chapter go on from them", async () => {
+    const { read, pdf } = await make([["#山谷的燈", ...["渡口", "木橋", "漁網"].flatMap((name, i) => [`+${i + 1}`, `+${name}`, LINES[i]!])], ["#石塔之夜", "+4", LINES[0]!, "+5", LINES[1]!], ["#鐘聲", LINES[0]!]]);
+    const { contents } = await buildIdmlWith({ book: read, pdf, meta: { title: "書", author: "甲" } as never, options: { navLevel: 2 } }, await nodeImageProcessor());
+    expect(contents.map(({ title }) => title)).toEqual(["山谷的燈", "1\u3000渡口", "2\u3000木橋", "3\u3000漁網", "石塔之夜", "鐘聲"]);
+  });
+
   it("are chapters and told of where each opens a page and one is missing", async () => {
     const parts = ["春之部", "秋之部", "冬之部"];
     // Whether the name of their style calls them titles or not.
