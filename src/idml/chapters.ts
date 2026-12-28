@@ -96,6 +96,13 @@ const MUCI = "目次";
 const TAB_LABEL = 12;
 /** So many characters on either side tell where something is within a line. */
 const AROUND = 10;
+
+/** The words on either side of one of the inlines of a paragraph, with a sign in its place. */
+function aroundIn({ inlines }: Pick<StoryPara, "inlines">, i: number, sign: string): string {
+  const [before, after] = [textOf({ inlines: inlines.slice(0, i) }), textOf({ inlines: inlines.slice(i + 1) })];
+  const [head, tail] = [before.replace(/\s+/g, " ").slice(-AROUND), after.replace(/\s+/g, " ").slice(0, AROUND)];
+  return `「${before.length > AROUND ? "⋯⋯" : ""}${head}${sign}${tail}${after.length > AROUND ? "⋯⋯" : ""}」`;
+}
 /** A drawing smaller than this beside its letters is a speck, and one larger than this both ways no sign. */
 const SPECK = 0.3;
 const FAR_LARGER = 3;
@@ -409,6 +416,7 @@ class Builder {
     }
     // One that a model chose is in the book after all.
     const chosen = plates.filter(({ isTable }) => !isTable).map(({ page }) => this.numbersOf([page])[0]);
+    this.noteSignsInNotes();
     const alone = this.signs.filter(({ text, page }) => {
       const at = text ? -1 : chosen.indexOf(page);
       if (at >= 0) chosen.splice(at, 1);
@@ -855,10 +863,21 @@ class Builder {
   }
 
   /** Where something stands among the words of a paragraph, by those on either side. */
+  /** A letter drawn as a shape within a note, told of by the page its mark is on. */
+  private noteSignsInNotes(): void {
+    for (const para of this.book.paragraphs) {
+      for (const own of notesOf(para).flatMap((id) => this.book.notes.get(id) ?? [])) {
+        own.inlines.forEach((one, i) => {
+          if (one.kind === "graphic" && one.inLine && this.images.has(one.id)) this.wordSigns.push({ page: this.printedPages([para])[0] ?? 0, text: `註文${aroundIn(own, i, "〔圖〕")}` });
+          if (one.kind !== "graphic" || this.images.has(one.id) || own.inlines[i - 1]?.kind === "graphic" || !textOf(own).trim()) return;
+          this.signs.push({ page: this.printedPages([para])[0] ?? 0, text: `註文${aroundIn(own, i, "〔圖〕")}`, isTitle: false });
+        });
+      }
+    }
+  }
+
   private around(para: BookPara, i: number, sign: string): { page: number; text: string } {
-    const [before, after] = [textOf({ inlines: para.inlines.slice(0, i) }), textOf({ inlines: para.inlines.slice(i + 1) })];
-    const [head, tail] = [before.replace(/\s+/g, " ").slice(-AROUND), after.replace(/\s+/g, " ").slice(0, AROUND)];
-    return { page: this.numberAt(para, lettersOf(before).length), text: `「${before.length > AROUND ? "⋯⋯" : ""}${head}${sign}${tail}${after.length > AROUND ? "⋯⋯" : ""}」` };
+    return { page: this.numberAt(para, lettersOf(textOf({ inlines: para.inlines.slice(0, i) })).length), text: aroundIn(para, i, sign) };
   }
 
   /** The short lines set apart by their size over smaller text, that no one made a title of: they are set bold, as their size is not kept. */

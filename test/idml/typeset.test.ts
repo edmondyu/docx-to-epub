@@ -323,3 +323,39 @@ describe("a sentence that is cut by hand where its line is full", () => {
     expect((await read(para(`${LINES[0]}   ${line}`), [LINES[0]!, "", "", line]))[0]).toBe(`${LINES[0]}   ${line}`);
   });
 });
+
+describe("a sentence that a new paragraph parts at the foot of a page", () => {
+  const FULL = "牧人趕着羊群，慢慢走過村口的老木橋上";
+  const NEXT = "孩子圍坐在樹下，聽老人說故事。";
+  const LEAD = "黃昏時分，遠處傳來悠長的鐘聲。";
+  /** One line above the foot of the first page and the next at the head of the second, or all on one. */
+  const read = async (first: string, next: string, { width = FULL.length, isOnePage = false, story = para(LEAD) + para(first) + para(next) + para(REST) } = {}) => {
+    const line = (said: string, y: number): [number, number, string][] => [...said].map((letter, at) => [40 + at * 10, y, letter]);
+    const pages = isOnePage ? [[...line(LEAD, 80), ...line(first, 100), ...line(next, 120), ...line(REST, 300)]] : [[...line(LEAD, 360), ...line(first, 380)], [...line(next, 80), ...line(REST, 300)]];
+    const items = pages.map((_, page) => ({ page, id: `f${page}`, previous: page ? `f${page - 1}` : "n", next: page < pages.length - 1 ? `f${page + 1}` : "n", box: [40, 60, 42 + width * 10, 400] as [number, number, number, number], story: "body" }));
+    const pdf = fakePdf(pages);
+    const book = await readIdml({ idml: await makeIdml({ pages: pages.length, stories: { body: story }, items }), pdf });
+    const { report } = await buildIdmlWith({ book, pdf, meta }, await nodeImageProcessor());
+    return { texts: book.paragraphs.map((one) => textOf(one)), told: report.filter(({ code }) => code.startsWith("sentences-")).map(({ code, level }) => `${level} ${code}`), codes: report.map(({ code }) => code) };
+  };
+
+  it("is one again where its line is full, and told of", async () => {
+    const { texts, told, codes } = await read(FULL, NEXT);
+    expect(texts).toEqual([LEAD, FULL + NEXT, REST]);
+    expect(told).toEqual(["green sentences-joined"]);
+    expect(codes).not.toContain("conservation-failed");
+    expect((await read(FULL, NEXT, { isOnePage: true })).texts).toEqual([LEAD, FULL + NEXT, REST]);
+  });
+
+  it("stays in two where the line has room, which is told of", async () => {
+    const { texts, told } = await read(FULL, NEXT, { width: FULL.length + 6 });
+    expect(texts).toHaveLength(4);
+    expect(told).toEqual(["yellow sentences-parted"]);
+  });
+
+  it.each([["the first ends", `${FULL.slice(0, -1)}。`, NEXT], ["the next is of a list", FULL, `1.${NEXT}`], ["the next has a name before it", FULL, `作者：${NEXT}`], ["neither has a sign of a sentence", FULL.replace("，", "地"), NEXT]])("is none where %s", async (_, first, next) => {
+    const { texts, told } = await read(first, next, { width: first.length });
+    expect(texts).toHaveLength(4);
+    expect(told).toEqual([]);
+  });
+});

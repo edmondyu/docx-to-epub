@@ -5,8 +5,8 @@ import { areaOf, around, onTrimmed, overlap, type Layout } from "./layout.js";
 import { pagesOf } from "./lists.js";
 import { lettersOf, pageAt, type PageMatch, type PrintedPage } from "./print.js";
 import type { BookPara } from "./read.js";
-import { textOf } from "./stories.js";
-import type { Box, Graphic, Inline } from "./types.js";
+import { notesOf, textOf } from "./stories.js";
+import type { Box, Graphic, Inline, StoryPara } from "./types.js";
 
 type Shape = Extract<Inline, { kind: "graphic" }>;
 
@@ -141,6 +141,7 @@ function listedLetters(before: string, after: string, listed: string[]): string 
 
 export interface WordBook {
   paragraphs: BookPara[];
+  notes: ReadonlyMap<string, StoryPara[]>;
   infos: Pick<ParaInfo, "headingLevel">[];
   contents: ReadonlySet<number>;
   upright: ReadonlySet<string>;
@@ -154,7 +155,7 @@ export interface WordBook {
  * Settles the small drawings that stand among words, as letters that a font did not have: in a title they are the letters that the printed list of contents has there,
  * before a line the sign of a list, and else a picture that stands in the line, cut out of print where it is drawn just once. The rest are left to be told of.
  */
-export function settleWordPictures({ paragraphs, infos, contents, upright, layout, print, match, body }: WordBook, found: readonly (PdfPictures | undefined)[], numberOf: (page: number) => number | null): { pictures: Graphic[]; report: ReportItem[] } {
+export function settleWordPictures({ paragraphs, notes, infos, contents, upright, layout, print, match, body }: WordBook, found: readonly (PdfPictures | undefined)[], numberOf: (page: number) => number | null): { pictures: Graphic[]; report: ReportItem[] } {
   const listed = [...contents].flatMap((at) => { const text = textOf(paragraphs[at]!); return [text, ...text.split("\n")].map(lettersOf); });
   const pictures: Graphic[] = [];
   const drawnOn = new Map<PrintedPage, { boxes: Box[]; plain: Box[]; images: Box[] }>();
@@ -165,12 +166,11 @@ export function settleWordPictures({ paragraphs, infos, contents, upright, layou
     return known;
   };
   const told = { titles: [] as { page: number; text: string }[], dots: [] as number[] };
-  paragraphs.forEach((para, index) => {
-    if (para.isPicture || contents.has(index) || para.table !== null) return;
+  type Words = Pick<StoryPara, "inlines" | "look" | "story" | "size"> & Pick<BookPara, "page"> & Partial<Pick<BookPara, "place">>;
+  const settle = (para: Words, isTitle: boolean): void => {
     const size = para.size ?? body;
     const runs = runsOf(para, size);
     if (!runs.length || !textOf(para).trim()) return;
-    const isTitle = infos[index]!.headingLevel > 0;
     const isDown = upright.has(para.story);
     // From the last, so that those before it stay where they are.
     for (const { from, shapes } of runs.reverse()) {
@@ -192,7 +192,7 @@ export function settleWordPictures({ paragraphs, infos, contents, upright, layou
         told.dots.push(numberOf(para.page) ?? 0);
         continue;
       }
-      const start = pageAt(print, para, Math.max(0, before.length - 1)) ?? para.page + match.offset;
+      const start = (para.place && pageAt(print, { ...para, place: para.place }, Math.max(0, before.length - 1))) ?? para.page + match.offset;
       for (const at of [start, start + 1]) {
         const [page, own] = [at - match.offset, print[at]];
         if (!own || !layout.pages[page]) continue;
@@ -217,6 +217,14 @@ export function settleWordPictures({ paragraphs, infos, contents, upright, layou
         put([{ kind: "graphic", id, ornament: null, inLine: parts }]);
         break;
       }
+    }
+  };
+  paragraphs.forEach((para, index) => {
+    if (!para.isPicture && !contents.has(index) && para.table === null) settle(para, infos[index]!.headingLevel > 0);
+    // A note is at the foot of the page its mark is on, or goes on over it.
+    for (const own of notesOf(para).flatMap((id) => notes.get(id) ?? [])) {
+      const words: Words = { inlines: own.inlines, look: own.look, story: para.story, size: own.size, page: para.page };
+      settle(words, false);
     }
   });
   return {

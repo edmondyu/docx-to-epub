@@ -92,6 +92,8 @@ export interface StoryPara {
   blanks: number;
   /** The table it is a row of, counted from 1 in the book, null outside tables. */
   table: number | null;
+  /** For the first row of a table, how many of its rows have no word, as those of a form to fill in. */
+  blankRows?: number;
   /** Of such a row with cells that have nothing in them, whether each cell has. */
   cellsAmong?: boolean[];
   /** How a row of but one paragraph is aligned in its cell. */
@@ -119,6 +121,10 @@ export interface TypedNote {
   body: string[];
   number: string;
   isNumberApart: boolean;
+  /** The number of a mark that is drawn as a shape, which the file has no letter of. */
+  drawnMark?: number;
+  /** Its number where InDesign draws that, which the file has no letter of. */
+  drawn?: number;
 }
 
 export interface TextFrame {

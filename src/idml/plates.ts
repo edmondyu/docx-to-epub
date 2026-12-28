@@ -401,7 +401,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       const beyond = kind === "diagram" ? texts.filter(({ id, box }) => named.includes(id) && overlap(box, grown(drawn, BESIDE)) > 0) : [];
       const isSteps = isStepped(book, beyond.flatMap((one) => one.paragraphs.map((index) => paragraphs[index]!)));
       /** Whether any letter of running text is there, as labels printed among its own make its box larger than it is. */
-      const isPrintedIn = ({ paragraphs: own }: (typeof texts)[number], box: Box): boolean => !own.every((index) => flowing.has(paragraphs[index]!.story) && paragraphs[index]!.place)
+      const isPrintedIn = ({ paragraphs: own }: (typeof texts)[number], box: Box): boolean => !own.every((index) => flowing.has(paragraphs[index]!.story) && paragraphs[index]!.place && paragraphs[index]!.table === null)
         || halves.some(({ printed: { x, y, left, top }, at }) => [...(owners.get(at + match.offset) ?? [])].some(([letter, index]) => own.includes(index) && holds(box, x[letter]! + left, y[letter]! + top)));
       const within = isSteps ? beyond : texts.filter((one) => (named.includes(one.id) || isPrintedIn(one, drawn)) && overlap(one.box, hasLabels && named.includes(one.id) ? grown(drawn, beside) : drawn) > 0.5 * areaOf(one.box));
       // A caption over it is read below it too, and is seen in it all the same.

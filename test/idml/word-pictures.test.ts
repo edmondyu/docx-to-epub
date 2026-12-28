@@ -47,6 +47,20 @@ describe("small drawings among words", () => {
     expect(codes).not.toContain("conservation-failed");
   });
 
+  it("stand in a note too, which is told of by its words, and by its page where print has none", async () => {
+    const own = `<Footnote><ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/body"><CharacterStyleRange PointSize="10">${word("山谷的名字是", LETTERS, "，沒有人記得。")}</CharacterStyleRange></ParagraphStyleRange></Footnote>`;
+    const body = para(`<Content>${LINES[1].slice(0, 6)}</Content>${own}<Content>${LINES[1].slice(6)}</Content>`);
+    const lines: typeof print = [[[40, 40, LINES[1]], [40, 80, "山谷的名字是"], [130, 80, "，沒有人記得。"]]];
+    const { html, css, item, codes } = await make(body, lines, [...drawn, [113, 78, 115, 80]]);
+    expect(html).toMatch(/山谷的名字是<img class="word-\d+-\d+" src="[^"]+" alt="圖片"\/>，沒有人記得。/);
+    expect(css).toMatch(/img\.word-\d+-\d+ /);
+    expect(item("word-pictures")).toMatchObject({ detail: "PDF 第 1 頁註文「山谷的名字是〔圖〕，沒有人記得。」", pages: [1] });
+    expect(codes).not.toContain("conservation-failed");
+    const lost = await make(body, lines, []);
+    expect(lost.html).not.toContain("<img");
+    expect(lost.item("picture-in-text")).toMatchObject({ detail: "PDF 第 1 頁註文「山谷的名字是〔圖〕，沒有人記得。」", pages: [1] });
+  });
+
   it("may have a plain box among them", async () => {
     expect((await make(text, print, drawn, [[113, 78, 115, 80]])).codes).toContain("word-pictures");
   });

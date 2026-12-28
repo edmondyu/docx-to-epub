@@ -8,6 +8,16 @@ const RAISED = "[⁰¹²³⁴-⁹]";
 const UNITS =
   "年月日號号時时分秒點点章節节回卷冊册頁页集部篇條条項项個个位名人次歲岁樓楼層层室路元塊块天週周倍度成米公里呎尺寸斤克噸吨萬万億亿千百十級级班屆届隻只張张件本輛辆架艘座棟栋間间家杯瓶碗口句字行段步種种類类組组款支枝根雙双對对份場场輪轮局球＋+=＝×÷";
 
+/** The first of each row of numbers in circles, what it counts from, and how many there are. */
+const CIRCLE_ROWS = [[0x2460, 1, 20], [0x24eb, 11, 10], [0x24f5, 1, 10], [0x2776, 1, 10], [0x2780, 1, 10], [0x278a, 1, 10], [0x3251, 21, 15], [0x32b1, 36, 15]] as const;
+export const CIRCLED_SIGN = /[\u2460-\u2473\u24eb-\u24fe\u2776-\u2793\u3251-\u325f\u32b1-\u32bf]/g;
+/** The number a sign has in its circle, white or black. */
+export function circledNumber(sign: string): number | null {
+  const code = sign.charCodeAt(0);
+  const row = CIRCLE_ROWS.find(([first, , count]) => sign.length === 1 && code >= first && code < first + count);
+  return row ? code - row[0] + row[1] : null;
+}
+
 /** Each way authors write the number of a note in the text, the surest first. */
 export type MarkStyle = "raised" | "bracketed" | "noted" | "circled" | "parenthesised" | "bare";
 export const MARK_STYLES: MarkStyle[] = ["raised", "bracketed", "noted", "circled", "parenthesised", "bare"];

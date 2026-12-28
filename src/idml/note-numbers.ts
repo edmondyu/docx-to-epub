@@ -95,8 +95,9 @@ export function numberNotes(marks: NoteMark[], { opensFile, canOpen, numbersOf, 
     const before = marks[i - 1];
     if (!before || n! > before.n!) continue;
     const between = Array.from({ length: at - before.at }, (_, by) => at - by);
+    if (between.some(opensFile)) continue;
     if (n !== 1) bad.push(para);
-    else if (!between.some(opensFile)) {
+    else {
       const own = between.find(canOpen);
       if (own === undefined) bad.push(para);
       else opens.push(own);

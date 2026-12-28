@@ -2,6 +2,7 @@ import JSZip from "jszip";
 import { charLedger } from "../conservation/compare.js";
 import { epubBlocks, norm as normOf, normalOf as normalOfBlock, type Block } from "../conservation/blocks.js";
 import { stripTags, unescapeHtml } from "../text/html.js";
+import { circledNumber } from "../text/note-marks.js";
 import type { ReportItem } from "../types.js";
 import { AUTO } from "./inline.js";
 import { ARROWS } from "./order.js";
@@ -198,6 +199,8 @@ function without(text: string, hidden: string[]): string[] {
 
 /** The one number in a mark or before a note, however it is written, as 1, １, ¹, ① or 註一. */
 function numberIn(text: string): number | null {
+  const circled = circledNumber(text.trim());
+  if (circled !== null) return circled;
   const found = text.normalize("NFKC").match(/\d+|[一二三四五六七八九十百]+/g) ?? [];
   return found.length === 1 ? parseChineseNumber(found[0]!) : null;
 }
@@ -212,8 +215,8 @@ function readTyped(typed: TypedNote[], blocks: string[], hidden: string[]): { ch
   const isInFile = (text: string): boolean => plain.includes(normalOf(text));
   const out: ReturnType<typeof readTyped> = { changed: [], heads: [], uses: [], false: [] };
   const cuts = new Map<string, { from: number; to: number }[]>();
-  for (const { paragraph, before, mark, body: [first = "", ...rest], number, isNumberApart } of own) {
-    const isTrue = [paragraph, first, ...rest, ...(isNumberApart ? [number] : [])].every(isInFile) && paragraph.startsWith(before + mark) && (isNumberApart || first.startsWith(number)) && numberIn(mark) !== null && numberIn(mark) === numberIn(number);
+  for (const { paragraph, before, mark, body: [first = "", ...rest], number, isNumberApart, drawn, drawnMark } of own) {
+    const isTrue = [paragraph, first, ...rest, ...(isNumberApart ? [number] : [])].every(isInFile) && paragraph.startsWith(before + mark) && (isNumberApart || first.startsWith(number)) && (drawnMark ?? numberIn(mark)) !== null && (drawnMark ?? numberIn(mark)) === (drawn ?? numberIn(number));
     const text = [isNumberApart ? first : first.slice(number.length), ...rest];
     if (!isTrue) {
       out.false.push({ before: norm(before), text: norm(text.join("")) });

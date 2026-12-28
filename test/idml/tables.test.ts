@@ -60,6 +60,41 @@ describe("tables of an InDesign book", () => {
     expect(has(report, "tables-as-text")).toBe(false);
   });
 
+  it("are so where they go on over the page and print says their heads again", async () => {
+    const rows = [["地點", "數目", "材料"], ...ROWS, ["深夜的燈火", "兩盞", "油"], ["山上的石屋", "六間", "石"]];
+    const lines = (own: string[][], y: number): Line[] => own.flatMap((row, i) => row.map((text, j): Line => [40 + j * 100, y + i * 20, text]));
+    const pdf = fakePdf([[[40, 80, LONG], ...lines(rows.slice(0, 4), 460)], [...lines([rows[0]!, ...rows.slice(4)], 80), [40, 300, LAST]]]);
+    const own = pdf.pictures!.bind(pdf);
+    pdf.pictures = async (number) => ({ ...(await own(number)), rules: [] });
+    const [first, second] = [{ page: 0, id: "a", previous: "n", next: "b" }, { page: 1, id: "b", previous: "a", next: "n" }].map((one) => ({ ...one, box: [40, 60, 360, 540], story: "body" }) as ItemSpec);
+    const book = await readIdml({ idml: await makeIdml({ pages: 2, stories: { body: para(LONG) + para(table(rows)) + para(LAST) }, items: [first!, second!] }), pdf });
+    const { report, counts } = await buildIdmlWith({ book, pdf: { ...pdf, render: paintedRender((x, y) => ((x >> 3) + (y >> 3)) % 2 ? [0, 0, 0] : [255, 255, 255]) }, meta }, await nodeImageProcessor());
+    expect(has(report, "tables-as-text")).toBe(false);
+    expect(has(report, "conservation-failed")).toBe(false);
+    expect(report.find(({ code }) => code === "tables-pictured")).toMatchObject({ pages: [1] });
+    expect(counts.pictures).toBe(2);
+  });
+
+  describe("to be filled in", () => {
+    const HEADS = [["地點", "數目", "材料"]];
+    const EMPTY = ["", "", ""];
+    const line = (y: number): number[] => [40, y, 300, y + 0.5];
+    it("are cut out with their rows that have no word, and nothing after them", async () => {
+      const { html, report, pictures } = await make({ body: para(LONG) + para(table([...HEADS, EMPTY, EMPTY, EMPTY])) + para(LAST), rows: HEADS, rules: [190, 210, 235, 260, 285, 384].map(line), paint: [[30, 30, 30], [250, 250, 250]] });
+      expect(has(report, "tables-as-text")).toBe(false);
+      expect(html).toContain("<img");
+      expect(html).toContain(LAST);
+      const { width, height } = await sharp(pictures[0]).metadata();
+      // From the line over its heads to the last of its own: 95 to 260.
+      expect(height! / width!).toBeCloseTo(95 / 260, 1);
+    });
+
+    it("are left as text where but one row has none", async () => {
+      const { html } = await make({ body: para(LONG) + para(table([...HEADS, EMPTY])) + para(LAST), rows: HEADS, rules: [190, 210, 235].map(line) });
+      expect(html).not.toContain("<img");
+    });
+  });
+
   it("may be set with tabs", async () => {
     const { html, report } = await make({ body: para(LONG) + ROWS.map((row) => para(row.join("\t"))).join("") + para(LAST) });
     expect(html).toContain(`alt="${ALT}"`);

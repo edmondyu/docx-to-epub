@@ -648,7 +648,7 @@ describe("the pictures a model chose", () => {
 describe("a chosen picture", () => {
   const cut = async ({ book, pdf, judged }: Pick<Awaited<ReturnType<typeof make>>, "book" | "pdf" | "judged">): Promise<Plates> => cutPlates(book, pdf, await nodeImageProcessor(), judged, new Set([0, 2]), 0);
   const why = ({ report }: Plates): string | undefined => report.find(({ code }) => code === "pictures-unsure")?.detail;
-  const label = (box: ItemSpec["box"], at: [number, number]) => ({ stories: { label: para("起點") }, items: [{ page: 1, box, story: "label" }], texts: [[...at, "起點"]] as [number, number, string][] });
+  const label = (box: ItemSpec["box"], at: [number, number], said = "起點") => ({ stories: { label: para(said) }, items: [{ page: 1, box, story: "label" }], texts: [[...at, said]] as [number, number, string][] });
 
   it("is not drawn with a label and the running text beside it", async () => {
     const plates = await cut(await make({ ...label([180, 290, 220, 310], [190, 300]), images: [[150, 105, 300, 400]], reply: labelled("diagram", "起點") }));
@@ -687,9 +687,14 @@ describe("a chosen picture", () => {
   });
 
   it("is left out where a text in it is not said to be its own, which stays", async () => {
-    const made = await make({ ...label([180, 290, 220, 310], [190, 300]), images: [[100, 200, 300, 400]], reply: all("diagram") });
+    const made = await make({ ...label([180, 290, 220, 310], [190, 300], "舊碼頭"), images: [[100, 200, 300, 400]], reply: all("diagram") });
     expect(why(await cut(made))).toBe("PDF 第 2 頁：圖和文字未能分開");
-    expect(made.html).toContain("<p>起點</p>");
+    expect(made.html).toContain("<p>舊碼頭</p>");
+  });
+
+  it("has a mark of a letter or two on a drawing, though no one says it is its own", async () => {
+    const { plates } = await cut(await make({ ...label([180, 290, 220, 310], [190, 300]), images: [[100, 200, 300, 400]], reply: all("diagram") }));
+    expect(plates.map(({ words }) => words.length)).toEqual([1]);
   });
 
   it("is cut wide enough for a label that sticks out of it", async () => {
