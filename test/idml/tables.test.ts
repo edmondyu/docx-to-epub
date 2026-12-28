@@ -140,6 +140,14 @@ describe("tables of an InDesign book", () => {
     expect(has(report, "conservation-failed")).toBe(false);
   });
 
+  it("are described by all their words where they have such a title over each group of rows", async () => {
+    const title = (row: number, text: string): string => cell(`0:${row}`, text).replace("<Cell ", '<Cell ColumnSpan="3" ');
+    const rows = (own: string[][], from: number): string => own.flatMap((row, i) => row.map((text, j) => cell(`${j}:${i + from}`, text))).join("");
+    const own = `<Table>${title(0, "第一章的事")}${rows(ROWS.slice(0, 2), 1)}${title(3, "第二章的事")}${rows([ROWS[2]!, ["山上的寺廟", "兩座", "石"]], 4)}</Table>`;
+    const { html } = await make({ body: para(LONG) + para(own) + para(LAST), rows: [["第一章的事"], ...ROWS.slice(0, 2), ["第二章的事"], ROWS[2]!, ["山上的寺廟", "兩座", "石"]] });
+    expect(html).toMatch(/alt="表格：第一章的事；村口的木橋[^"]*；第二章的事；清晨的細雨/);
+  });
+
   it("are not described by the unit of their numbers, though it stands over all their columns", async () => {
     const own = `<Table>${cell("0:0", "單位：萬元").replace("<Cell ", '<Cell ColumnSpan="3" ')}${ROWS.flatMap((row, i) => row.map((text, j) => cell(`${j}:${i + 1}`, text))).join("")}</Table>`;
     const { html } = await make({ body: para(LONG) + para(own) + para(LAST), rows: [["單位：萬元"], ...ROWS] });

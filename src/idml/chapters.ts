@@ -331,6 +331,8 @@ class Builder {
     let lastPage = -1;
     let before: BookPara | null = null;
     const imprintPages = new Set([...imprint].map((index) => paragraphs[index]!.page));
+    /** Whether a page is on another spread than the last one, whose pictures have no caption there. */
+    const isElsewhere = (page: number): boolean => lastPage >= 0 && this.book.layout.pages[page]?.spread !== this.book.layout.pages[lastPage]?.spread;
     /** Sets the pictures that stand there, and tells where those of a page begin. */
     const plate = (at: number, on?: number): number | null => {
       let from: number | null = null;
@@ -348,7 +350,7 @@ class Builder {
           from = this.cur?.parts.length ?? 0;
         }
         const own = this.captions.get(one);
-        if (own) this.partPictures();
+        if (own || isElsewhere(page)) this.partPictures();
         this.push(isTable ? tableHtml(image, tableNumber += 1) : imageHtml(image, [], image.alt));
         this.captionLines(own ?? caption);
         this.begins(paragraphs.findIndex((one) => one.page >= page));
@@ -396,7 +398,7 @@ class Builder {
         const isLast = this.opened?.isPicture || (this.opened?.isAfterLast && SENTENCE_END.test(textOf(para).trim()));
         if (isLast && !para.isPlaced && !para.startsPage) this.opened = null;
         const captions = this.captions.get(para);
-        if (captions) this.partPictures();
+        if (captions || (para.isPicture && isElsewhere(para.page))) this.partPictures();
         this.paragraph(para, ornaments);
         if (captions) this.captionLines(captions);
         before = para;
@@ -470,6 +472,7 @@ class Builder {
       finishPictures(page, small, names);
     }
     this.labelPictures();
+    this.tellUnnamed(names.unnamed, plates);
     // Those in the contents have the apostrophes of the text.
     const chapters = this.pages.map(({ untitled: _untitled, parts, title, subnav, ...page }) => ({ ...page, nav: page.nav && page.level <= this.navLevel, title: fixText(title).text, subnav: subnav.map((one) => ({ ...one, title: fixText(one.title).text })), html: parts.join("\n") }));
     const html = chapters.map((one) => one.html).join("");
@@ -486,6 +489,18 @@ class Builder {
       ...this.titleColours.map((colour, i) => `.title-colour-${i + 1} { color: ${colour}; }\n`),
     ].join("");
     return { chapters, images: [...this.images.values(), ...plates.map(({ image }) => image), ...designs.map(({ image }) => image)], leftOut: this.leftOut, blankLines, dominantFont: this.dominantFont, nav: this.navPlace(), css, report: this.report };
+  }
+
+  /** The number of the PDF's page that a picture in the book is on. */
+  private numberOf(page: number): number {
+    return this.book.print[page + this.book.match.offset]?.number ?? 0;
+  }
+
+  /** Tells of the pictures put upright that have no caption in the text, as it lay on its side with them and is drawn in them. */
+  private tellUnnamed(unnamed: ReadonlySet<string>, plates: Plate[]): void {
+    const own = [...[...this.images].map(([id, image]) => ({ image, page: this.book.pictures.get(id)?.page })), ...plates.map(({ image, page }) => ({ image, page }))];
+    const pages = pagesOf(own.flatMap(({ image, page }) => (image.isTurned && page !== undefined && unnamed.has(image.href) ? [this.numberOf(page)] : [])));
+    if (pages.length) this.report.push({ level: "yellow", code: "turned-without-caption", message: `有 ${pages.length} 頁的側放圖已轉正，但 INDD 沒有可用的圖說文字（圖說可能畫在圖內），替代文字只有標題和圖號，請自行補上圖說`, detail: pages.map((number) => `PDF 第 ${number} 頁`).join("\n"), pages });
   }
 
   private tellSigns(own: { page: number; text: string }[], code: string, message: string): void {
@@ -566,7 +581,8 @@ class Builder {
   private leave(reason: LeftOut["reason"], para: BookPara): void {
     const notes = notesOf(para).flatMap((id) => this.book.notes.get(id) ?? []);
     for (const one of [para, ...notes]) {
-      const text = textOf({ inlines: typed(one.inlines) }).trim();
+      // An arrow that is drawn is no text of the file.
+      const text = textOf({ inlines: typed(one.inlines).filter((run) => run.kind !== "text" || !run.isArrow) }).trim();
       if (text) this.leftOut.push({ reason, text, page: this.book.layout.pages[para.page]!.label });
     }
   }
@@ -869,11 +885,17 @@ class Builder {
     else for (const i of missing) this.signs.push({ ...this.around(para, i, "〔圖〕"), isTitle });
     para.inlines.forEach((one, i) => {
       if (one.kind === "text" && one.isArrow) this.arrows.push(this.around(para, i, one.text));
-      else if (one.kind === "graphic" && one.inLine && !isMissing(one)) this.wordSigns.push(this.around(para, i, "〔圖〕"));
+      else if (one.kind === "graphic" && one.inLine && !isMissing(one)) this.wordSigns.push({ ...this.around(para, i, "〔圖〕"), ...this.printedOn(one.id) });
     });
   }
 
-  /** A letter drawn as a shape within a note, told of by the page its mark is on. */
+  /** The page that a picture among words is cut out of, as a note may be on the page after its mark. */
+  private printedOn(id: string): { page: number } | undefined {
+    const one = this.book.pictures.get(id);
+    return one && { page: this.numberOf(one.page) };
+  }
+
+  /** A letter drawn as a shape within a note, told of by the page its mark is on where it is not in the book. */
   private noteSignsInNotes(): void {
     for (const para of this.book.paragraphs) {
       for (const own of notesOf(para).flatMap((id) => this.book.notes.get(id) ?? [])) {
@@ -881,7 +903,7 @@ class Builder {
           if (one.kind !== "graphic") return;
           const told = { page: this.printedPages([para])[0] ?? 0, text: `註文${aroundIn(own, i, "〔圖〕")}` };
           if (this.images.has(one.id)) {
-            if (one.inLine) this.wordSigns.push(told);
+            if (one.inLine) this.wordSigns.push({ ...told, ...this.printedOn(one.id) });
           } else if (own.inlines[i - 1]?.kind !== "graphic" && textOf(own).trim()) this.signs.push({ ...told, isTitle: false });
         });
       }

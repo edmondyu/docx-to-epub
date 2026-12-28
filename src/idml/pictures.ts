@@ -18,6 +18,8 @@ export interface SkippedPicture {
   /** The numbers of the other pages it goes on over. */
   others?: number[];
   file: string;
+  /** Its page in the layout, and what shows of it there. */
+  at: { page: number; box: Box };
 }
 
 const FULL_PAGE = 0.75;
@@ -188,7 +190,7 @@ export function sortPictures({ layout, print, offset, stories, flow = [], isHidd
       : isCrossed ? "composite"
       : null;
     const others = parts.flatMap(({ on }) => print[on + offset]?.number ?? []).filter((number) => number !== printed?.number);
-    if (reason) skipped.push({ reason, page: label, number: printed?.number ?? null, ...(others.length && { others }), file });
+    if (reason) skipped.push({ reason, page: label, number: printed?.number ?? null, ...(others.length && { others }), file, at: { page, box: visible } });
     else single.push({ ...graphic, pages: parts.map(({ on }) => on), box: visible, ...(isUnderCaption ? { isUnderCaption } : {}) });
   }
   return { single, skipped };
@@ -351,14 +353,14 @@ const WHY: Record<Reason, string> = {
   tiny: "細小圖案",
 };
 
-/** What was not cut out, for someone to look at on its page. */
-export function skippedItems(skipped: SkippedPicture[]): ReportItem[] {
+/** What was not cut out, for someone to look at on its page; a model may still be asked about some of it if `isAskable`. */
+export function skippedItems(skipped: SkippedPicture[], isAskable: boolean): ReportItem[] {
   if (!skipped.length) return [];
   const pages = pagesOf(skipped.flatMap(({ number, others = [] }) => (number === null ? others : [number, ...others])));
   return [{
     level: "yellow",
     code: "pictures-skipped",
-    message: `有 ${skipped.length} 個圖片物件沒有放入 EPUB，請按頁碼核對；如需要，請自行補圖`,
+    message: `有 ${skipped.length} 個圖片物件沒有放入 EPUB，請按頁碼核對；${isAskable ? "可返回「確認章名」一步按「讓 AI 判斷」補回，或自行補圖" : "如需要，請自行補圖"}`,
     detail: skipped.map(({ reason, page, number, others = [], file }) => `${number === null ? `INDD 第 ${page} 頁` : `PDF 第 ${[number, ...others].sort((a, b) => a - b).join("、")} 頁`}：${WHY[reason]}${file ? `（${file}）` : ""}`).join("\n"),
     pages,
   }];

@@ -29,6 +29,9 @@ export interface Diagram {
 /** A drawing that takes this much of the page is its ground, and one that takes less than that is a mark. */
 const GROUND = 0.6;
 const LEAST = 0.02;
+/** A line no thicker than this, in points, takes this much of the height or the width of a page. */
+const RULE = 3;
+const ALONG = 0.9;
 /** Its names stand no further from it than this, in points. */
 const BESIDE = 12;
 /** So many names at the least, each no longer than this and not much larger than the text. */
@@ -146,6 +149,8 @@ export function diagramsIn({ paragraphs, layout, print, offset, body, isVertical
     const here = (box: Box): Box => clipped(shifted(box, -printed.left, -printed.top), whole);
     const isThere = (box: Box): boolean => box.x1 >= box.x0 && box.y1 >= box.y0 && box.x1 - box.x0 + box.y1 - box.y0 > 1 && areaOf(box) < GROUND * areaOf(whole);
     const [drawings, rules] = [pictures.drawings, pictures.rules].map((all = []) => all.map((one) => here(fromPdf(one, printed.view)))) as [Box[], Box[]];
+    // A line all along the page or across it is of its design.
+    const isOfPage = (box: Box): boolean => Math.min(box.x1 - box.x0, box.y1 - box.y0) <= RULE && (box.x1 - box.x0 >= ALONG * size.width || box.y1 - box.y0 >= ALONG * size.height);
     const lines = [...drawings, ...rules];
     const images = shownImages({ layout, print, offset }, printed.number, pictures.images).map(here);
     const shapes = joinedBy([...lines, ...images].filter(isThere).map((box) => ({ box })), (a, b) => ({ box: around(a.box, b.box) }));
@@ -162,6 +167,8 @@ export function diagramsIn({ paragraphs, layout, print, offset, body, isVertical
       if (caption) on.splice(on.indexOf(caption), 1);
       const spots = on.flatMap((one) => one.spots);
       if (spots.length < NAMES || !areSpread(spots) || areRead(on.flatMap(({ texts }) => texts))) continue;
+      // Joined by those, what is there is no one picture.
+      if (lines.some((one) => isOfPage(one) && overlap(grown(one, 1), drawn) > 0)) continue;
       const parts = lines.filter((one) => isThere(one) && overlap(grown(one, 1), drawn) > 0);
       if (!images.some((one) => overlap(one, drawn) > 0) && areFramed(parts, spots)) continue;
       const box = clipped(on.map((one) => one.box).reduce(around, drawn), whole);

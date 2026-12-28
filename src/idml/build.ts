@@ -8,6 +8,7 @@ import { capturePictures, flawItems, lyingItems, piecesOf, type Captured } from 
 import { buildIdmlChapters, type IdmlOptions } from "./chapters.js";
 import { checkIdml } from "./check.js";
 import { levelsOf, type IdmlLabel } from "./headings.js";
+import { pagesToJudge } from "./candidates.js";
 import { skippedItems, strayItems } from "./pictures.js";
 import { cutOpeners, cutTitlePages } from "./openers.js";
 import { cutDiagrams } from "./diagrams.js";
@@ -163,6 +164,9 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   // What a model settled is told of in its own words.
   const isOpen = ({ number }: { number: number | null }): boolean => number === null || !(chosen.settled.has(number) || settled.has(number));
   const skipped = book.skipped.filter(isOpen);
+  // Where some pages were asked about, the rest may be more than may be sent.
+  const unanswered = input.judged?.length ? new Set(input.judged.flatMap(({ page, reply, isRefused }) => (reply === null && !isRefused ? [page.number] : []))) : new Set(pagesToJudge(book));
+  const isAskable = skipped.some(({ number }) => number !== null && unanswered.has(number));
   const inBook = [
     ...whole, ...plates.filter(({ isImageOnly }) => !isImageOnly).map((one) => printedAt(book, one)),
     ...[...shown.pictures].flatMap(([id, one]) => (images.has(id) && !one.isUnderCaption ? piecesOf(book, one) : [])),
@@ -184,7 +188,7 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   /** Whether all the text of a page is in pictures, so that it has no order to tell of. */
   const isInPictures = (number: number): boolean => book.paragraphs.every((para, index) => inPictures.has(index) || para.isPicture || !textOf(para).trim() || book.print[para.page + book.match.offset]?.number !== number);
   const told = new Set(chosen.report.flatMap(({ code, pages }) => (code === "small-decoration" ? (pages ?? []) : [])));
-  const report = mergeReport(check.report, strayItems(book.stray.filter(isOpen)), book.report.flatMap((item) => (item.code === "columns-unsure" ? sideItems(item.pages!.filter((number) => !isInPictures(number)), (number) => number) : [item])), tableItems(book, new Set([...pictured, ...[...labels.rows].flatMap((row) => [row, row + 1])])), cutTableItems(tabled.told.filter(isApart)), labelItems(book, [...diagrams, ...book.diagrams.filter(({ picture, words }) => picture && onPictures.includes(words[0]!))]), front.report, adverts.report, design.report, bound.report, built.report, flawItems(pictures.flaws, shown.pictures), lyingItems(book), skippedItems(skipped), chosen.report, unplacedItems(book, unplaced), untoldItems(book.lettering.filter(isUntold), book.ornaments.filter((one) => isUntold(one) && !told.has(one.number) && !isAmongWords(one))), orderItems(shown, images), leftOutItems(built.leftOut, new Set(design.openers.flatMap(({ pages }) => pages.map((page) => book.layout.pages[page]!.label)))), finished);
+  const report = mergeReport(check.report, strayItems(book.stray.filter(isOpen)), book.report.flatMap((item) => (item.code === "columns-unsure" ? sideItems(item.pages!.filter((number) => !isInPictures(number)), (number) => number) : [item])), tableItems(book, new Set([...pictured, ...[...labels.rows].flatMap((row) => [row, row + 1])])), cutTableItems(tabled.told.filter(isApart)), labelItems(book, [...diagrams, ...book.diagrams.filter(({ picture, words }) => picture && onPictures.includes(words[0]!))]), front.report, adverts.report, design.report, bound.report, built.report, flawItems(pictures.flaws, shown.pictures), lyingItems(book), skippedItems(skipped, isAskable), chosen.report, unplacedItems(book, unplaced), untoldItems(book.lettering.filter(isUntold), book.ornaments.filter((one) => isUntold(one) && !told.has(one.number) && !isAmongWords(one))), orderItems(shown, images), leftOutItems(built.leftOut, new Set(design.openers.flatMap(({ pages }) => pages.map((page) => book.layout.pages[page]!.label)))), finished);
   // That a chapter may be missing comes before all else to look at.
   report.sort((a, b) => Number(b.code === "contents-unmatched") - Number(a.code === "contents-unmatched"));
   return {

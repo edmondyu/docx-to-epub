@@ -295,8 +295,10 @@ export function reachOf(printed: string, at: number, letters: string): number {
   const all = Math.min(printed.length - at, letters.length);
   const bare = (text: string): string => text.replace(/\d/g, "");
   if (letters.length < PROBE_MIN || bare(printed.slice(at, at + letters.length + NOTED)).includes(bare(letters.slice(-PROBE_MIN)))) return all;
+  // Over the page, the same words may be those of a picture, too far on to be its own.
+  const more = strangersIn(printed.slice(at, at + all), letters).size + NOTED;
   let end = all;
-  while (end > PROBE_MIN && !letters.includes(printed.slice(at + end - PROBE_MIN, at + end))) end -= 1;
+  while (end > PROBE_MIN && letters.indexOf(printed.slice(at + end - PROBE_MIN, at + end), Math.max(0, end - PROBE_MIN - more)) < 0) end -= 1;
   // The last word may only be spelt another way.
   return end <= PROBE_MIN || (all === letters.length && all - end < PROBE_MIN) ? all : end;
 }

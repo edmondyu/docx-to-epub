@@ -254,7 +254,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
       continue;
     }
     const isFlow = own.length >= FLOW_FRAMES;
-    const all = isFlow ? placeFlow(paragraphs, own, print, match.offset) : placeApart(paragraphs, own, print, match.offset);
+    const all = settlePlaces(isFlow ? placeFlow(paragraphs, own, print, match.offset) : placeApart(paragraphs, own, print, match.offset), print);
     if (!own.some(({ page }) => isPrinted(page))) for (const { page } of own) unprinted.add(page);
     // A page put in is of the story where print has some of it there.
     const found = new Set(all.flatMap(({ place }) => (place ? [place.page - match.offset] : [])));
@@ -322,7 +322,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   unboxFigures(said);
   // They stand where their text does, and are of no frame.
   const inText = anchoredPictures(said, stories.notes, { layout, print, match, isVertical }, found);
-  const { single: sorted, skipped } = sortPictures({ layout, print, offset: match.offset, stories, flow: flows.flat(), isHidden, isInCaption: (page, i) => !!captions.get(page)?.has(i) && !foundOn(page)?.hasDrawnMask, isPhoto, reset: resetPictures({ layout, print, offset: match.offset, found }) });
+  const { single: sorted, skipped: leftOutPictures } = sortPictures({ layout, print, offset: match.offset, stories, flow: flows.flat(), isHidden, isInCaption: (page, i) => !!captions.get(page)?.has(i) && !foundOn(page)?.hasDrawnMask, isPhoto, reset: resetPictures({ layout, print, offset: match.offset, found }) });
   // From here on their places are known like those of the others.
   layout.graphics.push(...inText);
   const single = sorted.map((graphic) => byCaption(graphic, layout, (page) => placed.get(page) ?? []));
@@ -359,6 +359,8 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const matchedAt = new Set(paged.titles.flatMap(({ own }) => own));
   const diagrams = diagramsIn({ paragraphs, layout, print, offset: match.offset, body: body ?? 10, isVertical, pictures, isOther: (at) => paged.paragraphs.has(at) || paged.labels.has(at) || matchedAt.has(at) }, found);
   for (const { picture, box } of diagrams) if (picture) pictures.set(picture, { ...pictures.get(picture)!, box, hasNames: true });
+  // One cut out with its labels is in the book after all.
+  const skipped = leftOutPictures.filter(({ at }) => !diagrams.some(({ page, box, isTable }) => !isTable && page === at.page && overlap(box, at.box) > 0.9 * areaOf(at.box)));
   const { contents, joined, gaps, loose, contentsLevel, listed: onList, moved } = suggestTitles(infos, pagesNow(), paged, new Set(paragraphs.flatMap((para, at) => (para.isByline || para.isUnderTitle || signed.has(para) ? [at] : [])).concat(diagrams.flatMap(({ words, caption }) => [...words, ...caption]))), paragraphs.map(({ charStyle, isCaption }) => (isCaption ? undefined : charStyle)));
   const framed = isVertical ? [] : printedBoxes({ layout, print, offset: match.offset, size: body }, (page) => foundOn(page)?.rules ?? []);
   // A small title within a box is of that, not of the book.
@@ -471,6 +473,9 @@ const RULES_LEAST = 3;
 /** What parts a title from what is said under it. */
 const PARTED = /[：:\u3000\n]|[—–―─]+/g;
 
+/** A head may have the number of an appendix or a chapter before its title, which that has not. */
+const NUMBERED_HEAD = /^(?:附[錄録录]|第)\s*[\d〇零一二三四五六七八九十百]*\s*[章回講讲課课]?\s*[：:]\s*(\S.*)$/;
+
 /** Short stories at a page's edge that say the same on several pages, or only its number. */
 function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextFrame[] }[], all: Map<string, StoryPara[]>, layout: Layout, print: PrintedPage[], offset: number): { heads: Set<string>; unsure: { text: string; pages: number[] }[] } {
   const body = commonSize(stories);
@@ -507,6 +512,8 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
   const within = new Map<string, { id: string; page: number }[]>();
   const small: { id: string; text: string; page: number; box: Box; size: number; isMaster: boolean }[] = [];
   const edges: EdgeText[] = [];
+  /** The titles that heads say after a number. */
+  const namedIn = new Map<string, string>();
   const heads = new Set<string>();
   // Numbers typed by hand may be other than the names of the pages, but go up with them all the same.
   const inStep = new Map<number, Set<number>>();
@@ -533,7 +540,9 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
     const size = Math.max(0, ...paragraphs.map((para) => para.size ?? 0));
     if (text !== "" && text === lettersOf(name)) heads.add(id);
     // Within the type area, what is said again is a heading of the text, as of a list each chapter ends with.
-    const largest = said.get(text) ?? 0;
+    const [, named = ""] = NUMBERED_HEAD.exec(paragraphs.map(textOf).join("").trim()) ?? [];
+    if (named) namedIn.set(id, lettersOf(named));
+    const largest = Math.max(said.get(text) ?? 0, said.get(lettersOf(named)) ?? 0);
     const isOfTitle = largest > size && largest > body * LARGER;
     if (heads.has(id)) continue;
     if (!isOfTitle && isInside(page, box)) {
@@ -568,9 +577,9 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
   // The name of a preface may be one letter, and a chapter may have but a page or two. Those are heads too where they are in the frame that the heads of other pages have.
   const frames = edges.filter(({ id }) => heads.has(id));
   const isSame = (a: EdgeText, b: EdgeText): boolean => a.size === b.size && (["x0", "y0", "x1", "y1"] as const).every((side) => Math.abs(a.box[side] - b.box[side]) <= TOUCH);
-  const isTitle = ({ text, size }: EdgeText): boolean => [...all.values()].flat().some((para) => (para.size ?? 0) > size && lettersOf(textOf(para)) === text);
+  const isTitle = ({ text, size }: Pick<EdgeText, "text" | "size">): boolean => [...all.values()].flat().some((para) => (para.size ?? 0) > size && lettersOf(textOf(para)) === text);
   const isNumbered = ({ text, page }: EdgeText): boolean => numbersIn(text).some(({ digits }) => isInStep(digits, page));
-  for (const one of edges) if (!heads.has(one.id) && ((one.text.length === 1 && isTitle(one)) || isNumbered(one)) && new Set(frames.filter((other) => isSame(one, other)).map(({ page }) => page)).size >= RUNNING_HEAD_PAGES) heads.add(one.id);
+  for (const one of edges) if (!heads.has(one.id) && ((one.text.length === 1 && isTitle(one)) || (namedIn.has(one.id) && isTitle({ text: namedIn.get(one.id)!, size: one.size })) || isNumbered(one)) && new Set(frames.filter((other) => isSame(one, other)).map(({ page }) => page)).size >= RUNNING_HEAD_PAGES) heads.add(one.id);
   return { heads, unsure };
 }
 
@@ -734,6 +743,21 @@ function placeApart(paragraphs: StoryPara[], frames: TextFrame[], print: Printed
     }
     return withPlace(para, page, place, true);
   });
+}
+
+/** Puts right those found in the text around them, which says their words too, where they are themselves printed right before the next of their story. */
+function settlePlaces(paragraphs: BookPara[], print: PrintedPage[]): BookPara[] {
+  const taken = new Set(paragraphs.flatMap(({ place }) => (place ? [`${place.page}:${place.at}`] : [])));
+  for (let i = paragraphs.length - 2; i >= 0; i -= 1) {
+    const [para, next] = [paragraphs[i]!, paragraphs[i + 1]!];
+    const letters = lettersOf(textOf(para));
+    if (!letters || !para.place || para.story !== next.story || para.place.page !== next.place?.page) continue;
+    const place = { page: next.place.page, at: next.place.at - letters.length };
+    if (place.at < 0 || taken.has(`${place.page}:${place.at}`) || !print[place.page]!.letters.startsWith(letters, place.at)) continue;
+    para.place = place;
+    taken.add(`${place.page}:${place.at}`);
+  }
+  return paragraphs;
 }
 
 /** The frame a story of its own has on each page, with what is printed there. */

@@ -214,7 +214,8 @@ describe("a book from InDesign", () => {
     const made = await make(spec, pdf);
     expect(made.built.counts).toMatchObject({ pictures: 1, skipped: 1 });
     expect(made.html[0]).toMatch(/<img[^>]*image_001\.jpg.*?圖一：木橋/s);
-    expect(item(made, "pictures-skipped")).toMatchObject({ level: "yellow", pages: [2] });
+    // No one asked a model about it.
+    expect(item(made, "pictures-skipped")).toMatchObject({ level: "yellow", pages: [2], message: expect.stringContaining("讓 AI 判斷") });
     expect(made.codes).not.toContain("picture-low-resolution");
     expect(made.codes).not.toContain("pdf-only-picture");
   });

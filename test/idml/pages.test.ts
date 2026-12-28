@@ -466,6 +466,17 @@ describe("a running head said but once", () => {
     expect(item("left-out-running-head")?.detail).toContain("序");
   });
 
+  it("is one where it has the number of an appendix before the title", async () => {
+    const spec = book("附錄二：山谷索引", LEVEL);
+    spec.stories!.body = spec.stories!.body!.replace("後記：山谷仍在", "山谷索引");
+    const pages = print("附錄二：山谷索引", 30);
+    pages[3]![1] = [40, 80, "山谷索引"];
+    const { texts, item } = await make(spec, fakePdf(pages));
+    expect(texts).not.toContain("附錄二：山谷索引");
+    expect(texts).toContain("山谷索引");
+    expect(item("left-out-running-head")?.detail).toContain("附錄二");
+  });
+
   it.each([
     ["says something else", "舊橋", LEVEL, 30, 7],
     ["is not level with them", "後記", [40, 34, 200, 48], 44, 7],
