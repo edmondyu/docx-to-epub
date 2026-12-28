@@ -23,6 +23,9 @@ describe("the names in the contents of an EPUB", () => {
   it("are so past the thousandth page, and keep a year that ends a title", () => {
     expect(named(["推薦序　998", "一、渡口　1024", "石塔 1998"], [["推薦序", "998"], ["渡口", "1024"], ["石塔 1998", "1030"]]).titles).toEqual(["推薦序", "一、渡口", "石塔 1998"]);
   });
+  it("have nothing of a slash before the number of the page", () => {
+    expect(named(["序　/5", "渡口　/ 12"], [["序", "5"], ["渡口", "12"]]).titles).toEqual(["序", "渡口"]);
+  });
   it("are so with wide digits, and have no number of a page, be it Roman or after p.", () => {
     expect(named(["１ 山谷的燈　林溪 ２", "２ 渡口　周岸 p. 12", "推薦序 vii", "石塔 …… p.20", "River VI"], [["山谷的燈", "2"], ["渡口", "12"], ["推薦序", "vii"], ["石塔", "20"], ["River VI", "30"]]))
       .toEqual({ titles: ["１　山谷的燈　林溪", "２　渡口　周岸", "推薦序", "石塔", "River VI"], told: {} });

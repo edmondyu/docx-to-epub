@@ -523,3 +523,20 @@ describe("a printed list with pages of the front matter and appendices", () => {
     expect(titles(read)).toEqual(["1 渡口", "1 石塔", "1 附錄", "2 漁網", "2 麥田"]);
   });
 });
+
+describe("a title whose number print writes in another way than the list", () => {
+  const book = (names: string[], opened: string[]): Promise<{ read: IdmlBook }> => make([
+    [["目次", 40, 40, 14], [names.map((name, i) => `${name}  /${i + 2}`).join("|"), 40, 80]],
+    ...opened.map((name, i): Frame[] => [[String(i + 1), 100, 100, 16], [name, 100, 140, 13], [LINES[i]!, 40, 300]]),
+  ]);
+
+  it("is its number and its name", async () => {
+    const { read } = await book(["一、木橋", "二、漁網", "三、麥田"], ["木橋", "漁網", "麥田"]);
+    expect(titles(read)).toEqual(["1 1\u3000木橋", "1 2\u3000漁網", "1 3\u3000麥田"]);
+  });
+
+  it("is its number alone where the name is another", async () => {
+    const { read } = await book(["一、木橋", "二、漁網", "三、麥田"], ["木橋", "漁網", "燈塔"]);
+    expect(titles(read)).not.toContain("1 3\u3000燈塔");
+  });
+});

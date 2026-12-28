@@ -44,7 +44,7 @@ const folioKey = (text: string | null | undefined): string | null => {
 function entryOf(at: number, line: string, titles: ReadonlySet<string>): Entry[] {
   if (/[\d０-９ivxlIVXL]\s*$/.test(line) && titles.has(lettersOf(line))) return [{ at, name: line.trim(), folio: null }];
   const [all = "", arabic, ...roman] = FOLIO.exec(line) ?? [];
-  const name = line.slice(0, line.length - all.length).trim();
+  const name = line.slice(0, line.length - all.length).replace(/[\s／/]+$/, "").trim();
   return lettersOf(name).length > 1 && !CONTENTS.test(name) ? [{ at, name, folio: folioKey(arabic ?? roman.find(Boolean)) }] : [];
 }
 

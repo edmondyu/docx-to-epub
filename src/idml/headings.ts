@@ -160,7 +160,16 @@ const keyOf = (text: string): string => sortedLetters(ownLetters(text));
 /** The key of a title whose letters another in the contents has in another order, as 山林 and 林山. */
 const exactKeyOf = (text: string): string => `=${ownLetters(text)}`;
 /** The key by which the contents has a title, if it does. */
-const keyIn = (entries: Map<string, Entry>, text: string): string | undefined => [keyOf(text), exactKeyOf(text)].find((key) => entries.has(key));
+const keyIn = (entries: Map<string, Entry>, text: string): string | undefined => [keyOf(text), exactKeyOf(text)].find((key) => entries.has(key)) ?? keyByNumber(entries, text);
+
+/** The key of the one title with the same number and name, however either writes the number, as 一、山谷 and 1 山谷. */
+function keyByNumber(entries: Map<string, Entry>, text: string): string | undefined {
+  const name = text.length <= TITLE_CHARS * 2 ? lettersOf(nameAfterNumber(text)) : "";
+  if (!name) return undefined;
+  const { n } = openingNumber(text)!;
+  const own = [...entries].filter(([, entry]) => openingNumber(entry.text)?.n === n && lettersOf(nameAfterNumber(entry.text)) === name);
+  return own.length === 1 ? own[0]![0] : undefined;
+}
 /** Whether the contents has a title. */
 export const isEntry = (entries: Map<string, Entry>, text: string): boolean => keyIn(entries, text) !== undefined;
 const usual = (levels: Level[]): Level => ([1, 2, 3] as const).reduce((best, one) => (levels.filter((level) => level === one).length > levels.filter((level) => level === best).length ? one : best), 1 as Level);
