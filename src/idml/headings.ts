@@ -162,12 +162,20 @@ const exactKeyOf = (text: string): string => `=${ownLetters(text)}`;
 /** The key by which the contents has a title, if it does. */
 const keyIn = (entries: Map<string, Entry>, text: string): string | undefined => [keyOf(text), exactKeyOf(text)].find((key) => entries.has(key)) ?? keyByNumber(entries, text);
 
+/** The number and the name of each title of a list, told once, as many lines are looked up. */
+const parted = new WeakMap<Entry, { n: number | undefined; name: string }>();
+function partsOf(entry: Entry): { n: number | undefined; name: string } {
+  const own = parted.get(entry) ?? { n: openingNumber(entry.text)?.n, name: lettersOf(nameAfterNumber(entry.text)) };
+  parted.set(entry, own);
+  return own;
+}
+
 /** The key of the one title with the same number and name, however either writes the number, as 一、山谷 and 1 山谷. */
 function keyByNumber(entries: Map<string, Entry>, text: string): string | undefined {
   const name = text.length <= TITLE_CHARS * 2 ? lettersOf(nameAfterNumber(text)) : "";
   if (!name) return undefined;
   const { n } = openingNumber(text)!;
-  const own = [...entries].filter(([, entry]) => openingNumber(entry.text)?.n === n && lettersOf(nameAfterNumber(entry.text)) === name);
+  const own = [...entries].filter(([, entry]) => partsOf(entry).n === n && partsOf(entry).name === name);
   return own.length === 1 ? own[0]![0] : undefined;
 }
 /** Whether the contents has a title. */
@@ -733,11 +741,12 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
   // Whatever a style calls its level, titles that the list leaves out are under those it has in a larger size.
   const listedIn = (own: number[]): number[] => own.filter((at) => isListed.has(at));
   const main = [...looks.values()].reduce<number[]>((most, own) => (listedIn(own).length > listedIn(most).length ? own : most), []);
-  const mainLevel = main.length ? usual(listedIn(main).map((at) => infos[at]!.headingLevel as Level)) : 0;
-  const under = [...looks.values()].filter((own) => !listedIn(own).length && main.length && sizeAt(own[0]!) < sizeAt(main[0]!));
-  const highest = Math.min(...under.flatMap((own) => namedLevel(infos[own[0]!]!.styleName) ?? []));
+  const mainLevel = usual(listedIn(main).map((at) => infos[at]!.headingLevel as Level));
+  const under = main.length ? [...looks.values()].filter((own) => !listedIn(own).length && sizeAt(own[0]!) < sizeAt(main[0]!)) : [];
+  const saidOf = (own: number[]): Level | null => namedLevel(infos[own[0]!]!.styleName);
+  const highest = Math.min(...under.flatMap((own) => saidOf(own) ?? []));
   const levelOf = (own: number[]): Level | null => {
-    const level = namedLevel(infos[own[0]!]!.styleName);
+    const level = saidOf(own);
     return level && under.includes(own) ? (Math.min(4, level + Math.max(0, mainLevel + 1 - highest)) as Level) : level;
   };
   const deepest = (): Level => Math.max(1, ...infos.map(({ headingLevel }) => headingLevel)) as Level;

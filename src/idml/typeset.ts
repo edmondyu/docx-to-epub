@@ -1,4 +1,5 @@
 import type { ReportItem } from "../types.js";
+import { indexAfter } from "../text/letters.js";
 import { holds, type Layout } from "./layout.js";
 import { pagesOf } from "./lists.js";
 import { NOTED, lettersOf, pageAt, reachIn, type PageMatch, type Place, type PrintedPage } from "./print.js";
@@ -34,6 +35,12 @@ interface Print {
   /** The size of the running text. */
   body: number;
 }
+
+/** Letters this far apart, in their size, are on different lines. */
+const NEXT_LINE = 0.7;
+
+/** Some runs without the space they begin with, nor any that was only that. */
+const withoutLead = (inlines: Inline[]): Inline[] => inlines.map((one, i) => (i === 0 && isRun(one) ? { ...one, text: one.text.trimStart() } : one)).filter((one) => !isRun(one) || one.text);
 
 /** Where the last of the first letters of a paragraph is printed, which begins at `place` and has so many letters on that page. */
 function endOf(print: PrintedPage[], { page, at }: Place, reach: number, letters: string): Place | null {
@@ -102,7 +109,7 @@ export function breakAtTabs(paragraphs: BookPara[], { print, layout, match, upri
     // A mark at the end of the line stays there.
     const marks = rest.findIndex(({ kind }) => kind !== "note");
     head.push(...rest.splice(0, Math.max(0, marks)));
-    const trimmed = rest.map((one, i) => (i === 0 && isRun(one) ? { ...one, text: one.text.trimStart() } : one)).filter((one) => !isRun(one) || one.text);
+    const trimmed = withoutLead(rest);
     const { letters, x, y } = print[place.page]!;
     const [last, first] = [place.at + own.length - 1, place.at + own.length];
     const frame = frameAt({ print, layout, match }, para, { page: place.page, at: last });
@@ -141,22 +148,20 @@ export function partSources(paragraphs: BookPara[], print: PrintedPage[], uprigh
     if (letters.slice(para.place.at, para.place.at + own.length) !== own) continue;
     /** Where each line begins, by its letters. */
     const starts = [0];
-    for (let i = 1; i < own.length; i += 1) if (Math.abs(across[para.place.at + i]! - across[para.place.at + starts.at(-1)!]!) >= para.size * 0.7) starts.push(i);
+    for (let i = 1; i < own.length; i += 1) if (Math.abs(across[para.place.at + i]! - across[para.place.at + starts.at(-1)!]!) >= para.size * NEXT_LINE) starts.push(i);
     if (starts.length <= FULL_LINES) continue;
     const last = starts.at(-1)!;
-    let at = 0;
-    for (let count = 0; count < last; at += 1) count += lettersOf(text[at]!).length;
+    let at = indexAfter(text, last);
     // Of the signs between two lines, those that open what follows are on the second.
     const signs = /^[^\p{L}\p{N}]*/u.exec(text.slice(at))![0];
     const opening = signs.search(/\s*[（(〈《「—–―─]/);
     at += opening < 0 ? signs.length : opening;
-    const [head, rest] = splitAt(para.inlines, at);
     if (!SOURCE.test(text.slice(at)) || !SENTENCE_END.test(text.slice(0, at))) {
-      Object.assign(para, { align: null, isLastRight: undefined });
+      para.align = null;
       continue;
     }
-    const trimmed = rest.map((one, i) => (i === 0 && isRun(one) ? { ...one, text: one.text.trimStart() } : one)).filter((one) => !isRun(one) || one.text);
-    paragraphs.splice(index, 1, { ...para, inlines: head, align: null, isLastRight: undefined }, { ...unmarked(para), inlines: trimmed, isLastRight: undefined, opensPage: false, startsPage: false, blanks: 0, place: { ...para.place, at: para.place.at + last } });
+    const [head, rest] = splitAt(para.inlines, at);
+    paragraphs.splice(index, 1, { ...para, inlines: head, align: null }, { ...unmarked(para), inlines: withoutLead(rest), opensPage: false, startsPage: false, blanks: 0, place: { ...para.place, at: para.place.at + last } });
   }
 }
 

@@ -75,12 +75,13 @@ export function settle(page: PageCandidates, reply: unknown, isRefused = false):
   }
   const byId = new Map(candidates.map((one) => [one.id, one]));
   const judged: Judged[] = [];
-  // What the book has already is neither left out nor in doubt.
+  // A part of a picture over the binding stands for all of it.
   const wholes = new Map(found.pictures.flatMap(({ parts }) => parts).flatMap((id) => {
     const whole = cutWhole(page, byId.get(id)!);
     return whole ? [[id, whole.id] as const] : [];
   }));
   const shown = new Set(wholes.values());
+  // What the book has already, or shows by a part of it, is neither left out nor in doubt.
   const isLeft = (id: string): boolean => !byId.get(id)!.isTaken && !shown.has(id);
   const decoration = found.decoration.filter(isLeft);
   const unsure: PageJudgement["unsure"] = apart(found.unsure.filter(isLeft).map((id) => byId.get(id)!)).map((ids) => ({ ids, reason: "unsure" }));

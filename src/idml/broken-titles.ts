@@ -80,6 +80,9 @@ export function partTitle(book: Pick<Book, "infos" | "joined" | "gaps" | "parted
 const LABEL_LETTERS = 3;
 /** A line all in brackets, which says more of the one before it. */
 const IN_BRACKETS = /^\s*[（(][^（()）]+[)）]\s*$/;
+/** How a line is set, which the lines of one title share. */
+const lookAt = ({ infos }: Pick<Book, "infos">, at: number): string => [infos[at]!.styleName, infos[at]!.fontSizePt, infos[at]!.bold].join("|");
+const isBeside = ({ paragraphs }: Pick<Book, "paragraphs">, first: number, second: number): boolean => paragraphs[first]!.page === paragraphs[second]!.page && paragraphs[first]!.story === paragraphs[second]!.story;
 const isLeftOpen = (text: string): boolean => /[（(][^（()）]*$/.test(text);
 
 /** The paragraphs with words, but for the labels that stand between two of one frame, as those would part a title. */
@@ -93,15 +96,14 @@ function readOn({ infos, paragraphs }: Pick<Book, "infos" | "paragraphs">): numb
 
 /** Joins the lines of a title that a bracket goes on over, and one in brackets to the line above it, all set alike. Gives those that are now of the line before. */
 function bindBrackets(book: Book, texts: number[], loose: Titles["loose"]): Set<number> {
-  const { infos, paragraphs, joined } = book;
+  const { infos, joined } = book;
   const out = new Set<number>();
   const isTitle = (at: number): boolean => infos[at]!.headingLevel > 0 && !loose.has(at) && !joined.has(at);
   texts.forEach((first, i) => {
     const second = texts[i + 1];
     if (second === undefined || !isTitle(first) || !isTitle(second)) return;
-    const [one, next] = [infos[first]!, infos[second]!];
-    if (paragraphs[second]!.page !== paragraphs[first]!.page || paragraphs[second]!.story !== paragraphs[first]!.story || next.styleName !== one.styleName || next.fontSizePt !== one.fontSizePt || next.bold !== one.bold) return;
-    if (!isLeftOpen(one.text) && !IN_BRACKETS.test(next.text)) return;
+    if (!isBeside(book, first, second) || lookAt(book, first) !== lookAt(book, second)) return;
+    if (!isLeftOpen(infos[first]!.text) && !IN_BRACKETS.test(infos[second]!.text)) return;
     joinTitles(book, first, second);
     out.add(second);
   });
@@ -112,7 +114,6 @@ function bindBrackets(book: Book, texts: number[], loose: Titles["loose"]): Set<
 export function joinBrokenTitles(book: Book, listed: ReadonlySet<number>, loose: Titles["loose"]): Set<number> {
   const unproven = new Set<number>();
   const { infos, paragraphs, joined } = book;
-  const lookAt = (at: number): string => [infos[at]!.styleName, infos[at]!.fontSizePt, infos[at]!.bold].join("|");
   const inJoined = new Set([...joined].flat());
   const all = readOn(book);
   const bound = bindBrackets(book, all, loose);
@@ -121,14 +122,13 @@ export function joinBrokenTitles(book: Book, listed: ReadonlySet<number>, loose:
   const goesOn = (first: number | undefined, second: number | undefined): boolean => {
     if (first === undefined || second === undefined) return false;
     const [one, other] = [infos[first]!, infos[second]!];
-    if (!one.headingLevel || !other.headingLevel || paragraphs[first]!.page !== paragraphs[second]!.page || lookAt(first) !== lookAt(second)) return false;
+    if (!one.headingLevel || !other.headingLevel || paragraphs[first]!.page !== paragraphs[second]!.page || lookAt(book, first) !== lookAt(book, second)) return false;
     if (one.headingLevel !== other.headingLevel && listed.has(first) === listed.has(second)) return false;
     return !(listed.has(first) && listed.has(second)) && !PROSE.test(one.text) && !isMatter(one) && !isMatter(other) && ![one, other].some(({ text }) => isNumber(text)) && !nameAfterNumber(other.text) && !isNextTitle(one.text, other.text);
   };
-  const isBeside = (first: number, second: number): boolean => paragraphs[first]!.page === paragraphs[second]!.page && paragraphs[first]!.story === paragraphs[second]!.story;
   texts.forEach((first, i) => {
     const [second, third] = [texts[i + 1], texts[i + 2]];
-    if (second === undefined || inJoined.has(first) || inJoined.has(second) || !isBeside(first, second) || lookAt(first) !== lookAt(second) || !infos[second]!.headingLevel || listed.has(first) || (third !== undefined && lookAt(third) === lookAt(first))) return;
+    if (second === undefined || inJoined.has(first) || inJoined.has(second) || !isBeside(book, first, second) || lookAt(book, first) !== lookAt(book, second) || !infos[second]!.headingLevel || listed.has(first) || (third !== undefined && lookAt(book, third) === lookAt(book, first))) return;
     // What such a word is of is named right under it, and so is what a colon leads to.
     if (!/[：:]\s*$/.test(infos[first]!.text) && !(isMatter(infos[first]!) && infos[first]!.headingLevel && !infos[first]!.pageBreakBefore)) return;
     infos[first]!.headingLevel = infos[second]!.headingLevel;
@@ -153,7 +153,7 @@ export function joinBrokenTitles(book: Book, listed: ReadonlySet<number>, loose:
   // The name in another language, in brackets on a line of its own under the title.
   texts.forEach((first, i) => {
     const second = texts[i + 1];
-    if (second === undefined || !infos[first]!.headingLevel || (infos[second]!.headingLevel && !loose.has(second)) || joined.has(first) || !isBeside(first, second) || infos[first]!.styleName !== infos[second]!.styleName || !infos[first]!.styleName || !/^\s*[（(][^（()）]*\p{Script=Latin}[^（()）]*[)）]\s*$/u.test(infos[second]!.text)) return;
+    if (second === undefined || !infos[first]!.headingLevel || (infos[second]!.headingLevel && !loose.has(second)) || joined.has(first) || !isBeside(book, first, second) || infos[first]!.styleName !== infos[second]!.styleName || !infos[first]!.styleName || !/^\s*[（(][^（()）]*\p{Script=Latin}[^（()）]*[)）]\s*$/u.test(infos[second]!.text)) return;
     infos[second]!.headingLevel = infos[first]!.headingLevel;
     if (loose.has(second)) loose.set(second, infos[first]!.headingLevel as Level);
     joinTitles(book, first, second);

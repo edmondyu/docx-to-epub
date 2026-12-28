@@ -2,6 +2,7 @@ import type { ReportItem } from "../types.js";
 import { CONTENTS, DASH, PAGE_NUMBER, SPREAD, closedUp, isLatinGap, isMatter, isNamedBeside, nameAfterNumber, numberApart, withoutMarks, withSecondLine, signedEntry } from "./headings.js";
 import { plainDigits } from "../text/letters.js";
 import { append } from "./lists.js";
+import { indexAfter } from "../text/letters.js";
 import { hanOf, lettersOf } from "./print.js";
 import type { IdmlBook } from "./read.js";
 import { withoutSigns } from "./signs.js";
@@ -52,16 +53,7 @@ function entryOf(at: number, line: string, titles: ReadonlySet<string>): Entry[]
 const coreOf = (text: string): string => lettersOf(nameAfterNumber(text) || text);
 
 /** What a text says after so many of its letters and what closes them. */
-function after(text: string, count: number): string {
-  let letters = 0;
-  let at = 0;
-  for (const one of text) {
-    if (letters >= count) break;
-    letters += lettersOf(one).length;
-    at += one.length;
-  }
-  return text.slice(at).replace(/^[」』》〉）)】？！?!。]+/, "");
-}
+const after = (text: string, count: number): string => text.slice(indexAfter(text, count)).replace(/^[」』》〉）)】？！?!。]+/, "");
 
 /** Whether an entry is of a title: the same but for a number, or with whoever wrote it after it, or with less than the book says there. */
 function isOf(entry: string, title: string): boolean {

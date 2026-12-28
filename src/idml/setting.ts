@@ -28,7 +28,7 @@ export interface Usual {
   hangs: Map<BookPara, number>;
   /** Those of one line in print, which their first line alone sets in. */
   alone: Set<BookPara>;
-  /** The lines of poems that print sets in as it does the first lines of the text, told by their letters. */
+  /** The lines of poems, told by their letters or by a frame of their own, each with how far in print sets it, in letters. */
   verses?: Map<BookPara, number>;
 }
 
@@ -108,7 +108,7 @@ function isAtEnd(para: BookPara, { letters, x, y }: PrintedPage, frames: TextFra
 }
 
 /** Works out how the running text is set, from the style with the most words and from where print has them. */
-export function usualOf(paragraphs: BookPara[], { print, layout, match, isVertical, framed = [] }: Pick<IdmlBook, "print" | "layout" | "match" | "isVertical"> & Partial<Pick<IdmlBook, "framed">>): Usual {
+export function usualOf(paragraphs: BookPara[], { print, layout, match, isVertical, framed }: Pick<IdmlBook, "print" | "layout" | "match" | "isVertical" | "framed">): Usual {
   const styles = new Map<string, BookPara[]>();
   for (const para of paragraphs) if (isRunning(para)) append(styles, keyOf(para), para);
   const chars = new Map([...styles].map(([key, same]) => [key, same.reduce((sum, para) => sum + textOf(para).length, 0)]));
@@ -153,7 +153,8 @@ export function usualOf(paragraphs: BookPara[], { print, layout, match, isVertic
   };
   const beginsAt = (para: BookPara): number => (isVertical ? print[para.place!.page]!.y : print[para.place!.page]!.x)[para.place!.at]!;
   // What has a line beside it is set in by that.
-  const isBarred = ({ story, page }: BookPara): boolean => framed.some((one) => one.kind === "left" && one.page === page && layout.frames.some((frame) => frame.story === story && frame.page === page && overlap(frame.box, one.box) >= BARRED * areaOf(frame.box)));
+  const barred = new Set(framed.filter(({ kind }) => kind === "left").flatMap((one) => layout.frames.filter(({ page, box }) => page === one.page && overlap(box, one.box) >= BARRED * areaOf(box)).map(({ story, page }) => `${page}|${story}`)));
+  const isBarred = ({ story, page }: BookPara): boolean => barred.has(`${page}|${story}`);
   const verses = new Map([...versesOf(paragraphs, own, letter, isOneLine), ...framedVersesOf(paragraphs.filter((para) => !isBarred(para)), letter, isOneLine, beginsAt)]);
   const colours = new Map<string, number>();
   for (const para of own) colours.set(para.look.colour, (colours.get(para.look.colour) ?? 0) + textOf(para).length);

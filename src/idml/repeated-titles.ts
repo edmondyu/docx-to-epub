@@ -150,7 +150,7 @@ export function settleRepeatedTitles(infos: ParaInfo[], paragraphs: BookPara[], 
     return numbered.slice(1).flatMap((at, i) => {
       const before = numbered[i]!;
       if (numberOf(at) !== numberOf(before) + 2) return [];
-      const between = texts.slice(place.get(before)! + 1, place.get(at)!).filter((one) => !levelAt(one) && isLine(one) && numberOf(one) === numberOf(at) - 1);
+      const between = texts.slice(place.get(before)! + 1, place.get(at)!).filter((one) => numberOf(one) === numberOf(at) - 1 && !levelAt(one) && isLine(one));
       return between.length === 1 ? between : [];
     });
   };
@@ -185,7 +185,7 @@ export function settleRepeatedTitles(infos: ParaInfo[], paragraphs: BookPara[], 
     const isOne = own.length >= OFTEN ? isSet(own, all, ROOM) : own.length >= SELDOM && isStyled(own, all) && isSet(own, all, ROOM_SELDOM);
     if (!isOne) return [];
     // A colon after some is no more than a slip.
-    const rest = own.length >= OFTEN ? all.filter((at) => !levelAt(at) && !lines.has(at) && COLON.test(textOf(paragraphs[at]!)) && isLine(at, textOf(paragraphs[at]!).trim().replace(COLON, ""))) : [];
+    const rest = own.length >= OFTEN ? all.filter((at) => !lines.has(at) && isLine(at, textOf(paragraphs[at]!).trim().replace(COLON, ""))) : [];
     return [[...own, ...rest, ...(isCounted(own) ? missedBy(own) : [])].sort((a, b) => a - b)];
   });
 

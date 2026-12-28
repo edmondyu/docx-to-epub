@@ -76,17 +76,18 @@ export function printedBoxes({ layout, print, offset, size }: { layout: Pick<Lay
         if (!isTable && linesIn(box.y0, box.y1, line.x1).length >= LINES) found.push({ page, box, kind: "lines" });
         continue;
       }
+      // One of several alike is of a table.
+      if (upright.some((one) => one !== line && isAlike(one, line))) continue;
+      const starts = linesIn(line.y0, line.y1, line.x1);
       // One along a frame of its own is of a quotation, though a line may lead from its end to where the words are from.
       const quoted = frames.find((one) => one.x0 >= line.x1 - LINE && one.x0 - line.x1 <= FURTHEST * size && one.x1 > line.x1 + CLEAR * size && near(one.y0, line.y0, size) && line.y1 <= one.y1 + LINE && line.y1 - line.y0 >= Math.min(BESIDE * (one.y1 - one.y0), one.y1 - one.y0 - 2 * size));
       const ends = across.filter((one) => one.y0 > line.y0 - CORNER / 2 && one.y1 < line.y1 + CORNER / 2 && one.x0 <= line.x1 + CORNER / 2 && one.x1 >= line.x0 - LINE);
-      const isOpen = ends.every((one) => near(one.y0, line.y1, CORNER / 2) && quoted !== undefined && one.x1 < quoted.x1 - CLEAR * size);
-      if (quoted && isOpen && !upright.some((one) => one !== line && isAlike(one, line)) && linesIn(line.y0, line.y1, line.x1).length >= LINES) {
+      if (quoted && starts.length >= LINES && ends.every((one) => near(one.y0, line.y1, CORNER / 2) && one.x1 < quoted.x1 - CLEAR * size)) {
         found.push({ page, box: { ...line, x1: quoted.x1, y1: Math.max(line.y1, quoted.y1) }, kind: "left" });
         continue;
       }
-      // One of several alike, or one that others end at, is of a table.
-      if (upright.some((one) => one !== line && isAlike(one, line)) || across.some((one) => [line.y0, line.y1].some((y) => near(one.y0, y, CORNER / 2)) && one.x0 <= line.x1 + CORNER / 2 && one.x1 >= line.x0 - LINE)) continue;
-      const starts = linesIn(line.y0, line.y1, line.x1);
+      // One that others end at is of a table too.
+      if (across.some((one) => [line.y0, line.y1].some((y) => near(one.y0, y, CORNER / 2)) && one.x0 <= line.x1 + CORNER / 2 && one.x1 >= line.x0 - LINE)) continue;
       const gap = Math.min(...starts) - line.x1;
       const isBeside = printed.x.some((x, i) => x < line.x0 && x > line.x0 - CLEAR * size && printed.y[i]! - size * 0.35 > line.y0 && printed.y[i]! - size * 0.35 < line.y1);
       if (starts.length >= LINES && gap >= NEAREST * size && gap <= FURTHEST * size && !isBeside) found.push({ page, box: { ...line, x1: reach(line) }, kind: "left" });
