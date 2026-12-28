@@ -90,11 +90,17 @@ interface Block { text: string; x: number; y: number; size: number; end: number 
 /** A gap this wide, as a share of the size of the letters, is a space between two words in Latin letters. */
 const GAP = 0.15;
 
-/** What two blocks say, one right after the other. */
-function besideEach(a: Block, b: Block): string {
-  const isApart = /\s$/.test(a.text) || /^\s/.test(b.text) || b.x - a.end > GAP * Math.min(a.size, b.size);
-  const [before, after] = [a.text.trimEnd(), b.text.trimStart()];
-  return before + (isApart && /[\p{Script=Latin}\d\p{P}]$/u.test(before) && /^[\p{Script=Latin}\d]/u.test(after) && !/[\u3000-\u303f\uff00-\uffef]$/.test(before) ? " " : "") + after;
+/** What pieces of one line say from left to right, with the spaces between words in Latin letters, which are wider than what parts letters set wide. */
+function saidAlong(pieces: Block[]): string {
+  const own = [...pieces].sort((a, b) => a.x - b.x);
+  const gaps = own.slice(1).map((one, i) => one.x - own[i]!.end);
+  const usual = gaps.length > 1 ? Math.max(0, Math.min(...gaps)) : 0;
+  return own.map(({ text, size }, i) => {
+    const last = own[i - 1];
+    if (!last) return text.trim();
+    const isApart = /\s$/.test(last.text) || /^\s/.test(text) || gaps[i - 1]! - usual > GAP * Math.min(last.size, size);
+    return (isApart && /[\p{Script=Latin}\d!-~]$/u.test(last.text.trim()) && /^[\p{Script=Latin}\d]/u.test(text.trim()) ? " " : "") + text.trim();
+  }).join("");
 }
 
 /** Blocks of letters as one line where they stand beside each other, null where nothing tells which is first. */
@@ -102,7 +108,7 @@ export function bannerText(blocks: Block[]): string | null {
   const own = [...blocks].sort((a, b) => a.x - b.x);
   if (own.some((one, i) => i > 0 && one.x < own[i - 1]!.end - NEAR)) return null;
   const isLevel = own.every((one) => own.every((other) => one.y - one.size < other.y && other.y - other.size < one.y));
-  return isLevel ? own.reduce((all, one) => ({ ...one, text: besideEach(all, one) })).text.trim() : null;
+  return isLevel ? saidAlong(own) : null;
 }
 
 export interface Banners {
@@ -116,7 +122,7 @@ export interface Banners {
  * Puts in the titles that only print has, set large over the text on the first page of a part with a ground of its own: InDesign has them on a master or in a placed file.
  * Set on `paragraphs`, each right before what is said under it, which is of the same title.
  */
-export async function addBanners(pdf: PdfSource, paragraphs: BookPara[], tinted: Tinted, { print, layout, offset, body, owned, isVertical = false }: { isVertical?: boolean; print: PrintedPage[]; layout: Layout; offset: number; body: number; owned: ReadonlyMap<number, ReadonlyMap<number, number>> }): Promise<Banners> {
+export async function addBanners(pdf: PdfSource, paragraphs: BookPara[], tinted: Tinted, { print, layout, offset, body, owned }: { print: PrintedPage[]; layout: Layout; offset: number; body: number; owned: ReadonlyMap<number, ReadonlyMap<number, number>> }): Promise<Banners> {
   const found: { page: number; letters: string; text: string | null; bottom: number; size: number }[] = [];
   for (const page of tinted.keys()) {
     const printed = print[page + offset]!;
@@ -126,8 +132,8 @@ export async function addBanners(pdf: PdfSource, paragraphs: BookPara[], tinted:
     if (!free.length) continue;
     const { items } = await pdf.page(printed.number);
     const isDrawnAgain = drawnAgain();
-    const blocks = new Map<string, Block>();
-    let parts = 0;
+    const lines = new Map<string, Block[]>();
+    let columns = 0;
     for (const item of items) {
       if (isDrawnAgain(item)) continue;
       const { str: text, transform, width: along } = item;
@@ -136,17 +142,14 @@ export async function addBanners(pdf: PdfSource, paragraphs: BookPara[], tinted:
       if (!lettersOf(text) || size < LARGE * body || x < 0 || x > width || y < EDGE * height || y > (1 - EDGE) * height) continue;
       if (!free.some((i) => Math.abs(printed.x[i]! - x) <= NEAR && Math.abs(printed.y[i]! - y) <= NEAR)) continue;
       const key = `${Math.round(size)}|${Math.round(y)}`;
-      const own = blocks.get(key);
-      const one = { text, x, y, size, end: x + along };
-      parts += 1;
-      if (own && x < own.x) blocks.set(key, { ...own, text: besideEach(one, own), x });
-      else blocks.set(key, own ? { ...own, text: besideEach(own, one), end: one.end } : one);
+      append(lines, key, { text, x, y, size, end: x + along });
+      if (item.dir === "ttb") columns += 1;
     }
-    const all = [...blocks.values()];
+    const all = [...lines.values()].map((own): Block => ({ ...own[0]!, text: saidAlong(own), x: Math.min(...own.map(({ x }) => x)), end: Math.max(...own.map(({ end }) => end)) }));
     if (!all.length) continue;
     const letters = sortedLetters(lettersOf(all.map(({ text }) => text).join("")));
     if (letters.length < 2 || letters.length > TITLE_CHARS) continue;
-    found.push({ page, letters, text: isVertical && parts > 1 ? null : bannerText(all), bottom: Math.max(...all.map(({ y }) => y)), size: Math.max(...all.map(({ size }) => size)) });
+    found.push({ page, letters, text: columns > 1 ? null : bannerText(all), bottom: Math.max(...all.map(({ y }) => y)), size: Math.max(...all.map(({ size }) => size)) });
   }
   const unsure: number[] = [];
   const added: string[] = [];
@@ -159,7 +162,7 @@ export async function addBanners(pdf: PdfSource, paragraphs: BookPara[], tinted:
     const { number } = print[one.page + offset]!;
     const same = found.filter(({ letters }) => letters === one.letters);
     // On each second page of one ground, it may be a head too.
-    const isMaybeHead = same.some(({ page }) => Math.abs(page - one.page) === 2 && tinted.has((page + one.page) / 2));
+    const isMaybeHead = same.some(({ page }) => Math.abs(page - one.page) === 2 && [page, (page + one.page) / 2].every((on) => tinted.get(on) === tinted.get(one.page)));
     if (isMaybeHead || !first || !isUnder(first) || one.text === null || same.some(({ text }) => text !== one.text)) {
       unsure.push(number);
       continue;

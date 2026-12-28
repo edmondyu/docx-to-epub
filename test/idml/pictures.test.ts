@@ -38,9 +38,16 @@ describe("the letters of a paragraph on the page it begins on", () => {
     ["those before it goes on over the page", `前文${words.slice(0, 16)}圖中標籤和別的字`, 16],
     ["all there are, where the page ends with it", `前文${words.slice(0, 16)}`, 16],
     ["those before the folio, where it goes on", `前文${words.slice(0, 16)}125`, 16],
-    ["those before the folio, after the numbers of many notes", `前文${words.slice(0, 10).replace(/(..)/g, "$1123")}${words.slice(10, 14)}`, 29],
     ["those before it goes on, where a label after them says some of its first words again", `前文${words.slice(0, 16)}圖中標籤${words.slice(4, 8)}`, 16],
   ])("are %s", (_, printed, expected) => expect(reachOf(printed, 2, words)).toBe(expected));
+
+  it("are those before the folio, after the numbers of many notes, but not those of a label after the figures of a chart", () => {
+    const long = "晨霧籠罩山谷牧人趕着羊群走過木橋孩子在樹下聽老人說起從前那場大雨和村口寺廟的鐘聲";
+    const [first, ...rest] = [long.slice(0, 7), long.slice(7, 14), long.slice(14, 21), long.slice(21, 28), long.slice(28, 34)];
+    const noted = [first, ...rest].join("1234");
+    expect(reachOf(noted, 0, `${long}一直說到天黑以後各人才慢慢提着燈回家去了`)).toBe(noted.length);
+    expect(reachOf(`${long.slice(0, 20)}1998200320102015圖${long.slice(2, 6)}`, 0, long)).toBe(20);
+  });
 });
 
 describe("a part cut from a raster", () => {

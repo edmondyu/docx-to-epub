@@ -116,7 +116,7 @@ export function settleLooseTitles(infos: ParaInfo[], paragraphs: BookPara[], loo
   }
 
   // What is under the title of a chapter on a page of their own only says more of it, or who wrote it.
-  for (const at of undertitles(infos, paragraphs, listed, ratio, body)) {
+  for (const at of undertitles(infos, paragraphs, listed, loose, ratio, body)) {
     drop(at);
     paragraphs[at]!.isUnderTitle = true;
   }
@@ -161,7 +161,7 @@ const LARGER = 1.2;
 const TEXT = 40;
 
 /** The titles under one that the contents lists, on a page that has only titles and small print, which are smaller and not listed. */
-function undertitles(infos: ParaInfo[], paragraphs: BookPara[], listed: ReadonlySet<number>, ratio: (at: number) => number, body: number): number[] {
+function undertitles(infos: ParaInfo[], paragraphs: BookPara[], listed: ReadonlySet<number>, loose: ReadonlyMap<number, Level>, ratio: (at: number) => number, body: number): number[] {
   const pages = new Map<number, number[]>();
   paragraphs.forEach((para, at) => {
     if (!para.isPicture && textOf(para).trim()) append(pages, para.page, at);
@@ -173,7 +173,7 @@ function undertitles(infos: ParaInfo[], paragraphs: BookPara[], listed: Readonly
   });
   // One in the style of titles elsewhere is one here too, while a size alone tells nothing.
   const lookOf = (at: number): string => `${infos[at]!.styleName}|${infos[at]!.fontSizePt}`;
-  const others = new Set(infos.filter(({ index, headingLevel }) => headingLevel > 0 && !found.includes(index)).map(({ index }) => lookOf(index)));
+  const others = new Set(infos.filter(({ index, headingLevel }) => headingLevel > 0 && !loose.has(index) && !found.includes(index)).map(({ index }) => lookOf(index)));
   return found.filter((at) => !infos[at]!.styleName || !others.has(lookOf(at)));
 }
 

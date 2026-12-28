@@ -164,7 +164,7 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   // What a model settled is told of in its own words.
   const isOpen = ({ number }: { number: number | null }): boolean => number === null || !(chosen.settled.has(number) || settled.has(number));
   // One that could not be cut out with its labels is left out after all.
-  const uncut = book.diagrams.flatMap(({ files, picture, words }) => (files && !picture && !diagrams.some((one) => one.words === words) ? files : []));
+  const uncut = book.diagrams.flatMap(({ files, picture, words }) => (files && !(picture ? pictures.images.has(picture) : diagrams.some((one) => one.words === words)) ? files : []));
   const skipped = [...book.skipped, ...uncut].filter(isOpen);
   // Where some pages were asked about, the rest may be more than may be sent.
   const unanswered = input.judged?.length ? new Set(input.judged.flatMap(({ page, reply, isRefused }) => (reply === null && !isRefused ? [page.number] : []))) : new Set(pagesToJudge(book));

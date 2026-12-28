@@ -470,8 +470,12 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
         const own = said.filter((index) => isFree(index, all, true) && isLabel(index));
         // The labels that stick out of it are of it as a whole.
         const whole = clipped([drawn, ...labels.filter((label) => label.paragraphs.every((index) => own.includes(index))).map((label) => label.box)].reduce(around), page.trim);
-        const shown = ownersIn(whole).filter((index) => flowing.has(paragraphs[index]!.story) && !own.includes(index)).length;
-        return shown > SHOWN_MAX ? "words" : { number, box: whole, words: own, caption: [], without: undefined, hasLabels, isMixed: true };
+        const isTooMuch = (box: Box): boolean => ownersIn(box).filter((index) => flowing.has(paragraphs[index]!.story) && !own.includes(index)).length > SHOWN_MAX;
+        const isMixed = { number, caption: [], without: undefined, hasLabels, isMixed: true };
+        if (!isTooMuch(whole)) return { ...isMixed, box: whole, words: own };
+        // Those that would bring in much of the text beside it are left there too.
+        const cutOff = new Set(labels.filter(({ box }) => overlap(box, drawn) < 0.99 * areaOf(box)).flatMap((label) => label.paragraphs));
+        return isTooMuch(drawn) ? "words" : { ...isMixed, box: drawn, words: own.filter((index) => !cutOff.has(index)) };
       };
       // What the reply does not count as its own may be a text for itself.
       if (hasLabels && isTextPage) return "words";
@@ -670,10 +674,16 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
         continue;
       }
       // Better there with a few words of the text than not at all.
-      if (reason === "words" && isLabelled(asLabelled(one).kind) && result.judged.includes(one) && !(await cutOutOf(one, 0, true))) {
-        // What went in for want of it is seen in it.
-        for (const other of [...ready.keys()]) if (other !== one && overlap(other.box, one.box) >= 0.9 * areaOf(other.box)) ready.delete(other);
-        continue;
+      if (reason === "words" && isLabelled(asLabelled(one).kind) && result.judged.includes(one)) {
+        // What went in for want of it is seen in it, words and all.
+        const within = [...ready].filter(([other]) => overlap(other.box, one.box) >= 0.9 * areaOf(other.box));
+        const said = within.flatMap(([, plate]) => plate(0)).flatMap(({ words, caption }) => [...words, ...caption]);
+        for (const index of said) taken.delete(index);
+        if (!(await cutOutOf(one, 0, true))) {
+          for (const [other] of within) ready.delete(other);
+          continue;
+        }
+        for (const index of said) taken.add(index);
       }
       const parts = candidates.filter(({ id }) => partOf(one, id, candidates));
       if (one.parts.some((id) => rescued.has(id)) && one.parts.every(isShown)) continue;

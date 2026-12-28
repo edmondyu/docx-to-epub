@@ -349,7 +349,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const pagesNow = (): string[] => paragraphs.map(({ page }) => String(page));
   splitTitles(paragraphs, pagesNow());
   const tinted = await tintedPages(pdf, found, { layout, print, offset: match.offset, paragraphs });
-  const banners = await addBanners(pdf, paragraphs, tinted, { print, layout, offset: match.offset, body: bodyLook(infosOf(paragraphs)).size, owned, isVertical });
+  const banners = await addBanners(pdf, paragraphs, tinted, { print, layout, offset: match.offset, body: bodyLook(infosOf(paragraphs)).size, owned });
   const infos = infosOf(paragraphs);
   const body = bodyLook(infos).size;
   const signed = signedIn(paragraphs, body);

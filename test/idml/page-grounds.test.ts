@@ -92,12 +92,14 @@ describe("a printed list of contents", () => {
 });
 
 describe("a banner that only print has", () => {
-  const read = async (lines: [number, number, string][][], isVertical = false) => {
+  const read = async (lines: [number, number, string][][], { dir, grounds = [] }: { dir?: string; grounds?: number[] } = {}) => {
       const pdf = fakePdf(lines);
+      const page = pdf.page.bind(pdf);
+      if (dir) pdf.page = async (number) => { const own = await page(number); return { ...own, items: own.items.map((item) => ({ ...item, dir })) }; };
       const print = await readPrint(pdf, { width: 400, height: 600 }, false);
       const layout = { pages: lines.map(() => ({ width: 400, height: 600 })) } as unknown as Parameters<typeof addBanners>[3]["layout"];
       const own = lines.map((_, page) => ({ ...para(LONG, page), place: null, table: 3, isCaption: true }));
-      return { ...(await addBanners(pdf, own, new Map(lines.map((_, page) => [page, 0])), { print, layout, offset: 0, body: 6, owned: new Map(), isVertical })), own };
+      return { ...(await addBanners(pdf, own, new Map(lines.map((_, page) => [page, grounds[page] ?? 0])), { print, layout, offset: 0, body: 6, owned: new Map() })), own };
   };
   const added = async (...given: Parameters<typeof read>): Promise<string[]> => (await read(...given)).added;
 
@@ -108,11 +110,14 @@ describe("a banner that only print has", () => {
 
   it("is told of where it may be a head of each second page, or the order of its columns is not known", async () => {
     expect(await read([[[40, 150, "山谷"]], [[40, 300, "一"]], [[40, 150, "山谷"]]])).toMatchObject({ added: [], unsure: [1, 3] });
-    expect(await read([[[40, 150, "來信"], [200, 150, "山谷"]]], true)).toMatchObject({ added: [], unsure: [1] });
+    expect(await read([[[40, 150, "來信"], [200, 150, "山谷"]]], { dir: "ttb" })).toMatchObject({ added: [], unsure: [1] });
+    expect(await read([[[40, 150, "山谷"]], [[40, 300, "一"]], [[40, 150, "山谷"]]], { grounds: [0, 0, 1] })).toMatchObject({ added: ["山谷", "山谷"], unsure: [] });
   });
 
   it("has the spaces between its words in Latin letters, and none within one or between Chinese ones", async () => {
     expect(await added([[[40, 150, "THE"], [75, 150, "RI"], [95, 150, "VER"]], [[40, 150, "山谷"], [75, 150, "來信"]]])).toEqual(["THE RIVER", "山谷來信"]);
+    // Letters set wide are of one word.
+    expect(await added([[..."RIVER"].map((letter, i): [number, number, string] => [40 + 14 * i, 150, letter])])).toEqual(["RIVER"]);
   });
 
   it("is nothing of what the paragraph after it is", async () => {
