@@ -270,7 +270,7 @@ export function versionItems({ gaps, absent, isParted, isShort, own }: Versions,
   const done = (gaps.length || absent.length) && !isShort ? "已按各章的文字重新對位" : "未能重新對位，圖片和獨立文字的位置可能不準";
   return [{
     level: "yellow", code: "versions-differ",
-    message: `INDD 有 ${own} 頁，PDF 有 ${print.at(-1)!.number} 頁，兩份檔案可能不是同一版。如果 INDD 是為電子書修改過的版本，可以照用，請核對以下位置；如果不是，請換上同一版的檔案。${done}；EPUB 的文字以 INDD 為準，圖片由 PDF 擷取`,
+    message: `INDD 有 ${own} 頁，PDF 有 ${new Set(print.flatMap(({ number }) => number)).size} 頁，兩份檔案可能不是同一版。如果 INDD 是為電子書修改過的版本，可以照用，請核對以下位置；如果不是，請換上同一版的檔案。${done}；EPUB 的文字以 INDD 為準，圖片由 PDF 擷取`,
     detail: [
       ...gaps.map(({ before, count }) => `PDF 第 ${numberOf(before) ?? "?"} 頁之前：INDD 少 ${count} 頁`),
       ...(lacked.length ? [`PDF 少了 INDD 第 ${lacked.join("、")} 頁`] : []),

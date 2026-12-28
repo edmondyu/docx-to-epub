@@ -4,7 +4,7 @@ import { mergeReport } from "../report.js";
 import type { PdfSource } from "../tables/pdf.js";
 import { cutAdverts } from "./adverts.js";
 import type { BlankLines, BookMeta, BuildInput, ImageProcessor, OutlineEntry, ReportItem } from "../types.js";
-import { capturePictures, flawItems, piecesOf, type Captured } from "./capture.js";
+import { capturePictures, flawItems, lyingItems, piecesOf, type Captured } from "./capture.js";
 import { buildIdmlChapters, type IdmlOptions } from "./chapters.js";
 import { checkIdml } from "./check.js";
 import { levelsOf, type IdmlLabel } from "./headings.js";
@@ -148,6 +148,11 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   const judged = (input.judged ?? []).filter(({ page }) => !settled.has(page.number));
   const framed = [...shown.pictures].flatMap(([id, one]) => (images.has(id) ? [one] : []));
   const chosen = await cutPlates(book, pdf, processor, judged, titles, count, { tables: [...diagrams, ...tabled.plates], whole, framed });
+  // A label of a map may be as large as a title, and is none.
+  for (const index of chosen.plates.flatMap(({ words }) => words)) {
+    if (!titles.delete(index)) continue;
+    structure.push({ index, role: "body" });
+  }
   // Those before the first title have nothing but their pages to tell their order by.
   const plates = [...diagrams.filter(({ page }) => !designed.has(page)), ...tabled.plates, ...[...front.plates, ...adverts.plates, ...chosen.plates].sort((one, other) => one.page - other.page)];
   const imprint = imprintOf(book);
@@ -177,7 +182,7 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   /** Whether all the text of a page is in pictures, so that it has no order to tell of. */
   const isInPictures = (number: number): boolean => book.paragraphs.every((para, index) => inPictures.has(index) || para.isPicture || !textOf(para).trim() || book.print[para.page + book.match.offset]?.number !== number);
   const told = new Set(chosen.report.flatMap(({ code, pages }) => (code === "small-decoration" ? (pages ?? []) : [])));
-  const report = mergeReport(check.report, strayItems(book.stray.filter(isOpen)), book.report.flatMap((item) => (item.code === "columns-unsure" ? sideItems(item.pages!.filter((number) => !isInPictures(number)), (number) => number) : [item])), tableItems(book, new Set([...pictured, ...[...labels.rows].flatMap((row) => [row, row + 1])])), tabled.report, labelItems(book, [...diagrams, ...book.diagrams.filter(({ picture, words }) => picture && onPictures.includes(words[0]!))]), front.report, adverts.report, design.report, bound.report, built.report, flawItems(pictures.flaws, shown.pictures), skippedItems(skipped), chosen.report, unplacedItems(book, unplaced), untoldItems(book.lettering.filter(isUntold), book.ornaments.filter((one) => isUntold(one) && !told.has(one.number) && !isAmongWords(one))), orderItems(shown, images), leftOutItems(built.leftOut, new Set(design.openers.flatMap(({ pages }) => pages.map((page) => book.layout.pages[page]!.label)))), finished);
+  const report = mergeReport(check.report, strayItems(book.stray.filter(isOpen)), book.report.flatMap((item) => (item.code === "columns-unsure" ? sideItems(item.pages!.filter((number) => !isInPictures(number)), (number) => number) : [item])), tableItems(book, new Set([...pictured, ...[...labels.rows].flatMap((row) => [row, row + 1])])), tabled.report, labelItems(book, [...diagrams, ...book.diagrams.filter(({ picture, words }) => picture && onPictures.includes(words[0]!))]), front.report, adverts.report, design.report, bound.report, built.report, flawItems(pictures.flaws, shown.pictures), lyingItems(book), skippedItems(skipped), chosen.report, unplacedItems(book, unplaced), untoldItems(book.lettering.filter(isUntold), book.ornaments.filter((one) => isUntold(one) && !told.has(one.number) && !isAmongWords(one))), orderItems(shown, images), leftOutItems(built.leftOut, new Set(design.openers.flatMap(({ pages }) => pages.map((page) => book.layout.pages[page]!.label)))), finished);
   // That a chapter may be missing comes before all else to look at.
   report.sort((a, b) => Number(b.code === "contents-unmatched") - Number(a.code === "contents-unmatched"));
   return {

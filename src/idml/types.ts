@@ -165,6 +165,8 @@ export interface Graphic {
   hasNames?: true;
   /** Whether it is there to be marked, as a scale is, so that it goes with what it asks. */
   isFigure?: true;
+  /** Whether the file placed in it was given a quarter turn there: the top of what it shows is then to the right or the left, unless that is how it was put upright. */
+  turn?: "left" | "right";
   /** The name of the file it was placed from. */
   file: string;
   /** What tells that file from others of its name; none for what was pasted in. */

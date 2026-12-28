@@ -316,7 +316,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   unboxFigures(said);
   // They stand where their text does, and are of no frame.
   const inText = anchoredPictures(said, stories.notes, { layout, print, match, isVertical }, found);
-  const { single: sorted, skipped } = sortPictures({ layout, print, offset: match.offset, stories, flow: flows.flat(), isHidden, isInCaption: (page, i) => !!captions.get(page)?.has(i) && !foundOn(page)?.hasDrawnMask, isPhoto, reset: resetPictures({ layout, print, offset: match.offset, found }, new Set(versions.absent)) });
+  const { single: sorted, skipped } = sortPictures({ layout, print, offset: match.offset, stories, flow: flows.flat(), isHidden, isInCaption: (page, i) => !!captions.get(page)?.has(i) && !foundOn(page)?.hasDrawnMask, isPhoto, reset: resetPictures({ layout, print, offset: match.offset, found }) });
   // From here on their places are known like those of the others.
   layout.graphics.push(...inText);
   const single = sorted.map((graphic) => byCaption(graphic, layout, (page) => placed.get(page) ?? []));

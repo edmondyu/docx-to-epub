@@ -53,6 +53,18 @@ export function outlinesOf(item: Element, outer: Matrix = SAME): { item: Element
 /** What is within an item is set by its own matrix and by those around it. */
 export const matrixWithin = (item: Element, outer: Matrix): Matrix => times(matrixOf(item), outer);
 
+/** How far, in degrees, a quarter turn may be off. */
+const TURN_OFF = 3;
+
+/** Which way what is placed in an item was turned by a quarter, whoever turned it; none when it lies as in its file. */
+function turnWithin(item: Element, matrix: Matrix): Graphic["turn"] {
+  const own = childElements(item).find((one) => one.hasAttribute("ItemTransform") && !isItem(one));
+  if (!own) return undefined;
+  const [a, b] = times(matrixOf(own), matrix);
+  const angle = (Math.atan2(b, a) * 180) / Math.PI;
+  return Math.abs(Math.abs(angle) - 90) > TURN_OFF ? undefined : angle > 0 ? "right" : "left";
+}
+
 /** How wide and high an item is, in points. */
 export function sizeOfItem(item: Element, outer: Matrix = SAME): { width: number; height: number } {
   const points = outline(item);
@@ -276,7 +288,8 @@ function readSpread(spread: Element, layout: Layout, threads: Map<string, { fram
       const file = placedFile(item);
       if (file !== null) {
         const { left, top } = layout.pages[placed.page]!;
-        layout.graphics.push({ id, ...placed, file, ...(file && { source: sourceOf(item) }), ...(seen !== whole && { whole: shifted(whole!, -left, -top) }) });
+        const turn = turnWithin(item, inner);
+        layout.graphics.push({ id, ...placed, file, ...(turn && { turn }), ...(file && { source: sourceOf(item) }), ...(seen !== whole && { whole: shifted(whole!, -left, -top) }) });
       }
       else draw(item, placed);
       // What is pasted into a shape is shown through it.

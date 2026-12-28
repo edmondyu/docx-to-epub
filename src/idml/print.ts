@@ -202,11 +202,16 @@ export async function printedLines(source: PdfSource, { number, view, left, top 
   }));
 }
 
-/** The pages of the PDF, its spreads halved in the order they are read. */
+/** The pages of the PDF, its spreads halved in the order they are read, with a hole for each that only stands for one it lacks. */
 export async function readPrint(source: PdfSource, size: { width: number; height: number }, isRightToLeft: boolean, onPage?: (done: number) => void): Promise<PrintedPage[]> {
   const printed: PrintedPage[] = [];
   for (let number = 1; number <= source.numPages; number += 1) {
-    const { view, trim, items } = await source.page(number);
+    const { view, trim, items, isMissing } = await source.page(number);
+    if (isMissing) {
+      printed.length += 1;
+      onPage?.(number);
+      continue;
+    }
     const [x0, , , y1] = view as [number, number, number, number];
     const isCut = trim && trim[2]! - trim[0]! >= size.width - MARGIN && trim[3]! - trim[1]! >= size.height - MARGIN;
     const cut = (isCut ? trim : view) as [number, number, number, number];
@@ -312,6 +317,29 @@ export function nearestPage(print: PrintedPage[], letters: string, page: number)
 /** A paragraph with where it is printed, or where each of its cells is. */
 type Spot = Pick<StoryPara, "inlines"> & { place: Place | null; cells?: Spot[] };
 
+/** This many letters in a row on either side of what print has among those of a paragraph, as the labels of a picture, show that it goes on there. */
+const RESUMES = 6;
+
+/** Which of these printed letters break into a paragraph that goes on after them. */
+function strangersIn(printed: string, letters: string): Set<number> {
+  const out = new Set<number>();
+  if (letters.startsWith(printed)) return out;
+  let [i, at] = [0, 0];
+  while (i < printed.length && at < letters.length) {
+    if (printed[i] === letters[at]) {
+      [i, at] = [i + 1, at + 1];
+      continue;
+    }
+    const next = letters.slice(at, at + RESUMES);
+    const resumed = next.length === RESUMES ? printed.indexOf(next, i) : -1;
+    if (resumed < 0) break;
+    // The numbers of notes stand among its letters as its own.
+    const isNote = /^\d*$/.test(printed.slice(i, resumed));
+    for (; i < resumed; i += 1) if (!isNote) out.add(i);
+  }
+  return out;
+}
+
 /** For each page as printed, which of the paragraphs each of its letters is of, where that begins on it. */
 export function ownersOf(paragraphs: Spot[], print: PrintedPage[]): Map<number, Map<number, number>> {
   const owners = new Map<number, Map<number, number>>();
@@ -322,7 +350,8 @@ export function ownersOf(paragraphs: Spot[], print: PrintedPage[]): Map<number, 
       const own = owners.get(place.page) ?? new Map<number, number>();
       owners.set(place.page, own);
       const length = reachIn(print, place, one);
-      for (let i = 0; i < length; i += 1) own.set(place.at + i, index);
+      const apart = strangersIn(print[place.page]!.letters.slice(place.at, place.at + length), lettersOf(textOf(one)));
+      for (let i = 0; i < length; i += 1) if (!apart.has(i)) own.set(place.at + i, index);
     }
   });
   return owners;

@@ -89,12 +89,14 @@ const SHAPE = 0.05;
 const RESET_LEAST = 0.4;
 
 /** Pictures over a whole spread that the PDF has on one page of its own, made smaller to go on it, as a fold-out has. The other page is one it lacks. */
-export function resetPictures({ layout, print, offset, found }: { layout: Layout; print: PrintedPage[]; offset: number; found: PdfPictures[] }, absent: ReadonlySet<number>): Map<string, Graphic> {
+export function resetPictures({ layout, print, offset, found }: { layout: Layout; print: PrintedPage[]; offset: number; found: PdfPictures[] }): Map<string, Graphic> {
+  // Not those past its end.
+  const isLacking = (on: number): boolean => on + offset >= 0 && on + offset < print.length && !print[on + offset];
   const out = new Map<string, Graphic>();
   for (const graphic of layout.graphics) {
     const own = [...new Set([graphic.page, ...graphic.pages])];
     const there = own.filter((on) => print[on + offset]);
-    if (there.length !== 1 || own.length < 2 || !own.every((on) => on === there[0] || absent.has(on)) || !areJoined(layout, own)) continue;
+    if (there.length !== 1 || own.length < 2 || !own.every((on) => on === there[0] || isLacking(on)) || !areJoined(layout, own)) continue;
     const page = there[0]!;
     const { number, view } = print[page + offset]!;
     if (print.filter((one) => one.number === number).length > 1) continue;
