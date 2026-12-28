@@ -43,9 +43,12 @@ export function tintOf({ data, width, height }: Raster, within: number, darkest 
   return edges.filter((i) => usual.every((value, c) => Math.abs(data[i * 4 + c]! - value) <= SAME)).length >= NEARLY_ALL * edges.length ? usual : null;
 }
 
-/** The pages of the InDesign file that print has on a light ground from edge to edge, but for those with no text. */
-export async function tintedPages(pdf: PdfSource, found: PdfPictures[], { layout, print, offset, paragraphs }: { layout: Layout; print: PrintedPage[]; offset: number; paragraphs: BookPara[] }): Promise<Set<number>> {
-  const out = new Set<number>();
+/** The pages of the InDesign file that print has on a light ground from edge to edge, but for those with no text, each with which of the grounds of the book it is. */
+export type Tinted = ReadonlyMap<number, number>;
+
+export async function tintedPages(pdf: PdfSource, found: PdfPictures[], { layout, print, offset, paragraphs }: { layout: Layout; print: PrintedPage[]; offset: number; paragraphs: BookPara[] }): Promise<Tinted> {
+  const out = new Map<number, number>();
+  const kinds: number[][] = [];
   if (!pdf.renderWithout) return out;
   // A page may have only the end of what began on the one before.
   const withText = paragraphs.filter((para) => !para.isPicture && textOf(para).trim().length >= TEXT).flatMap(({ page }) => [page, page + 1]);
@@ -59,7 +62,10 @@ export async function tintedPages(pdf: PdfSource, found: PdfPictures[], { layout
     if (drawn < WHOLE * own.width * own.height) continue;
     const trim = shifted({ x0: 0, y0: 0, x1: own.width, y1: own.height }, printed.left, printed.top);
     const bare = cropped(await withoutText(pdf, printed.number, SCALE), { x0: trim.x0 * SCALE, y0: trim.y0 * SCALE, x1: trim.x1 * SCALE, y1: trim.y1 * SCALE });
-    if (tintOf(bare, IN * SCALE)) out.add(page);
+    const tint = tintOf(bare, IN * SCALE);
+    if (!tint) continue;
+    const kind = kinds.findIndex((one) => one.every((value, c) => Math.abs(value - tint[c]!) <= SAME));
+    out.set(page, kind < 0 ? kinds.push(tint) - 1 : kind);
   }
   return out;
 }
@@ -85,9 +91,9 @@ export interface Banners {
  * Puts in the titles that only print has, set large over the text on the first page of a part with a ground of its own: InDesign has them on a master or in a placed file.
  * Set on `paragraphs`, each right before what is said under it, which is of the same title.
  */
-export async function addBanners(pdf: PdfSource, paragraphs: BookPara[], tinted: ReadonlySet<number>, { print, layout, offset, body, owned }: { print: PrintedPage[]; layout: Layout; offset: number; body: number; owned: ReadonlyMap<number, ReadonlyMap<number, number>> }): Promise<Banners> {
+export async function addBanners(pdf: PdfSource, paragraphs: BookPara[], tinted: Tinted, { print, layout, offset, body, owned }: { print: PrintedPage[]; layout: Layout; offset: number; body: number; owned: ReadonlyMap<number, ReadonlyMap<number, number>> }): Promise<Banners> {
   const found: { page: number; letters: string; text: string | null; bottom: number; size: number }[] = [];
-  for (const page of tinted) {
+  for (const page of tinted.keys()) {
     const printed = print[page + offset]!;
     const { height, width } = layout.pages[page]!;
     const { items } = await pdf.page(printed.number);
@@ -148,7 +154,7 @@ export function underBanner(paragraphs: BookPara[], at: number): number[] {
 }
 
 /** Makes one title of each banner and what is under it, of the first level within its chapter. Set on `infos`, `joined` and `gaps`. */
-export function settleBanners(infos: ParaInfo[], paragraphs: BookPara[], { joined, gaps, listed, tinted, body }: { joined: Map<number, number>; gaps: Map<number, string>; listed: ReadonlySet<number>; tinted: ReadonlySet<number>; body: number }): void {
+export function settleBanners(infos: ParaInfo[], paragraphs: BookPara[], { joined, gaps, listed, tinted, body }: { joined: Map<number, number>; gaps: Map<number, string>; listed: ReadonlySet<number>; tinted: Tinted; body: number }): void {
   const banners = paragraphs.flatMap((para, at) => (para.isBanner ? [at] : []));
   if (!banners.length) return;
   const top = Math.max(1, ...[...listed].map((at) => infos[at]!.headingLevel));
@@ -182,40 +188,38 @@ export interface TintedParts {
   unsure: number[];
 }
 
-/** The parts of the text that stand on tinted pages, each from a title on: none where most of the text or only whole chapters are so. */
-export function tintedParts(paragraphs: BookPara[], runs: { title: BookPara | null; own: BookPara[] }[], tinted: ReadonlySet<number>, isTitle: (para: BookPara) => boolean, reachOf: (para: BookPara) => number): TintedParts {
-  const none: TintedParts = { parts: [], unsure: [] };
+/** The parts of the text that stand on tinted pages, each from a title on: none on a ground that only whole chapters have, nor where most of the text is so. */
+export function tintedParts(paragraphs: BookPara[], runs: { title: BookPara | null; own: BookPara[] }[], tinted: Tinted, isTitle: (para: BookPara) => boolean, reachOf: (para: BookPara) => number): TintedParts {
   const said = runs.flatMap(({ own }) => own).filter((para) => textOf(para).trim());
   const pages = new Set(said.map(({ page }) => page));
-  if (!tinted.size || [...pages].filter((page) => tinted.has(page)).length * 2 >= pages.size) return none;
-  const parts: BookPara[][] = [];
-  const unsure = new Set<number>();
-  let isPartial = false;
+  if (!tinted.size || [...pages].filter((page) => tinted.has(page)).length * 2 >= pages.size) return { parts: [], unsure: [] };
+  const groundOf = (page: number): number | undefined => tinted.get(page);
+  const parts: { ground: number; own: BookPara[] }[] = [];
+  const unsure = new Map<number, number>();
+  /** The grounds that some chapter has under but a part of it. */
+  const partial = new Set<number>();
   for (const { title, own } of runs) {
-    const spans: BookPara[][] = [];
+    const spans: { ground: number; own: BookPara[] }[] = [];
     let last: BookPara | null = null;
     for (const para of own) {
-      const isOn = tinted.has(para.page);
-      if (isOn && last && tinted.has(last.page) && !para.isBanner) spans.at(-1)!.push(para);
-      else if (isOn) spans.push([para]);
+      const ground = groundOf(para.page);
+      if (ground !== undefined && last && groundOf(last.page) === ground && !para.isBanner) spans.at(-1)!.own.push(para);
+      else if (ground !== undefined) spans.push({ ground, own: [para] });
       last = para;
     }
-    for (const span of spans) {
+    for (const { ground, own: span } of spans) {
       const [first, end] = [span[0]!, span.at(-1)!];
-      const before = own[own.indexOf(first) - 1];
+      const [before, after] = [own[own.indexOf(first) - 1], own[own.indexOf(end) + 1]];
       const isBegun = isTitle(first) || (!before && title !== null && title.page !== first.page);
-      const isCut = (before !== undefined && !tinted.has(before.page) && reachOf(before) >= first.page) || !(reachOf(end) === end.page || tinted.has(reachOf(end)));
-      if (!isBegun || isCut) for (const { page } of span) unsure.add(page);
-      else parts.push(span);
+      const isCut = (before !== undefined && groundOf(before.page) !== ground && reachOf(before) >= first.page) || !(reachOf(end) === end.page || groundOf(reachOf(end)) === ground);
+      if (!isBegun || isCut) for (const { page } of span) unsure.set(page, ground);
+      else parts.push({ ground, own: span });
+      // What is further off, as a word on whoever wrote it, is of another piece.
+      const isPlain = (para: BookPara | undefined): boolean => para !== undefined && groundOf(para.page) !== ground && textOf(para).trim() !== "";
+      if ((isPlain(before) && first.page - reachOf(before!) <= 1) || (isPlain(after) && after!.page - reachOf(end) <= 1)) partial.add(ground);
     }
-    // What is further off, as a word on whoever wrote it, is of another piece.
-    const isPlain = (para: BookPara | undefined): boolean => para !== undefined && !tinted.has(para.page) && textOf(para).trim() !== "";
-    if (spans.some((span) => {
-      const [before, after] = [own[own.indexOf(span[0]!) - 1], own[own.indexOf(span.at(-1)!) + 1]];
-      return (isPlain(before) && span[0]!.page - reachOf(before!) <= 1) || (isPlain(after) && after!.page - reachOf(span.at(-1)!) <= 1);
-    })) isPartial = true;
   }
-  return isPartial ? { parts, unsure: [...unsure] } : none;
+  return { parts: parts.filter(({ ground }) => partial.has(ground)).map(({ own }) => own), unsure: [...unsure].flatMap(([page, ground]) => (partial.has(ground) ? [page] : [])) };
 }
 
 /** Tells of the parts that are in boxes for the ground of their pages, and of what of them is not sure. */

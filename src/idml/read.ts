@@ -14,7 +14,7 @@ import { LARGER, PROSE, TITLE_CHARS, authorAt, bodyLook, isEntry, isNumber, isTi
 import { diagramsIn, SAID, type Diagram } from "./diagrams.js";
 import { settlePictures } from "./picture-places.js";
 import { pagedContents, type PagedContents } from "./toc.js";
-import { addBanners, settleBanners, tintedPages, type Banners } from "./page-grounds.js";
+import { addBanners, settleBanners, tintedPages, type Banners, type Tinted } from "./page-grounds.js";
 import { breakAtTabs, closeLineEnds, joinCutSentences, joinFullLines, joinPartedSentences, joinWithinBrackets, widenDashes } from "./typeset.js";
 import { areaOf, around, clipped, fromPdf, holds, overlap, readLayout, shifted, turned, type Layout } from "./layout.js";
 import { isAddress } from "./addresses.js";
@@ -141,7 +141,7 @@ export interface IdmlBook {
   /** The grounds that the PDF has as images, which are no pictures, and what is left of the pages with any. */
   grounds: Grounds["grounds"];
   /** The pages of the InDesign file on a light ground from edge to edge, and the titles over parts that only print has. */
-  tinted: ReadonlySet<number>;
+  tinted: Tinted;
   banners: Banners;
   cleared: Grounds["cleared"];
   /** The boxes that the PDF has as lines around or beside its text. */

@@ -163,7 +163,7 @@ function groundsUnder({ paragraphs, layout, print }: Pick<IdmlBook, "paragraphs"
  * Which paragraphs of the text print has in boxes, `runs` being those that follow each other with only pictures between them,
  * each with the title of a chapter before it, if any. `isTitle` tells the titles within a chapter.
  */
-export function boxesOf({ paragraphs, layout, print, grounds, framed, isVertical, tinted: tints = new Set() }: Pick<IdmlBook, "paragraphs" | "layout" | "print" | "grounds" | "framed" | "isVertical"> & Partial<Pick<IdmlBook, "tinted">>, runs: { title: BookPara | null; own: BookPara[] }[], isTitle: (para: BookPara) => boolean): BookBoxes {
+export function boxesOf({ paragraphs, layout, print, grounds, framed, isVertical, tinted: tints = new Map() }: Pick<IdmlBook, "paragraphs" | "layout" | "print" | "grounds" | "framed" | "isVertical"> & Partial<Pick<IdmlBook, "tinted">>, runs: { title: BookPara | null; own: BookPara[] }[], isTitle: (para: BookPara) => boolean): BookBoxes {
   const chars = new Map<string, number>();
   for (const para of paragraphs) chars.set(para.story, (chars.get(para.story) ?? 0) + textOf(para).trim().length);
   const titled = new Set(runs.flatMap(({ title }) => (title ? [title.story] : [])));

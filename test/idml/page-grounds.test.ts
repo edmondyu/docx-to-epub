@@ -40,7 +40,7 @@ describe("the parts on tinted pages", () => {
   const banner = (on: number) => para("山谷", on, { isBanner: true });
   const chapter = para("第一章", 0);
   const plain = Array.from({ length: 6 }, (_, at) => para(LONG, at + 1));
-  const parts = (own: BookPara[], tinted: number[], reachOf = ({ page: on }: BookPara) => on) => tintedParts(own, [{ title: chapter, own }], new Set(tinted), (one) => !!one.isBanner, reachOf);
+  const parts = (own: BookPara[], tinted: number[], reachOf = ({ page: on }: BookPara) => on, grounds: Record<number, number> = {}) => tintedParts(own, [{ title: chapter, own }], new Map(tinted.map((on) => [on, grounds[on] ?? 0])), (one) => !!one.isBanner, reachOf);
 
   it("begin at their titles, each at its own", () => {
     const own = [...plain, banner(7), para(LONG, 7), banner(8), para(LONG, 8)];
@@ -48,8 +48,20 @@ describe("the parts on tinted pages", () => {
   });
   it("are not told of where whole chapters or most pages are so", () => {
     const chapters = [{ title: chapter, own: plain }, { title: para("第二章", 7), own: [para(LONG, 8)] }];
-    expect(tintedParts([], chapters, new Set([8]), () => false, ({ page: on }) => on).parts).toEqual([]);
+    expect(tintedParts([], chapters, new Map([[8, 0]]), () => false, ({ page: on }) => on).parts).toEqual([]);
     expect(parts([plain[0]!, banner(2), para(LONG, 2), para(LONG, 3)], [2, 3]).parts).toEqual([]);
+  });
+  it("are told of by each ground of the book, where one has whole chapters and another parts of them", () => {
+    const own = [...plain, banner(7), para(LONG, 7)];
+    const whole = [para(LONG, 12)];
+    const runs = [{ title: chapter, own }, { title: para("第二章", 10), own: whole }];
+    const found = (ground: number) => tintedParts([], runs, new Map([[7, 0], [12, ground]]), (one) => !!one.isBanner, ({ page: on }) => on).parts;
+    expect(found(1)).toEqual([own.slice(6)]);
+    expect(found(0)).toEqual([own.slice(6), whole]);
+  });
+  it("are two where another ground begins", () => {
+    const own = [...plain, banner(7), para(LONG, 7), para("木橋", 8, { isBanner: true }), para(LONG, 8)];
+    expect(parts(own, [7, 8], undefined, { 8: 1 }).parts).toEqual([own.slice(6, 8), own.slice(8)]);
   });
   it("are left as they are where text runs into them", () => {
     const own = [...plain, banner(7), para(LONG, 7)];
