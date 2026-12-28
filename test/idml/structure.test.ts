@@ -259,6 +259,28 @@ describe("the names in the list of contents", () => {
     expect(titles(await made(9))[2]).toBe("對談");
   });
 
+  it("drops the authors where the book sets them all larger than its titles, or a title is on two lines", async () => {
+    const own = ["目錄", "晨霧 林晚晴 2", "木橋 陳小雨 3", "細雨 周岸 4", "第一章 山谷 許明 5"];
+    const { html } = await make([
+      { story: own.map((line) => para(line)).join(""), print: own.map(plain) },
+      ...[["晨霧", "林晚晴"], ["木橋", "陳小雨"], ["細雨", "周岸"]].map(([name, author], i) => ({ story: para(name!, { style: "title", size: 14 }) + para(author!, { size: 18 }) + para(LINES[i]!), print: [[40, 60, name!], [40, 90, author!], plain(LINES[i]!, 1)] as [number, number, string][] })),
+      { story: para("第一章", { size: 12 }) + para("山谷", { style: "title", size: 24 }) + para("許明", { size: 14 }) + para(LINES[3]!), print: [[40, 40, "第一章"], [40, 60, "山谷"], [40, 90, "許明"], plain(LINES[3]!, 1)] },
+    ]);
+    expect([...html.matchAll(/<h1[^>]*>(.*?)<\/h1/g)].map(([, title]) => title!.replace(/<[^>]*>/g, ""))).toEqual(["晨霧", "木橋", "細雨", "第一章　山谷"]);
+  });
+
+  it("has a chapter that has a name of its own over the pieces under it", async () => {
+    const own = ["目錄", "第一章 山林 晨霧 3", "木橋 4", "第二章 鐘聲 細雨 6", "牧歌 7"];
+    const { html } = await make([
+      { story: own.map((line) => para(line)).join(""), print: own.map(plain) },
+      ...["第一章 山林", "晨霧", "木橋", "第二章 鐘聲", "細雨", "牧歌"].map((name, i) => {
+        const text = name.startsWith("第") ? [] : [LINES[i % 4]!.replace("。", `${i}。`)];
+        return { story: para(name, { style: "title", size: 20 }) + text.map((one) => para(one)).join(""), print: [[40, 60, name] as [number, number, string], ...text.map((one) => plain(one, 1))] };
+      }),
+    ]);
+    expect([...html.matchAll(/<h([1-3])[^>]*>(.*?)<\/h/g)].map(([, level, title]) => level + title!.replace(/<[^>]*>/g, ""))).toEqual(["1第一章 山林", "2晨霧", "2木橋", "1第二章 鐘聲", "2細雨", "2牧歌"]);
+  });
+
   it("keep what a preface is called apart from its name", async () => {
     expect((await titlesOf(["推薦序山谷的聲音 2", "鐘聲 3", "細雨 4"], ["推薦序", "山谷的聲音"], ["鐘聲"], ["細雨"]))[0]).toBe("推薦序　山谷的聲音");
     // Its name has begun on the first line here, and print only broke it.
