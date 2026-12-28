@@ -166,11 +166,15 @@ function undertitles(infos: ParaInfo[], paragraphs: BookPara[], listed: Readonly
   paragraphs.forEach((para, at) => {
     if (!para.isPicture && textOf(para).trim()) append(pages, para.page, at);
   });
-  return [...pages.values()].flatMap((own) => {
+  const found = [...pages.values()].flatMap((own) => {
     const first = own[0]!;
     if (!listed.has(first) || own.some((at) => textOf(paragraphs[at]!).trim().length >= TEXT || Math.abs((paragraphs[at]!.size ?? body) / body - 1) <= SAME_SIZE)) return [];
     return own.slice(1).filter((at) => infos[at]!.headingLevel > 0 && !listed.has(at) && ratio(first) >= LARGER * ratio(at));
   });
+  // One in the style of titles elsewhere is one here too, while a size alone tells nothing.
+  const lookOf = (at: number): string => `${infos[at]!.styleName}|${infos[at]!.fontSizePt}`;
+  const others = new Set(infos.filter(({ index, headingLevel }) => headingLevel > 0 && !found.includes(index)).map(({ index }) => lookOf(index)));
+  return found.filter((at) => !infos[at]!.styleName || !others.has(lookOf(at)));
 }
 
 /** Titles by how they are set, largest first. */

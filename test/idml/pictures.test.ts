@@ -38,6 +38,7 @@ describe("the letters of a paragraph on the page it begins on", () => {
     ["those before it goes on over the page", `前文${words.slice(0, 16)}圖中標籤和別的字`, 16],
     ["all there are, where the page ends with it", `前文${words.slice(0, 16)}`, 16],
     ["those before the folio, where it goes on", `前文${words.slice(0, 16)}125`, 16],
+    ["those before the folio, after the numbers of many notes", `前文${words.slice(0, 10).replace(/(..)/g, "$1123")}${words.slice(10, 14)}`, 29],
     ["those before it goes on, where a label after them says some of its first words again", `前文${words.slice(0, 16)}圖中標籤${words.slice(4, 8)}`, 16],
   ])("are %s", (_, printed, expected) => expect(reachOf(printed, 2, words)).toBe(expected));
 });
@@ -717,6 +718,16 @@ describe("a chosen picture", () => {
     for (const text of key) expect(made.html).toContain(text.slice(2, 5));
     expect(made.html).not.toContain("海岸線");
     expect(find(made.built, "pictures-with-text")).toMatchObject({ pages: [2] });
+    expect(find(made.built, "conservation-failed")).toBeUndefined();
+  });
+
+  it("is as printed with the whole of a label that stands out of it, and leaves in the text what is under it in one frame with a label", async () => {
+    const key = ["1 行政大樓", "2 停車棚", "3 飛機庫，附設辦公室、倉庫和工場，可停大小飛機。"];
+    const made = await make({
+      stories: { key: key.map((text) => para(text)).join(""), label: para("海岸線") + para("攝於某年") }, items: [{ page: 1, box: [110, 300, 290, 380], story: "key" }, { page: 1, box: [150, 220, 200, 436], story: "label" }],
+      texts: [...key.map((text, i): [number, number, string] => [112, 315 + 20 * i, text.slice(0, 16)]), [152, 232, "海岸線"], [152, 425, "攝於某年"]], images: [[100, 200, 300, 400]], reply: labelled("diagram", key[0]!, key[1]!, "海岸線"),
+    });
+    expect(made.html).toContain("攝於某年");
     expect(find(made.built, "conservation-failed")).toBeUndefined();
   });
 

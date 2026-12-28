@@ -146,6 +146,9 @@ describe("tables of an InDesign book", () => {
     const own = `<Table>${title(0, "第一章的事")}${rows(ROWS.slice(0, 2), 1)}${title(3, "第二章的事")}${rows([ROWS[2]!, ["山上的寺廟", "兩座", "石"]], 4)}</Table>`;
     const { html } = await make({ body: para(LONG) + para(own) + para(LAST), rows: [["第一章的事"], ...ROWS.slice(0, 2), ["第二章的事"], ROWS[2]!, ["山上的寺廟", "兩座", "石"]] });
     expect(html).toMatch(/alt="表格：第一章的事；村口的木橋[^"]*；第二章的事；清晨的細雨/);
+    // One with a number over all of them is of the whole.
+    const named = await make({ body: para(LONG) + para(own.replace("第一章的事", "表一　各章的事")) + para(LAST), rows: [["表一　各章的事"], ...ROWS.slice(0, 2), ["第二章的事"], ROWS[2]!, ["山上的寺廟", "兩座", "石"]] });
+    expect(named.html).toMatch(/alt="表一\s各章的事"/);
   });
 
   it("are not described by the unit of their numbers, though it stands over all their columns", async () => {

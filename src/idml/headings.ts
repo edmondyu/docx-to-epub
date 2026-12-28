@@ -315,11 +315,14 @@ export function printedContents(given: ParaInfo[], pages: string[]): { paragraph
     for (const at of end < 0 ? tail : tail.slice(0, end)) paragraphs.add(at);
   }
   // Whoever wrote a piece may stand in brackets on a line under it.
-  const isBracketed = (text: string): boolean => /^\s*[（(][^（()）]*[)）]\s*$/.test(text) && lines.some((line) => hasFolio(line.text));
+  const isBracketed = (text: string): boolean => /^\s*[（(][^（()）]*[)）]\s*$/.test(text) && !PART_NAME.test(text) && lines.some((line) => hasFolio(line.text));
   const listed = lines.filter((line, at) => !CONTENTS.test(line.text.trim()) && !isBracketed(line.text) && !isSaid(line, at));
   const others = infos.filter(({ index, text }) => !paragraphs.has(index) && lettersOf(text));
   return { paragraphs, entries: entriesOf(inParts(withSecondLines(listed, others.filter(({ inTable }) => !inTable), pages), others, pages)) };
 }
+
+/** The name of a part in brackets, which is no one who wrote it. */
+const PART_NAME = /^\s*[（(]\s*(?:第.+|[上中下前後后])\s*[篇編编部卷冊册集章輯辑]\s*[)）]\s*$/;
 
 /** Whoever wrote a preface, as the list names them after its title. */
 const WRITER = /^[\s／/]+[\p{L}·‧・．.\s]{2,14}$/u;

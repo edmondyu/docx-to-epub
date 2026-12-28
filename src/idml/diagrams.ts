@@ -4,7 +4,7 @@ import { parseChineseNumber } from "../rules/chapter-numbers.js";
 import type { ImageProcessor } from "../types.js";
 import { cutter, pictureFile } from "./capture.js";
 import { areaOf, around, clipped, fromPdf, gridOf, grown, joinedBy, overlap, shifted, type Layout } from "./layout.js";
-import { shownImages } from "./pictures.js";
+import { shownImages, type SkippedPicture } from "./pictures.js";
 import type { Plate } from "./plates.js";
 import { letterBox, lettersOf, ownersOf, reachIn, type PrintedPage } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
@@ -24,6 +24,8 @@ export interface Diagram {
   isTable: boolean;
   /** The picture placed in the file that it is, by its id, which stays where that is; none for one that only print has. */
   picture?: string;
+  /** The pictures of the file that are in the book only as parts of it. */
+  files?: SkippedPicture[];
 }
 
 /** A drawing that takes this much of the page is its ground, and one that takes less than that is a mark. */

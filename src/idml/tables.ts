@@ -497,7 +497,9 @@ export async function cutTables(book: IdmlBook, pdf: PdfSource, processor: Image
     // Its title over all the columns, which the parts of one on several pages share.
     const [head, ...under] = rows;
     // Where more rows are so, each is the title of but the rows under it.
-    const title = under.length && isTitleRow(head!, under) && !under.some((row, i) => i < under.length - 1 && isTitleRow(row, under.slice(i + 1))) ? textOf(head!).replace(/\s+/g, " ").trim() : null;
+    const others = under.filter((row, i) => i < under.length - 1 && isTitleRow(row, under.slice(i + 1)));
+    const isOfAll = !others.length || (isTitle(textOf(head!).trim()) && !others.some((row) => isTitle(textOf(row).trim())));
+    const title = under.length && isTitleRow(head!, under) && isOfAll ? textOf(head!).replace(/\s+/g, " ").trim() : null;
     parts.forEach((part, i) => {
       const notes = notesOn(part.page);
       const alt = title ?? `表格：${saidInRows(part.words.map((index) => saidIn(paragraphs[index]!, notes)))}`;

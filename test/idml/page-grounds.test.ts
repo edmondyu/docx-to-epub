@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { printedContents } from "../../src/idml/headings.js";
-import { addBanners, bannerText, tintOf, tintedParts } from "../../src/idml/page-grounds.js";
+import { addBanners, bannerText, settleBanners, tintOf, tintedParts } from "../../src/idml/page-grounds.js";
 import { readPrint } from "../../src/idml/print.js";
+import { textOf } from "../../src/idml/stories.js";
 import type { BookPara } from "../../src/idml/read.js";
 import type { ParaInfo } from "../../src/types.js";
 import { fakePdf } from "../helpers/make-idml.js";
@@ -82,18 +83,52 @@ describe("a printed list of contents", () => {
     expect([...entries.values()].map(({ text }) => text)).toEqual(expect.arrayContaining(["山序", "溪序", "漁網"]));
     expect([...entries.values()].some(({ text }) => text.includes("林溪"))).toBe(false);
   });
+
+  it("has the parts of the book that it names in brackets", () => {
+    const lines = ["目錄", "（上篇）", "山谷  3", "木橋  9", "（下篇）", "漁網  19", "鐘聲  25"];
+    const infos = lines.map((text, index) => ({ index, text, styleName: "", fontSizePt: 10, bold: false, pageBreakBefore: index === 0 }) as unknown as ParaInfo);
+    expect([...printedContents(infos, lines.map(() => "1")).entries.values()].map(({ text }) => text).join()).toMatch(/上篇.*下篇/);
+  });
 });
 
 describe("a banner that only print has", () => {
-  it("is read once where print has it twice, and is no title where it is on the next page too", async () => {
-    const added = async (lines: [number, number, string][][]) => {
+  const read = async (lines: [number, number, string][][], isVertical = false) => {
       const pdf = fakePdf(lines);
       const print = await readPrint(pdf, { width: 400, height: 600 }, false);
       const layout = { pages: lines.map(() => ({ width: 400, height: 600 })) } as unknown as Parameters<typeof addBanners>[3]["layout"];
-      const own = lines.map((_, page) => ({ ...para(LONG, page), place: null }));
-      return (await addBanners(pdf, own, new Map(lines.map((_, page) => [page, 0])), { print, layout, offset: 0, body: 6, owned: new Map() })).added;
-    };
+      const own = lines.map((_, page) => ({ ...para(LONG, page), place: null, table: 3, isCaption: true }));
+      return { ...(await addBanners(pdf, own, new Map(lines.map((_, page) => [page, 0])), { print, layout, offset: 0, body: 6, owned: new Map(), isVertical })), own };
+  };
+  const added = async (...given: Parameters<typeof read>): Promise<string[]> => (await read(...given)).added;
+
+  it("is read once where print has it twice, and is no title where it is on the next page too", async () => {
     expect(await added([[[40, 150, "山谷"], [40, 150, "山谷"]], [[40, 150, "鐘聲"]]])).toEqual(["山谷", "鐘聲"]);
     expect(await added([[[40, 150, "山谷"]], [[40, 150, "山谷"]]])).toEqual([]);
+  });
+
+  it("is told of where it may be a head of each second page, or the order of its columns is not known", async () => {
+    expect(await read([[[40, 150, "山谷"]], [[40, 300, "一"]], [[40, 150, "山谷"]]])).toMatchObject({ added: [], unsure: [1, 3] });
+    expect(await read([[[40, 150, "來信"], [200, 150, "山谷"]]], true)).toMatchObject({ added: [], unsure: [1] });
+  });
+
+  it("has the spaces between its words in Latin letters, and none within one or between Chinese ones", async () => {
+    expect(await added([[[40, 150, "THE"], [75, 150, "RI"], [95, 150, "VER"]], [[40, 150, "山谷"], [75, 150, "來信"]]])).toEqual(["THE RIVER", "山谷來信"]);
+  });
+
+  it("is nothing of what the paragraph after it is", async () => {
+    const { own } = await read([[[40, 150, "山谷"]]]);
+    expect(own[0]).toMatchObject({ isBanner: true, table: null, isCaption: false, page: 0 });
+  });
+
+  it("is of the level that the contents has for it, or for what is under it", () => {
+    const own = [para("第一章", 0), para("山谷", 1, { isBanner: true, table: null }), para("木橋", 1, { table: null, align: "align-center", isPlaced: true }), para(LONG, 1, { table: null })];
+    const levels = (listed: number[]): number[] => {
+      const infos = own.map((one, index) => ({ index, text: textOf(one), styleName: "", fontSizePt: 10, headingLevel: index === 0 || listed.includes(index) ? 1 : 0 }) as unknown as ParaInfo);
+      settleBanners(infos, own, { joined: new Map(), gaps: new Map(), listed: new Set([0, ...listed]), tinted: new Map([[1, 0]]), body: 10 });
+      return infos.map(({ headingLevel }) => headingLevel);
+    };
+    expect(levels([])).toEqual([1, 2, 2, 0]);
+    expect(levels([1])).toEqual([1, 1, 1, 0]);
+    expect(levels([2])).toEqual([1, 1, 1, 0]);
   });
 });

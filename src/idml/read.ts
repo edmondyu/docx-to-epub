@@ -349,7 +349,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const pagesNow = (): string[] => paragraphs.map(({ page }) => String(page));
   splitTitles(paragraphs, pagesNow());
   const tinted = await tintedPages(pdf, found, { layout, print, offset: match.offset, paragraphs });
-  const banners = await addBanners(pdf, paragraphs, tinted, { print, layout, offset: match.offset, body: bodyLook(infosOf(paragraphs)).size, owned });
+  const banners = await addBanners(pdf, paragraphs, tinted, { print, layout, offset: match.offset, body: bodyLook(infosOf(paragraphs)).size, owned, isVertical });
   const infos = infosOf(paragraphs);
   const body = bodyLook(infos).size;
   const signed = signedIn(paragraphs, body);
@@ -360,7 +360,11 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const diagrams = diagramsIn({ paragraphs, layout, print, offset: match.offset, body: body ?? 10, isVertical, pictures, isOther: (at) => paged.paragraphs.has(at) || paged.labels.has(at) || matchedAt.has(at) }, found);
   for (const { picture, box } of diagrams) if (picture) pictures.set(picture, { ...pictures.get(picture)!, box, hasNames: true });
   // One cut out with its labels is in the book after all.
-  const skipped = leftOutPictures.filter(({ at }) => !diagrams.some(({ page, box, isTable }) => !isTable && page === at.page && overlap(box, at.box) > 0.9 * areaOf(at.box)));
+  const skipped = leftOutPictures.filter((one) => {
+    const within = diagrams.find(({ page, box, isTable }) => !isTable && page === one.at.page && overlap(box, one.at.box) > 0.9 * areaOf(one.at.box));
+    if (within) (within.files ??= []).push(one);
+    return !within;
+  });
   const { contents, joined, gaps, loose, contentsLevel, listed: onList, moved } = suggestTitles(infos, pagesNow(), paged, new Set(paragraphs.flatMap((para, at) => (para.isByline || para.isUnderTitle || signed.has(para) ? [at] : [])).concat(diagrams.flatMap(({ words, caption }) => [...words, ...caption]))), paragraphs.map(({ charStyle, isCaption }) => (isCaption ? undefined : charStyle)));
   const framed = isVertical ? [] : printedBoxes({ layout, print, offset: match.offset, size: body }, (page) => foundOn(page)?.rules ?? []);
   // A small title within a box is of that, not of the book.
