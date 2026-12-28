@@ -57,7 +57,16 @@ describe("a title that print has on two lines", () => {
     expect(titles(read).map((one) => one.replace(/\s/g, ""))).toEqual([said.join(""), other.join("")]);
   });
 
-  it.each([["the number of a section", "（一）", 2], ["a part of the book", "（附錄）", 2], ["more of the title", "（今石塔）", 1]])("is so or not where what is in brackets is %s", async (_, second, expected) => {
+  it("is not all that comes after a bracket that nothing closes", async () => {
+    const said = ["山谷（上", "渡口", "漁網", "燈塔"];
+    const read = await readIdml({
+      idml: await makeIdml({ pages: 1, styles: `<ParagraphStyle Self="ParagraphStyle/h2" Name="h2"/>`, stories: { a: [...said.map((one) => para(one, { style: "h2", attributes: `FontStyle="Bold"` })), para(LINES[0]!)].join("") }, items: [{ page: 0, story: "a", box: [40, 50, 390, 400] }] }),
+      pdf: fakePdf([[...said, LINES[0]!].map((one, i): [number, number, string] => [40, 60 + 14 * i, one])]),
+    });
+    expect(titles(read)).toHaveLength(4);
+  });
+
+  it.each([["the number of a section", "（一）", 2], ["a part of the book", "（附錄）", 2], ["more of the title", "（今石塔）", 1], ["a year", "（1984）", 1]])("is so or not where what is in brackets is %s", async (_, second, expected) => {
     const said = ["山谷渡口", second];
     const read = await readIdml({
       idml: await makeIdml({ pages: 1, styles: `<ParagraphStyle Self="ParagraphStyle/h2" Name="h2"/>`, stories: { a: [...said.map((one) => para(one, { style: "h2", attributes: `FontStyle="Bold"` })), para(LINES[0]!)].join("") }, items: [{ page: 0, story: "a", box: [40, 50, 390, 400] }] }),

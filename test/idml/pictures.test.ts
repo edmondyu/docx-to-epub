@@ -892,7 +892,7 @@ describe("a chosen picture", () => {
       { id: "P2", kind: "picture", box: { x0: 150, y0: 50, x1: 400, y1: 250 } }, { id: "P3", kind: "picture", box: { x0: 150, y0: 300, x1: 400, y1: 500 } },
       { id: "T1", kind: "text", text: "山谷" }, { id: "T2", kind: "text", text: "渡口" },
     );
-    const { refused } = settle(page, saying([{ parts: ["P2"], kind: "diagram", words: ["T1"] }, { parts: ["P3"], kind: "diagram", words: ["T2"] }], ["P1"]));
+    const { refused } = settle(page, saying([{ parts: ["P2"], kind: "table", words: ["T1"] }, { parts: ["P3"], kind: "diagram", words: ["T2"] }], ["P1"]));
     expect(refused).toMatchObject([{ one: { parts: ["P1"], words: ["T1", "T2"] }, reason: "cut" }]);
   });
 

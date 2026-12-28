@@ -153,8 +153,9 @@ interface Row {
 
 const linesOf = (rows: Row[]): string => [...new Set(rows.map(({ numbers, text }) => `PDF 第 ${pagesOf(numbers).join("、")} 頁：${numbers.length > 1 ? "同一幅圖，" : ""}${text}`))].join("\n");
 
-/** What stands in the margin is no larger than this beside a picture. */
+/** What stands in the margin is no larger than this beside a picture, or on its page. */
 const MARGINAL = 0.1;
+const MARGINAL_PAGE = 0.01;
 
 /** What pages were found to be, as drawing one takes long and no choice changes it. */
 const looked = new WeakMap<IdmlBook, Map<number, Promise<boolean>>>();
@@ -304,7 +305,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       const isApart = (id: string): boolean => {
         const { box } = byId.get(id)!;
         // One of some size is of the picture, whatever comes in with it.
-        return areaOf(box) < MARGINAL * areaOf(main) && overlap(box, main) === 0 && headsIn(around(main, box)) > headsIn(main);
+        return areaOf(box) < Math.max(MARGINAL * areaOf(main), MARGINAL_PAGE * areaOf(page.trim)) && overlap(box, main) === 0 && headsIn(around(main, box)) > headsIn(main);
       };
       const parts = one.parts.filter((id) => !isApart(id));
       result.decoration.push(...one.parts.filter((id) => !parts.includes(id)));

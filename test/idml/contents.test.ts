@@ -355,6 +355,7 @@ describe("notes typed at the foot of the pages", () => {
     expect(await said("(12, 51)", 'PointSize="7" BaselineShift="2"')).toBe("<sup>(12, 51)</sup>");
     expect(await said("2", 'PointSize="7" BaselineShift="-2"')).toBe("<sub>2</sub>");
     expect(await said("4+", 'PointSize="7" BaselineShift="-2"')).toBe("<sub>4+</sub>");
+    expect(await said("+", 'PointSize="7" BaselineShift="2"')).toBe("<sup>+</sup>");
     // In the middle of the line, hardly off it, as large as the text, words, or a sign alone.
     for (const [text, attributes] of [["12", 'PointSize="5" BaselineShift="2"'], ["12", 'PointSize="7" BaselineShift="1"'], ["12", 'PointSize="10" BaselineShift="2"'], ["小字", 'PointSize="7" BaselineShift="2"'], ["（", 'PointSize="7" BaselineShift="2"']] as const) {
       expect(await said(text, attributes), `${text} ${attributes}`).toBe("");

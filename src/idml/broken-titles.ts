@@ -80,6 +80,10 @@ export function partTitle(book: Pick<Book, "infos" | "joined" | "gaps" | "parted
 const LABEL_LETTERS = 3;
 /** A line all in brackets, which says more of the one before it. */
 const IN_BRACKETS = /^\s*[（(][^（()）]+[)）]\s*$/;
+/** A bracket closes within so many lines more. */
+const CLOSES = 3;
+/** Four digits in brackets say when, and are of no section. */
+const YEAR = /^[\d０-９〇零○一二三四五六七八九]{4}年?$/;
 /** How a line is set, which the lines of one title share. */
 const lookAt = ({ infos }: Pick<Book, "infos">, at: number): string => [infos[at]!.styleName, infos[at]!.fontSizePt, infos[at]!.bold].join("|");
 const isBeside = ({ paragraphs }: Pick<Book, "paragraphs">, first: number, second: number): boolean => paragraphs[first]!.page === paragraphs[second]!.page && paragraphs[first]!.story === paragraphs[second]!.story;
@@ -101,14 +105,25 @@ function bindBrackets(book: Book, texts: number[], listed: ReadonlySet<number>, 
   /** What a title says before each of its lines. */
   const said = new Map<number, string>();
   const isTitle = (at: number): boolean => infos[at]!.headingLevel > 0 && !loose.has(at) && !joined.has(at);
+  /** Whether one of the next lines, all set alike, closes the bracket, as one that nothing closes is a slip. */
+  const isClosed = (i: number, so: string): boolean => {
+    let all = so;
+    for (const at of texts.slice(i + 1, i + 1 + CLOSES)) {
+      if (!isTitle(at) || !isBeside(book, texts[i]!, at) || lookAt(book, texts[i]!) !== lookAt(book, at)) return false;
+      all += infos[at]!.text;
+      if (!isLeftOpen(all)) return true;
+    }
+    return false;
+  };
   texts.forEach((first, i) => {
     const second = texts[i + 1];
     if (second === undefined || !isTitle(first) || !isTitle(second)) return;
     if (!isBeside(book, first, second) || lookAt(book, first) !== lookAt(book, second)) return;
     const [so, next] = [(said.get(first) ?? "") + infos[first]!.text, infos[second]!.text];
+    if (listed.has(first) && listed.has(second)) return;
     // What is in brackets may be a title too, as the number of a section or an appendix.
     const inner = next.replace(/^\s*[（(]|[)）]\s*$/g, "").trim();
-    if (!isLeftOpen(so) && (!IN_BRACKETS.test(next) || (listed.has(first) && listed.has(second)) || isNumber(inner) || isMatter({ text: inner }))) return;
+    if (isLeftOpen(so) ? !isClosed(i, so) : !IN_BRACKETS.test(next) || (isNumber(inner) && !YEAR.test(inner)) || isMatter({ text: inner })) return;
     joinTitles(book, first, second);
     out.add(second);
     said.set(second, so);

@@ -2,7 +2,7 @@ import { ANSWER_SPACE, answered } from "./answers.js";
 import { PROSE, TITLE_CHARS } from "./headings.js";
 import { areaOf, holds, overlap } from "./layout.js";
 import { append, mainOf, middleOf } from "./lists.js";
-import { lettersOf, nearestPage, type PrintedPage } from "./print.js";
+import { lettersOf, nearestPage, reachIn, type PrintedPage } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { labelsIn, wideOf, type Label } from "./rows.js";
 import { textOf } from "./stories.js";
@@ -83,10 +83,10 @@ const spacesOf = (para: BookPara): number => /^[\u3000\u2003]*/.exec(textOf(para
 const isRunning = (para: BookPara): boolean => para.align === null && para.table === null && !para.isPicture && !para.isCaption && para.look.mark === null;
 
 /** The first two lines of a paragraph on its first page, by where each begins and where it stands. */
-function linesOf(para: BookPara, page: PrintedPage, isVertical: boolean): { start: number; at: number }[] {
+function linesOf(para: BookPara, page: PrintedPage, isVertical: boolean, count = lettersOf(textOf(para)).length): { start: number; at: number }[] {
   const [along, across] = isVertical ? [page.y, page.x] : [page.x, page.y];
   const { at } = para.place!;
-  const end = Math.min(page.letters.length, at + lettersOf(textOf(para)).length);
+  const end = Math.min(page.letters.length, at + count);
   const lines = [{ start: along[at]!, at: across[at]! }];
   for (let i = at + 1; i < end && lines.length < 2; i += 1) if (Math.abs(across[i]! - across[i - 1]!) > NEXT_LINE * (para.size ?? 0)) lines.push({ start: along[i]!, at: across[i]! });
   return lines;
@@ -152,7 +152,7 @@ export function usualOf(paragraphs: BookPara[], { print, layout, match, isVertic
     return linesOf(para, print[para.place.page]!, isVertical).length < 2 && (hasNotes || nearestPage(print, lettersOf(textOf(para)), para.place.page) === para.place.page);
   };
   /** Where the lines of a paragraph begin, whatever its first is set in by. */
-  const beginsAt = (para: BookPara): number => Math.min(...linesOf(para, print[para.place!.page]!, isVertical).map(({ start }) => start));
+  const beginsAt = (para: BookPara): number => Math.min(...linesOf(para, print[para.place!.page]!, isVertical, reachIn(print, para.place!, para)).map(({ start }) => start));
   // What has a line beside it is set in by that.
   const barred = new Set(framed.filter(({ kind }) => kind === "left").flatMap((one) => layout.frames.filter(({ page, box }) => page === one.page && overlap(box, one.box) >= BARRED * areaOf(box)).map(({ story, page }) => `${page}|${story}`)));
   const isBarred = ({ story, page }: BookPara): boolean => barred.has(`${page}|${story}`);

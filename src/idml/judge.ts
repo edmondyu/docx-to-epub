@@ -92,7 +92,8 @@ export function settle(page: PageCandidates, reply: unknown, isRefused = false):
     const parts = [...new Set(one.parts.map((id) => wholes.get(id) ?? id))];
     const same = named.find((other) => other.parts.some((id) => shown.has(id) && parts.includes(id)));
     if (!same) named.push({ ...one, parts });
-    else Object.assign(same, { parts: [...new Set([...same.parts, ...parts])], caption: [...new Set([...(same.caption ?? []), ...(one.caption ?? [])])], words: [...new Set([...(same.words ?? []), ...(one.words ?? [])])] });
+    // Drawn with labels is more to keep than a photograph, and a table is told of only where all say so.
+    else Object.assign(same, { kind: [same.kind, one.kind].find((kind) => kind === "diagram") ?? [same.kind, one.kind].find((kind) => kind !== "table") ?? "table", parts: [...new Set([...same.parts, ...parts])], caption: [...new Set([...(same.caption ?? []), ...(one.caption ?? [])])], words: [...new Set([...(same.words ?? []), ...(one.words ?? [])])] });
   }
   for (const { parts: told, kind, caption = [], words = [] } of named) {
     const chosen = told.map((id) => byId.get(id)!);

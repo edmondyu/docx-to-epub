@@ -257,8 +257,8 @@ class StoryReader {
       const position = para.size === null ? null : shiftOf(shift, size, para.size);
       return position ? [[inline as Inline, position] as const] : [];
     }));
-    // Signs alone are so only with what is beside them.
-    for (const run of runsTogether(para.inlines, off)) if (run.some(({ text }) => HAS_LETTERS.test(text))) for (const one of run) one.marks = { ...one.marks, shift: off.get(one) };
+    // Brackets and the like alone are so only with what is beside them.
+    for (const run of runsTogether(para.inlines, off)) if (run.some((one) => !off.has(one) || RAISES.test(one.text))) for (const one of run) if (off.has(one)) one.marks = { ...one.marks, shift: off.get(one) };
     const drawn = [...cursor.drawn, ...(para.drawn ?? []), ...fillBlanks(para, blankLines)];
     cursor.drawn = [];
     this.found.unpainted.push(...dropUnpainted(para));
@@ -585,13 +585,16 @@ const OFF = 0.15;
 const CENTRED = 0.45;
 const shiftOf = (shift: number, size: number, around: number): "super" | "sub" | null =>
   size > SMALLER * around || Math.abs(shift) < OFF * around ? null : shift < 0 ? "sub" : shift >= CENTRED * (around - size) ? "super" : null;
-/** The runs that follow each other the same way off their line. */
+/** What is off its line by itself: letters, numbers and the signs of a charge. */
+const RAISES = /[\p{L}\p{N}+\-\u2212]/u;
+/** The runs that follow each other the same way off their line, by how far they are or as the file says. */
 function runsTogether(inlines: Inline[], off: ReadonlyMap<Inline, "super" | "sub">): TextInline[][] {
   const out: TextInline[][] = [];
+  const wayOf = (one: Inline | undefined): "super" | "sub" | null => (one?.kind === "text" ? off.get(one) ?? one.marks.position : null);
   inlines.forEach((one, i) => {
-    const way = off.get(one);
+    const way = wayOf(one);
     if (!way || one.kind !== "text") return;
-    if (i && off.get(inlines[i - 1]!) === way) out.at(-1)!.push(one);
+    if (wayOf(inlines[i - 1]) === way) out.at(-1)!.push(one);
     else out.push([one]);
   });
   return out;

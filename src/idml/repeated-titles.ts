@@ -188,14 +188,13 @@ export function settleRepeatedTitles(infos: ParaInfo[], paragraphs: BookPara[], 
     const rest = own.length >= OFTEN ? all.filter((at) => !lines.has(at) && isLine(at, textOf(paragraphs[at]!).trim().replace(COLON, ""))) : [];
     return [{ own: [...own, ...rest], missed: isCounted(own) ? missedBy(own) : [] }];
   });
-  // A line is of one group alone, the larger where two would have it.
-  const taken = new Set<number>();
-  const owned = new Map([...sets].sort((a, b) => b.own.length - a.own.length).map((set) => {
-    const left = [...set.own, ...set.missed].filter((at) => !taken.has(at)).sort((a, b) => a - b);
-    for (const at of left) taken.add(at);
-    return [set, left];
-  }));
-  const found = sets.map((set) => owned.get(set)!).filter((own) => own.length);
+  // A line is of one group alone, and first of that of its own look.
+  const taken = new Set(sets.flatMap(({ own }) => own));
+  const found = sets.map(({ own, missed }) => {
+    const more = missed.filter((at) => !taken.has(at));
+    for (const at of more) taken.add(at);
+    return [...own, ...more].sort((a, b) => a - b);
+  });
 
   /** Whether titles hold others, or are held by them, in the chapters that those of a level over both begin: by where they stand, their sizes, and which is first. */
   const relation = (one: number[], other: number[], level: number): "over" | "under" | "apart" | "unsure" => {

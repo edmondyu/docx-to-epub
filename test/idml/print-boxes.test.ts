@@ -44,7 +44,9 @@ describe("what the PDF has around a text", () => {
     expect(kindsOf(LINE, [55, 195, 200, 196])).toEqual([["left", 90, 205, 360]]);
     // Along but half of it, or with a line at its top, or one as wide as the frame.
     for (const lines of [[[56, 90, 57, 140]], [LINE, [55, 90, 200, 91]], [LINE, [55, 195, 358, 196]]] as [number, number, number, number][][]) expect(kindsOf(...lines)).toEqual([]);
-    // Between two columns.
+    // A sign that hangs beside it, and between two columns.
+    const hung = page(TEXT);
+    expect(printedBoxes({ layout: { ...layout(1), frames } as never, print: [{ ...hung, letters: `${hung.letters}「`, x: [...hung.x, 46], y: [...hung.y, 100] }], offset: 0, size: 10 }, () => drawn(LINE))).toHaveLength(1);
     const [own, beside] = [page(TEXT), page(TEXT, -50)];
     const columns = { ...own, letters: own.letters + beside.letters, x: [...own.x, ...beside.x], y: [...own.y, ...beside.y] };
     expect(printedBoxes({ layout: { ...layout(1), frames } as never, print: [columns], offset: 0, size: 10 }, () => drawn(LINE))).toEqual([]);
