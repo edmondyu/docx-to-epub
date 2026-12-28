@@ -522,10 +522,14 @@ function dropAuthors(entries: Map<string, Entry>, infos: ParaInfo[], contents: R
     const near = own.flatMap(({ at }) => infos.slice(Math.max(0, at - 1), at + NUMBER_REACH + 1).filter(({ index }) => index !== at && pages[index] === pages[at]));
     const isNamed = !whole.length && near.some(({ text }) => lettersOf(text).includes(lettersOf(author)));
     const named = near.flatMap(({ index, text }) => (lettersOf(text) === lettersOf(author) ? [index] : []));
-    return [{ key, title, entry, isNamed, named, isOpening: own.some(({ at }) => infos[at]!.pageBreakBefore) }];
+    // Who wrote a piece is set no larger than its title.
+    const largest = Math.max(...own.map(({ at }) => infos[at]!.fontSizePt ?? 0));
+    const isTitle = named.some((at) => (infos[at]!.fontSizePt ?? 0) > largest * LARGER);
+    return [{ key, isTitle, title, entry, isNamed, named, isOpening: own.some(({ at }) => infos[at]!.pageBreakBefore) }];
   });
   const isUsual = found.filter(({ isOpening }) => isOpening).length >= ALIKE;
-  for (const { key, title, entry, isNamed, named, isOpening } of found) {
+  for (const { key, isTitle, title, entry, isNamed, named, isOpening } of found) {
+    if (isTitle) continue;
     if (!isNamed && !(isUsual && isOpening)) continue;
     entries.delete(key);
     entries.set(keyOf(title), { ...entry, text: title, letters: lettersOf(title) });

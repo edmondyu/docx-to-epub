@@ -246,6 +246,19 @@ describe("the names in the list of contents", () => {
     expect([...html.matchAll(/<h([1-3])[^>]*>(.*?)<\/h/g)].map(([, level, title]) => level + title!.replace(/<[^>]*>/g, ""))).toEqual(["1第一章　晨霧", "1第二章　木橋", "1第三章　細雨"]);
   });
 
+  it("keep a name in larger letters under what a piece is called, though the list sets it as the authors of others", async () => {
+    const own = ["目錄", "前序 林晚晴 2", "後序 陳小雨 3", "對談 山谷鐘聲 4", "木橋 5"];
+    const made = (size: number) => make([
+      { story: own.map((line) => para(line)).join(""), print: own.map(plain) },
+      ...[["前序", "林晚晴"], ["後序", "陳小雨"], ["對談", "山谷鐘聲"], ["木橋"]].map(([name, more], i) => ({
+        story: para(name!, { style: "title", size: 14 }) + (more ? para(more, { size: i === 2 ? size : 9 }) : "") + para(LINES[i]!), print: [[40, 60, name!], ...(more ? [[40, 90, more]] : []), plain(LINES[i]!, 1)] as [number, number, string][],
+      })),
+    ]);
+    const titles = ({ html }: { html: string }): string[] => [...html.matchAll(/<h1[^>]*>(.*?)<\/h1/g)].map(([, title]) => title!.replace(/<[^>]*>/g, ""));
+    expect(titles(await made(22))[2]).toBe("對談　山谷鐘聲");
+    expect(titles(await made(9))[2]).toBe("對談");
+  });
+
   it("keep what a preface is called apart from its name", async () => {
     expect((await titlesOf(["推薦序山谷的聲音 2", "鐘聲 3", "細雨 4"], ["推薦序", "山谷的聲音"], ["鐘聲"], ["細雨"]))[0]).toBe("推薦序　山谷的聲音");
     // Its name has begun on the first line here, and print only broke it.
