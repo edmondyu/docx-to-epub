@@ -1,9 +1,11 @@
+import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { piecesOf } from "../../src/idml/capture.js";
+import { cutter, lyingItems, piecesOf } from "../../src/idml/capture.js";
 import { compareWithPrint, lettersOf } from "../../src/idml/print.js";
 import { readIdml, type IdmlBook } from "../../src/idml/read.js";
 import { textOf } from "../../src/idml/stories.js";
-import { fakePdf, makeIdml, para, type ItemSpec } from "../helpers/make-idml.js";
+import { nodeImageProcessor } from "../../src/image/node.js";
+import { fakePdf, makeIdml, paintedRender, para, type ItemSpec } from "../helpers/make-idml.js";
 
 /** Words of its own for every page, so that each is found on one alone. */
 const words = (page: number, line: number): string => Array.from({ length: 24 }, (_, i) => String.fromCodePoint(0x4e00 + ((page * 977 + line * 131 + i * 37) % 9000))).join("");
@@ -82,12 +84,12 @@ describe("an InDesign file and a PDF of two versions", () => {
   describe("with a picture over a spread that print has made smaller on one page", () => {
     // Pages 10 and 11 face each other, and the PDF has one page for the two.
     const box: [number, number, number, number] = [-380, 20, 380, 580];
-    const cutFrom = async (printed: number[]) => {
+    const cutFrom = async (printed: number[], isTurned = false) => {
       const stories = Object.fromEntries(all.filter((page) => page !== 10 && page !== 11).map((page) => [`p${page}`, sheet(page).map(([, , text]) => para(text)).join("")]));
       const items: ItemSpec[] = Object.keys(stories).map((story) => ({ page: Number(story.slice(1)), story, box: [40, 60, 360, 160] }));
       const pdf = fakePdf(all.filter((page) => page !== 11).map((page) => (page === 10 ? [] : sheet(page))), { images: { 11: [{ box: printed, size: [1520, 1120] }] } });
-      const book = await readIdml({ idml: await makeIdml({ pages: PAGES, isFacing: true, stories, items: [...items, { page: 11, box, file: "map.jpg" }] }), pdf });
-      return { book, own: [...book.pictures.values()], skipped: book.skipped.map(({ reason }) => reason) };
+      const book = await readIdml({ idml: await makeIdml({ pages: PAGES, isFacing: true, stories, items: [...items, { page: 11, box, file: "map.jpg", isTurned }] }), pdf });
+      return { book, pdf, own: [...book.pictures.values()], skipped: book.skipped.map(({ reason }) => reason) };
     };
 
     it("take all of it from there", async () => {
@@ -96,6 +98,16 @@ describe("an InDesign file and a PDF of two versions", () => {
       expect(own).toHaveLength(1);
       expect(piecesOf(book, own[0]!)).toEqual([{ number: 11, box: { x0: 10, y0: 160, x1: 390, y1: 440 } }]);
       expect(skipped).toEqual([]);
+    });
+
+    it("put it upright where the file has it turned", async () => {
+      const { book, pdf } = await cutFrom([10, 160, 390, 440], true);
+      // A chart, dark at what is its right as it lies.
+      pdf.render = paintedRender((x) => (x > 330 ? [40, 40, 40] : [250, 250, 250]));
+      const { data } = await cutter(book, pdf, await nodeImageProcessor())(11, { x0: 10, y0: 160, x1: 390, y1: 440 });
+      const { width, height } = await sharp(data!).metadata();
+      expect(height! > width!).toBe(true);
+      expect(lyingItems(book)).toEqual([]);
     });
 
     it.each([["of another shape", [10, 60, 390, 540]], ["too small to be it", [150, 260, 250, 334]]])("take none that is %s", async (_, printed) => {

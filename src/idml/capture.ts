@@ -355,13 +355,21 @@ export function quarterTurned({ data, width, height }: Raster, top: "left" | "ri
   return { data: new Uint8ClampedArray(out.buffer), width: height, height: width };
 }
 
-/** Which way the letters in a box of a page lie, by the glyphs and not by how their lines go, as a column of Chinese has them upright. */
-function lyingIn({ items, view }: PdfPage, box: Box): { all: number; left: number; right: number } {
+/** The letters of the running heads on the spread of a page. */
+function headsAt({ layout, leftOut }: IdmlBook, page: number): string[] {
+  const ofSpread = new Set(layout.pages.filter(({ spread }) => spread === layout.pages[page]!.spread).map(({ label }) => label));
+  return leftOut.flatMap(({ reason, page: on, text }) => (reason === "running-head" && on !== null && ofSpread.has(on) ? [lettersOf(text)] : []));
+}
+
+/** Which way the letters in a box of a page lie, less the running heads over it, by the glyphs and not by how their lines go, as a column of Chinese has them upright. */
+function lyingIn({ items, view }: PdfPage, box: Box, heads: string[]): { all: number; left: number; right: number } {
   const found = { all: 0, left: 0, right: 0 };
   for (const { str, transform } of items) {
     const [a, b, , , e, f] = transform as [number, number, number, number, number, number];
     if (!holds(box, e - view[0]!, view[3]! - f)) continue;
-    const { length } = lettersOf(str);
+    const letters = lettersOf(str);
+    if (heads.some((head) => head.includes(letters))) continue;
+    const { length } = letters;
     found.all += length;
     if (Math.abs(b) > Math.abs(a)) found[b > 0 ? "left" : "right"] += length;
   }
@@ -390,11 +398,13 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
     const { number, box } = piece;
     // One at a time, as the text of a page takes much memory.
     if (last?.number !== number) last = { number, page: pdf.page(number) };
-    const letters = lyingIn(await last.page, box);
+    const heads = print.flatMap((one, at) => (one.number === number && layout.pages[at - book.match.offset] ? headsAt(book, at - book.match.offset) : []));
+    const letters = lyingIn(await last.page, box, heads);
     const side = letters.left >= letters.right ? "left" : "right";
     const isLying = letters.all > 0 && letters[side] >= LYING_SHARE * letters.all;
     if (isLying && letters.all >= LYING_LEAST) return side;
-    const turn = layout.graphics.find((one) => one.turn && PIXELS.test(one.file) && one.pages.some((page) => {
+    // Only those in the book know where they were set anew.
+    const turn = [...book.pictures.values(), ...layout.graphics].find((one) => one.turn && PIXELS.test(one.file) && one.pages.some((page) => {
       const printed = print[page + book.match.offset];
       return printed?.number === number && likeness(one.reset?.box ?? shifted(boxOn(layout, one, page), printed.left, printed.top), box) >= ALIKE;
     }))?.turn;
@@ -528,12 +538,7 @@ export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor:
   const images = new Map<string, ImageRef>();
   const flaws: Captured["flaws"] = new Map();
   const cut = pageCutter(book, pdf, processor);
-  const isHeadAlone = ({ page }: Graphic): boolean => {
-    const { spread } = book.layout.pages[page]!;
-    const ofSpread = new Set(book.layout.pages.filter((one) => one.spread === spread).map(({ label }) => label));
-    const { letters } = book.print[page + book.match.offset]!;
-    return book.leftOut.some(({ reason, page: on, text }) => reason === "running-head" && on !== null && ofSpread.has(on) && lettersOf(text).includes(letters));
-  };
+  const isHeadAlone = ({ page }: Graphic): boolean => headsAt(book, page).some((head) => head.includes(book.print[page + book.match.offset]!.letters));
   /** Whether words or signs of the text reach into a picture that is pixels alone, as a long dash does: "apart" where it can be drawn without them, "mixed" where print has them as one. */
   const besideText = async (graphic: Graphic): Promise<"apart" | "mixed" | null> => {
     // One set anew takes its page, with no words on it but the running head and the folio.
