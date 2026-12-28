@@ -28,6 +28,7 @@ import { pageIn, tailItems, told, unmatchedItems } from "./structure.js";
 import { DEEPEST } from "./title-groups.js";
 import { titleColour, unkeptItems } from "./unkept.js";
 import { groundItems } from "./grounds.js";
+import { pageGroundItems } from "./page-grounds.js";
 import { boxCss, boxesOf, isLongBox, type BookBoxes } from "./boxes.js";
 import { MarkedList, withMark, typed } from "./marks.js";
 import { placeOf, type Plate } from "./plates.js";
@@ -123,7 +124,7 @@ function keptBlankLines(all: BlankLines[], isKept: (one: BlankLines) => boolean)
 }
 
 /** Whether a title is set on lines of its own, as what is joined to it then is too. */
-const wholeLines = (para: StoryPara): boolean => textOf(para).trim().includes("\n");
+const wholeLines = (para: BookPara): boolean => !!para.isBanner || textOf(para).trim().includes("\n");
 
 /** A line so much larger than the running text heads what follows, title or not. */
 const HEAD_SIZE = 1.25;
@@ -154,6 +155,8 @@ class Builder {
   private readonly designs: ReadonlyMap<BookPara, Opener>;
   /** Those that are in the book by now. */
   private readonly placed = new Set<Opener>();
+  /** What the pictures of whole pages have to read, by their files. */
+  private readonly pageNames = new Map<string, string>();
   private readonly heads: Set<BookPara>;
   private readonly footnotes: Footnotes;
   /** The pictures that are of a note, by its id, with those that stand in the text of the file. */
@@ -320,7 +323,7 @@ class Builder {
       ].flatMap(({ number, inlines }) => brokenAddresses(inlines).map((said) => ({ number, said: `「${said}」` })))),
       ...tailItems(this.book, order, { title: isTitle, opener: (index) => this.openers.has(index), imprint, followed: (at) => placed.has(at) }),
     );
-    this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint, boxes, moved), ...groundItems({ count: boxes.grounded.length, pages: this.printedPages(boxes.grounded.map(({ own }) => own[0]!)), notes: notesUnder.length, notePages: this.printedPages(notesUnder) }, boxes.isGroundDesign), ...this.titleSigns(order.filter(isTitle).flat()), ...unprovenItems(this.book, order.filter(isTitle)));
+    this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint, boxes, moved), ...groundItems({ count: boxes.grounded.length, pages: this.printedPages(boxes.grounded.map(({ own }) => own[0]!)), notes: notesUnder.length, notePages: this.printedPages(notesUnder) }, boxes.isGroundDesign), ...pageGroundItems(boxes.onTints, this.book.banners, (own) => this.printedPages(own), (page) => this.book.print[page + this.book.match.offset]?.number ?? null), ...this.titleSigns(order.filter(isTitle).flat()), ...unprovenItems(this.book, order.filter(isTitle)));
     let isImprint = false;
     let tableNumber = 0;
     const spacings: Spacing[] = [];
@@ -461,7 +464,7 @@ class Builder {
     groupFigures(this.pages);
     join();
     const small = smallPictures(this.book, this.images, plates);
-    const names = new PictureNames(fixText(this.bookTitle).text, this.opts.language);
+    const names = new PictureNames(fixText(this.bookTitle).text, this.opts.language, this.pageNames);
     for (const page of this.pages) {
       if (page.nav && page.title && page.level <= this.navLevel) names.under(fixText(page.title).text);
       finishPictures(page, small, names);
@@ -779,14 +782,22 @@ class Builder {
     for (const design of designs) {
       this.placed.add(design);
       // What is not seen is nowhere to go to.
-      this.picture(design, isSeen && design === own[0] ? id : "");
+      this.picture(design, isSeen && design === own[0] ? id : "", this.saidIn(design, at, designs.size > 1 ? "" : title));
     }
   }
 
+  /** All that the picture of a page has to read: its titles, `title` being those at `at`, then its other words. */
+  private saidIn({ titles, words }: Opener, at: number[], title: string): string {
+    const { paragraphs } = this.book;
+    const others = titles.filter((index) => !title || !at.includes(index)).map((index) => titleOf(paragraphs[index]!));
+    return fixText([title, ...others, ...words.map((index) => textOf(paragraphs[index]!))].map((said) => said.replace(/\s+/g, (gap) => (gap.includes("\u3000") ? "\u3000" : " ")).trim()).filter(Boolean).join("\u3000")).text;
+  }
+
   /** Sets the picture of a page under its title. */
-  private picture({ image, pages }: Opener, id: string): void {
+  private picture({ image, pages }: Opener, id: string, alt: string): void {
     this.push(`<div class="figure"${id}>`);
-    this.push(imageHtml(image, [], ""));
+    this.push(imageHtml(image, [], alt));
+    this.pageNames.set(image.href, alt);
     this.push("</div>");
     this.push(pageBreakAt(pages[0]!));
   }

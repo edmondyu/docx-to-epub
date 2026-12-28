@@ -14,6 +14,7 @@ import { LARGER, PROSE, TITLE_CHARS, authorAt, bodyLook, isEntry, isNumber, isTi
 import { diagramsIn, SAID, type Diagram } from "./diagrams.js";
 import { settlePictures } from "./picture-places.js";
 import { pagedContents, type PagedContents } from "./toc.js";
+import { addBanners, settleBanners, tintedPages, type Banners } from "./page-grounds.js";
 import { breakAtTabs, closeLineEnds, joinCutSentences, joinFullLines, joinPartedSentences, joinWithinBrackets, widenDashes } from "./typeset.js";
 import { areaOf, around, clipped, fromPdf, holds, overlap, readLayout, shifted, turned, type Layout } from "./layout.js";
 import { isAddress } from "./addresses.js";
@@ -72,6 +73,8 @@ export interface BookPara extends StoryPara {
   isByline?: boolean;
   /** Whether it is what was set smaller under a title in one paragraph with it. */
   isUnderTitle?: boolean;
+  /** Whether it is a title that only print has, over the first page of a part. */
+  isBanner?: true;
   /** What it was put together from, when that is printed apart. */
   cells?: BookPara[];
   /** Whether it is one line of a paragraph of the file, whose others may stand elsewhere. */
@@ -137,6 +140,9 @@ export interface IdmlBook {
   ornaments: Stray["ornaments"];
   /** The grounds that the PDF has as images, which are no pictures, and what is left of the pages with any. */
   grounds: Grounds["grounds"];
+  /** The pages of the InDesign file on a light ground from edge to edge, and the titles over parts that only print has. */
+  tinted: ReadonlySet<number>;
+  banners: Banners;
   cleared: Grounds["cleared"];
   /** The boxes that the PDF has as lines around or beside its text. */
   framed: PrintedBox[];
@@ -342,6 +348,8 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   // By their places, as pages of two files may have one number.
   const pagesNow = (): string[] => paragraphs.map(({ page }) => String(page));
   splitTitles(paragraphs, pagesNow());
+  const tinted = await tintedPages(pdf, found, { layout, print, offset: match.offset, paragraphs });
+  const banners = await addBanners(pdf, paragraphs, tinted, { print, layout, offset: match.offset, body: bodyLook(infosOf(paragraphs)).size, owned });
   const infos = infosOf(paragraphs);
   const body = bodyLook(infos).size;
   const signed = signedIn(paragraphs, body);
@@ -356,8 +364,9 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   // A small title within a box is of that, not of the book.
   const boxed = boxedAmong(paragraphs, infos, (runs, isTitle) => boxesOf({ paragraphs, layout, print, grounds, framed, isVertical }, runs, isTitle).made, loose);
   const plain = dropPlainTitles(infos, paragraphs, onList, joined, loose);
-  settleLooseTitles(infos, paragraphs, loose, boxed);
+  settleLooseTitles(infos, paragraphs, loose, boxed, onList);
   const unproven = joinBrokenTitles({ infos, paragraphs, print, joined, gaps, isVertical }, onList, loose);
+  settleBanners(infos, paragraphs, { joined, gaps, listed: onList, tinted, body });
   // Only now, as the list of contents may well have the titles without their numbers.
   const numbered = writeNumbers(paragraphs, print, numberOf, unsureCells);
   const words = settleWordPictures({ paragraphs, notes: stories.notes, infos, contents, upright: stories.vertical, layout, print, match, body }, found, numberOf);
@@ -394,7 +403,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const possible = possibleTitles(infos, paragraphs, isOut, new Set([...plain, ...maybe]));
   writeCharges([...paragraphs.flatMap((para) => [para, ...(para.cells ?? [])]), ...[...stories.notes.values()].flat()]);
   const ruled = new Set(found.flatMap(({ rules }, i) => ((rules?.length ?? 0) >= RULES_LEAST ? [i + 1] : [])));
-  const book = { ruled, paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical, upright: stories.vertical, diagrams, colours, grounds, framed, cleared, running: runningLines(drawn), usual: usualOf(paragraphs, { print, layout, match, isVertical }) };
+  const book = { ruled, paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical, upright: stories.vertical, diagrams, colours, grounds, tinted, banners, framed, cleared, running: runningLines(drawn), usual: usualOf(paragraphs, { print, layout, match, isVertical }) };
   const named = namedIn(book);
   // The name of the book in larger letters over its imprint is no title, and would else keep that from being told for one.
   for (const at of findImprint(paragraphs, (one) => infos[one]!.headingLevel > 0 || contents.has(one)).own ?? []) if (!onList.has(at)) infos[at]!.headingLevel = 0;

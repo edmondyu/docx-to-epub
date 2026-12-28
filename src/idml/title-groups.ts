@@ -96,7 +96,7 @@ export function boxedAmong(paragraphs: BookPara[], infos: ParaInfo[], boxesIn: (
  * those that are none go, and the others have a level by group, under those that are sure. A fifth level is none.
  * Set on `infos`.
  */
-export function settleLooseTitles(infos: ParaInfo[], paragraphs: BookPara[], loose: Map<number, Level>, boxed: ReadonlySet<number>): void {
+export function settleLooseTitles(infos: ParaInfo[], paragraphs: BookPara[], loose: Map<number, Level>, boxed: ReadonlySet<number>, listed: ReadonlySet<number> = new Set()): void {
   const { size: body } = bodyLook(infos);
   if (!body) return;
   const ratio = (at: number): number => (infos[at]!.fontSizePt ?? body) / body;
@@ -113,6 +113,12 @@ export function settleLooseTitles(infos: ParaInfo[], paragraphs: BookPara[], loo
     // Those in the middle of the line, each with text of its own under it, are no items.
     else if (!isListed(text) || ratio(at) >= LIST_SIZE || (ratio(at) > 1 && paragraphs[at]!.align === "align-center" && !!paragraphs[at + 1] && textOf(paragraphs[at + 1]!).trim().length >= TEXT)) isUnder = true;
     else if (isUnder) drop(at);
+  }
+
+  // What is under the title of a chapter on a page of their own only says more of it, or who wrote it.
+  for (const at of undertitles(infos, paragraphs, listed, ratio, body)) {
+    drop(at);
+    paragraphs[at]!.isUnderTitle = true;
   }
 
   const groups = looseGroups(paragraphs, [...loose.keys()].sort((a, b) => a - b), ratio);
@@ -149,8 +155,23 @@ export function settleLooseTitles(infos: ParaInfo[], paragraphs: BookPara[], loo
   }
 }
 
-/** A paragraph of the text is at least this long. */
+/** A title is this many times as large as what is under it. */
+const LARGER = 1.2;
+/** A page with a paragraph of the text this long is no opener. */
 const TEXT = 40;
+
+/** The titles under one that the contents lists, on a page that has only titles and small print, which are smaller and not listed. */
+function undertitles(infos: ParaInfo[], paragraphs: BookPara[], listed: ReadonlySet<number>, ratio: (at: number) => number, body: number): number[] {
+  const pages = new Map<number, number[]>();
+  paragraphs.forEach((para, at) => {
+    if (!para.isPicture && textOf(para).trim()) append(pages, para.page, at);
+  });
+  return [...pages.values()].flatMap((own) => {
+    const first = own[0]!;
+    if (!listed.has(first) || own.some((at) => textOf(paragraphs[at]!).trim().length >= TEXT || Math.abs((paragraphs[at]!.size ?? body) / body - 1) <= SAME_SIZE)) return [];
+    return own.slice(1).filter((at) => infos[at]!.headingLevel > 0 && !listed.has(at) && ratio(first) >= LARGER * ratio(at));
+  });
+}
 
 /** Titles by how they are set, largest first. */
 function looseGroups(paragraphs: BookPara[], titles: number[], ratio: (at: number) => number): number[][] {

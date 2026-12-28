@@ -245,15 +245,15 @@ function readTyped(typed: TypedNote[], blocks: string[], hidden: string[]): { ch
 const EXCERPT = 40;
 const LISTED = 20;
 
-/** Proves that the EPUB has all the text of the IDML but what is named in `leftOut`, nothing more, and each note where it belongs. `lines` are those of paragraphs whose lines the build set apart, which may each stand elsewhere. */
-export async function checkIdml(idml: Uint8Array, built: Uint8Array, omitted: LeftOut[], typedNotes: TypedNote[] = [], lines: string[] = []): Promise<{ notes: number; report: ReportItem[] }> {
+/** Proves that the EPUB has all the text of the IDML but what is named in `leftOut`, nothing more, and each note where it belongs. `lines` are those of paragraphs whose lines the build set apart, which may each stand elsewhere, and `added` the titles that only print has. */
+export async function checkIdml(idml: Uint8Array, built: Uint8Array, omitted: LeftOut[], typedNotes: TypedNote[] = [], lines: string[] = [], added: string[] = []): Promise<{ notes: number; report: ReportItem[] }> {
   const epub = await readable(built);
   const leftOut = omitted.map((one) => ({ ...one, text: kept(one.text) }));
   const [source, book, uses] = await Promise.all([readSource(idml), epubBlocks(epub), readNotes(epub)]);
   const written = [...book.body, ...book.notes].map((one) => ({ ...one, n: folded(one.n) }));
   // A run of marks beside a title is not the scene break it would be by itself.
   const out = leftOut.map(({ reason, text }) => (reason === "title-ornament" ? { ...asBlock(text), n: norm(text) } : asBlock(text)));
-  const ledger = charLedger(source.blocks.map(asBlock), [...written, ...out]);
+  const ledger = charLedger([...source.blocks, ...added].map(asBlock), [...written, ...out]);
   const report: ReportItem[] = [];
 
   const all = [...written, ...out].map(({ n }) => n).join("");

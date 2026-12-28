@@ -6,6 +6,7 @@ import { isNumber } from "./headings.js";
 import { around, clipped, grown, overlap, shifted } from "./layout.js";
 import { append, pagesOf } from "./lists.js";
 import { originsOf, type Origin } from "./origins.js";
+import { tintOf } from "./page-grounds.js";
 import type { Plate } from "./plates.js";
 import { letterBox, lettersOf, ownersOf, reachIn, repeatedWords, type PrintedPage } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
@@ -70,6 +71,10 @@ export const wordsOn = (paragraphs: BookPara[], page: number): number[] => parag
 const EDGE = 4;
 const ALIKE = 12;
 const ONE_GROUND = 0.9;
+/** On a faint tint, what differs from it by more than this is drawn, be it white. */
+const FAINT = 6;
+/** So few letters may be set each at its own height. */
+const SCATTERED = 8;
 /** Letters this near, in points, are printed one over the other. */
 const SAME_PLACE = 2;
 /** Print differs from its page without text by this much where a letter is. */
@@ -187,6 +192,9 @@ function spotsOn({ paragraphs, print }: IdmlBook, at: number, all: number[], own
     const own = lettersOf(textOf(para));
     const found = own ? run(0, letters.length).filter((from) => letters.startsWith(own, from) && run(from, own.length).every((i) => !owned?.has(i))) : [];
     const isOnePlace = found.every((from) => isSamePlace({ x: x[from]!, y: y[from]! }, { x: x[found[0]!]!, y: y[found[0]!]! }));
+    // Letters set up and down about a line may come in any order, where each is on the page but once.
+    const apart = found.length || own.length < 2 || own.length > SCATTERED ? [] : [...own].map((letter) => run(0, letters.length).filter((i) => letters[i] === letter && !owned?.has(i)));
+    if (apart.length && apart.every((spots) => spots.length === 1)) return [index, apart.flat()];
     return [index, isOnePlace ? found.flatMap((from) => run(from, own.length)) : []];
   }));
 }
@@ -288,7 +296,9 @@ async function lookAt(book: IdmlBook, pdf: PdfSource, page: number, said: Said[]
 
   const [across, down] = [Math.ceil(bare.width / SQUARE), Math.ceil(bare.height / SQUARE)];
   const squares = new Set<number>();
-  for (let y = 0; y < bare.height; y += 1) for (let x = 0; x < bare.width; x += 1) if (isDark(bare, (y * bare.width + x) * 4)) squares.add(Math.floor(y / SQUARE) * across + Math.floor(x / SQUARE));
+  const tint = tintOf(bare, EDGE, PAPER);
+  const isDrawnAt = (i: number): boolean => isDark(bare, i) || (tint !== null && tint.some((value, c) => Math.abs(bare.data[i + c]! - value) > FAINT));
+  for (let y = 0; y < bare.height; y += 1) for (let x = 0; x < bare.width; x += 1) if (isDrawnAt((y * bare.width + x) * 4)) squares.add(Math.floor(y / SQUARE) * across + Math.floor(x / SQUARE));
   if (!isKept && !isOnGround && squares.size < DRAWN * across * down) return isNone;
 
   const all = await pdf.render(number, SCALE);
@@ -299,7 +309,7 @@ async function lookAt(book: IdmlBook, pdf: PdfSource, page: number, said: Said[]
   const ink = inkOf(whole, { x0: 0, y0: 0, x1: whole.width, y1: whole.height }, undefined, marks);
   if (!ink) return null;
   const seen = scaled(ink, 1 / SCALE);
-  const isFull = seen.x0 <= BLEEDS && seen.y0 <= BLEEDS && seen.x1 >= width - BLEEDS && seen.y1 >= height - BLEEDS;
+  const isFull = tint !== null || seen.x0 <= BLEEDS && seen.y0 <= BLEEDS && seen.x1 >= width - BLEEDS && seen.y1 >= height - BLEEDS;
   const shown = isFull ? trim : shifted({ x0: Math.max(0, seen.x0 - MARGIN), y0: Math.max(0, seen.y0 - MARGIN), x1: Math.min(width, seen.x1 + MARGIN), y1: Math.min(height, seen.y1 + MARGIN) }, trim.x0, trim.y0);
 
   const isSeen = own.every(({ letters: all, isDrawn }) => isDrawn || all.length > 0 && all.every((letter) => shareOf(letter, (i) => [0, 1, 2].some((c) => Math.abs(whole.data[i + c]! - bare.data[i + c]!) > SEEN)) > 0));

@@ -74,7 +74,7 @@ const BELOW = { 1: [drawing(100, 200, 300, 400)] };
 describe("a page that opens a chapter", () => {
   it("goes in as a picture where its title and an illustration are all it has, its title unseen", async () => {
     const { built, html, sizeOf } = await make({ images: BELOW, items: [{ page: 0, box: [100, 200, 300, 400], file: "a.jpg" }] });
-    expect(html[0]).toMatch(/<h1 class="displaynone">第一章\u3000山谷<\/h1>\n<div class="figure">\n<p[^>]*><img[^>]*alt="第一章\u3000山谷\u3000圖 1"\/><\/p>\n<\/div>\n<p class="nextpage">晨霧/);
+    expect(html[0]).toMatch(/<h1 class="displaynone">第一章\u3000山谷<\/h1>\n<div class="figure">\n<p[^>]*><img[^>]*alt="第一章\u3000山谷"\/><\/p>\n<\/div>\n<p class="nextpage">晨霧/);
     // The illustration is seen in it, and not again.
     expect(html.join("").split("<img")).toHaveLength(2);
     expect(built.contents.map(({ title }) => title)).toContain("第一章　山谷");
@@ -103,8 +103,9 @@ describe("a page that opens a chapter", () => {
 
   it("takes a line or two with it into the picture", async () => {
     const { built, html } = await make({ images: BELOW, others: ["橋下的水流過去了。"], lines: [[150, 100, "第一章　山谷"], [150, 130, "橋下的水流過去了。"]] });
-    expect(html[0]).toContain("alt=\"第一章　山谷　圖 1\"");
-    expect(html.join("")).not.toContain("橋下的水");
+    // What nobody can find in the text is told of its picture.
+    expect(html[0]).toContain("alt=\"第一章　山谷　橋下的水流過去了。\"");
+    expect(html.join("").replace(/<[^>]*>/g, "")).not.toContain("橋下的水");
     expect(find(built, "left-out-in-picture")).toBeDefined();
     expect(find(built, "conservation-failed")).toBeUndefined();
   });
@@ -143,7 +144,7 @@ describe("a page that opens a chapter", () => {
   it("finds a title of one letter, printed twice in one place", async () => {
     const { html } = await make({ title: "壹", images: BELOW, lines: [[150, 100, "壹"], [150, 100, "壹"]] });
     expect(html[0]).toContain("<h1 class=\"displaynone\">壹</h1>");
-    expect(html[0]).toContain("alt=\"壹　圖 1\"");
+    expect(html[0]).toContain("alt=\"壹\"");
   });
 
   it("has its title as text and its illustration beside where someone wants it so", async () => {
@@ -203,7 +204,7 @@ describe("a title that print has as shapes", () => {
 
   it("goes in with the pattern it is in, what is outside that staying text", async () => {
     const { built, html, sizeOf } = await chapters();
-    expect(html[0]).toMatch(/<h1 class="displaynone">一　山谷<\/h1>[^]*alt="一　山谷　圖 1"[^]*<p[^>]*>出發以前/);
+    expect(html[0]).toMatch(/<h1 class="displaynone">一　山谷<\/h1>[^]*alt="一　山谷"[^]*<p[^>]*>出發以前/);
     const { width, height } = await sizeOf(/Images\/([^"]+)"/.exec(html[0]!)![1]!);
     expect(width! / height!).toBeCloseTo(284 / 304, 1);
     expect(built.counts.openers).toBe(4);
@@ -459,7 +460,7 @@ describe("the title of the book over that of a part", () => {
   it("is one design with it, though all is text on white paper, and is not said of each", async () => {
     const { built, html } = await parted("晨霧");
     expect(find(built, "opener-pages")).toMatchObject({ pages: [1, 3, 5] });
-    expect(html.join("")).toMatch(/<h1 class="displaynone">山河<\/h1>[^]*?alt="山河　圖 1"/);
+    expect(html.join("")).toMatch(/<h1 class="displaynone">山河<\/h1>[^]*?alt="山河"/);
   });
 
   it("is so near the edge of the page, with more under it, and in Latin letters too", async () => {

@@ -27,8 +27,8 @@ const pictureName = (title: string, place: number, language: string): string => 
 export class PictureNames {
   private count = 0;
 
-  /** `title` is that of the book, for what is before the first of its own. */
-  constructor(private title: string, private readonly language = "zh") {}
+  /** `title` is that of the book, for what is before the first of its own; `known` are the pictures that have names, by their files. */
+  constructor(private title: string, private readonly language = "zh", readonly known: ReadonlyMap<string, string> = new Map()) {}
 
   under(title: string): void {
     [this.title, this.count] = [title, 0];
@@ -217,7 +217,7 @@ export function finishPictures({ parts, subnav }: Pick<Page, "parts" | "subnav">
         const shown = isFigure ? undefined : small.get(href);
         const over = isFigure || back ? undefined : captionOver(parts, at);
         if (over) parts[at - 1] = keptWithNext(parts[at - 1]!);
-        const name = escapeHtml(captions[seen] ?? over ?? names.next());
+        const name = escapeHtml(names.known.get(href) ?? captions[seen] ?? over ?? names.next());
         seen += 1;
         if (shown?.isFigure && at > 0) parts[at - 1] = keptWithNext(parts[at - 1]!);
         // One of a note stands with its words.

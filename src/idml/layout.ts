@@ -118,7 +118,8 @@ export interface Layout {
 /** What an item is set as, and the colour it draws of itself, as its ground or the line around it. */
 export function drawnAs(item: Element, styles: IdmlStyles): { set: ReturnType<typeof propertiesOf>; fill?: string; colour?: string } {
   const set = new Map([...styles.of(item.getAttribute("AppliedObjectStyle") ?? ""), ...propertiesOf(item)]);
-  const fill = set.get("FillColor");
+  // None of a colour is white.
+  const fill = Number(set.get("FillTint") ?? -1) === 0 ? "Color/Paper" : set.get("FillColor");
   return { set, fill, colour: [fill, Number(set.get("StrokeWeight")) > 0 ? set.get("StrokeColor") : undefined].find((one) => styles.isSeen(one)) };
 }
 

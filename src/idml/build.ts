@@ -174,7 +174,7 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   const { epub, report: finished } = await packageBook({
     meta, chapters: built.chapters, images: built.images, cover: input.cover, dominantFont: built.dominantFont, css: built.css, autolink: false, nav: built.nav, processor,
   });
-  const check = await checkIdml(book.data, epub, built.leftOut, book.typedNotes, book.paragraphs.flatMap((para) => [para, ...(para.cells ?? [])]).filter(({ isLine }) => isLine).map(textOf));
+  const check = await checkIdml(book.data, epub, built.leftOut, book.typedNotes, book.paragraphs.flatMap((para) => [para, ...(para.cells ?? [])]).filter(({ isLine }) => isLine).map(textOf), book.banners.added);
   /** What is in a picture is seen there. */
   const isUntold = (one: Mark): boolean => !isWithin(one, inBook);
   // One among the words is told of with them.
