@@ -30,7 +30,7 @@ function readAt(para: BookPara, i: number, print: PrintedPage[], offset: number)
   if (head.length + tail.length < LEAST || /\p{N}$/u.test(head) || /^\p{N}/u.test(tail)) return null;
   const from = para.place?.page ?? para.page + offset;
   const found = new Set<number>();
-  for (const page of print.slice(Math.max(0, from), from + 2)) {
+  for (const page of print.slice(Math.max(0, from), from + 2).filter(Boolean)) {
     for (const { index, 1: digits } of page.letters.matchAll(new RegExp(`${head}(\\d{1,3})${tail ? `(?=${tail})` : ""}`, "gu"))) {
       const at = index + head.length;
       const isApart = (i: number): boolean => Math.hypot(page.x[at + i]! - page.x[at + i - 1]!, page.y[at + i]! - page.y[at + i - 1]!) > CLOSE;
@@ -95,8 +95,9 @@ export function numberNotes(marks: NoteMark[], { opensFile, canOpen, numbersOf, 
     const before = marks[i - 1];
     if (!before || n! > before.n!) continue;
     const between = Array.from({ length: at - before.at }, (_, by) => at - by);
+    if (between.some(opensFile)) continue;
     if (n !== 1) bad.push(para);
-    else if (!between.some(opensFile)) {
+    else {
       const own = between.find(canOpen);
       if (own === undefined) bad.push(para);
       else opens.push(own);

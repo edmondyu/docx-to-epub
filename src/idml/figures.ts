@@ -131,8 +131,8 @@ export function smallPictures(book: IdmlBook, images: ReadonlyMap<string, ImageR
   const { usual, on } = columnsOf(book);
   const out = new Map<string, Shown>();
   if (!size || !usual) return out;
-  const look = (href: string, page: number, box: Box, isFigure?: true): void => {
-    const width = box.x1 - box.x0;
+  const look = ({ href, isTurned }: ImageRef, page: number, box: Box, isFigure?: true): void => {
+    const width = isTurned ? box.y1 - box.y0 : box.x1 - box.x0;
     // As wide as the screen, the numbers of a scale would be far larger than the text.
     if (isFigure) return void out.set(href, { width: Math.round((width / size) * 2) / 2, side: null, isFigure });
     if (width >= usual * SMALL) return;
@@ -147,13 +147,13 @@ export function smallPictures(book: IdmlBook, images: ReadonlyMap<string, ImageR
   const counts = new Map<number, number>();
   for (const page of pages) counts.set(page, (counts.get(page) ?? 0) + 1);
   const isAlone = (page: number): boolean => counts.get(page) === 1;
-  for (const [id, { href, isCode }] of images) {
+  for (const [id, image] of images) {
     const graphic = book.pictures.get(id);
-    if (graphic && graphic.pages.length === 1 && (graphic.isInText || isCode || CODE.test(graphic.file) || isAlone(graphic.page))) look(href, graphic.page, graphic.box, graphic.isFigure);
+    if (graphic && graphic.pages.length === 1 && (graphic.isInText || image.isCode || CODE.test(graphic.file) || isAlone(graphic.page))) look(image, graphic.page, graphic.box, graphic.isFigure);
   }
   for (const { image, page, box, isFull, words } of own) {
     const said = words.map((index) => textOf(book.paragraphs[index]!)).join(" ");
-    if (!isFull && fewWords(said) && (image.isCode || CODE.test(said) || isAlone(page))) look(image.href, page, box);
+    if (!isFull && fewWords(said) && (image.isCode || CODE.test(said) || isAlone(page))) look(image, page, box);
   }
   return out;
 }

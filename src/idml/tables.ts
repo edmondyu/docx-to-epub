@@ -25,6 +25,9 @@ const ROW_CHARS = 80;
 const NEAR = 4;
 /** One that takes this much of its page is the ground of it. */
 const GROUND = 0.6;
+/** A row with no word is no higher than this, in points, and its line at least this much as long as the table is wide. */
+const BLANK_ROW = 60;
+const WHOLE = 0.9;
 /** A picture this much of which is within a table is of it, and would be said twice. */
 const SHARED = 0.1;
 
@@ -132,7 +135,7 @@ async function shapesOn(book: IdmlBook, pdf: PdfSource, page: IdmlBook["print"][
 const hasPicture = (book: IdmlBook, on: number, box: Box): boolean => [...book.pictures.values()].some((one) => one.page === on && overlap(one.box, box) > SHARED * areaOf(one.box));
 
 /** Where rows are printed on their page of the PDF, with the lines and grounds of their table; null where anything else is among them. */
-async function boxOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: Map<number, Map<number, number>>): Promise<Box | null> {
+async function boxOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: Map<number, Map<number, number>>, heads = ""): Promise<Box | null> {
   const { paragraphs, print, match, layout, isVertical } = book;
   const rows = words.map((index) => paragraphs[index]!);
   const on = rows[0]!.page;
@@ -185,6 +188,19 @@ async function boxOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: Ma
     }
     shapes = rest;
   }
+  // The rows of a form to fill in have only their lines.
+  for (let blank = rows.at(-1)!.blankRows ?? 0; blank > 0 && !isVertical; blank -= 1) {
+    const under = shapes.filter((one) => one.y1 - one.y0 < NEAR && one.y0 >= box.y1 - 1 && one.y0 < box.y1 + BLANK_ROW && one.x0 > box.x0 - NEAR && one.x1 < box.x1 + NEAR);
+    const next = Math.min(...under.map((one) => one.y0));
+    const line = under.filter((one) => one.y0 < next + 1);
+    if (!line.length || line.reduce((sum, one) => sum + one.x1 - one.x0, 0) < WHOLE * (box.x1 - box.x0)) break;
+    const larger = line.reduce(around, box);
+    if (!isAlone(larger)) break;
+    // What is nearer than a line of letters is high only ends the row above.
+    if (next - box.y1 < (rows[0]!.size ?? 10)) blank += 1;
+    box = larger;
+    shapes = shapes.filter((one) => !line.includes(one));
+  }
   box = clipped(box, { x0: 0, y0: 0, x1: size.width, y1: size.height });
 
   // A cell with nothing but a tick or a dash is not found in print, so only lines or grounds on every side tell that it is within.
@@ -197,7 +213,7 @@ async function boxOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: Ma
     if (!loose.includes(letters)) return null;
     loose = loose.replace(letters, "\n");
   }
-  if (!loose.split("\n").every((one) => said.join("").includes(one))) return null;
+  if (!loose.split("\n").every((one) => `${heads}${said.join("")}`.includes(one))) return null;
   return hasPicture(book, on, box) ? null : box;
 }
 
@@ -226,7 +242,7 @@ function sharedWith(letters: string, others: string): number {
  * Where a table is printed whose rows are not found letter by letter: between the paragraphs before and after it in their frame, as far as its lines and grounds go.
  * Null where those do not tell, or where what is printed there is not what the table says.
  */
-async function bandOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: Map<number, Map<number, number>>): Promise<Box | null> {
+async function bandOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: Map<number, Map<number, number>>, heads = ""): Promise<Box | null> {
   const { paragraphs, print, match, layout, isVertical } = book;
   const on = paragraphs[words[0]!]!.page;
   const at = on + match.offset;
@@ -278,7 +294,7 @@ async function bandOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: M
   const shared = sharedWith(there, said);
   // Between two paragraphs that are found there is nothing else, however few of its letters the PDF has.
   const isClosed = above.length > 0 && below.length > 0 && shared === there.length;
-  if ((!isClosed && shared < said.length * FOUND) || there.length - shared > there.length * FOREIGN) return null;
+  if ((!isClosed && shared < said.length * FOUND) || there.length - sharedWith(there, said + heads) > there.length * FOREIGN) return null;
   // Rows that are not found may be on the page before or after, where the band is open to it.
   const isThere = (index: number): boolean => {
     const letters = lettersOf(textOf(paragraphs[index]!));
@@ -431,8 +447,18 @@ export function notesOfTables(book: IdmlBook, tables: Plate[]): Map<Plate, BookP
   return out;
 }
 
+/** A table that is cut out, by the page it begins on. */
+interface CutTable {
+  page: number;
+  number: number;
+  text: string;
+}
+
+export const cutTableItems = (told: CutTable[]): ReportItem[] =>
+  told.length ? [{ level: "green", code: "tables-pictured", message: `有 ${told.length} 個表格，已從 PDF 擷取成圖片，替代文字是表題；沒有表題的，寫有表格的全部文字`, detail: told.map(({ text }) => text).join("\n"), pages: pagesOf(told.map(({ number }) => number)) }] : [];
+
 /** Cuts the tables out of the PDF as they are printed, one picture for each page; what cannot be told apart from the text around stays text. */
-export async function cutTables(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, titles: ReadonlySet<number>, count: number): Promise<{ plates: Plate[]; report: ReportItem[] }> {
+export async function cutTables(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, titles: ReadonlySet<number>, count: number): Promise<{ plates: Plate[]; told: CutTable[] }> {
   const { paragraphs, contents, print, match } = book;
   const imprint = imprintOf(book);
   const indexOf = new Map(paragraphs.map((para, index) => [para, index]));
@@ -442,18 +468,21 @@ export async function cutTables(book: IdmlBook, pdf: PdfSource, processor: Image
   const mixed = new Set(paragraphs.filter(hasMore).map(({ table }) => table));
   const tables = tablesOf(paragraphs.filter(isText)).filter((rows) =>
     // One in a single column is a list, and one row may only set words side by side.
-    rows.length > 1 && rows.some((row) => columnsOf(row) > 1) && !rows.some((row) => titles.has(indexOf.get(row)!) || hasMore(row) || (row.table !== null && mixed.has(row.table))));
+    (rows.length > 1 || (rows[0]!.blankRows ?? 0) > 1) && rows.some((row) => columnsOf(row) > 1) && !rows.some((row) => titles.has(indexOf.get(row)!) || hasMore(row) || (row.table !== null && mixed.has(row.table))));
   const owners = ownersOf(paragraphs, print);
   const cut = cutter(book, pdf, processor);
   const plates: Plate[] = [];
-  const told: { number: number; text: string }[] = [];
+  const told: CutTable[] = [];
   for (const rows of tables) {
     // A table half in pictures and half in words is worse than either.
     const parts: { page: number; words: number[]; box: Box }[] = [];
     const pages = new Set(rows.map((row) => row.page));
     for (const page of pages) {
       const words = rows.filter((row) => row.page === page).map((row) => indexOf.get(row)!);
-      const box = (await boxOf(book, pdf, words, owners)) ?? (await bandOf(book, pdf, words, owners));
+      // Print may say the heads again on each page.
+      const head = rows[0]!.table === null ? rows[0]! : (paragraphs.find(({ table }) => table === rows[0]!.table) ?? rows[0]!);
+      const heads = page === head.page ? "" : lettersOf(textOf(head));
+      const box = (await boxOf(book, pdf, words, owners, heads)) ?? (await bandOf(book, pdf, words, owners, heads));
       if (!box) break;
       parts.push({ page, words, box });
     }
@@ -474,7 +503,7 @@ export async function cutTables(book: IdmlBook, pdf: PdfSource, processor: Image
       plates.push({ ...part, image: { ...pictureFile(count + plates.length + 1, images[i]!, alt), hasWords: true }, isFull: false, isImageOnly: false, caption: [], isTable: true });
     });
     const { number } = print[rows[0]!.page + match.offset]!;
-    told.push({ number, text: excerptOn(number, rows[0]!) });
+    told.push({ page: rows[0]!.page, number, text: excerptOn(number, rows[0]!) });
   }
   const taken = new Set([...plates.flatMap(({ words }) => words), ...titles]);
   const small = new Map<number, number[]>();
@@ -490,12 +519,8 @@ export async function cutTables(book: IdmlBook, pdf: PdfSource, processor: Image
       // Its notes go under it, which they do where its first words were.
       const hasNotes = words.some((index) => (paragraphs[index]!.cells ?? [paragraphs[index]!]).flatMap(cellsIn).flatMap(marksOf).some(({ n }) => notesOn(page).has(n)));
       plates.push({ page, words, box, image: { ...pictureFile(count + plates.length + 1, data, `表格：${saidInRows(cells)}`), hasWords: true }, isFull: false, isImageOnly: false, caption: [], isTable: true, isLoose: !hasNotes && words.some((index) => paragraphs[index]!.isPlaced) });
-      told.push({ number, text: excerptOn(number, paragraphs[words[0]!]!) });
+      told.push({ page, number, text: excerptOn(number, paragraphs[words[0]!]!) });
     }
   }
-  if (!told.length) return { plates, report: [] };
-  return {
-    plates,
-    report: [{ level: "green", code: "tables-pictured", message: `有 ${told.length} 個表格，已從 PDF 擷取成圖片，替代文字是表題；沒有表題的，寫有表格的全部文字`, detail: told.map(({ text }) => text).join("\n"), pages: pagesOf(told.map(({ number }) => number)) }],
-  };
+  return { plates, told };
 }

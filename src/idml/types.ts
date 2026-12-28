@@ -92,6 +92,8 @@ export interface StoryPara {
   blanks: number;
   /** The table it is a row of, counted from 1 in the book, null outside tables. */
   table: number | null;
+  /** How many rows right after this one of a table have no word, as those of a form to fill in. */
+  blankRows?: number;
   /** Of such a row with cells that have nothing in them, whether each cell has. */
   cellsAmong?: boolean[];
   /** How a row of but one paragraph is aligned in its cell. */
@@ -119,6 +121,10 @@ export interface TypedNote {
   body: string[];
   number: string;
   isNumberApart: boolean;
+  /** The number of a mark that is drawn as a shape, which the file has no letter of. */
+  drawnMark?: number;
+  /** Its number where InDesign draws that, which the file has no letter of. */
+  drawn?: number;
 }
 
 export interface TextFrame {
@@ -153,6 +159,8 @@ export interface Graphic {
   box: Box;
   /** All of it, where the shape it is pasted into shows less. */
   whole?: Box;
+  /** Where the PDF has all of it, from the top left of that page, when it was set anew there and is not in its own box. */
+  reset?: { number: number; box: Box };
   /** Whether its caption is printed over it, so that images alone are to be drawn. */
   isUnderCaption?: boolean;
   /** Whether it stands in the text or a note, by which its place in the book is known. */
@@ -163,6 +171,8 @@ export interface Graphic {
   hasNames?: true;
   /** Whether it is there to be marked, as a scale is, so that it goes with what it asks. */
   isFigure?: true;
+  /** Whether the file placed in it was given a quarter turn there: the top of what it shows is then to the right or the left, unless that is how it was put upright. */
+  turn?: "left" | "right";
   /** The name of the file it was placed from. */
   file: string;
   /** What tells that file from others of its name; none for what was pasted in. */

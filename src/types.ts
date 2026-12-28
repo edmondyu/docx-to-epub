@@ -223,6 +223,8 @@ export interface ImageRef {
   hasWords?: boolean;
   /** Whether it is a QR code. */
   isCode?: boolean;
+  /** Whether it was put upright, and so is as wide as its place in print is high. */
+  isTurned?: boolean;
   /** What that code says, mostly an address. */
   code?: string;
   /** A table's picture, drawn at the size wanted, which is stored as it is. */

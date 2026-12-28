@@ -9,8 +9,8 @@ const URL_LIKE = String.raw`(?:https?:\/\/${IN_URL}+|(?<![\w@./-])www\.[A-Za-z0-
 /** A name of a site alone, by how such names end. */
 const SITE = String.raw`(?<![\w@./-])(?:[A-Za-z0-9-]{2,}\.)+(?:com|org|net|gov|edu|hk|tw)(?![\w-]|\.\w)(?:\/${IN_URL}*)?`;
 const ADDRESS = new RegExp(`${EMAIL}|${URL_LIKE}|${SITE}`, "gi");
-/** What some tools for writing programs are called, as ASP.NET. */
-const isTool = (name: string): boolean => /\.[A-Z]+$/.test(name) || /^(?:asp|vb|ado|ml)\.net$/i.test(name);
+/** What some tools for writing programs are called, as ASP.NET, which no address says it is more than. */
+const isTool = (name: string): boolean => !/^(?:https?:|www\.)|[@/]/i.test(name) && /\.[A-Z]+$/.test(name) || /^(?:asp|vb|ado|ml)\.net$/i.test(name);
 /** A line that begins with an address of its own, or with what one after it is, as Email: or ISBN. */
 const STARTS_ANEW = new RegExp(`^(?:https?:|www\\.|ISBN|${EMAIL}|[A-Za-z][A-Za-z. -]*[:：])`, "i");
 /** A site with nothing after it, which may be whole. */

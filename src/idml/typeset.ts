@@ -177,6 +177,60 @@ export function joinCutSentences(paragraphs: BookPara[], { print, layout, match,
   }
 }
 
+/** What no sentence ends with, though a title or a line of a list may. */
+const GOES_ON = /(?:[\p{Script=Han}\p{Script=Latin}，、]|[\p{Script=Han}\p{Script=Latin}]\p{Nd}+)\s*$/u;
+/** What is listed or has a label, each on a line of its own. */
+const ITEM = /^\s*(?:[•▪˙·●■◆※*]|[(（]?\d+[.)）、．]|[^，。]{1,12}[：:])/;
+
+/** The numbers in print of some pages. */
+const numbersOf = (pages: number[], numberOf: (page: number) => number | null): number[] => pagesOf(pages.flatMap((page) => numberOf(page) ?? []));
+
+/**
+ * Joins a sentence of the running text that a new paragraph parts where its line is full, on one page or from the foot of one to the head of the next.
+ * The rest may be of a style of its own, which only takes out the indent.
+ */
+export function joinPartedSentences(paragraphs: BookPara[], { print, layout, match, upright, body }: Print, numberOf: (page: number) => number | null): ReportItem[] {
+  const pages: number[] = [];
+  const unsure: number[] = [];
+  const isRunning = ({ size }: BookPara): boolean => !!size && Math.abs(size - body) <= SAME * body;
+  /** Whether the first fills its last line in print and the other goes on right after; null where one of but a line may be of verse, and undefined where print does not tell. */
+  const isPartedInPrint = (para: BookPara, next: BookPara, text: string): boolean | null | undefined => {
+    const { place, size } = para;
+    if (!place || !next.place || !size) return undefined;
+    const isUpright = upright.has(para.story);
+    const end = next.place.page === place.page ? { page: place.page, at: next.place.at - 1 } : endOf(print, place, reachIn(print, place, para), lettersOf(text));
+    if (!end || next.place.page < end.page || next.place.page > end.page + 1) return undefined;
+    const { x, y } = print[end.page]!;
+    const [along, across] = isUpright ? [y, x] : [x, y];
+    const frame = frameAt({ print, layout, match }, para, end);
+    if (!frame || (frame.columns ?? 1) > 1) return undefined;
+    const [from, to] = isUpright ? [frame.box.y0, frame.box.y1] : [frame.box.x0, frame.box.x1];
+    if (to - along[end.at]! > (FULL + 1) * size) return false;
+    if (next.place.page === end.page && Math.abs(across[next.place.at]! - across[end.at]!) > LINE_STEP * size) return false;
+    return lettersOf(text).length * size > to - from || null;
+  };
+  const isPair = (index: number): boolean => {
+    const [para, next] = [paragraphs[index], paragraphs[index + 1]];
+    if (!para || !next || !isPlain(para) || !isPlain(next) || para.story !== next.story || !isRunning(para) || !isRunning(next) || next.tab !== undefined || next.look?.mark || next.columnsAt || para.bold !== next.bold) return false;
+    const [text, after] = [textOf(para).trimEnd(), textOf(next)];
+    return GOES_ON.test(text) && STOPPED.test(text) && STOPPED.test(after) && !isSetIn(next) && !ITEM.test(after) && !ITEM.test(text) && para.look?.left === next.look?.left && para.look?.right === next.look?.right;
+  };
+  const pairs = new Map(paragraphs.flatMap((para, index) => (isPair(index) ? [[index, isPartedInPrint(para, paragraphs[index + 1]!, textOf(para).trimEnd())] as const] : [])));
+  for (const [index, isParted] of [...pairs].reverse()) {
+    // Beside a line of verse, or one that ends short, another that takes two is of it too.
+    if ([index - 1, index + 1].some((at) => pairs.get(at) === null || pairs.get(at) === false)) continue;
+    const [para, next] = [paragraphs[index]!, paragraphs[index + 1]!];
+    if (isParted) {
+      pages.push(next.page);
+      paragraphs.splice(index, 2, joinedTo(para, next));
+    } else if (isParted === undefined) unsure.push(next.page);
+  }
+  return [
+    ...(unsure.length ? [{ level: "yellow" as const, code: "sentences-parted", message: `有 ${unsure.length} 處句子可能在中間分成了兩段，未能確定，已照 INDD 保留，請核對`, pages: numbersOf(unsure, numberOf) }] : []),
+    ...(pages.length ? [{ level: "green" as const, code: "sentences-joined", message: `有 ${pages.length} 處句子因換頁或排滿一行而分成兩段，已接回同一段`, pages: numbersOf(pages, numberOf) }] : []),
+  ];
+}
+
 /** A line is no further from the one before it than this many times the size of its letters. */
 const LINE_STEP = 2.5;
 /** What a sentence has, and a title or a list of names has not. */
@@ -310,10 +364,9 @@ export function joinFullLines(paragraphs: BookPara[], notes: BookPara[], { print
     });
     if (para.lineSizes) para.lineSizes = para.lineSizes.filter((_, line) => !joinedAt.includes(line - 1));
   }
-  const own = (list: number[]): number[] => pagesOf(list.flatMap((page) => numberOf(page) ?? []));
   return [
-    ...(unsure.length ? [{ level: "yellow" as const, code: "lines-unsure", message: `有 ${unsure.length} 段英文每行都手動換行，未能確定是詩還是排版需要，已保留換行，請核對`, pages: own(unsure.map(({ page }) => page)) }] : []),
-    ...(pages.length ? [{ level: "green" as const, code: "lines-joined", message: `有 ${pages.length} 處句子因排滿一行而手動換行，已接回同一段`, pages: own(pages) }] : []),
+    ...(unsure.length ? [{ level: "yellow" as const, code: "lines-unsure", message: `有 ${unsure.length} 段英文每行都手動換行，未能確定是詩還是排版需要，已保留換行，請核對`, pages: numbersOf(unsure.map(({ page }) => page), numberOf) }] : []),
+    ...(pages.length ? [{ level: "green" as const, code: "lines-joined", message: `有 ${pages.length} 處句子因排滿一行而手動換行，已接回同一段`, pages: numbersOf(pages, numberOf) }] : []),
   ];
 }
 

@@ -4,7 +4,7 @@ import type { readColours } from "./colours.js";
 import { areaOf, boxOn, clipped, overlap, shifted, type Layout } from "./layout.js";
 import { append } from "./lists.js";
 import { shownImages } from "./pictures.js";
-import type { PrintedPage } from "./print.js";
+import { printedPage, type PrintedPage } from "./print.js";
 import type { Stories } from "./stories.js";
 import type { Box, DrawnShape } from "./types.js";
 
@@ -133,7 +133,7 @@ export async function findGrounds(pdf: PdfSource, found: PdfPictures[], { layout
       for (const { shape } of same) grounds.add(shape);
     }
     if (!left.size) continue;
-    const { view } = print.find((one) => one.number === number)!;
+    const { view } = printedPage(print, number);
     const kept = images.flatMap((image, at) => {
       if (!left.has(at)) return [{ at, image }];
       return left.get(at)!.map((part) => ({ at, image: [view[0]! + part.x0, view[3]! - part.y1, view[0]! + part.x1, view[3]! - part.y0] }));

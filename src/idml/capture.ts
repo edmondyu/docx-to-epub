@@ -1,10 +1,10 @@
 import { encodePng } from "../tables/png.js";
-import type { PdfPictures, PdfSource, Raster } from "../tables/pdf.js";
+import type { PdfPage, PdfPictures, PdfSource, Raster } from "../tables/pdf.js";
 import { IMAGE_BOX, WORDS_BOX } from "../image/processor.js";
 import type { ImageBox, ImageProcessor, ImageRef, ReportItem } from "../types.js";
 import { codeText, isCode } from "./codes.js";
-import { areaOf, around, boxOn, clipped, fromPdf, holds, overlap, shifted } from "./layout.js";
-import { usualSize, type PrintedPage } from "./print.js";
+import { areaOf, around, boxOn, clipped, fromPdf, holds, likeness, overlap, shifted } from "./layout.js";
+import { lettersOf, printedPage, usualSize, type PrintedPage } from "./print.js";
 import type { IdmlBook } from "./read.js";
 import { remembered } from "./remember.js";
 import type { Box, Graphic } from "./types.js";
@@ -37,7 +37,7 @@ const EDGE_LOW = 600;
 export const scaled = ({ x0, y0, x1, y1 }: Box, scale: number): Box => ({ x0: x0 * scale, y0: y0 * scale, x1: x1 * scale, y1: y1 * scale });
 
 /** A box in whole pixels, kept to the raster. */
-function within({ width, height }: Raster, { x0, y0, x1, y1 }: Box): Box {
+export function inRaster({ width, height }: Raster, { x0, y0, x1, y1 }: Box): Box {
   const kept = (value: number, most: number): number => Math.min(most, Math.max(0, Math.round(value)));
   return { x0: kept(x0, width), y0: kept(y0, height), x1: kept(x1, width), y1: kept(y1, height) };
 }
@@ -45,7 +45,7 @@ function within({ width, height }: Raster, { x0, y0, x1, y1 }: Box): Box {
 /** What of a box is on the raster, which may be nothing. */
 export const cropped = (raster: Raster, box: Box): Raster => {
   const { data, width } = raster;
-  const { x0, y0, x1, y1 } = within(raster, box);
+  const { x0, y0, x1, y1 } = inRaster(raster, box);
   if (x1 <= x0 || y1 <= y0) return { data: new Uint8ClampedArray(0), width: 0, height: 0 };
   const out = new Uint8ClampedArray((x1 - x0) * (y1 - y0) * 4);
   for (let y = y0; y < y1; y += 1) out.set(data.subarray((y * width + x0) * 4, (y * width + x1) * 4), (y - y0) * (x1 - x0) * 4);
@@ -119,7 +119,7 @@ export function widened(page: Raster, drawing: Box, most: Box, scale: number, gr
 }
 
 /** The colour there is most of around a box, as far as `outer`, which is white where nothing is around it. */
-function groundOf({ data, width }: Raster, box: Box, outer: Box): number[] {
+export function groundOf({ data, width }: Raster, box: Box, outer: Box): number[] {
   const counts = new Map<number, number>();
   let [best, most] = [0xffffff, 0];
   for (let y = outer.y0; y < outer.y1; y += 1) {
@@ -138,7 +138,7 @@ function groundOf({ data, width }: Raster, box: Box, outer: Box): number[] {
 
 /** A drawing cut from its page with paper around. */
 export function drawingIn(page: Raster, box: Box, trim: Box, scale: number): Raster {
-  const inPage = (one: Box): Box => within(page, one);
+  const inPage = (one: Box): Box => inRaster(page, one);
   const whole = cropped(page, box);
   const plain = tightened(whole);
   // One colour is blank, which paper around it would hide, and a code to scan has its own.
@@ -318,6 +318,8 @@ export interface Cut {
   /** Whether it is a QR code. */
   isCode?: boolean;
   code?: string;
+  /** Whether it was put upright, and so is as wide as its box is high. */
+  isTurned?: boolean;
 }
 
 /** What was read of the pictures on a book's pages, as reading a page takes long. */
@@ -331,8 +333,56 @@ const cuts = new WeakMap<IdmlBook, Map<string, Promise<Cut>>>();
 
 /** Cuts what is in a box, a picture unless `kind` tells otherwise, from the top left of the PDF's page, out of the page as it is drawn, or gives what was cut before. */
 export function cutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): (number: number, box: Box, without?: Without, kind?: Kind) => Promise<Cut> {
+  const cut = pieceCutter(book, pdf, processor);
+  return (number, box, without, kind) => cut([{ number, box }], without, kind);
+}
+
+/** The same for what may be on two pages, whose pieces go side by side. */
+export function pieceCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): (pieces: Piece[], without?: Without, kind?: Kind) => Promise<Cut> {
   const cut = pageCutter(book, pdf, processor);
-  return (number, box, without, kind = "picture") => remembered(cuts, book, [number, box.x0, box.y0, box.x1, box.y1, without, kind].join(), () => cut([{ number, box }], without, kind));
+  return (pieces, without, kind = "picture") => remembered(cuts, book, [...pieces.flatMap(({ number, box }) => [number, box.x0, box.y0, box.x1, box.y1]), without, kind].join(), () => cut(pieces, without, kind));
+}
+
+/** So many of the letters in a picture, and so much of them all, lying on one side tell that the whole of it does. */
+const LYING_LEAST = 20;
+const LYING_SHARE = 0.9;
+/** A raster is told for a photograph at this many pixels to the point. */
+const LOOK_SCALE = 1;
+
+/** Turned by a quarter, so that what is at its left or its right comes to the top. */
+export function quarterTurned({ data, width, height }: Raster, top: "left" | "right"): Raster {
+  const out = new Uint32Array(width * height);
+  const from = new Uint32Array(data.buffer, data.byteOffset, width * height);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) out[top === "left" ? x * height + height - 1 - y : (width - 1 - x) * height + y] = from[y * width + x]!;
+  return { data: new Uint8ClampedArray(out.buffer), width: height, height: width };
+}
+
+/** The letters of the running heads on the spread of a page. */
+function headsAt({ layout, leftOut }: IdmlBook, page: number): string[] {
+  const ofSpread = new Set(layout.pages.filter(({ spread }) => spread === layout.pages[page]!.spread).map(({ label }) => label));
+  return leftOut.flatMap(({ reason, page: on, text }) => (reason === "running-head" && on !== null && ofSpread.has(on) ? [lettersOf(text)] : []));
+}
+
+/** Which way the letters in a box of a page lie, less the running heads over it, by the glyphs and not by how their lines go, as a column of Chinese has them upright. */
+function lyingIn({ items, view }: PdfPage, box: Box, heads: string[]): { all: number; left: number; right: number } {
+  const found = { all: 0, left: 0, right: 0 };
+  for (const { str, transform } of items) {
+    const [a, b, , , e, f] = transform as [number, number, number, number, number, number];
+    if (!holds(box, e - view[0]!, view[3]! - f)) continue;
+    const letters = lettersOf(str);
+    if (heads.some((head) => head.includes(letters))) continue;
+    const { length } = letters;
+    found.all += length;
+    if (Math.abs(b) > Math.abs(a)) found[b > 0 ? "left" : "right"] += length;
+  }
+  return found;
+}
+
+/** The pages with a picture that may lie on its side, which is shown as printed for want of being sure. */
+const lying = new WeakMap<IdmlBook, Set<number>>();
+export function lyingItems(book: IdmlBook): ReportItem[] {
+  const pages = [...(lying.get(book) ?? [])].sort((a, b) => a - b);
+  return pages.length ? [{ level: "yellow", code: "picture-lying", message: `有 ${pages.length} 頁的圖可能是側放的，但未能確定方向，已按印刷放入 EPUB，請核對；如需要，請自行轉正`, detail: pages.map((number) => `PDF 第 ${number} 頁`).join("\n"), pages }] : [];
 }
 
 function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): (pieces: Piece[], without?: Without, kind?: Kind) => Promise<Cut> {
@@ -342,11 +392,37 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
   const { width: across, height: down } = usualSize(layout.pages);
   const trimOf = (number: number, scale: number): Box =>
     scaled(print.filter((one) => one.number === number).map(({ left, top }) => shifted({ x0: 0, y0: 0, x1: across, y1: down }, left, top)).reduce(around), scale);
+  let last: { number: number; page: Promise<PdfPage> } | undefined;
+  /** Which side of a picture that lies on it is its top. */
+  const topOf = async (pieces: Piece[], kind: Kind): Promise<"left" | "right" | null> => {
+    const [piece, ...more] = pieces;
+    if (!piece || more.length || kind === "page") return null;
+    const { number, box } = piece;
+    // Only those in the book know where they were set anew.
+    const turn = [...book.pictures.values(), ...layout.graphics].find((one) => one.turn && PIXELS.test(one.file) && one.pages.some((page) => {
+      const printed = print[page + book.match.offset];
+      return printed?.number === number && likeness(one.reset?.box ?? shifted(boxOn(layout, one, page), printed.left, printed.top), box) >= ALIKE;
+    }))?.turn;
+    if (!turn && print.filter((one) => one.number === number).every(({ hasTurned }) => hasTurned === false)) return null;
+    // One at a time, as the text of a page takes much memory.
+    if (last?.number !== number) last = { number, page: pdf.page(number) };
+    const heads = print.flatMap((one, at) => (one.number === number && layout.pages[at - book.match.offset] ? headsAt(book, at - book.match.offset) : []));
+    const letters = lyingIn(await last.page, box, heads);
+    const side = letters.left >= letters.right ? "left" : "right";
+    const isLying = letters.all > 0 && letters[side] >= LYING_SHARE * letters.all;
+    if (isLying && letters.all >= LYING_LEAST) return side;
+    // A photograph is turned to put it upright, as the camera was held on its side.
+    const isPlaced = !!turn && !isPhotograph(await draw(number, LOOK_SCALE), scaled(box, LOOK_SCALE));
+    if (isPlaced && (!letters.all || (isLying && turn === side))) return turn;
+    if (isPlaced || isLying) lying.set(book, (lying.get(book) ?? new Set()).add(number));
+    return null;
+  };
   return async (pieces, without, kind = "picture") => {
     const { number, box } = pieces[0]!;
     const [width, height] = [pieces.reduce((sum, one) => sum + one.box.x1 - one.box.x0, 0), Math.max(...pieces.map((one) => one.box.y1 - one.box.y0))];
+    const top = await topOf(pieces, kind);
     const found = await picturesOn(book, pdf, number);
-    const { view } = print.find((page) => page.number === number)!;
+    const { view } = printedPage(print, number);
     const images = (found?.images ?? []).map((one) => fromPdf(one, view));
     const running = (found?.rules ?? []).filter((one) => book.running.has(spotOf(one))).map((one): Box => {
       const { x0, y0, x1, y1 } = fromPdf(one, view);
@@ -354,7 +430,7 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
       // One on an image or at its edge is of it.
     }).filter((one) => !images.some((image) => overlap(image, one) > 0));
     // The halves of a picture may be stored apart, one coarser than the other.
-    const each = await Promise.all(pieces.map(async (one) => resolution(await picturesOn(book, pdf, one.number), print.find((page) => page.number === one.number)!.view, one.box)));
+    const each = await Promise.all(pieces.map(async (one) => resolution(await picturesOn(book, pdf, one.number), printedPage(print, one.number).view, one.box)));
     const known = each.filter((one) => one !== null);
     const measured = known.length && (kind === "picture" || kind === "labelled") ? { main: Math.min(...known.map(({ main }) => main)), finest: Math.min(...known.map(({ finest }) => finest)) } : null;
     // Words are as sharp as they are drawn, whatever picture is under them.
@@ -363,7 +439,8 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
     const extra = isDrawn ? 2 * (MARGIN + STROKE) : 0;
     const most = BOXES[kind];
     const scaleOf = (wide: number, high: number): number => Math.min(SCALE_MAX, most.maxWidth / (wide + extra), most.maxHeight / (high + extra), Math.max(SCALE_MIN, own?.finest ?? Infinity));
-    const scale = scaleOf(width, height);
+    const fit = (wide: number, high: number): number => (top ? scaleOf(high, wide) : scaleOf(wide, high));
+    const scale = fit(width, height);
     const drawnAt = async (by: number): Promise<Raster> => {
       if (pieces.length === 1) {
         const at = scaled(box, by);
@@ -382,19 +459,22 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
     };
     let picture = await drawnAt(scale);
     // Without the paper around, what is left may be drawn finer.
-    const finer = own && picture.data.length ? scaleOf(picture.width / scale, picture.height / scale) : 0;
+    const finer = own && picture.data.length ? fit(picture.width / scale, picture.height / scale) : 0;
     if (finer > scale * FINER) picture = await drawnAt(finer);
     if (!picture.data.length || isBlank(picture)) return { data: null, low: null };
+    if (top) picture = quarterTurned(picture, top);
     // The grounds of a table may sort it by colours as faint as the cast of black ink.
     const { data } = await processor.toSrgbJpeg(await encodePng(kind === "table" ? picture : untinted(picture)));
     const isLow = measured !== null && (measured.main < SCALE_LOW || Math.max(width, height) * measured.main < EDGE_LOW);
     const code = kind === "picture" && isCode(picture) ? { isCode: true, code: (await codeText(picture)) ?? undefined } : {};
-    return { data, low: isLow ? `${Math.round(width * measured.main)} × ${Math.round(height * measured.main)}` : null, ...code };
+    return { data, low: isLow ? `${Math.round(width * measured.main)} × ${Math.round(height * measured.main)}` : null, ...code, ...(top && { isTurned: true }) };
   };
 }
 
 /** Files that are pixels and nothing else. */
 const PIXELS = /\.(?:psd|tiff?|jpe?g|png|bmp|gif)$/i;
+/** The box of a picture and what is cut out of the page are the same when they are this alike. */
+const ALIKE = 0.8;
 /** What is drawn on a picture is of it when it sticks out no further than this, in points, as the edge of a line around it does; the sign of a title may stick out by little more. */
 const OUT = 0.8;
 
@@ -406,6 +486,7 @@ export interface Piece {
 
 /** Where the PDF has a picture, which it may have in halves on two pages, from left to right. */
 export function piecesOf({ layout, print, match }: IdmlBook, graphic: Graphic): Piece[] {
+  if (graphic.reset) return [{ number: graphic.reset.number, box: graphic.reset.box }];
   const out: Piece[] = [];
   for (const on of [...graphic.pages].sort((a, b) => layout.pages[a]!.left - layout.pages[b]!.left)) {
     const { width, height } = layout.pages[on]!;
@@ -460,8 +541,11 @@ export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor:
   const images = new Map<string, ImageRef>();
   const flaws: Captured["flaws"] = new Map();
   const cut = pageCutter(book, pdf, processor);
+  const isHeadAlone = ({ page }: Graphic): boolean => headsAt(book, page).some((head) => head.includes(book.print[page + book.match.offset]!.letters));
   /** Whether words or signs of the text reach into a picture that is pixels alone, as a long dash does: "apart" where it can be drawn without them, "mixed" where print has them as one. */
   const besideText = async (graphic: Graphic): Promise<"apart" | "mixed" | null> => {
+    // One set anew takes its page, with no words on it but the running head and the folio.
+    if (graphic.reset) return pdf.renderWithout && PIXELS.test(graphic.file) && isHeadAlone(graphic) ? "apart" : null;
     const on = (page: number): Box => boxOn(book.layout, graphic, page);
     if (graphic.hasNames || !PIXELS.test(graphic.file) || !pdf.renderWithout || !graphic.pages.some((page) => book.layout.frames.some((frame) => frame.page === page && overlap(frame.box, on(page)) > 0))) return null;
     for (const page of graphic.pages) {
@@ -482,14 +566,14 @@ export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor:
     onPicture?.(done += 1, book.pictures.size);
     const page = book.print[graphic.page + book.match.offset]!;
     const beside = graphic.isUnderCaption ? "apart" : await besideText(graphic);
-    const { data, low: size, isCode: isOne, code } = await cut(piecesOf(book, graphic), beside === "apart" ? "all-but-images" : undefined, graphic.isLetter ? "page" : graphic.hasNames ? "labelled" : "picture");
+    const { data, low: size, isCode: isOne, code, isTurned } = await cut(piecesOf(book, graphic), beside === "apart" ? "all-but-images" : undefined, graphic.isLetter ? "page" : graphic.hasNames ? "labelled" : "picture");
     if (!data) {
       flaws.set(id, { number: page.number, isBlank: true });
       continue;
     }
     const isLettered = beside === "mixed";
     if (size || isLettered) flaws.set(id, { number: page.number, ...(size && { size }), ...(isLettered && { isLettered }) });
-    images.set(id, { ...pictureFile(images.size + 1, data), ...(isOne && { isCode: true, code }), ...(graphic.hasNames && { hasWords: true }) });
+    images.set(id, { ...pictureFile(images.size + 1, data), ...(isOne && { isCode: true, code }), ...(isTurned && { isTurned }), ...(graphic.hasNames && { hasWords: true }) });
   }
   return { images, flaws };
 }

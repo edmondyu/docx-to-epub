@@ -35,6 +35,8 @@ export interface PrintedPage {
   top: number;
   /** The dashes of one sign on it. */
   dashes?: PrintedDash[];
+  /** Whether any of the PDF's page lies on its side. */
+  hasTurned?: boolean;
 }
 
 /** A PDF page this many times as wide as the book's is a spread; one with bleed and marks is far narrower. */
@@ -202,11 +204,16 @@ export async function printedLines(source: PdfSource, { number, view, left, top 
   }));
 }
 
-/** The pages of the PDF, its spreads halved in the order they are read. */
+/** The pages of the PDF, its spreads halved in the order they are read, with a hole for each that only stands for one it lacks. */
 export async function readPrint(source: PdfSource, size: { width: number; height: number }, isRightToLeft: boolean, onPage?: (done: number) => void): Promise<PrintedPage[]> {
   const printed: PrintedPage[] = [];
   for (let number = 1; number <= source.numPages; number += 1) {
-    const { view, trim, items } = await source.page(number);
+    const { view, trim, items, isMissing } = await source.page(number);
+    if (isMissing) {
+      printed.length += 1;
+      onPage?.(number);
+      continue;
+    }
     const [x0, , , y1] = view as [number, number, number, number];
     const isCut = trim && trim[2]! - trim[0]! >= size.width - MARGIN && trim[3]! - trim[1]! >= size.height - MARGIN;
     const cut = (isCut ? trim : view) as [number, number, number, number];
@@ -219,12 +226,14 @@ export async function readPrint(source: PdfSource, size: { width: number; height
     const pages = halves.map((at): PrintedPage => ({ letters: "", x: [], y: [], before: [], number, view, left: at, top, dashes: [] }));
     const texts: string[][] = pages.map(() => []);
     let drawn = 0;
+    let hasTurned = false;
     const isAgain = drawnAgain();
     for (const item of items) {
       const { transform } = item;
       const marked = lettersAndUnnamed(item.str);
       const letters = marked.replaceAll(UNNAMED, "");
       const dashes = dashesOf(item);
+      hasTurned ||= !!letters && Math.abs(transform[1]!) > Math.abs(transform[0]!);
       if (!marked && !dashes.length) continue;
       const first = drawn;
       drawn += letters.length;
@@ -244,7 +253,7 @@ export async function readPrint(source: PdfSource, size: { width: number; height
     }
     pages.forEach((page, i) => {
       const marked = texts[i]!.join("");
-      Object.assign(page, { letters: marked.replaceAll(UNNAMED, ""), ...(marked.includes(UNNAMED) && { marked }), drawn, dashes: page.dashes!.map((one) => byLetters(page, one)) });
+      Object.assign(page, { letters: marked.replaceAll(UNNAMED, ""), ...(marked.includes(UNNAMED) && { marked }), drawn, hasTurned, dashes: page.dashes!.map((one) => byLetters(page, one)) });
     });
     printed.push(...pages);
     onPage?.(number);
@@ -295,6 +304,9 @@ export function reachOf(printed: string, at: number, letters: string): number {
 /** How many units of print a paragraph takes from its place on the page. */
 export const reachIn = (print: PrintedPage[], { page, at }: Place, para: Pick<StoryPara, "inlines">): number => reachOf(print[page]!.letters, at, lettersOf(textOf(para)));
 
+/** What the PDF has on the page of this number, the first half of it for a spread; print may have holes, which `find` gives too. */
+export const printedPage = (print: PrintedPage[], number: number): PrintedPage => print.find((one) => one?.number === number)!;
+
 /** The page a letter of a paragraph is printed on, which may go on over the page; null when it was not found in print. */
 export function pageAt(print: PrintedPage[], para: Pick<StoryPara, "inlines"> & { place: Place | null }, letter: number): number | null {
   if (!para.place) return null;
@@ -312,6 +324,29 @@ export function nearestPage(print: PrintedPage[], letters: string, page: number)
 /** A paragraph with where it is printed, or where each of its cells is. */
 type Spot = Pick<StoryPara, "inlines"> & { place: Place | null; cells?: Spot[] };
 
+/** This many letters in a row on either side of what print has among those of a paragraph, as the labels of a picture, show that it goes on there. */
+const RESUMES = 6;
+
+/** Which of these printed letters break into a paragraph that goes on after them. */
+function strangersIn(printed: string, letters: string): Set<number> {
+  const out = new Set<number>();
+  if (letters.startsWith(printed)) return out;
+  let [i, at] = [0, 0];
+  while (i < printed.length && at < letters.length) {
+    if (printed[i] === letters[at]) {
+      [i, at] = [i + 1, at + 1];
+      continue;
+    }
+    const next = letters.slice(at, at + RESUMES);
+    const resumed = next.length === RESUMES ? printed.indexOf(next, i) : -1;
+    if (resumed < 0) break;
+    // The numbers of notes stand among its letters as its own.
+    const isNote = /^\d*$/.test(printed.slice(i, resumed));
+    for (; i < resumed; i += 1) if (!isNote) out.add(i);
+  }
+  return out;
+}
+
 /** For each page as printed, which of the paragraphs each of its letters is of, where that begins on it. */
 export function ownersOf(paragraphs: Spot[], print: PrintedPage[]): Map<number, Map<number, number>> {
   const owners = new Map<number, Map<number, number>>();
@@ -322,7 +357,8 @@ export function ownersOf(paragraphs: Spot[], print: PrintedPage[]): Map<number, 
       const own = owners.get(place.page) ?? new Map<number, number>();
       owners.set(place.page, own);
       const length = reachIn(print, place, one);
-      for (let i = 0; i < length; i += 1) own.set(place.at + i, index);
+      const apart = strangersIn(print[place.page]!.letters.slice(place.at, place.at + length), lettersOf(textOf(one)));
+      for (let i = 0; i < length; i += 1) if (!apart.has(i)) own.set(place.at + i, index);
     }
   });
   return owners;
@@ -343,7 +379,7 @@ export function findPlace(print: PrintedPage[], text: string, from: Place, near 
   const letters = lettersOf(text);
   if (letters.length < PROBE_MIN) return null;
   // A piece from further on in it is printed as much further on, but for a letter or two that print has as outlines.
-  const search = (probe: string, page: number, shift: number): number => print[page]!.letters.indexOf(probe, page === from.page ? from.at + Math.max(0, shift - OUTLINED) : 0);
+  const search = (probe: string, page: number, shift: number): number => print[page]?.letters.indexOf(probe, page === from.page ? from.at + Math.max(0, shift - OUTLINED) : 0) ?? -1;
   const startOf = (page: number, at: number, shift: number): Place => ({ page, at: Math.max(page === from.page ? from.at : 0, at - Math.max(0, shift)) });
   const probes: [string, number][] = [[letters.slice(0, SURE), 0], [letters.slice(0, 8), 0], [letters.slice(2, 10), 2], [letters.slice(-10), letters.length - 10]];
   const start = Math.max(0, from.page);
@@ -367,7 +403,7 @@ export function findPlace(print: PrintedPage[], text: string, from: Place, near 
     if (probe.length < SURE) continue;
     const hits: Place[] = [];
     for (let page = start + near; page < Math.min(print.length, start + near + FAR); page += 1) {
-      const at = isOwn(page) ? print[page]!.letters.indexOf(probe) : -1;
+      const at = isOwn(page) ? (print[page]?.letters.indexOf(probe) ?? -1) : -1;
       if (at >= 0) hits.push({ page, at: Math.max(0, at - shift) });
     }
     if (hits.length === 1) return hits[0]!;

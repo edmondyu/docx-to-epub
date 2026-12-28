@@ -16,6 +16,9 @@ const SAME_SPOT = 0.5;
 const GRAM = 6;
 /** The notes of other pages are many, so more letters in a row tell them. */
 const FAR_GRAM = 10;
+/** So many letters in a row, printed at the same spots of a page this near, are of a running head, which the file may fill in only as it prints. */
+const HEAD_RUN = 3;
+const HEAD_NEAR = 4;
 /** The numbers of notes have at most this many digits. */
 const NOTE_DIGITS = 3;
 /** So many paragraphs back, one may still go on over the page. */
@@ -96,6 +99,13 @@ export function originsOf({ paragraphs, notes, leftOut, layout, print, match }: 
     }
     return found;
   };
+  let nearby: Set<string> | undefined;
+  /** Whether a page near by has the same letter at the same spot. */
+  const isRepeated = (i: number): boolean => {
+    const spotOf = (one: { letters: string; x: number[]; y: number[] }, j: number): string => `${one.letters[j]}${Math.round(one.x[j]!)},${Math.round(one.y[j]!)}`;
+    nearby ??= new Set(print.slice(Math.max(0, at - HEAD_NEAR), at + HEAD_NEAR + 1).filter((one) => one !== print[at] && one.letters).flatMap((one) => one.letters.split("").map((_, j) => spotOf(one, j))));
+    return nearby.has(spotOf({ letters, x, y }, i));
+  };
   /** What between `from` and `to` nothing is known of yet. */
   const open = (from: number, to: number, parts = /[^]+/g): { from: number; text: string }[] =>
     stretches(from, to, out).flatMap(([start, end]) => [...letters.slice(start, end).matchAll(parts)].map((one) => ({ from: start + one.index, text: one[0] })));
@@ -111,6 +121,15 @@ export function originsOf({ paragraphs, notes, leftOut, layout, print, match }: 
     // A number within a head, as in Chapter 3, is of it.
     for (const { from: start, text } of open(from, to, /\d+/g)) if ((out.get(start - 1) === "head" || out.get(start + text.length) === "head") && isAllAtEdge(start, text.length)) mark(start, text.length, "head");
     for (const { from: start, text } of [...open(from, to), ...open(from, to, /\d+/g)]) if (isFolio(text) && isAllAtEdge(start, text.length)) mark(start, text.length, "head");
+
+    for (const [start, end] of stretches(from, to, out)) {
+      for (let i = start; i < end; i += 1) {
+        let next = i;
+        while (next < end && isAtEdge(next) && isRepeated(next)) next += 1;
+        if (next - i >= HEAD_RUN) mark(i, next - i, "head");
+        i = Math.max(i, next - 1);
+      }
+    }
 
     let hasText = false;
     const setText = (start: number, length: number): void => {

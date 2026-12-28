@@ -45,7 +45,7 @@ export function uprightPdf(source: PdfSource): PdfSource {
         const [origin, along, up] = [at(e, f), at(e + a, f + b), at(e + c, f + d)];
         return { ...item, transform: [along[0] - origin[0], along[1] - origin[1], up[0] - origin[0], up[1] - origin[1], ...origin] };
       });
-      return { view: [0, 0, width, height], ...(page.trim && { trim: turnedBox(turn, page.trim) }), items };
+      return { ...(page.isMissing && { isMissing: true }), view: [0, 0, width, height], ...(page.trim && { trim: turnedBox(turn, page.trim) }), items };
     },
     ...(pictures && {
       async pictures(number: number): Promise<PdfPictures> {

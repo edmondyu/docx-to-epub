@@ -27,7 +27,7 @@ async function make({ body, rows = ROWS, more = [], rules, stories = {}, items =
   const { epub, report } = await buildIdmlWith({ book: read, pdf, meta }, await nodeImageProcessor());
   const zip = await JSZip.loadAsync(epub);
   const files = await Promise.all(Object.keys(zip.files).filter((one) => /chapter_\d+\.xhtml$/.test(one)).map((one) => zip.file(one)!.async("string")));
-  return { html: files.map((page) => /<body[^>]*>([^]*)<\/body>/.exec(page)![1]!.replace(/\s*\n\s*/g, "")).join(""), report, pictures: await Promise.all(Object.keys(zip.files).filter((one) => /image_\d+\.jpg$/.test(one)).map((one) => zip.file(one)!.async("uint8array"))) };
+  return { html: files.map((page) => /<body[^>]*>([^]*)<\/body>/.exec(page)![1]!.replace(/\s*\n\s*/g, "")).join(""), read, report, pictures: await Promise.all(Object.keys(zip.files).filter((one) => /image_\d+\.jpg$/.test(one)).map((one) => zip.file(one)!.async("uint8array"))) };
 }
 
 const cell = (name: string, text: string): string => `<Cell Name="${name}"><ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/body"><CharacterStyleRange PointSize="10"><Content>${text.replace(/\^(\d+)$/, '</Content></CharacterStyleRange><CharacterStyleRange PointSize="10" Position="Superscript"><Content>$1')}</Content></CharacterStyleRange></ParagraphStyleRange></Cell>`;
@@ -58,6 +58,41 @@ describe("tables of an InDesign book", () => {
     const { html, report } = await make({ body: para(LONG) + para(table(ROWS)) + para(LAST), more: twice });
     expect(html).toContain(`alt="${ALT}"`);
     expect(has(report, "tables-as-text")).toBe(false);
+  });
+
+  it("are so where they go on over the page and print says their heads again", async () => {
+    const rows = [["地點", "數目", "材料"], ...ROWS, ["深夜的燈火", "兩盞", "油"], ["山上的石屋", "六間", "石"]];
+    const lines = (own: string[][], y: number): Line[] => own.flatMap((row, i) => row.map((text, j): Line => [40 + j * 100, y + i * 20, text]));
+    const pdf = fakePdf([[[40, 80, LONG], ...lines(rows.slice(0, 4), 460)], [...lines([rows[0]!, ...rows.slice(4)], 80), [40, 300, LAST]]]);
+    const own = pdf.pictures!.bind(pdf);
+    pdf.pictures = async (number) => ({ ...(await own(number)), rules: [] });
+    const [first, second] = [{ page: 0, id: "a", previous: "n", next: "b" }, { page: 1, id: "b", previous: "a", next: "n" }].map((one) => ({ ...one, box: [40, 60, 360, 540], story: "body" }) as ItemSpec);
+    const book = await readIdml({ idml: await makeIdml({ pages: 2, stories: { body: para(LONG) + para(table(rows)) + para(LAST) }, items: [first!, second!] }), pdf });
+    const { report, counts } = await buildIdmlWith({ book, pdf: { ...pdf, render: paintedRender((x, y) => ((x >> 3) + (y >> 3)) % 2 ? [0, 0, 0] : [255, 255, 255]) }, meta }, await nodeImageProcessor());
+    expect(has(report, "tables-as-text")).toBe(false);
+    expect(has(report, "conservation-failed")).toBe(false);
+    expect(report.find(({ code }) => code === "tables-pictured")).toMatchObject({ pages: [1] });
+    expect(counts.pictures).toBe(2);
+  });
+
+  describe("to be filled in", () => {
+    const HEADS = [["地點", "數目", "材料"]];
+    const EMPTY = ["", "", ""];
+    const line = (y: number): number[] => [40, y, 300, y + 0.5];
+    it("are cut out with their rows that have no word, and nothing after them", async () => {
+      const { html, report, pictures } = await make({ body: para(LONG) + para(table([...HEADS, EMPTY, EMPTY, EMPTY])) + para(LAST), rows: HEADS, rules: [190, 210, 235, 260, 285, 384].map(line), paint: [[30, 30, 30], [250, 250, 250]] });
+      expect(has(report, "tables-as-text")).toBe(false);
+      expect(html).toContain("<img");
+      expect(html).toContain(LAST);
+      const { width, height } = await sharp(pictures[0]).metadata();
+      // From the line over its heads to the last of its own: 95 to 260.
+      expect(height! / width!).toBeCloseTo(95 / 260, 1);
+    });
+
+    it("are left as text where but one row has none", async () => {
+      const { html } = await make({ body: para(LONG) + para(table([...HEADS, EMPTY])) + para(LAST), rows: HEADS, rules: [190, 210, 235].map(line) });
+      expect(html).not.toContain("<img");
+    });
   });
 
   it("may be set with tabs", async () => {
@@ -178,6 +213,13 @@ describe("tables of an InDesign book", () => {
         expect(html.match(/三座/g)).toHaveLength(1);
         expect(has(report, "conservation-failed")).toBe(false);
       }
+    });
+
+    it("take no line under them for a row that is blank between others", async () => {
+      const own = `<Table>${[PAIRS[0]!, ["", ""], PAIRS[1]!].flatMap((row, i) => row.map((text, j) => (text ? cell(`${j}:${i}`, text) : `<Cell Name="${j}:${i}"/>`))).join("")}</Table>`;
+      const { read } = await make({ body: para(LONG) + para(own) + para(LAST), rows: PAIRS.slice(0, 2) });
+      const rows = read.paragraphs.filter((one) => one.table !== null);
+      expect(rows.map(({ blankRows }) => blankRows)).toEqual([1, undefined]);
     });
 
     it("say which cells are left blank", async () => {

@@ -19,6 +19,9 @@ describe("what an imprint calls its book", () => {
     expect(named("作者｜林溪、周岸")).toEqual({ author: "林溪、周岸" });
     expect(named("作 者 林溪")).toEqual({ author: "林溪" });
   });
+  it("is so in simplified letters", () => {
+    expect(named("书名：山谷晨雾", "作者：林溪", "出版发行：山谷书屋", "电子书出版日期：2026年3月5日")).toEqual({ title: "山谷晨雾", author: "林溪", publisher: "山谷书屋", publisherNames: ["山谷书屋"], date: "2026-03-05" });
+  });
   it("is nothing where it does not say, or says it in two ways", () => {
     expect(named("山谷晨霧")).toEqual({});
     expect(named("出版日期：2026年12月", "出 版 日 期 2026年12月", "初版一刷：2026年7月", "出版人：林溪")).toEqual({});

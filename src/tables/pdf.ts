@@ -27,6 +27,8 @@ export interface PdfPage {
   /** How far the page is turned to be read, in degrees clockwise, as `render` draws it; 0 unless given. */
   rotate?: number;
   items: PdfText[];
+  /** Whether it only stands for a page that the PDF lacks, and so has nothing on it. */
+  isMissing?: boolean;
 }
 
 /** Where a page's pictures stand, each as [left, bottom, right, top] in the coordinates of its text. */

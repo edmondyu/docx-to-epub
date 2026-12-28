@@ -17,6 +17,7 @@ import { lettersOf, reachOf } from "../../src/idml/print.js";
 import { readIdml, type IdmlBook } from "../../src/idml/read.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
 import { parsePictureResponse, pictureContents } from "../../src/rules/index.js";
+import { textOf } from "../../src/idml/stories.js";
 import type { Box } from "../../src/idml/types.js";
 import type { PdfSource } from "../../src/tables/pdf.js";
 import { fakePdf, makeIdml, paintedRender, para, type ItemSpec } from "../helpers/make-idml.js";
@@ -357,11 +358,14 @@ describe("the pictures a model chose", () => {
   it("take many words out where a diagram has each few in a frame of its own, one of them right outside it", async () => {
     const words = Array.from({ length: 8 }, (_, i) => `步驟${"甲乙丙丁戊己庚辛"[i]}把信息傳給下一位`);
     const at = (i: number): [number, number] => [110, i === 7 ? 412 : 215 + 24 * i];
-    const { html } = await make({
-      stories: Object.fromEntries(words.map((text, i) => [`w${i}`, para(text)])), items: words.map((_, i): ItemSpec => ({ page: 1, box: [at(i)[0], at(i)[1] - 9, 290, at(i)[1] + 3], story: `w${i}` })),
-      texts: words.map((text, i) => [...at(i), text]), images: [[100, 200, 300, 400]], reply: labelled("diagram", ...words),
-    });
-    for (const text of words) expect(html).not.toContain(text);
+    // Whatever the model calls it.
+    for (const kind of ["diagram", "photo", "plate"] as const) {
+      const { html } = await make({
+        stories: Object.fromEntries(words.map((text, i) => [`w${i}`, para(text)])), items: words.map((_, i): ItemSpec => ({ page: 1, box: [at(i)[0], at(i)[1] - 9, 290, at(i)[1] + 3], story: `w${i}` })),
+        texts: words.map((text, i) => [...at(i), text]), images: [[100, 200, 300, 400]], reply: labelled(kind, ...words),
+      });
+      for (const text of words) expect(html).not.toContain(text);
+    }
   });
 
   it("take in the labels that go up the steps of a drawing, though they stand out of it", async () => {
@@ -627,6 +631,27 @@ describe("the pictures a model chose", () => {
     expect(plates.map(({ page: at, box: { x0, y0, x1, y1 } }) => [at, x0, y0, x1, y1].map(Math.round))).toEqual([[0, 80, 250, 320, 450]]);
   });
 
+  it("go over a spread as one, though only one of its pages was asked about", async () => {
+    const MAP = "山谷地圖";
+    const idml = await makeIdml({
+      pages: 3, isFacing: true, stories: { ...Object.fromEntries([0, 1, 2].map((i) => [`s${i}`, para(LINES[i]!)])), name: para(MAP) },
+      items: [...[0, 1, 2].map((i): ItemSpec => ({ page: i, box: [40, 60, 360, 160], story: `s${i}` })), { page: 1, box: [-360, 250, 360, 450], file: "map.eps" }, { page: 1, box: [150, 420, 210, 480], file: "ship.eps" }, { page: 0, box: [100, 300, 180, 320], story: "name" }],
+    });
+    const pdf = fakePdf([0, 1, 2].map((i): [number, number, string][] => [[40, 110, LINES[i]!], ...(i === 0 ? [[104, 314, MAP] as [number, number, string]] : [])]));
+    pdf.render = paintedRender((x, y) => [(x * 7) % 200, (y * 5) % 200, 90]);
+    pdf.renderWithout = pdf.render;
+    const book = await readIdml({ idml, pdf });
+    const page = await pageCandidates(book, pdf, 2);
+    const reply = saying([{ parts: page.candidates.filter(({ box, kind }) => kind === "picture" && box.x1 - box.x0 > 300).map(({ id }) => id), kind: "diagram" }], page.candidates.filter(({ box, kind }) => kind !== "text" && box.x1 - box.x0 <= 300).map(({ id }) => id));
+    const { plates } = await cutPlates(book, pdf, await nodeImageProcessor(), [{ page, reply }], new Set(), 0);
+    // Beside the small one on it.
+    const [map, ...others] = plates.filter(({ words }) => words.length);
+    expect(others).toEqual([]);
+    const { width, height } = await sharp(map!.image.data).metadata();
+    expect(width! / height!).toBeCloseTo(720 / 200, 1);
+    expect(map!.words.map((index) => textOf(book.paragraphs[index]!))).toEqual([MAP]);
+  });
+
   it("tell by page of what was left out", async () => {
     const none = await make({ images: [LARGE], reply: () => null });
     expect(find(none.built, "pictures-unsure")).toMatchObject({ level: "yellow", pages: [2], detail: "PDF 第 2 頁：AI 服務暫時未能回應，圖片可能沒有放入，請稍後再轉一次" });
@@ -648,7 +673,7 @@ describe("the pictures a model chose", () => {
 describe("a chosen picture", () => {
   const cut = async ({ book, pdf, judged }: Pick<Awaited<ReturnType<typeof make>>, "book" | "pdf" | "judged">): Promise<Plates> => cutPlates(book, pdf, await nodeImageProcessor(), judged, new Set([0, 2]), 0);
   const why = ({ report }: Plates): string | undefined => report.find(({ code }) => code === "pictures-unsure")?.detail;
-  const label = (box: ItemSpec["box"], at: [number, number]) => ({ stories: { label: para("起點") }, items: [{ page: 1, box, story: "label" }], texts: [[...at, "起點"]] as [number, number, string][] });
+  const label = (box: ItemSpec["box"], at: [number, number], said = "起點") => ({ stories: { label: para(said) }, items: [{ page: 1, box, story: "label" }], texts: [[...at, said]] as [number, number, string][] });
 
   it("is not drawn with a label and the running text beside it", async () => {
     const plates = await cut(await make({ ...label([180, 290, 220, 310], [190, 300]), images: [[150, 105, 300, 400]], reply: labelled("diagram", "起點") }));
@@ -687,9 +712,14 @@ describe("a chosen picture", () => {
   });
 
   it("is left out where a text in it is not said to be its own, which stays", async () => {
-    const made = await make({ ...label([180, 290, 220, 310], [190, 300]), images: [[100, 200, 300, 400]], reply: all("diagram") });
+    const made = await make({ ...label([180, 290, 220, 310], [190, 300], "舊碼頭"), images: [[100, 200, 300, 400]], reply: all("diagram") });
     expect(why(await cut(made))).toBe("PDF 第 2 頁：圖和文字未能分開");
-    expect(made.html).toContain("<p>起點</p>");
+    expect(made.html).toContain("<p>舊碼頭</p>");
+  });
+
+  it("has a mark of a letter or two on a drawing, though no one says it is its own", async () => {
+    const { plates } = await cut(await make({ ...label([180, 290, 220, 310], [190, 300]), images: [[100, 200, 300, 400]], reply: all("diagram") }));
+    expect(plates.map(({ words }) => words.length)).toEqual([1]);
   });
 
   it("is cut wide enough for a label that sticks out of it", async () => {

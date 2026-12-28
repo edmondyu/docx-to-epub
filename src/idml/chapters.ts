@@ -96,6 +96,13 @@ const MUCI = "目次";
 const TAB_LABEL = 12;
 /** So many characters on either side tell where something is within a line. */
 const AROUND = 10;
+
+/** The words on either side of one of the inlines of a paragraph, with a sign in its place. */
+function aroundIn({ inlines }: Pick<StoryPara, "inlines">, i: number, sign: string): string {
+  const [before, after] = [textOf({ inlines: inlines.slice(0, i) }), textOf({ inlines: inlines.slice(i + 1) })];
+  const [head, tail] = [before.replace(/\s+/g, " ").slice(-AROUND), after.replace(/\s+/g, " ").slice(0, AROUND)];
+  return `「${before.length > AROUND ? "⋯⋯" : ""}${head}${sign}${tail}${after.length > AROUND ? "⋯⋯" : ""}」`;
+}
 /** A drawing smaller than this beside its letters is a speck, and one larger than this both ways no sign. */
 const SPECK = 0.3;
 const FAR_LARGER = 3;
@@ -200,17 +207,19 @@ class Builder {
     private readonly images: Map<string, ImageRef>,
     private readonly opts: IdmlOptions,
   ) {
-    this.splitLevels = new Set((opts.splitLevels ?? [1]).filter((level) => level <= 2));
     this.ofJacket = book.jacket.filter(({ id }) => opts.jacket?.[id]);
     this.leftOut = withoutJacket(book.leftOut, this.ofJacket);
     this.levels = levelsOf(book, labels);
+    const top = this.levels.reduce<number>((least, level) => (level && level < least ? level : least), DEEPEST);
+    // A book whose titles are all deep still has chapters.
+    this.splitLevels = new Set((opts.splitLevels ?? [1]).filter((level) => level <= Math.max(2, top)));
     const depths = (own: Iterable<number>): number[] => [...own].map((index) => this.levels[index]!).filter(Boolean);
     const listed = depths(book.listed);
     // What is a title only by how it is set, or by whoever signed it, makes the contents no deeper.
     const untold = new Set([...book.sections, ...book.repeated.flatMap(({ own }) => own)]);
     const usual = listed.length ? Math.max(...listed) : Math.max(1, ...this.levels.filter((level, index) => level <= 2 && !untold.has(index)));
     // Never less than what the book has at its top.
-    this.navLevel = Math.max(opts.navLevel ?? usual, this.levels.reduce<number>((least, level) => (level && level < least ? level : least), DEEPEST)) as Level;
+    this.navLevel = Math.max(opts.navLevel ?? usual, top) as Level;
     this.designs = new Map((opts.designs ?? []).flatMap((one) => one.titles.map((index) => [book.paragraphs[index]!, one])));
     this.heads = this.largerLines();
     this.looks = lookPages(book.paragraphs);
@@ -407,6 +416,7 @@ class Builder {
     }
     // One that a model chose is in the book after all.
     const chosen = plates.filter(({ isTable }) => !isTable).map(({ page }) => this.numbersOf([page])[0]);
+    this.noteSignsInNotes();
     const alone = this.signs.filter(({ text, page }) => {
       const at = text ? -1 : chosen.indexOf(page);
       if (at >= 0) chosen.splice(at, 1);
@@ -852,11 +862,24 @@ class Builder {
     });
   }
 
+  /** A letter drawn as a shape within a note, told of by the page its mark is on. */
+  private noteSignsInNotes(): void {
+    for (const para of this.book.paragraphs) {
+      for (const own of notesOf(para).flatMap((id) => this.book.notes.get(id) ?? [])) {
+        own.inlines.forEach((one, i) => {
+          if (one.kind !== "graphic") return;
+          const told = { page: this.printedPages([para])[0] ?? 0, text: `註文${aroundIn(own, i, "〔圖〕")}` };
+          if (this.images.has(one.id)) {
+            if (one.inLine) this.wordSigns.push(told);
+          } else if (own.inlines[i - 1]?.kind !== "graphic" && textOf(own).trim()) this.signs.push({ ...told, isTitle: false });
+        });
+      }
+    }
+  }
+
   /** Where something stands among the words of a paragraph, by those on either side. */
   private around(para: BookPara, i: number, sign: string): { page: number; text: string } {
-    const [before, after] = [textOf({ inlines: para.inlines.slice(0, i) }), textOf({ inlines: para.inlines.slice(i + 1) })];
-    const [head, tail] = [before.replace(/\s+/g, " ").slice(-AROUND), after.replace(/\s+/g, " ").slice(0, AROUND)];
-    return { page: this.numberAt(para, lettersOf(before).length), text: `「${before.length > AROUND ? "⋯⋯" : ""}${head}${sign}${tail}${after.length > AROUND ? "⋯⋯" : ""}」` };
+    return { page: this.numberAt(para, lettersOf(textOf({ inlines: para.inlines.slice(0, i) })).length), text: aroundIn(para, i, sign) };
   }
 
   /** The short lines set apart by their size over smaller text, that no one made a title of: they are set bold, as their size is not kept. */

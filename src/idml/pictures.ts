@@ -84,8 +84,35 @@ function areJoined({ pages }: Layout, own: number[]): boolean {
   return sides.every((page, i) => !i || (Math.abs(page.top - sides[i - 1]!.top) < 1 && Math.abs(page.height - sides[i - 1]!.height) < 1 && Math.abs(page.left - sides[i - 1]!.left - sides[i - 1]!.width) < 1));
 }
 
+/** A picture set anew keeps its shape but for this share of it, and takes this much of its page. */
+const SHAPE = 0.05;
+const RESET_LEAST = 0.4;
+
+/** Pictures over a whole spread that the PDF has on one page of its own, made smaller to go on it, as a fold-out has. The other page is one it lacks. */
+export function resetPictures({ layout, print, offset, found }: { layout: Layout; print: PrintedPage[]; offset: number; found: PdfPictures[] }): Map<string, Graphic> {
+  // Not those past its end.
+  const isLacking = (on: number): boolean => on + offset >= 0 && on + offset < print.length && !print[on + offset];
+  const out = new Map<string, Graphic>();
+  for (const graphic of layout.graphics) {
+    const own = [...new Set([graphic.page, ...graphic.pages])];
+    const there = own.filter((on) => print[on + offset]);
+    if (there.length !== 1 || own.length < 2 || !own.every((on) => on === there[0] || isLacking(on)) || !areJoined(layout, own)) continue;
+    const page = there[0]!;
+    const { number, view } = print[page + offset]!;
+    if (print.filter((one) => one.number === number).length > 1) continue;
+    const { box } = graphic;
+    const shapeOf = (one: Box): number => Math.log((one.x1 - one.x0) / (one.y1 - one.y0));
+    const [x0, y0, x1, y1] = view as [number, number, number, number];
+    const alike = (found[number - 1]?.images ?? []).map((one) => fromPdf(one, view)).filter((one) => areaOf(one) >= RESET_LEAST * (x1 - x0) * (y1 - y0)).filter((one) => Math.abs(shapeOf(one) - shapeOf(box)) <= SHAPE);
+    if (alike.length !== 1) continue;
+    const { width, height } = layout.pages[page]!;
+    out.set(graphic.id, { ...graphic, page, pages: [page], box: clipped(boxOn(layout, graphic, page), { x0: 0, y0: 0, x1: width, y1: height }), reset: { number, box: alike[0]! } });
+  }
+  return out;
+}
+
 /** Tells the pictures that stand on their own, which can be cut out of the PDF, from all that take judgement. */
-export function sortPictures({ layout, print, offset, stories, flow = [], isHidden = (): boolean => false, isInCaption = (): boolean => false, isPhoto = (): boolean => false }: { layout: Layout; print: PrintedPage[]; offset: number; stories: Stories; isHidden?: (page: number, i: number) => boolean; isInCaption?: (page: number, i: number) => boolean; isPhoto?: (page: number, box: Box) => boolean; flow?: { story: string; page: number; place: Place | null; inlines: StoryPara["inlines"] }[] }): { single: Graphic[]; skipped: SkippedPicture[] } {
+export function sortPictures({ layout, print, offset, stories, flow = [], isHidden = (): boolean => false, isInCaption = (): boolean => false, isPhoto = (): boolean => false, reset = new Map() }: { reset?: ReadonlyMap<string, Graphic>; layout: Layout; print: PrintedPage[]; offset: number; stories: Stories; isHidden?: (page: number, i: number) => boolean; isInCaption?: (page: number, i: number) => boolean; isPhoto?: (page: number, box: Box) => boolean; flow?: { story: string; page: number; place: Place | null; inlines: StoryPara["inlines"] }[] }): { single: Graphic[]; skipped: SkippedPicture[] } {
   const single: Graphic[] = [];
   const skipped: SkippedPicture[] = [];
   const pagesOf = new Map<string, Set<number>>();
@@ -117,7 +144,7 @@ export function sortPictures({ layout, print, offset, stories, flow = [], isHidd
     let printed = 0;
     for (let at = Math.max(0, from.page); at <= Math.min(to.page, print.length - 1); at += 1) {
       const frames = layout.frames.filter((one) => one.story === story && one.page === at - offset);
-      const { x, y } = print[at]!;
+      const { x, y } = print[at] ?? { x: [], y: [] };
       for (let i = at === from.page ? from.at : 0; i < (at === to.page ? to.at : x.length); i += 1) if (frames.some(({ box }) => within(box, x[i]!, y[i]!, -OUT))) printed += 1;
     }
     const noted = own.filter(({ place }) => place && place.page >= from.page && place.page <= to.page).flatMap(notesOf).flatMap((id) => stories.notes.get(id) ?? []).reduce((sum, para) => sum + lettersOf(textOf(para)).length, 0);
@@ -125,6 +152,11 @@ export function sortPictures({ layout, print, offset, stories, flow = [], isHidd
   };
 
   for (const graphic of layout.graphics) {
+    const anew = reset.get(graphic.id);
+    if (anew) {
+      single.push(anew);
+      continue;
+    }
     const { page, pages, file, source } = graphic;
     const { label, width, height } = layout.pages[page]!;
     const printed = print[page + offset];

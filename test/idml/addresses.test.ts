@@ -19,6 +19,10 @@ describe("the addresses in the text", () => {
     expect(linked("請到example.com.hk/a_b?c=1&d=2看")).toEqual(["https://example.com.hk/a_b?c=1&amp;d=2=example.com.hk/a_b?c=1&amp;d=2"]);
     expect(linked("HTTP://example.net/A")).toEqual(["HTTP://example.net/A=HTTP://example.net/A"]);
   });
+  it("have links in capitals too, but for the name of a tool", () => {
+    expect(linked("WWW.EXAMPLE.COM 和 LAMP@EXAMPLE.ORG 和 https://example.com/report.PDF")).toEqual(["https://WWW.EXAMPLE.COM=WWW.EXAMPLE.COM", "mailto:LAMP@EXAMPLE.ORG=LAMP@EXAMPLE.ORG", "https://example.com/report.PDF=https://example.com/report.PDF"]);
+    expect(linked("用 ASP.NET 寫")).toEqual([]);
+  });
   it("end before the stops and brackets after them, but for a bracket of their own", () => {
     expect(linked("（見 https://example.com/lamp。）").map((one) => one.split("=")[1])).toEqual(["https://example.com/lamp"]);
     expect(linked("see (www.example.com/lamp), or www.example.com/a_(b).").map((one) => one.split("=")[1])).toEqual(["www.example.com/lamp", "www.example.com/a_(b)"]);

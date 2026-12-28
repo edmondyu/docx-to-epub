@@ -3,7 +3,7 @@ import type { PdfPictures, PdfSource } from "../tables/pdf.js";
 import type { ParaInfo, ReportItem } from "../types.js";
 import { runningLines } from "./capture.js";
 import { byLook } from "./repeats.js";
-import { CAPTION_GAP, byCaption, captionOf, isShort, wayOf, shownImages, sortPictures, strayPictures, type SkippedPicture, type Stray } from "./pictures.js";
+import { CAPTION_GAP, byCaption, captionOf, isShort, resetPictures, wayOf, shownImages, sortPictures, strayPictures, type SkippedPicture, type Stray } from "./pictures.js";
 import { linkTypedNotes } from "./foot.js";
 import { findImprint, imprintOf, namedIn, type Named } from "./imprint.js";
 import { jacketTexts, type JacketStory, type JacketText } from "./jacket.js";
@@ -14,7 +14,7 @@ import { LARGER, PROSE, TITLE_CHARS, authorAt, bodyLook, isEntry, isNumber, isTi
 import { diagramsIn, SAID, type Diagram } from "./diagrams.js";
 import { settlePictures } from "./picture-places.js";
 import { pagedContents, type PagedContents } from "./toc.js";
-import { breakAtTabs, closeLineEnds, joinCutSentences, joinFullLines, joinWithinBrackets, widenDashes } from "./typeset.js";
+import { breakAtTabs, closeLineEnds, joinCutSentences, joinFullLines, joinPartedSentences, joinWithinBrackets, widenDashes } from "./typeset.js";
 import { areaOf, around, clipped, fromPdf, holds, overlap, readLayout, shifted, turned, type Layout } from "./layout.js";
 import { isAddress } from "./addresses.js";
 import { anchoredPictures } from "./anchored.js";
@@ -177,13 +177,13 @@ const middle = ({ x0, y0, x1, y1 }: Box): [number, number] => [(x0 + x1) / 2, (y
 export async function readIdml({ idml: data, pdf: source, files = [], onPage }: ReadInput): Promise<IdmlBook> {
   const pdf = uprightPdf(source);
   const opened = await openIdml(data);
-  const styles = new IdmlStyles(opened.styles, opened.fonts);
+  const styles = new IdmlStyles(opened.styles, opened.fonts, opened.graphic);
   const own = readLayout(opened, styles);
-  const print = await readPrint(pdf, usualSize(own.pages), own.isRightToLeft, onPage);
-  const { pkg, idml, unsure: unsureSigns } = await settleBlankSigns(opened, data, styles, pdf, print);
+  const pages = await readPrint(pdf, usualSize(own.pages), own.isRightToLeft, onPage);
+  const { pkg, idml, unsure: unsureSigns } = await settleBlankSigns(opened, data, styles, pdf, pages);
   const colours = readColours(pkg.graphic ?? "<Graphic/>");
   const stories = readStories(pkg, styles, own, colours);
-  const { layout, match, versions } = matchVersions(own, print, stories.paragraphs, files);
+  const { layout, print, match, versions } = matchVersions(own, pages, stories.paragraphs, files);
 
   const frames = new Map<string, TextFrame[]>();
   for (const frame of layout.frames) append(frames, frame.story, frame);
@@ -222,7 +222,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
     if (own) printed.push({ id, paragraphs, own });
     else leave(layout.unprinted.get(id) ?? "no-frame", paragraphs, null);
   }
-  const isPrinted = (page: number): boolean => page + match.offset >= 0 && page + match.offset < print.length;
+  const isPrinted = (page: number): boolean => print[page + match.offset] !== undefined;
   const { heads, unsure: unsureHeads } = runningHeads(printed, stories.paragraphs, layout, print, match.offset);
   for (const id of repeatedTitle(printed, (page) => print[page + match.offset]?.letters.length ?? Infinity)) heads.add(id);
 
@@ -316,7 +316,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   unboxFigures(said);
   // They stand where their text does, and are of no frame.
   const inText = anchoredPictures(said, stories.notes, { layout, print, match, isVertical }, found);
-  const { single: sorted, skipped } = sortPictures({ layout, print, offset: match.offset, stories, flow: flows.flat(), isHidden, isInCaption: (page, i) => !!captions.get(page)?.has(i) && !foundOn(page)?.hasDrawnMask, isPhoto });
+  const { single: sorted, skipped } = sortPictures({ layout, print, offset: match.offset, stories, flow: flows.flat(), isHidden, isInCaption: (page, i) => !!captions.get(page)?.has(i) && !foundOn(page)?.hasDrawnMask, isPhoto, reset: resetPictures({ layout, print, offset: match.offset, found }) });
   // From here on their places are known like those of the others.
   layout.graphics.push(...inText);
   const single = sorted.map((graphic) => byCaption(graphic, layout, (page) => placed.get(page) ?? []));
@@ -334,6 +334,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   leftOut.push(...missingLetters.leftOut);
   joinWithinBrackets(paragraphs);
   joinCutSentences(paragraphs, { print, layout, match, upright: stories.vertical });
+  const parted = joinPartedSentences(paragraphs, { print, layout, match, upright: stories.vertical, body: bodyLook(infosOf(paragraphs)).size }, numberOf);
   closeLineEnds(paragraphs, print);
   breakAtTabs(paragraphs, { print, layout, match, upright: stories.vertical });
   const lines = joinFullLines(paragraphs, typed.bodies, { print, layout, match, upright: stories.vertical, body: bodyLook(infosOf(paragraphs)).size }, numberOf);
@@ -359,7 +360,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const unproven = joinBrokenTitles({ infos, paragraphs, print, joined, gaps, isVertical }, onList, loose);
   // Only now, as the list of contents may well have the titles without their numbers.
   const numbered = writeNumbers(paragraphs, print, numberOf, unsureCells);
-  const words = settleWordPictures({ paragraphs, infos, contents, upright: stories.vertical, layout, print, match, body }, found, numberOf);
+  const words = settleWordPictures({ paragraphs, notes: stories.notes, infos, contents, upright: stories.vertical, layout, print, match, body }, found, numberOf);
   layout.graphics.push(...words.pictures);
   for (const one of words.pictures) pictures.set(one.id, one);
   for (const info of infos) info.text = textOf(paragraphs[info.index]!).trim();
@@ -405,8 +406,8 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const isTitled = (page: number): boolean => infos.some(({ headingLevel }, at) => headingLevel > 0 && !small.has(at) && (paragraphs[at]!.page === page || (Math.abs(paragraphs[at]!.page - page) === 1 && !matched.has(at))));
   const imprintPages = [...new Set([...imprint].map((at) => paragraphs[at]!.page + match.offset))].flatMap((at) => print[at] ?? []);
   const imprintLines = (await Promise.all(imprintPages.map((page) => printedLines(pdf, page, usualSize(own.pages))))).flat();
-  const differ = versionItems(versions, { missing, kept: [...unprinted].sort((a, b) => a - b).map((page) => layout.pages[page]!.label) }, paragraphs.map(textOf), print, numberOf);
-  const report = [...filePairItems(files), ...differ, ...fileEndItems(paragraphs, infos.map(({ headingLevel }) => headingLevel), files, numberOf), ...oversetItems(overset, numberOf), ...missingLetters.report, ...headItems(unsureHeads, numberOf), ...paraItem(moved.map((at) => paragraphs[at]!), [], numberOf, { level: "yellow", code: "contents-order", message: `印刷目次有 ${moved.length} 項的次序和正文不同，EPUB 照正文的次序，請核對` }), ...paraItem(unsureSections.map((at) => paragraphs[at]!), [], numberOf, { level: "yellow", code: "sections-unsure", message: `有 ${unsureSections.length} 行只有數字，像節號，但次序中斷或只有一個，請核對。樣式是標題的仍作標題，其餘作普通一行` }), ...paraItem([...signedTitles].map((at) => paragraphs[at]!), [], numberOf, { level: "yellow", code: "titles-signed", message: `有 ${signedTitles.size} 行在一頁之首，下一行是署名，已當作章內的標題，但不列入目錄，請核對` }), ...paraItem(repeated.flatMap(({ own }) => own.slice(0, EXAMPLES)).map((at) => paragraphs[at]!), [], numberOf, { level: "yellow", code: "titles-inferred", message: `有 ${repeated.length} 組共 ${repeated.reduce((sum, { own }) => sum + own.length, 0)} 行重複用同一種樣式，像小標題，已當作章內的標題，請核對；不是標題的，可以整組改為正文` }), ...typed.report, ...fontItems, ...colourItems, ...numbered, ...words.report, ...adornItems(adorning.map((at) => paragraphs[at]!), numberOf), ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...privateItems(paragraphs.filter((_, index) => !contents.has(index)), [...stories.notes.values()].flat(), stories.unknownSigns, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...marginItems(book, contents, numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...unseenItems(paragraphs, [...stories.notes.values()].flat(), gone, print, match.offset, numberOf), ...unsureSignItems(unsureSigns, paragraphs, [...stories.notes.values()].flat(), numberOf), ...compareWithPrint({ ...book, noteTitles: typed.titles }, imprintLines).filter(({ code }) => !differ.length || code !== "pages-unsure")];
+  const differ = versionItems(versions, { missing, kept: [...unprinted].sort((a, b) => a - b).map((page) => layout.pages[page]!.label), lacked: versions.absent.map((page) => layout.pages[page]!.label) }, paragraphs.map(textOf), print, numberOf);
+  const report = [...filePairItems(files), ...differ, ...fileEndItems(paragraphs, infos.map(({ headingLevel }) => headingLevel), files, numberOf), ...oversetItems(overset, numberOf), ...parted, ...missingLetters.report, ...headItems(unsureHeads, numberOf), ...paraItem(moved.map((at) => paragraphs[at]!), [], numberOf, { level: "yellow", code: "contents-order", message: `印刷目次有 ${moved.length} 項的次序和正文不同，EPUB 照正文的次序，請核對` }), ...paraItem(unsureSections.map((at) => paragraphs[at]!), [], numberOf, { level: "yellow", code: "sections-unsure", message: `有 ${unsureSections.length} 行只有數字，像節號，但次序中斷或只有一個，請核對。樣式是標題的仍作標題，其餘作普通一行` }), ...paraItem([...signedTitles].map((at) => paragraphs[at]!), [], numberOf, { level: "yellow", code: "titles-signed", message: `有 ${signedTitles.size} 行在一頁之首，下一行是署名，已當作章內的標題，但不列入目錄，請核對` }), ...paraItem(repeated.flatMap(({ own }) => own.slice(0, EXAMPLES)).map((at) => paragraphs[at]!), [], numberOf, { level: "yellow", code: "titles-inferred", message: `有 ${repeated.length} 組共 ${repeated.reduce((sum, { own }) => sum + own.length, 0)} 行重複用同一種樣式，像小標題，已當作章內的標題，請核對；不是標題的，可以整組改為正文` }), ...typed.report, ...fontItems, ...colourItems, ...numbered, ...words.report, ...adornItems(adorning.map((at) => paragraphs[at]!), numberOf), ...lines, ...linkItems(paragraphs, stories.notes, contents, (para, letters) => print[nearestPage(print, letters, para.page + match.offset)]?.number ?? null), ...privateItems(paragraphs.filter((_, index) => !contents.has(index)), [...stories.notes.values()].flat(), stories.unknownSigns, numberOf), ...contentsItems([...paged.unsure].flatMap((at) => (contents.has(at) ? [] : [paragraphs[at]!.page])), numberOf), ...missedItems(paged.missed.filter(({ targets }) => !targets.some(isTitled)), numberOf), ...sideItems(unsure.filter((page) => paragraphs.some((para, index) => para.page === page && !contents.has(index))), numberOf), ...marginItems(book, contents, numberOf), ...readItems(stories.unread, paragraphs, stories.notes, contents, numberOf), ...unseenItems(paragraphs, [...stories.notes.values()].flat(), gone, print, match.offset, numberOf), ...unsureSignItems(unsureSigns, paragraphs, [...stories.notes.values()].flat(), numberOf), ...compareWithPrint({ ...book, noteTitles: typed.titles }, imprintLines).filter(({ code }) => !differ.length || code !== "pages-unsure")];
   return { data: idml, files, jacket: jacketTexts(jacket, layout, print.map(({ letters }) => letters)), ...book, typedNotes: typed.typedNotes, typedNumbers: typed.numbers, noteTitles: typed.titles, infos, contents, contentsLevel, listed: onList, named, joined, gaps, titleGroups: titleGroups(infos, paragraphs, joined, sections, signedTitles, repeated), sections, signedTitles, repeated, unproven, possible, parts: partsOf(infos, joined, sections), pictures, skipped, ...only, report };
 }
 
@@ -445,6 +446,14 @@ function withoutName(text: string, name: string): string {
   const isApart = (beside: string | undefined): boolean => !/\d$/.test(name) || !/\d/.test(beside ?? "");
   if (text.startsWith(name) && isApart(text[name.length])) return text.slice(name.length);
   return text.endsWith(name) && isApart(text.at(-name.length - 1)) ? text.slice(0, -name.length) : text;
+}
+
+/** The number typed at either end of a head, and what is left of it. */
+function numbersIn(text: string): { digits: string; rest: string }[] {
+  return [/^(\d+)(\D.*)$/, /^(.*\D)(\d+)$/].flatMap((pattern, i) => {
+    const [, first, last] = pattern.exec(text) ?? [];
+    return first && last ? [i ? { digits: last, rest: first } : { digits: first, rest: last }] : [];
+  });
 }
 
 /** A table has a line around it, and one within each way. */
@@ -490,6 +499,20 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
   const small: { id: string; text: string; page: number; box: Box; size: number; isMaster: boolean }[] = [];
   const edges: EdgeText[] = [];
   const heads = new Set<string>();
+  // Numbers typed by hand may be other than the names of the pages, but go up with them all the same.
+  const inStep = new Map<number, Set<number>>();
+  const shorts = stories.filter(({ id, own }) => own.length === 1 && letters.get(id)!.length <= RUNNING_HEAD_CHARS);
+  for (const { id, own } of shorts) for (const { digits } of numbersIn(letters.get(id)!)) {
+    const ahead = Number(digits) - own[0]!.page;
+    inStep.set(ahead, (inStep.get(ahead) ?? new Set()).add(own[0]!.page));
+  }
+  const isInStep = (digits: string, page: number): boolean => (inStep.get(Number(digits) - page)?.size ?? 0) >= RUNNING_HEAD_PAGES;
+  /** What a head says without its number, which one that is not the name of the page has only beside a title. */
+  const wordsOf = (text: string, page: number, size: number): string => {
+    const own = withoutName(text, lettersOf(layout.pages[page]!.name));
+    if (own !== text) return own;
+    return numbersIn(text).find(({ digits, rest }) => isInStep(digits, page) && (titles.get(rest) ?? 0) > size)?.rest ?? text;
+  };
   for (const { id, paragraphs, own } of stories) {
     const text = letters.get(id)!;
     if (own.length !== 1 || text.length > RUNNING_HEAD_CHARS) continue;
@@ -505,12 +528,12 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
     const isOfTitle = largest > size && largest > body * LARGER;
     if (heads.has(id)) continue;
     if (!isOfTitle && isInside(page, box)) {
-      if (text) append(within, [withoutName(text, lettersOf(name)), size, page % 2, Math.round(box.x0 / TOUCH), Math.round(box.y0 / TOUCH)].join("|"), { id, page });
+      if (text) append(within, [wordsOf(text, page, size), size, page % 2, Math.round(box.x0 / TOUCH), Math.round(box.y0 / TOUCH)].join("|"), { id, page });
       continue;
     }
     if (text !== "" && size < body * SMALL_PRINT && largest > size) small.push({ id, text, page, box, size, isMaster: said.get(text) === Infinity });
     // A number typed on each page tells its heads apart, and is none of what they say.
-    append(found, withoutName(text, lettersOf(name)), { id, page });
+    append(found, wordsOf(text, page, size), { id, page });
     edges.push({ id, text, page, box, size });
   }
   // Once in the book it may as well be the title on the imprint page, unless others stand where it does.
@@ -533,11 +556,12 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
   }
   const known = [...all].filter(([id]) => heads.has(id) || layout.unprinted.get(id) === "master").map(([, paragraphs]) => paragraphs);
   for (const id of titleHeads(edges.filter(({ id }) => !heads.has(id)), { all, heads: known, body, print, offset })) heads.add(id);
-  // The name of a preface may be one letter, which is one too where it is in the frame that the heads of other pages have.
+  // The name of a preface may be one letter, and a chapter may have but a page or two. Those are heads too where they are in the frame that the heads of other pages have.
   const frames = edges.filter(({ id }) => heads.has(id));
   const isSame = (a: EdgeText, b: EdgeText): boolean => a.size === b.size && (["x0", "y0", "x1", "y1"] as const).every((side) => Math.abs(a.box[side] - b.box[side]) <= TOUCH);
   const isTitle = ({ text, size }: EdgeText): boolean => [...all.values()].flat().some((para) => (para.size ?? 0) > size && lettersOf(textOf(para)) === text);
-  for (const one of edges) if (one.text.length === 1 && !heads.has(one.id) && isTitle(one) && new Set(frames.filter((other) => isSame(one, other)).map(({ page }) => page)).size >= RUNNING_HEAD_PAGES) heads.add(one.id);
+  const isNumbered = ({ text, page }: EdgeText): boolean => numbersIn(text).some(({ digits }) => isInStep(digits, page));
+  for (const one of edges) if (!heads.has(one.id) && ((one.text.length === 1 && isTitle(one)) || isNumbered(one)) && new Set(frames.filter((other) => isSame(one, other)).map(({ page }) => page)).size >= RUNNING_HEAD_PAGES) heads.add(one.id);
   return { heads, unsure };
 }
 
