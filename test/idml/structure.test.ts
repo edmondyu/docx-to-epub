@@ -234,6 +234,18 @@ describe("the names in the list of contents", () => {
     expect([...html.matchAll(/<h([1-3])[^>]*>(.*?)<\/h/g)].map(([, level, title]) => level + title!.replace(/<[^>]*>/g, ""))).toEqual(["1第一部 山林", "2晨霧", "2木橋", "1第二部 鐘聲", "2細雨", "2牧歌"]);
   });
 
+  it("have the number of a chapter with its name, though the two are on two pages, as no chapter is a part of others", async () => {
+    const own = ["目錄", "第一章 晨霧 3", "第二章 木橋 4", "第三章 細雨 5"];
+    const { html } = await make([
+      { story: own.map((line) => para(line)).join(""), print: own.map(plain) },
+      ...[["第一章"], ["晨霧"], ["第二章", "木橋"], ["第三章", "細雨"]].map((names, i) => {
+        const text = i ? [LINES[i % 4]!.replace("。", `${i}。`)] : [];
+        return { story: names.map((name) => para(name, { style: "title", size: 20 })).join("") + text.map((one) => para(one)).join(""), print: [...names.map((name, n): [number, number, string] => [40, 60 + 24 * n, name]), ...text.map((one) => plain(one, 1))] };
+      }),
+    ]);
+    expect([...html.matchAll(/<h([1-3])[^>]*>(.*?)<\/h/g)].map(([, level, title]) => level + title!.replace(/<[^>]*>/g, ""))).toEqual(["1第一章　晨霧", "1第二章　木橋", "1第三章　細雨"]);
+  });
+
   it("keep what a preface is called apart from its name", async () => {
     expect((await titlesOf(["推薦序山谷的聲音 2", "鐘聲 3", "細雨 4"], ["推薦序", "山谷的聲音"], ["鐘聲"], ["細雨"]))[0]).toBe("推薦序　山谷的聲音");
     // Its name has begun on the first line here, and print only broke it.

@@ -368,18 +368,27 @@ function withSecondLines(lines: Line[], infos: ParaInfo[], pages: string[]): Lin
   return out;
 }
 
+/** What the number that a title begins with counts, where that is chapters, as in 第一章 and 第3課; null for any other. */
+const chapterUnitOf = (title: string): string | null => /^第\s*[\d〇零一二三四五六七八九十百]{1,5}\s*([章回講讲課课])(?=$|[\s\p{P}])/u.exec(title.trim())?.[1] ?? null;
+
 /** The list with an entry for each part whose name stands on the line of its first chapter, and without the names of those who wrote the prefaces. */
 function inParts(lines: Line[], infos: ParaInfo[], pages: string[]): Line[] {
   const pairs = infos.slice(1).flatMap((second, i) => {
     const first = infos[i]!;
     return [first, second].every(({ text }) => text.length <= TITLE_CHARS) ? [{ first, second, both: lettersOf(first.text) + lettersOf(second.text), isApart: pages[first.index] !== pages[second.index] }] : [];
   });
+  const units = lines.map(({ text }) => chapterUnitOf(text));
+  /** Whether a number is of one among the chapters of the list, which are under no other of them. */
+  const isChapter = (text: string): boolean => {
+    const own = chapterUnitOf(text);
+    return own !== null && units.filter((one) => one === own).length > 1;
+  };
   let isUnder = false;
   let unit: string | null = null;
   return lines.flatMap((line): Line[] => {
     const [letters, name] = [lettersOf(withoutFolio(line.text)), withoutFolio(line.text).trim()];
     // A title may be on two lines, but not on two pages.
-    const part = pairs.find(({ first, both, isApart }) => isApart && both === letters && name.startsWith(`${first.text.trim()} `));
+    const part = pairs.find(({ first, both, isApart }) => isApart && both === letters && name.startsWith(`${first.text.trim()} `) && !isChapter(first.text));
     if (part) {
       isUnder = true;
       const { text } = part.first;
