@@ -190,30 +190,37 @@ export function joinPartedSentences(paragraphs: BookPara[], { print, layout, mat
   const pages: number[] = [];
   const unsure: number[] = [];
   const isRunning = ({ size }: BookPara): boolean => !!size && Math.abs(size - body) <= SAME * body;
-  /** Whether the first fills its line in print, and the other goes on right after. */
-  const isPartedInPrint = (para: BookPara, next: BookPara, text: string): boolean => {
+  /** Whether the first fills its last line in print and the other goes on right after; null where one of but a line may be of verse, and undefined where print does not tell. */
+  const isPartedInPrint = (para: BookPara, next: BookPara, text: string): boolean | null | undefined => {
     const { place, size } = para;
-    if (!place || !next.place || !size) return false;
+    if (!place || !next.place || !size) return undefined;
     const isUpright = upright.has(para.story);
     const end = next.place.page === place.page ? { page: place.page, at: next.place.at - 1 } : endOf(print, place, reachIn(print, place, para), lettersOf(text));
-    if (!end || next.place.page < end.page || next.place.page > end.page + 1) return false;
+    if (!end || next.place.page < end.page || next.place.page > end.page + 1) return undefined;
     const { x, y } = print[end.page]!;
     const [along, across] = isUpright ? [y, x] : [x, y];
     const frame = frameAt({ print, layout, match }, para, end);
-    if (!frame || (frame.columns ?? 1) > 1 || (isUpright ? frame.box.y1 : frame.box.x1) - along[end.at]! > (FULL + 1) * size) return false;
-    return next.place.page !== end.page || Math.abs(across[next.place.at]! - across[end.at]!) <= LINE_STEP * size;
+    if (!frame || (frame.columns ?? 1) > 1) return undefined;
+    const [from, to] = isUpright ? [frame.box.y0, frame.box.y1] : [frame.box.x0, frame.box.x1];
+    if (to - along[end.at]! > (FULL + 1) * size) return false;
+    if (next.place.page === end.page && Math.abs(across[next.place.at]! - across[end.at]!) > LINE_STEP * size) return false;
+    return lettersOf(text).length * size > to - from || null;
   };
-  for (let index = paragraphs.length - 2; index >= 0; index -= 1) {
-    const [para, next] = [paragraphs[index]!, paragraphs[index + 1]!];
-    if (!isPlain(para) || !isPlain(next) || para.story !== next.story || !isRunning(para) || !isRunning(next) || next.tab !== undefined || next.columnsAt || para.bold !== next.bold) continue;
+  const isPair = (index: number): boolean => {
+    const [para, next] = [paragraphs[index], paragraphs[index + 1]];
+    if (!para || !next || !isPlain(para) || !isPlain(next) || para.story !== next.story || !isRunning(para) || !isRunning(next) || next.tab !== undefined || next.columnsAt || para.bold !== next.bold) return false;
     const [text, after] = [textOf(para).trimEnd(), textOf(next)];
-    if (!GOES_ON.test(text) || !STOPPED.test(text) || !STOPPED.test(after) || isSetIn(next) || ITEM.test(after) || ITEM.test(text) || para.look?.left !== next.look?.left || para.look?.right !== next.look?.right) continue;
-    if (!isPartedInPrint(para, next, text)) {
-      unsure.push(next.page);
-      continue;
-    }
-    pages.push(next.page);
-    paragraphs.splice(index, 2, joinedTo(para, next));
+    return GOES_ON.test(text) && STOPPED.test(text) && STOPPED.test(after) && !isSetIn(next) && !ITEM.test(after) && !ITEM.test(text) && para.look?.left === next.look?.left && para.look?.right === next.look?.right;
+  };
+  const pairs = new Map(paragraphs.flatMap((para, index) => (isPair(index) ? [[index, isPartedInPrint(para, paragraphs[index + 1]!, textOf(para).trimEnd())] as const] : [])));
+  for (const [index, isParted] of [...pairs].reverse()) {
+    // Beside a line of verse, or one that ends short, another that takes two is of it too.
+    if ([index - 1, index + 1].some((at) => pairs.get(at) === null || pairs.get(at) === false)) continue;
+    const [para, next] = [paragraphs[index]!, paragraphs[index + 1]!];
+    if (isParted) {
+      pages.push(next.page);
+      paragraphs.splice(index, 2, joinedTo(para, next));
+    } else if (isParted === undefined) unsure.push(next.page);
   }
   const own = (list: number[]): number[] => pagesOf(list.flatMap((page) => numberOf(page) ?? []));
   return [

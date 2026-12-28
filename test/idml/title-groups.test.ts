@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildIdmlWith } from "../../src/idml/build.js";
+import { titleInfos } from "../../src/idml/headings.js";
 import { readIdml } from "../../src/idml/read.js";
 import { textOf } from "../../src/idml/stories.js";
 import { partsOf } from "../../src/idml/title-groups.js";
@@ -101,5 +102,29 @@ describe("the order of the printed contents", () => {
     expect(await codes(columns)).toEqual([]);
     const other = [["目錄", "!春之部 1", "木橋 3", "燈塔 2", "!秋之部 4", "渡口 5", "石塔 6"], ...BOOK.slice(1)];
     expect(await codes(other)).toEqual([[expect.stringContaining("有 1 項的次序"), expect.stringMatching(/木橋|燈塔/)]]);
+  });
+});
+
+describe("titles in two paragraphs", () => {
+  const made = async (sets: [string, ...string[]][], ...under: string[]) => {
+    const names = ["木橋", "燈塔", "渡口", "石塔"];
+    const { book } = await read([LIST, ["%春之部"], ...names.slice(0, 2).map((name, i) => [`#${name}`, ...(i ? [] : under), LINE, ...sets[i]!, LINE]), ["%秋之部"], ...names.slice(2).map((name, i) => [`#${name}`, LINE, ...sets[i + 2]!, LINE])]);
+    return { said: titleInfos(book).filter(({ index, headingLevel }) => headingLevel && !book.contents.has(index)).map(({ text }) => text.replace(/\s+/g, " ")), unproven: book.unproven.size };
+  };
+
+  it("are one after a colon or a word that needs a name, and told of", async () => {
+    const { said, unproven } = await made([["@引子", LINE, "@綜合分析：", "@橋與山谷"], ["@起點", LINE, "@結語", "@燈塔仍然亮着"], ["@開端", LINE, "@綜合分析：", "@渡口與湖"], ["@緣起", LINE, "@結語", "@石塔的影子"]]);
+    expect(said).toEqual(["春之部", "木橋", "引子", "綜合分析：橋與山谷", "燈塔", "起點", "結語 燈塔仍然亮着", "秋之部", "渡口", "開端", "綜合分析：渡口與湖", "石塔", "緣起", "結語 石塔的影子"]);
+    expect(unproven).toBe(4);
+  });
+
+  it("stay two where the next is set otherwise", async () => {
+    const { said } = await made([["@結語", "+橋與山谷"], ["@結語", "+燈塔仍然亮着"], ["@結語", "+渡口與湖"], ["@結語", "+石塔的影子"]]);
+    expect(said.filter((one) => one === "結語")).toHaveLength(4);
+  });
+
+  it("are one with the name in another language, in brackets", async () => {
+    const { said } = await made([["@引子"], ["@起點"], ["@開端"], ["@緣起"]], "#(The Bridge)");
+    expect(said).toContain("木橋 (The Bridge)");
   });
 });

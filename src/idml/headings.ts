@@ -225,9 +225,15 @@ export function authorAt(text: string, entries: Map<string, Entry>): number | nu
   return title && gap && author && keyIn(entries, title) !== undefined && keyIn(entries, author) === undefined ? title.length + gap.length : null;
 }
 
+/** The number of a page of the front matter after an entry, as 自序  xix. */
+const ROMAN_FOLIO = /(?<=\p{Script=Han}[^\n]*\s)[ivxl]{1,7}[^\S\n]*$/gmu;
+
+/** An appendix by its number and its name, as 附錄二：索引. */
+const APPENDIX = /^\s*附[錄録录]\s*[\d〇零一二三四五六七八九十]*\s*[：:]\s*(\S.*)$/;
+
 /** Finds the printed list of contents: its paragraphs, and the letters of its entries with the level of each. */
 export function printedContents(given: ParaInfo[], pages: string[]): { paragraphs: Set<number>; entries: Map<string, Entry> } {
-  const infos = given.map((info) => ({ ...info, text: plainDigits(info.text) }));
+  const infos = given.map((info) => ({ ...info, text: plainDigits(info.text).replace(ROMAN_FOLIO, "0") }));
   const paragraphs = new Set<number>();
   const start = infos.findIndex(({ text }) => CONTENTS.test(text));
   if (start < 0) return { paragraphs, entries: new Map() };
@@ -579,6 +585,13 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
       break;
     }
   });
+  // The list may call an appendix by its number too, where the book has that only at the head of its pages, smaller than its text.
+  for (const [key, { text }] of entries) {
+    const name = lettersOf(APPENDIX.exec(text)?.[1] ?? "");
+    if (!name || found.get(key)?.some((at) => sizeAt(at) >= body)) continue;
+    const at = infos.findIndex((_, one) => isOpen(one) && !joined.has(one) && lettersOf(texts[one]!) === name && sizeAt(one) >= body * LARGER && pages[one] !== pages[one - 1]);
+    if (at >= 0) found.set(key, [at]);
+  }
   const letters = new Map<number, string>();
   const lettersAt = (at: number): string => {
     if (!letters.has(at)) letters.set(at, lettersOf(infos[at]!.text));
@@ -626,14 +639,16 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
   let above: number | null = null;
   /** The looks of the titles at the top. One as large as that has its place there too, where the list has it smaller. */
   const tops = new Set<string>();
-  for (const { own, level, isSmall } of places.sort((a, b) => a.at - b.at)) {
+  /** Whether the list has a part for the appendices, with no name but that. */
+  const hasAppendices = [...entries.values()].some(({ letters }) => /^附[錄録录]$/.test(letters));
+  for (const { own, level, isSmall, text } of places.sort((a, b) => a.at - b.at)) {
     const first = own[0]!;
     const isPreface = isMatter(infos[first]!);
     // A part may be called what a preface is, as 序章, and then has a name beside.
     if (level === 1 && !isSmall && (!isPreface || (own.length > 1 && PART.test(infos[first]!.text)))) above = sizeAt(first);
     const { styleName } = infos[first]!;
     const look = `${styleName}|${sizeAt(first)}`;
-    const isLower = isSmall && above !== null && !(tops.has(look) && sizeAt(first) >= above);
+    const isLower = (isSmall && above !== null && !(tops.has(look) && sizeAt(first) >= above)) || (level === 1 && hasAppendices && APPENDIX.test(text));
     if (level === 1 && !isLower && styleName && !isPreface) tops.add(look);
     for (const at of own) {
       set(at, isLower ? 2 : level);
@@ -721,7 +736,7 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
     }
     else if (listed.length > 1 && listed.length * 2 >= own.length) for (const at of open.filter((one) => isTitleLike(infos[one]!))) setLoose(at, below);
     else if (own.length < ALIKE || numbers.every((n) => n !== null)) continue;
-    else if (hasTitles && first.bold && bodyBold !== "true" && (first.fontSizePt ?? 0) >= body && own.every((at) => !infos[at]!.headingLevel)) for (const at of open.filter((one) => !BULLET.test(infos[one]!.text) && !SECOND_NAME.test(infos[one]!.text) && isTitleOrQuestion(infos[one]!))) setLoose(at, below);
+    else if (hasTitles && first.bold && bodyBold !== "true" && (first.fontSizePt ?? 0) >= body && open.length >= own.length * 0.8) for (const at of open.filter((one) => !BULLET.test(infos[one]!.text) && !SECOND_NAME.test(infos[one]!.text) && isTitleOrQuestion(infos[one]!))) setLoose(at, below);
     else if (!hasTitles && (first.fontSizePt ?? 0) >= body * LARGER) for (const at of open.filter((one) => isTitleOrQuestion(infos[one]!))) setLoose(at, 1);
   }
 

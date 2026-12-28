@@ -351,7 +351,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     const ready = new Map<Judged, (at: number) => Plate>();
     const make = async (one: Judged): Promise<Why | null> => {
       // One the reply counts as its own may stand right outside what is drawn, but is left where the text comes between.
-      const isOwn = isLabelled(one.kind) && texts.some(({ id, box }) => one.words.includes(id) && overlap(box, one.box) <= 0.5 * areaOf(box) && overlap(box, grown(one.box, BESIDE)) > 0.5 * areaOf(box));
+      const isOwn = isLabelled(asLabelled(one).kind) && texts.some(({ id, box }) => one.words.includes(id) && overlap(box, one.box) <= 0.5 * areaOf(box) && overlap(box, grown(one.box, BESIDE)) > 0.5 * areaOf(box));
       return isOwn && !(await cutOutOf(one, BESIDE)) ? null : cutOutOf(one, 0);
     };
     /** Without what a paper with running text on it covers, as the file has all of a picture that print shows a part of. */

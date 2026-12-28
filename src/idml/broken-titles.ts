@@ -1,5 +1,5 @@
 import type { ReportItem } from "../types.js";
-import { PROSE, TITLE_CHARS, chainFrom, isLatinGap, isMatter, isNextTitle, isNumber, joinedTitle, nameAfterNumber, type Titles } from "./headings.js";
+import { PROSE, TITLE_CHARS, chainFrom, isLatinGap, isMatter, isNextTitle, isNumber, joinedTitle, nameAfterNumber, type Level, type Titles } from "./headings.js";
 import { lettersOf, reachIn } from "./print.js";
 import type { IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
@@ -91,6 +91,17 @@ export function joinBrokenTitles(book: Book, listed: ReadonlySet<number>, loose:
     if (one.headingLevel !== other.headingLevel && listed.has(first) === listed.has(second)) return false;
     return !(listed.has(first) && listed.has(second)) && !PROSE.test(one.text) && !isMatter(one) && !isMatter(other) && ![one, other].some(({ text }) => isNumber(text)) && !nameAfterNumber(other.text) && !isNextTitle(one.text, other.text);
   };
+  const isBeside = (first: number, second: number): boolean => paragraphs[first]!.page === paragraphs[second]!.page && paragraphs[first]!.story === paragraphs[second]!.story;
+  texts.forEach((first, i) => {
+    const second = texts[i + 1];
+    if (second === undefined || inJoined.has(first) || inJoined.has(second) || !isBeside(first, second) || lookAt(first) !== lookAt(second) || !infos[second]!.headingLevel || listed.has(first) || lookAt(texts[i + 2] ?? first) === lookAt(first) && texts[i + 2] !== undefined) return;
+    // What such a word is of is named right under it, and so is what a colon leads to.
+    if (!/[：:]\s*$/.test(infos[first]!.text) && !(isMatter(infos[first]!) && infos[first]!.headingLevel && !infos[first]!.pageBreakBefore)) return;
+    infos[first]!.headingLevel = infos[second]!.headingLevel;
+    joinTitles(book, first, second);
+    inJoined.add(first).add(second);
+    unproven.add(first);
+  });
   texts.forEach((first, i) => {
     const second = texts[i + 1];
     // Three or more are a list.
@@ -104,6 +115,14 @@ export function joinBrokenTitles(book: Book, listed: ReadonlySet<number>, loose:
       infos[at]!.headingLevel = level;
       if (listed.has(first) || listed.has(second!)) loose.delete(at);
     }
+  });
+  // The name in another language, in brackets on a line of its own under the title.
+  texts.forEach((first, i) => {
+    const second = texts[i + 1];
+    if (second === undefined || !infos[first]!.headingLevel || (infos[second]!.headingLevel && !loose.has(second)) || joined.has(first) || !isBeside(first, second) || infos[first]!.styleName !== infos[second]!.styleName || !infos[first]!.styleName || !/^\s*[（(][^（()）]*\p{Script=Latin}[^（()）]*[)）]\s*$/u.test(infos[second]!.text)) return;
+    infos[second]!.headingLevel = infos[first]!.headingLevel;
+    if (loose.has(second)) loose.set(second, infos[first]!.headingLevel as Level);
+    joinTitles(book, first, second);
   });
   return unproven;
 }

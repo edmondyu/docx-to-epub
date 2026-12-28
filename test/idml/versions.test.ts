@@ -14,7 +14,7 @@ const all = Array.from({ length: PAGES }, (_, i) => i);
 /** Four pages to a chapter, each in a thread of its own. */
 const CHAPTER = 4;
 
-async function read(pdf: Page[], { tail = {}, wordless, ...more }: { tail?: Record<number, string>; wordless?: number; items?: ItemSpec[]; stories?: Record<string, string> } = {}): Promise<{ book: IdmlBook; item: (code: string) => IdmlBook["report"][number] | undefined; said: string }> {
+async function read(pdf: Page[], { tail = {}, wordless, lacking = [], ...more }: { lacking?: number[]; tail?: Record<number, string>; wordless?: number; items?: ItemSpec[]; stories?: Record<string, string> } = {}): Promise<{ book: IdmlBook; item: (code: string) => IdmlBook["report"][number] | undefined; said: string }> {
   const stories: Record<string, string> = {};
   const pages = all;
   const items: ItemSpec[] = pages.map((_, at) => {
@@ -32,7 +32,8 @@ async function read(pdf: Page[], { tail = {}, wordless, ...more }: { tail?: Reco
     stories[id] = (stories[id] ?? "") + sheet(page).map(([, , text]) => para(text)).join("") + (tail[at] ? para(tail[at]) : "");
   });
   Object.assign(stories, more.stories);
-  const book = await readIdml({ idml: await makeIdml({ pages: pages.length, stories, items: [...items, ...(more.items ?? [])] }), pdf: fakePdf(pdf) });
+  const own = fakePdf(pdf);
+  const book = await readIdml({ idml: await makeIdml({ pages: pages.length, stories, items: [...items, ...(more.items ?? [])] }), pdf: { ...own, page: async (number) => ({ ...(await own.page(number)), isMissing: lacking.includes(number - 1) }) } });
   return { book, item: (code) => book.report.find((one) => one.code === code), said: book.paragraphs.map((one) => textOf(one)).join("") };
 }
 const isWhole = (said: string): boolean => all.every((page) => sheet(page).every(([, , text]) => said.includes(text)));
@@ -100,6 +101,14 @@ describe("an InDesign file and a PDF of two versions", () => {
     it.each([["of another shape", [10, 60, 390, 540]], ["too small to be it", [150, 260, 250, 334]]])("take none that is %s", async (_, printed) => {
       expect((await cutFrom(printed)).own).toEqual([]);
     });
+  });
+
+  it("are brought together where the PDF says itself which pages it lacks", async () => {
+    const lacking = [9, 10];
+    const { book, item, said } = await read(all.map((page) => (lacking.includes(page) ? [] : sheet(page))), { lacking });
+    expect(isWhole(said)).toBe(true);
+    expect(lacking.map((page) => book.print[page + book.match.offset])).toEqual([undefined, undefined]);
+    expect(item("versions-differ")!.detail).toContain("PDF 少了 INDD 第 10、11 頁");
   });
 
   it("lose no text where the PDF has only the first pages, or has the chapters in another order", async () => {

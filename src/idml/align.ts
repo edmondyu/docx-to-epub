@@ -231,10 +231,12 @@ function matchWithin(layout: Layout, print: PrintedPage[], stories: Map<string, 
   const all = anchors.flatMap(({ page, at, isFlow }) => (at === null ? [] : [{ page, offset: at - page, isFlow }])).sort((a, b) => a.page - b.page || a.offset - b.offset);
   const isDrifting = isMany(match.cast - match.votes, match) && (isSteady(steady(all), all, match) || isSteady(steady(mirrored(all)), mirrored(all), { ...match, offset: -match.offset }));
   const versions = { gaps: [], absent: [], isParted: isMany(match.against, match) || isDrifting, own: layout.pages.length };
+  // Those the PDF says itself that it lacks.
+  const declared = layout.pages.flatMap((_, page) => (page + match.offset >= 0 && page + match.offset < print.length && !print[page + match.offset] ? [page] : []));
   const lacks = gapsIn(print, layout, anchors, all, match);
   if (!lacks.length) {
     const absent = absentIn(print, layout, anchors, all, match);
-    if (!absent.length) return { layout, print, match, versions };
+    if (!absent.length) return { layout, print, match, versions: { ...versions, absent: versions.isParted ? [] : declared } };
     const whole = withHoles(print, absent.map(({ page, count, offset }) => ({ at: page + offset, count })));
     const moved = (at: number): number => at + absent.reduce((sum, { page, count, offset }) => (page + offset <= at ? sum + count : sum), 0);
     return {

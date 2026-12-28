@@ -110,7 +110,8 @@ export function settleLooseTitles(infos: ParaInfo[], paragraphs: BookPara[], loo
   for (const { index: at, headingLevel, text } of infos) {
     if (!headingLevel) continue;
     if (!loose.has(at)) isUnder = false;
-    else if (!isListed(text) || ratio(at) >= LIST_SIZE) isUnder = true;
+    // Those in the middle of the line, each with text of its own under it, are no items.
+    else if (!isListed(text) || ratio(at) >= LIST_SIZE || (ratio(at) > 1 && paragraphs[at]!.align === "align-center" && !!paragraphs[at + 1] && textOf(paragraphs[at + 1]!).trim().length >= TEXT)) isUnder = true;
     else if (isUnder) drop(at);
   }
 
@@ -126,8 +127,9 @@ export function settleLooseTitles(infos: ParaInfo[], paragraphs: BookPara[], loo
   const firsts = new Map(groups.map((own) => [own, new Map([...own].reverse().map((at) => [chapterOf.get(at)!, at]))]));
   const isOver = (a: number[], b: number[]): boolean => {
     const { order, isShared, before } = chapterOrder(firsts.get(a)!, firsts.get(b)!);
-    if (!isShared || order) return order === "over";
     const [sizeA, sizeB] = [ratio(a[0]!), ratio(b[0]!)];
+    // What ends the chapters in larger letters is beside the titles before it, not under them.
+    if (!isShared || order) return order === "over" && sizeB - sizeA <= SAME_SIZE;
     return (sizeA > sizeB && before >= 0.5) || (sizeA === sizeB && groups.indexOf(a) < groups.indexOf(b));
   };
   const over = new Map(groups.map((own) => [own, groups.filter((one) => one !== own && isOver(one, own))]));
@@ -146,6 +148,9 @@ export function settleLooseTitles(infos: ParaInfo[], paragraphs: BookPara[], loo
     for (const at of own) infos[at]!.headingLevel = level > DEEPEST ? 0 : (level as Level);
   }
 }
+
+/** A paragraph of the text is at least this long. */
+const TEXT = 40;
 
 /** Titles by how they are set, largest first. */
 function looseGroups(paragraphs: BookPara[], titles: number[], ratio: (at: number) => number): number[][] {

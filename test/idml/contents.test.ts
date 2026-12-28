@@ -505,3 +505,21 @@ describe("notes typed at the foot of the pages", () => {
     expect(codes.filter((code) => code.startsWith("typed-notes"))).toEqual([]);
   });
 });
+
+describe("a printed list with pages of the front matter and appendices", () => {
+  const chapterOf = (title: string, i: number, size = 14): Frame[] => [[title, 40, 60, size], [LINES[i]!, 40, 100]];
+
+  it("is known where half of its pages are in Roman numbers", async () => {
+    const list: Frame[] = [["目錄", 40, 30, 14], ["山谷序 iv|木橋序 viii|湖邊序 xi|第一章　渡口 1|第二章　石塔 3", 40, 60]];
+    const names = ["山谷序", "木橋序", "湖邊序", "第一章　渡口", "第二章　石塔"];
+    const { read } = await make([list, ...names.map((name, i) => chapterOf(name, i))]);
+    expect(titles(read)).toEqual(names.map((name) => `1 ${name}`));
+    expect(read.contents.size).toBeGreaterThanOrEqual(5);
+  });
+
+  it("finds an appendix by its name, under the part of the appendices", async () => {
+    const list: Frame[] = [["目錄", 40, 30, 14], ["渡口 2|石塔 3|附錄 4|附錄一：漁網 5|附錄二：麥田 6", 40, 60]];
+    const { read } = await make([list, chapterOf("渡口", 0), chapterOf("石塔", 1), [["附錄", 100, 200, 20]], [...chapterOf("漁網", 2), ["附錄一：漁網", 200, 540, 7]], [...chapterOf("麥田", 3), ["附錄二：麥田", 200, 540, 7]]]);
+    expect(titles(read)).toEqual(["1 渡口", "1 石塔", "1 附錄", "2 漁網", "2 麥田"]);
+  });
+});
