@@ -15,7 +15,7 @@ import { diagramsIn, SAID, type Diagram } from "./diagrams.js";
 import { settlePictures } from "./picture-places.js";
 import { pagedContents, type PagedContents } from "./toc.js";
 import { addBanners, settleBanners, tintedPages, type Banners, type Tinted } from "./page-grounds.js";
-import { breakAtTabs, closeLineEnds, joinCutSentences, joinFullLines, joinPartedSentences, joinWithinBrackets, widenDashes } from "./typeset.js";
+import { breakAtTabs, closeLineEnds, joinCutSentences, joinFullLines, joinPartedSentences, joinWithinBrackets, partSources, widenDashes } from "./typeset.js";
 import { areaOf, around, clipped, fromPdf, holds, overlap, readLayout, shifted, turned, type Layout } from "./layout.js";
 import { isAddress } from "./addresses.js";
 import { anchoredPictures } from "./anchored.js";
@@ -344,6 +344,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   closeLineEnds(paragraphs, print);
   breakAtTabs(paragraphs, { print, layout, match, upright: stories.vertical });
   const lines = joinFullLines(paragraphs, typed.bodies, { print, layout, match, upright: stories.vertical, body: bodyLook(infosOf(paragraphs)).size }, numberOf);
+  partSources(paragraphs, print, stories.vertical);
   widenDashes(paragraphs, stories.notes, { print, match });
   // By their places, as pages of two files may have one number.
   const pagesNow = (): string[] => paragraphs.map(({ page }) => String(page));
@@ -409,7 +410,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const possible = possibleTitles(infos, paragraphs, isOut, new Set([...plain, ...maybe]));
   writeCharges([...paragraphs.flatMap((para) => [para, ...(para.cells ?? [])]), ...[...stories.notes.values()].flat()]);
   const ruled = new Set(found.flatMap(({ rules }, i) => ((rules?.length ?? 0) >= RULES_LEAST ? [i + 1] : [])));
-  const book = { ruled, paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical, upright: stories.vertical, diagrams, colours, grounds, tinted, banners, framed, cleared, running: runningLines(drawn), usual: usualOf(paragraphs, { print, layout, match, isVertical }) };
+  const book = { ruled, paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical, upright: stories.vertical, diagrams, colours, grounds, tinted, banners, framed, cleared, running: runningLines(drawn), usual: usualOf(paragraphs, { print, layout, match, isVertical, framed }) };
   const named = namedIn(book);
   // The name of the book in larger letters over its imprint is no title, and would else keep that from being told for one.
   for (const at of findImprint(paragraphs, (one) => infos[one]!.headingLevel > 0 || contents.has(one)).own ?? []) if (!onList.has(at)) infos[at]!.headingLevel = 0;

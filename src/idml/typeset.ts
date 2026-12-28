@@ -123,6 +123,43 @@ export function breakAtTabs(paragraphs: BookPara[], { print, layout, match, upri
   }
 }
 
+/** What says where a quotation is from begins so, after a sentence. */
+const SOURCE = /^\s*(?:[（(〈《「]|[—–―─]{1,2})/;
+const SENTENCE_END = /[.。！？!?…⋯」』”’）)]\s*$/;
+/** Full lines, with what is right-aligned after them, are at least so many. */
+const FULL_LINES = 2;
+
+/** Sets the full lines of a paragraph whose last is at the right as print does, that one being a paragraph of its own where it says what the others are from. */
+export function partSources(paragraphs: BookPara[], print: PrintedPage[], upright: ReadonlySet<string>): void {
+  for (let index = paragraphs.length - 1; index >= 0; index -= 1) {
+    const para = paragraphs[index]!;
+    if (!para.isLastRight || !para.place || !para.size || para.table !== null || para.isPicture || para.cells) continue;
+    const text = textOf(para);
+    const { letters, x, y } = print[para.place.page]!;
+    const across = upright.has(para.story) ? x : y;
+    const own = lettersOf(text);
+    if (letters.slice(para.place.at, para.place.at + own.length) !== own) continue;
+    /** Where each line begins, by its letters. */
+    const starts = [0];
+    for (let i = 1; i < own.length; i += 1) if (Math.abs(across[para.place.at + i]! - across[para.place.at + starts.at(-1)!]!) >= para.size * 0.7) starts.push(i);
+    if (starts.length <= FULL_LINES) continue;
+    const last = starts.at(-1)!;
+    let at = 0;
+    for (let count = 0; count < last; at += 1) count += lettersOf(text[at]!).length;
+    // Of the signs between two lines, those that open what follows are on the second.
+    const signs = /^[^\p{L}\p{N}]*/u.exec(text.slice(at))![0];
+    const opening = signs.search(/\s*[（(〈《「—–―─]/);
+    at += opening < 0 ? signs.length : opening;
+    const [head, rest] = splitAt(para.inlines, at);
+    if (!SOURCE.test(text.slice(at)) || !SENTENCE_END.test(text.slice(0, at))) {
+      Object.assign(para, { align: null, isLastRight: undefined });
+      continue;
+    }
+    const trimmed = rest.map((one, i) => (i === 0 && isRun(one) ? { ...one, text: one.text.trimStart() } : one)).filter((one) => !isRun(one) || one.text);
+    paragraphs.splice(index, 1, { ...para, inlines: head, align: null, isLastRight: undefined }, { ...unmarked(para), inlines: trimmed, isLastRight: undefined, opensPage: false, startsPage: false, blanks: 0, place: { ...para.place, at: para.place.at + last } });
+  }
+}
+
 /** A bracket that is still open at the end, and the words since; and one that closes before any other opens. */
 const OPEN = /[（(][^（()）。！？!?]{0,80}$/;
 const CLOSED = /^[^（()）。！？!?]{0,80}[)）]/;

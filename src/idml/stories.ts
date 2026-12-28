@@ -229,7 +229,7 @@ class StoryReader {
     const id = paragraphStyle(range);
     const properties = setOn(this.styles, range);
     cursor.cur = {
-      story: cursor.story, inlines: [], styleName: this.styles.nameOf(id), size: null, bold: false, align: alignOf(properties), look: lookOf(properties),
+      story: cursor.story, inlines: [], styleName: this.styles.nameOf(id), size: null, bold: false, align: alignOf(properties), ...(properties.get("Justification") === "RightJustified" && { isLastRight: true as const }), look: lookOf(properties),
       startsPage: cursor.startsPage || opensPage(properties.get("StartParagraph")), blanks: cursor.blanks, table: null,
       sizes: new Map(), boldChars: 0, chars: 0, unseenCounts: [], fills: new Set(), oddFonts: new Map(), charStyles: new Set(), properties, after: [], isRest: false, lifted: [], shifted: [], blankLines: new Map(), lines: [new Map()],
     };

@@ -36,6 +36,15 @@ describe("what the PDF has around a text", () => {
     const both = page(TEXT, 60);
     expect(found([{ ...both, letters: both.letters + "山", x: [...both.x, 35], y: [...both.y, 140] }], [drawn([45, 108, 50, 170])])).toEqual([]);
   });
+  it("is a line close along a frame of its own, from whose foot one may lead to where the words are from", () => {
+    const frames = [{ page: 0, box: { x0: 58, y0: 90, x1: 360, y1: 205 } }];
+    const kindsOf = (...lines: [number, number, number, number][]) => printedBoxes({ layout: { ...layout(1), frames } as never, print: [page(TEXT)], offset: 0, size: 10 }, () => drawn(...lines)).map(({ kind, box }) => [kind, box.y0, box.y1, box.x1]);
+    const LINE: [number, number, number, number] = [56, 90, 57, 195];
+    expect(kindsOf(LINE)).toEqual([["left", 90, 205, 360]]);
+    expect(kindsOf(LINE, [55, 195, 200, 196])).toEqual([["left", 90, 205, 360]]);
+    // Along but half of it, or with a line at its top, or one as wide as the frame.
+    for (const lines of [[[56, 90, 57, 140]], [LINE, [55, 90, 200, 91]], [LINE, [55, 195, 358, 196]]] as [number, number, number, number][][]) expect(kindsOf(...lines)).toEqual([]);
+  });
   it("is of the design where most pages have it, and none where it is a mark to cut by", () => {
     const same = Array.from({ length: 5 }, () => drawn([45, 108, 50, 170]));
     expect(found(same.map(() => page(TEXT)), same)).toEqual([]);
@@ -67,5 +76,15 @@ describe("a text with a bar beside it", () => {
     expect(css).toMatch(/div\.box\.box-left \{[^}]*border-width: 0 0 0 4px/);
     expect(css).toMatch(/div\.box > p\.box-first-2em \{ text-indent: 2em; \}/);
     expect(report.map(({ code }) => code)).not.toContain("format-not-kept");
+  });
+  it("has where the words are from at the end of its last line, which one paragraph may be set with", async () => {
+    const styles = `<ParagraphStyle Self="ParagraphStyle/end" Name="end" Justification="RightJustified"/>`;
+    const SOURCE = "（木橋記第二章）";
+    const quoted = [LINES[1], LINES[2]].join("");
+    const print = (last: string): [number, number, string][] => [[40, 100, LINES[0]], [60, 160, LINES[1]], [60, 178, LINES[2]], [200, 196, last], [40, 280, LINES[3]]];
+    const build = async (last: string): Promise<string> => (await make([{ story: para(LINES[0]) + para(quoted + last, { style: "end" }) + para(LINES[3]), print: print(last) }], { styles })).html;
+    expect(await build(SOURCE)).toMatch(new RegExp(`<p>${quoted}</p><p class="align-right[^"]*">${SOURCE}</p>`));
+    // Words that go on to the last line are of the text.
+    expect(await build("木橋記第二章")).toContain(`<p>${quoted}木橋記第二章</p>`);
   });
 });

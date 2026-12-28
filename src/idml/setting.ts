@@ -1,6 +1,6 @@
 import { ANSWER_SPACE, answered } from "./answers.js";
 import { PROSE, TITLE_CHARS } from "./headings.js";
-import { holds } from "./layout.js";
+import { areaOf, holds, overlap } from "./layout.js";
 import { append, mainOf, middleOf } from "./lists.js";
 import { lettersOf, nearestPage, type PrintedPage } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
@@ -58,6 +58,8 @@ const FAR_IN = 2.5;
 const VERSE_SIZE = 1.08;
 /** A frame set in further than this, in letters, stands beside the text and not in it. */
 const VERSE_IN = 6;
+/** So much of a frame is beside a line that is along it. */
+const BARRED = 0.8;
 /** Lines this far apart, in letters, are not the same. */
 const NEXT_LINE = 0.7;
 /** So many paragraphs of a style tell how print sets it. */
@@ -106,7 +108,7 @@ function isAtEnd(para: BookPara, { letters, x, y }: PrintedPage, frames: TextFra
 }
 
 /** Works out how the running text is set, from the style with the most words and from where print has them. */
-export function usualOf(paragraphs: BookPara[], { print, layout, match, isVertical }: Pick<IdmlBook, "print" | "layout" | "match" | "isVertical">): Usual {
+export function usualOf(paragraphs: BookPara[], { print, layout, match, isVertical, framed = [] }: Pick<IdmlBook, "print" | "layout" | "match" | "isVertical"> & Partial<Pick<IdmlBook, "framed">>): Usual {
   const styles = new Map<string, BookPara[]>();
   for (const para of paragraphs) if (isRunning(para)) append(styles, keyOf(para), para);
   const chars = new Map([...styles].map(([key, same]) => [key, same.reduce((sum, para) => sum + textOf(para).length, 0)]));
@@ -150,7 +152,9 @@ export function usualOf(paragraphs: BookPara[], { print, layout, match, isVertic
     return linesOf(para, print[para.place.page]!, isVertical).length < 2 && (hasNotes || nearestPage(print, lettersOf(textOf(para)), para.place.page) === para.place.page);
   };
   const beginsAt = (para: BookPara): number => (isVertical ? print[para.place!.page]!.y : print[para.place!.page]!.x)[para.place!.at]!;
-  const verses = new Map([...versesOf(paragraphs, own, letter, isOneLine), ...framedVersesOf(paragraphs, letter, isOneLine, beginsAt)]);
+  // What has a line beside it is set in by that.
+  const isBarred = ({ story, page }: BookPara): boolean => framed.some((one) => one.kind === "left" && one.page === page && layout.frames.some((frame) => frame.story === story && frame.page === page && overlap(frame.box, one.box) >= BARRED * areaOf(frame.box)));
+  const verses = new Map([...versesOf(paragraphs, own, letter, isOneLine), ...framedVersesOf(paragraphs.filter((para) => !isBarred(para)), letter, isOneLine, beginsAt)]);
   const colours = new Map<string, number>();
   for (const para of own) colours.set(para.look.colour, (colours.get(para.look.colour) ?? 0) + textOf(para).length);
   const pitch = (middleOf(pitches) || BLANK_LINE * letter) / letter;

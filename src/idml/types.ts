@@ -75,6 +75,8 @@ export interface StoryPara {
   lineSizes?: (number | undefined)[];
   bold: boolean;
   align: "align-center" | "align-right" | null;
+  /** Whether it is of full lines with only the last at the right. */
+  isLastRight?: true;
   look: ParaLook;
   /** The colours its characters are set in. */
   colours?: string[];

@@ -23,6 +23,8 @@ const PAIRED = 6;
 /** How far a bar stands from its text, in letters of that, and how far off any other is on its other side. */
 const [NEAREST, FURTHEST, CLEAR] = [0.4, 2.3, 4];
 const LINES = 2;
+/** Of a frame of text, a line right beside it is this long at least. */
+const BESIDE = 0.8;
 /** On more than this share of the pages, the same shape is of their design, which may be on the left or the right ones only. */
 export const DESIGN_SHARE = 0.4;
 
@@ -72,6 +74,14 @@ export function printedBoxes({ layout, print, offset, size }: { layout: Pick<Lay
         const isTable = across.some((one) => one.y0 > top.y1 + PAIRED && one.y1 < bottom.y0 - PAIRED && near(one.x0, top.x0, CORNER) && near(one.x1, top.x1, CORNER))
           || upright.some((one) => one.x0 > line.x1 + CORNER && one.x1 < Math.min(top.x1, bottom.x1) - CORNER && isAlike(one, line));
         if (!isTable && linesIn(box.y0, box.y1, line.x1).length >= LINES) found.push({ page, box, kind: "lines" });
+        continue;
+      }
+      // One along a frame of its own is of a quotation, though a line may lead from its end to where the words are from.
+      const quoted = frames.find((one) => one.x0 >= line.x1 - LINE && one.x0 - line.x1 <= FURTHEST * size && one.x1 > line.x1 + CLEAR * size && near(one.y0, line.y0, size) && line.y1 <= one.y1 + LINE && line.y1 - line.y0 >= Math.min(BESIDE * (one.y1 - one.y0), one.y1 - one.y0 - 2 * size));
+      const ends = across.filter((one) => one.y0 > line.y0 - CORNER / 2 && one.y1 < line.y1 + CORNER / 2 && one.x0 <= line.x1 + CORNER / 2 && one.x1 >= line.x0 - LINE);
+      const isOpen = ends.every((one) => near(one.y0, line.y1, CORNER / 2) && quoted !== undefined && one.x1 < quoted.x1 - CLEAR * size);
+      if (quoted && isOpen && !upright.some((one) => one !== line && isAlike(one, line)) && linesIn(line.y0, line.y1, line.x1).length >= LINES) {
+        found.push({ page, box: { ...line, x1: quoted.x1, y1: Math.max(line.y1, quoted.y1) }, kind: "left" });
         continue;
       }
       // One of several alike, or one that others end at, is of a table.
