@@ -343,7 +343,7 @@ export function findPlace(print: PrintedPage[], text: string, from: Place, near 
   const letters = lettersOf(text);
   if (letters.length < PROBE_MIN) return null;
   // A piece from further on in it is printed as much further on, but for a letter or two that print has as outlines.
-  const search = (probe: string, page: number, shift: number): number => print[page]!.letters.indexOf(probe, page === from.page ? from.at + Math.max(0, shift - OUTLINED) : 0);
+  const search = (probe: string, page: number, shift: number): number => print[page]?.letters.indexOf(probe, page === from.page ? from.at + Math.max(0, shift - OUTLINED) : 0) ?? -1;
   const startOf = (page: number, at: number, shift: number): Place => ({ page, at: Math.max(page === from.page ? from.at : 0, at - Math.max(0, shift)) });
   const probes: [string, number][] = [[letters.slice(0, SURE), 0], [letters.slice(0, 8), 0], [letters.slice(2, 10), 2], [letters.slice(-10), letters.length - 10]];
   const start = Math.max(0, from.page);
@@ -367,7 +367,7 @@ export function findPlace(print: PrintedPage[], text: string, from: Place, near 
     if (probe.length < SURE) continue;
     const hits: Place[] = [];
     for (let page = start + near; page < Math.min(print.length, start + near + FAR); page += 1) {
-      const at = isOwn(page) ? print[page]!.letters.indexOf(probe) : -1;
+      const at = isOwn(page) ? (print[page]?.letters.indexOf(probe) ?? -1) : -1;
       if (at >= 0) hits.push({ page, at: Math.max(0, at - shift) });
     }
     if (hits.length === 1) return hits[0]!;

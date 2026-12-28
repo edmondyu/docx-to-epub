@@ -200,17 +200,19 @@ class Builder {
     private readonly images: Map<string, ImageRef>,
     private readonly opts: IdmlOptions,
   ) {
-    this.splitLevels = new Set((opts.splitLevels ?? [1]).filter((level) => level <= 2));
     this.ofJacket = book.jacket.filter(({ id }) => opts.jacket?.[id]);
     this.leftOut = withoutJacket(book.leftOut, this.ofJacket);
     this.levels = levelsOf(book, labels);
+    const top = this.levels.reduce<number>((least, level) => (level && level < least ? level : least), DEEPEST);
+    // A book whose titles are all deep still has chapters.
+    this.splitLevels = new Set((opts.splitLevels ?? [1]).filter((level) => level <= Math.max(2, top)));
     const depths = (own: Iterable<number>): number[] => [...own].map((index) => this.levels[index]!).filter(Boolean);
     const listed = depths(book.listed);
     // What is a title only by how it is set, or by whoever signed it, makes the contents no deeper.
     const untold = new Set([...book.sections, ...book.repeated.flatMap(({ own }) => own)]);
     const usual = listed.length ? Math.max(...listed) : Math.max(1, ...this.levels.filter((level, index) => level <= 2 && !untold.has(index)));
     // Never less than what the book has at its top.
-    this.navLevel = Math.max(opts.navLevel ?? usual, this.levels.reduce<number>((least, level) => (level && level < least ? level : least), DEEPEST)) as Level;
+    this.navLevel = Math.max(opts.navLevel ?? usual, top) as Level;
     this.designs = new Map((opts.designs ?? []).flatMap((one) => one.titles.map((index) => [book.paragraphs[index]!, one])));
     this.heads = this.largerLines();
     this.looks = lookPages(book.paragraphs);

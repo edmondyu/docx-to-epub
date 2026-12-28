@@ -153,6 +153,8 @@ export interface Graphic {
   box: Box;
   /** All of it, where the shape it is pasted into shows less. */
   whole?: Box;
+  /** Where the PDF has all of it, from the top left of that page, when it was set anew there and is not in its own box. */
+  reset?: { number: number; box: Box };
   /** Whether its caption is printed over it, so that images alone are to be drawn. */
   isUnderCaption?: boolean;
   /** Whether it stands in the text or a note, by which its place in the book is known. */

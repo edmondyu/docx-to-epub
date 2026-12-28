@@ -96,7 +96,7 @@ export function anchoredPictures(paragraphs: Pick<BookPara, "inlines" | "page" |
   const out: Graphic[] = [];
   // A spread has the pictures of two pages.
   const sides = new Map<number, number>();
-  for (const { number } of print) sides.set(number, (sides.get(number) ?? 0) + 1);
+  print.forEach(({ number }) => sides.set(number, (sides.get(number) ?? 0) + 1));
   const taken = new Map<number, Box[]>();
   const boxesOn = (at: number, size: Size, off?: number): Box[] => {
     const { number, view, left, top } = print[at]!;

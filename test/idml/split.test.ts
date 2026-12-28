@@ -71,6 +71,10 @@ describe("the pages of a book by the levels chosen", () => {
     expect(pages).toEqual(["-", "2 木橋 | - | 3 橋上 | - | 3 橋下 | -", "2 燈塔 | -"]);
     expect(toc).toEqual(["木橋", " 橋上", " 橋下", "燈塔"]);
   });
+  it("are of the third level where all titles are as deep, but not where one is higher", async () => {
+    expect((await make(["### 木橋", LINE, "/### 燈塔", LINE], [3])).pages).toEqual(["3 木橋 | -", "3 燈塔 | -"]);
+    expect((await make(["## 山谷", LINE, "### 木橋", LINE, "/### 燈塔", LINE], [2, 3])).pages).toEqual(["2 山谷 | - | 3 木橋 | - | 3 燈塔 | -"]);
+  });
   it("are of the second level where there is no other", async () => {
     expect((await make(["## 木橋", LINE, "/## 燈塔", LINE], [2])).pages).toEqual(["2 木橋 | -", "2 燈塔 | -"]);
     expect((await make(["# 木橋", LINE, "/# 燈塔", LINE])).pages).toEqual(["1 木橋 | -", "1 燈塔 | -"]);

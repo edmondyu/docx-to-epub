@@ -413,6 +413,29 @@ describe("a picture in place of a letter", () => {
   });
 });
 
+describe("a running head with a number typed by hand", () => {
+  const LEVEL: [number, number, number, number] = [40, 20, 200, 32];
+  const made = (heads: string[], box = LEVEL) => make({
+    pages: heads.length,
+    stories: { body: para("山谷故事", { size: 16 }) + heads.map((_, i) => para(LINES[i]!)).join(""), ...Object.fromEntries(heads.map((head, i) => [`h${i}`, para(head, { size: 7 })])) },
+    items: heads.flatMap((_, page) => [{ page, id: `f${page}`, previous: page ? `f${page - 1}` : "n", next: page < heads.length - 1 ? `f${page + 1}` : "n", story: "body", box: [40, 60, 360, 540] as typeof LEVEL }, { page, story: `h${page}`, box }]),
+  }, fakePdf(heads.map((head, i) => [[40, box[1] + 10, head], ...(i ? [] : [[40, 70, "山谷故事"] as [number, number, string]]), [40, 110, LINES[i]!]])));
+
+  it("is one though the number is not the name of its page, and has zeros before it", async () => {
+    const heads = ["007　山谷故事", "山谷故事　008", "009　山谷故事", "010　後記"];
+    const { texts, item } = await made(heads);
+    expect(texts).toEqual(["山谷故事", ...LINES.slice(0, 4)]);
+    for (const head of heads) expect(item("left-out-running-head")?.detail).toContain(head.replace("　", " "));
+  });
+
+  it.each([
+    ["do not go up with the pages", ["7　山谷故事", "7　山谷故事", "12　山谷故事", "30　山谷故事"]],
+    ["are of what no title says", ["圖　7", "圖　8", "圖　9", "圖　10"]],
+  ])("is none where the numbers %s", async (_, heads) => {
+    expect((await made(heads)).texts).toEqual(expect.arrayContaining(heads));
+  });
+});
+
 describe("a running head said but once", () => {
   const LEVEL: [number, number, number, number] = [40, 20, 200, 32];
   const title = para("後記：山谷仍在", { size: 16 });

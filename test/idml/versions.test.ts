@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { piecesOf } from "../../src/idml/capture.js";
 import { compareWithPrint, lettersOf } from "../../src/idml/print.js";
 import { readIdml, type IdmlBook } from "../../src/idml/read.js";
 import { textOf } from "../../src/idml/stories.js";
@@ -63,9 +64,46 @@ describe("an InDesign file and a PDF of two versions", () => {
     expect(item("overset-kept")).toBeUndefined();
   });
 
-  it("lose no text where the PDF lacks some pages, has only the first, or has the chapters in another order", async () => {
+  it("are brought together where print lacks pages between others, and told of with their names", async () => {
+    const lacking = { middle: [9, 10, 11], ends: [7, 15] };
+    for (const [name, pages] of Object.entries(lacking)) {
+      const { book, item, said } = await read(all.filter((page) => !pages.includes(page)).map(sheet));
+      expect(isWhole(said), name).toBe(true);
+      expect(pages.map((page) => book.print[page + book.match.offset]), name).toEqual(pages.map(() => undefined));
+      const found = book.paragraphs.filter(({ place }) => place);
+      expect(found, name).toHaveLength((PAGES - pages.length) * 3);
+      for (const one of found) expect(book.print[one.page + book.match.offset]!.letters, name).toContain(lettersOf(textOf(one)));
+      expect(item("versions-differ")!.message, name).toContain("已按各章的文字重新對位");
+      expect(item("versions-differ")!.detail, name).toContain(`PDF 少了 INDD 第 ${pages.map((page) => page + 1).join("、")} 頁`);
+    }
+  });
+
+  describe("with a picture over a spread that print has made smaller on one page", () => {
+    // Pages 10 and 11 face each other, and the PDF has one page for the two.
+    const box: [number, number, number, number] = [-380, 20, 380, 580];
+    const cutFrom = async (printed: number[]) => {
+      const stories = Object.fromEntries(all.filter((page) => page !== 10 && page !== 11).map((page) => [`p${page}`, sheet(page).map(([, , text]) => para(text)).join("")]));
+      const items: ItemSpec[] = Object.keys(stories).map((story) => ({ page: Number(story.slice(1)), story, box: [40, 60, 360, 160] }));
+      const pdf = fakePdf(all.filter((page) => page !== 11).map((page) => (page === 10 ? [] : sheet(page))), { images: { 11: [{ box: printed, size: [1520, 1120] }] } });
+      const book = await readIdml({ idml: await makeIdml({ pages: PAGES, isFacing: true, stories, items: [...items, { page: 11, box, file: "map.jpg" }] }), pdf });
+      return { book, own: [...book.pictures.values()], skipped: book.skipped.map(({ reason }) => reason) };
+    };
+
+    it("take all of it from there", async () => {
+      // As wide to its height as in the file.
+      const { book, own, skipped } = await cutFrom([10, 160, 390, 440]);
+      expect(own).toHaveLength(1);
+      expect(piecesOf(book, own[0]!)).toEqual([{ number: 11, box: { x0: 10, y0: 160, x1: 390, y1: 440 } }]);
+      expect(skipped).toEqual([]);
+    });
+
+    it.each([["of another shape", [10, 60, 390, 540]], ["too small to be it", [150, 260, 250, 334]]])("take none that is %s", async (_, printed) => {
+      expect((await cutFrom(printed)).own).toEqual([]);
+    });
+  });
+
+  it("lose no text where the PDF has only the first pages, or has the chapters in another order", async () => {
     const cases = {
-      lacking: [...all.slice(0, 9), ...all.slice(12)],
       first: all.slice(0, 10),
       swapped: [...all.slice(0, 4), ...all.slice(12, 16), ...all.slice(8, 12), ...all.slice(4, 8), ...all.slice(16)],
     };

@@ -346,7 +346,7 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
     const { number, box } = pieces[0]!;
     const [width, height] = [pieces.reduce((sum, one) => sum + one.box.x1 - one.box.x0, 0), Math.max(...pieces.map((one) => one.box.y1 - one.box.y0))];
     const found = await picturesOn(book, pdf, number);
-    const { view } = print.find((page) => page.number === number)!;
+    const { view } = print.filter((page) => page.number === number)[0]!;
     const images = (found?.images ?? []).map((one) => fromPdf(one, view));
     const running = (found?.rules ?? []).filter((one) => book.running.has(spotOf(one))).map((one): Box => {
       const { x0, y0, x1, y1 } = fromPdf(one, view);
@@ -354,7 +354,7 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
       // One on an image or at its edge is of it.
     }).filter((one) => !images.some((image) => overlap(image, one) > 0));
     // The halves of a picture may be stored apart, one coarser than the other.
-    const each = await Promise.all(pieces.map(async (one) => resolution(await picturesOn(book, pdf, one.number), print.find((page) => page.number === one.number)!.view, one.box)));
+    const each = await Promise.all(pieces.map(async (one) => resolution(await picturesOn(book, pdf, one.number), print.filter((page) => page.number === one.number)[0]!.view, one.box)));
     const known = each.filter((one) => one !== null);
     const measured = known.length && (kind === "picture" || kind === "labelled") ? { main: Math.min(...known.map(({ main }) => main)), finest: Math.min(...known.map(({ finest }) => finest)) } : null;
     // Words are as sharp as they are drawn, whatever picture is under them.
@@ -406,6 +406,7 @@ export interface Piece {
 
 /** Where the PDF has a picture, which it may have in halves on two pages, from left to right. */
 export function piecesOf({ layout, print, match }: IdmlBook, graphic: Graphic): Piece[] {
+  if (graphic.reset) return [{ number: graphic.reset.number, box: graphic.reset.box }];
   const out: Piece[] = [];
   for (const on of [...graphic.pages].sort((a, b) => layout.pages[a]!.left - layout.pages[b]!.left)) {
     const { width, height } = layout.pages[on]!;
@@ -463,7 +464,7 @@ export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor:
   /** Whether words or signs of the text reach into a picture that is pixels alone, as a long dash does: "apart" where it can be drawn without them, "mixed" where print has them as one. */
   const besideText = async (graphic: Graphic): Promise<"apart" | "mixed" | null> => {
     const on = (page: number): Box => boxOn(book.layout, graphic, page);
-    if (graphic.hasNames || !PIXELS.test(graphic.file) || !pdf.renderWithout || !graphic.pages.some((page) => book.layout.frames.some((frame) => frame.page === page && overlap(frame.box, on(page)) > 0))) return null;
+    if (graphic.reset || graphic.hasNames || !PIXELS.test(graphic.file) || !pdf.renderWithout || !graphic.pages.some((page) => book.layout.frames.some((frame) => frame.page === page && overlap(frame.box, on(page)) > 0))) return null;
     for (const page of graphic.pages) {
       const printed = book.print[page + book.match.offset];
       if (!printed) continue;
