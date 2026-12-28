@@ -49,6 +49,14 @@ describe("lines set alike all through a book", () => {
     expect(titles((await make(pages("4", "9", "7"))).read)).toEqual([]);
   });
 
+  it("are of one group alone, where some of those numbered are set otherwise in every chapter", async () => {
+    const pages = ["一", "二", "三", "四", "五", "六"].map((name) => [`#山谷${name}`, "", `*1　渡口${name}`, "", `+2　漁網${name}`, "", `*3　燈塔${name}`, ""]);
+    const { read } = await make(pages, { setAs: { ...SET, "+": { size: 11, attributes: `FontStyle="Bold"` } } });
+    const own = read.repeated.flatMap((one) => one.own);
+    expect(own.length).toBeGreaterThan(0);
+    expect(new Set(own).size).toBe(own.length);
+  });
+
   it("are none where they are few, together, sentences, with no room over them or with no text under them", async () => {
     const few = [["#山谷", "", "*渡口", "", "*漁網", ""], ["#木橋", "", "*燈塔", ""], ["#鐘聲", ""]];
     for (const pages of [few, book("*渡口", "*漁網", "*燈塔", ""), book("*渡口的燈亮了。", "", "*漁網收起了。", ""), book("~渡口", "", "~漁網", ""), book("*渡口", "漁網", "", "*燈塔", "木橋", "")]) {

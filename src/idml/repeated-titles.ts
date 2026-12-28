@@ -180,14 +180,22 @@ export function settleRepeatedTitles(infos: ParaInfo[], paragraphs: BookPara[], 
     const { styleName } = paragraphs[own[0]!]!;
     return own.length === all.length && styleName !== "" && !styleName.includes("[") && styles.get(styleName)!.length === own.length && own.every(isLarger) && fontOfStyle(styleName) !== "" && bodyFont !== "" && fontOfStyle(styleName) !== bodyFont;
   };
-  const found = [...groups.values()].flatMap((all) => {
+  const sets = [...groups.values()].flatMap((all) => {
     const own = all.filter((at) => !levelAt(at) && lines.has(at));
     const isOne = own.length >= OFTEN ? isSet(own, all, ROOM) : own.length >= SELDOM && isStyled(own, all) && isSet(own, all, ROOM_SELDOM);
     if (!isOne) return [];
     // A colon after some is no more than a slip.
     const rest = own.length >= OFTEN ? all.filter((at) => !lines.has(at) && isLine(at, textOf(paragraphs[at]!).trim().replace(COLON, ""))) : [];
-    return [[...own, ...rest, ...(isCounted(own) ? missedBy(own) : [])].sort((a, b) => a - b)];
+    return [{ own: [...own, ...rest], missed: isCounted(own) ? missedBy(own) : [] }];
   });
+  // A line is of one group alone, the larger where two would have it.
+  const taken = new Set<number>();
+  const owned = new Map([...sets].sort((a, b) => b.own.length - a.own.length).map((set) => {
+    const left = [...set.own, ...set.missed].filter((at) => !taken.has(at)).sort((a, b) => a - b);
+    for (const at of left) taken.add(at);
+    return [set, left];
+  }));
+  const found = sets.map((set) => owned.get(set)!).filter((own) => own.length);
 
   /** Whether titles hold others, or are held by them, in the chapters that those of a level over both begin: by where they stand, their sizes, and which is first. */
   const relation = (one: number[], other: number[], level: number): "over" | "under" | "apart" | "unsure" => {

@@ -253,10 +253,12 @@ class StoryReader {
     if (lines.length > 1) para.lineSizes = lines.map(mainOf);
     para.bold = chars > 0 ? boldChars * 2 > chars : isBold(properties);
     for (const { inline, size, isOnLine } of lifted) if (para.size !== null && size <= LIFTED * para.size && !(isOnLine && inline.marks.position)) inline[isOnLine ? "isSmall" : "isLifted"] = true;
-    for (const { inline, size, shift } of shifted) {
+    const off = new Map(shifted.flatMap(({ inline, size, shift }) => {
       const position = para.size === null ? null : shiftOf(shift, size, para.size);
-      if (position) inline.marks = { ...inline.marks, shift: position };
-    }
+      return position ? [[inline as Inline, position] as const] : [];
+    }));
+    // Signs alone are so only with what is beside them.
+    for (const run of runsTogether(para.inlines, off)) if (run.some(({ text }) => HAS_LETTERS.test(text))) for (const one of run) one.marks = { ...one.marks, shift: off.get(one) };
     const drawn = [...cursor.drawn, ...(para.drawn ?? []), ...fillBlanks(para, blankLines)];
     cursor.drawn = [];
     this.found.unpainted.push(...dropUnpainted(para));
@@ -583,6 +585,17 @@ const OFF = 0.15;
 const CENTRED = 0.45;
 const shiftOf = (shift: number, size: number, around: number): "super" | "sub" | null =>
   size > SMALLER * around || Math.abs(shift) < OFF * around ? null : shift < 0 ? "sub" : shift >= CENTRED * (around - size) ? "super" : null;
+/** The runs that follow each other the same way off their line. */
+function runsTogether(inlines: Inline[], off: ReadonlyMap<Inline, "super" | "sub">): TextInline[][] {
+  const out: TextInline[][] = [];
+  inlines.forEach((one, i) => {
+    const way = off.get(one);
+    if (!way || one.kind !== "text") return;
+    if (i && off.get(inlines[i - 1]!) === way) out.at(-1)!.push(one);
+    else out.push([one]);
+  });
+  return out;
+}
 /** The number of a note by itself, with or without signs around it. */
 const SMALL_NUMBER = /^\s*[[［〔【（(]?\s*[註注]?\s*[0-9０-９]{1,3}\s*[\]］〕】）)]?\s*$/;
 

@@ -95,17 +95,24 @@ function readOn({ infos, paragraphs }: Pick<Book, "infos" | "paragraphs">): numb
 }
 
 /** Joins the lines of a title that a bracket goes on over, and one in brackets to the line above it, all set alike. Gives those that are now of the line before. */
-function bindBrackets(book: Book, texts: number[], loose: Titles["loose"]): Set<number> {
+function bindBrackets(book: Book, texts: number[], listed: ReadonlySet<number>, loose: Titles["loose"], unproven: Set<number>): Set<number> {
   const { infos, joined } = book;
   const out = new Set<number>();
+  /** What a title says before each of its lines. */
+  const said = new Map<number, string>();
   const isTitle = (at: number): boolean => infos[at]!.headingLevel > 0 && !loose.has(at) && !joined.has(at);
   texts.forEach((first, i) => {
     const second = texts[i + 1];
     if (second === undefined || !isTitle(first) || !isTitle(second)) return;
     if (!isBeside(book, first, second) || lookAt(book, first) !== lookAt(book, second)) return;
-    if (!isLeftOpen(infos[first]!.text) && !IN_BRACKETS.test(infos[second]!.text)) return;
+    const [so, next] = [(said.get(first) ?? "") + infos[first]!.text, infos[second]!.text];
+    // What is in brackets may be a title too, as the number of a section or an appendix.
+    const inner = next.replace(/^\s*[（(]|[)）]\s*$/g, "").trim();
+    if (!isLeftOpen(so) && (!IN_BRACKETS.test(next) || (listed.has(first) && listed.has(second)) || isNumber(inner) || isMatter({ text: inner }))) return;
     joinTitles(book, first, second);
     out.add(second);
+    said.set(second, so);
+    if (!isLeftOpen(so)) unproven.add(first);
   });
   return out;
 }
@@ -116,7 +123,7 @@ export function joinBrokenTitles(book: Book, listed: ReadonlySet<number>, loose:
   const { infos, paragraphs, joined } = book;
   const inJoined = new Set([...joined].flat());
   const all = readOn(book);
-  const bound = bindBrackets(book, all, loose);
+  const bound = bindBrackets(book, all, listed, loose, unproven);
   const texts = all.filter((at) => !bound.has(at));
   /** Whether a line goes on with the title before it. */
   const goesOn = (first: number | undefined, second: number | undefined): boolean => {

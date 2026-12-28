@@ -44,6 +44,10 @@ describe("what the PDF has around a text", () => {
     expect(kindsOf(LINE, [55, 195, 200, 196])).toEqual([["left", 90, 205, 360]]);
     // Along but half of it, or with a line at its top, or one as wide as the frame.
     for (const lines of [[[56, 90, 57, 140]], [LINE, [55, 90, 200, 91]], [LINE, [55, 195, 358, 196]]] as [number, number, number, number][][]) expect(kindsOf(...lines)).toEqual([]);
+    // Between two columns.
+    const [own, beside] = [page(TEXT), page(TEXT, -50)];
+    const columns = { ...own, letters: own.letters + beside.letters, x: [...own.x, ...beside.x], y: [...own.y, ...beside.y] };
+    expect(printedBoxes({ layout: { ...layout(1), frames } as never, print: [columns], offset: 0, size: 10 }, () => drawn(LINE))).toEqual([]);
   });
   it("is of the design where most pages have it, and none where it is a mark to cut by", () => {
     const same = Array.from({ length: 5 }, () => drawn([45, 108, 50, 170]));
@@ -84,6 +88,9 @@ describe("a text with a bar beside it", () => {
     const print = (last: string): [number, number, string][] => [[40, 100, LINES[0]], [60, 160, LINES[1]], [60, 178, LINES[2]], [200, 196, last], [40, 280, LINES[3]]];
     const build = async (last: string): Promise<string> => (await make([{ story: para(LINES[0]) + para(quoted + last, { style: "end" }) + para(LINES[3]), print: print(last) }], { styles })).html;
     expect(await build(SOURCE)).toMatch(new RegExp(`<p>${quoted}</p><p class="align-right[^"]*">${SOURCE}</p>`));
+    // The room about them both is not between them.
+    const spaced = styles.replace("/>", ` SpaceBefore="10" SpaceAfter="10"/>`);
+    expect((await make([{ story: para(LINES[0]) + para(quoted + SOURCE, { style: "end" }) + para(LINES[3]), print: print(SOURCE) }], { styles: spaced })).html).not.toMatch(new RegExp(`m-top[^"]*">${SOURCE}`));
     // Words that go on to the last line are of the text.
     expect(await build("木橋記第二章")).toContain(`<p>${quoted}木橋記第二章</p>`);
   });

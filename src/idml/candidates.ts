@@ -34,6 +34,8 @@ export interface Candidate {
   image?: number;
   /** Whether it goes on, on another page of the PDF. */
   isCut?: boolean;
+  /** The side of the page that it goes on over, where that is told. */
+  cutAt?: "x0" | "x1";
   /** The file placed there, with the left, top, right and bottom of what shows of it, in shares of the whole. */
   source?: { file: string; crop: number[] };
 }
@@ -187,12 +189,12 @@ export async function pageCandidates(book: IdmlBook, source: PdfSource, number: 
     } else words.push({ box, whole, text, paragraphs: [index] });
   });
 
-  const pictures: Pick<Candidate, "kind" | "box" | "repeats" | "isTaken" | "graphics" | "isCut" | "source">[] = [];
+  const pictures: Pick<Candidate, "kind" | "box" | "repeats" | "isTaken" | "graphics" | "isCut" | "cutAt" | "source">[] = [];
   const add = (one: (typeof pictures)[number]): void => {
     const same = pictures.find(({ box }) => likeness(box, one.box) >= SAME);
     if (!same) pictures.push(one);
     else if (one.repeats) Object.assign(same, { repeats: Math.max(same.repeats, one.repeats), isTaken: same.isTaken || one.isTaken });
-    if (same && one.isCut) same.isCut = true;
+    if (same && one.isCut) Object.assign(same, { isCut: true, cutAt: same.cutAt ?? one.cutAt });
     if (same && one.graphics) same.graphics = [...(same.graphics ?? []), ...one.graphics];
   };
   const files = new Map<string, Set<number>>();
@@ -206,7 +208,10 @@ export async function pageCandidates(book: IdmlBook, source: PdfSource, number: 
     if (!half) continue;
     const { left, top } = half.page;
     const box = onPages(clipped(shifted(boxOn(layout, graphic, half.at - match.offset), left, top), trim));
-    if (areaOf(box) > 0) add({ kind: "picture", box, repeats: files.get(graphic.source ?? "")?.size ?? 0, isTaken: book.pictures.has(graphic.id), graphics: [graphic.id], isCut: [half.at - match.offset, ...graphic.pages].some((page) => print[page + match.offset]?.number !== number), ...(graphic.source && { source: { file: graphic.source, crop: cropOf(box, shifted(boxOn(layout, { page: graphic.page, box: graphic.whole ?? graphic.box }, half.at - match.offset), left, top)) } }) });
+    const here = half.at - match.offset;
+    const other = graphic.pages.find((page) => print[page + match.offset]?.number !== number);
+    const beyond = other === undefined || !layout.pages[other] ? null : boxOn(layout, { page: other, box: { x0: 0, y0: 0, x1: layout.pages[other]!.width, y1: layout.pages[other]!.height } }, here);
+    if (areaOf(box) > 0) add({ kind: "picture", box, ...(beyond && { cutAt: beyond.x0 < 0 ? "x0" as const : "x1" as const }), repeats: files.get(graphic.source ?? "")?.size ?? 0, isTaken: book.pictures.has(graphic.id), graphics: [graphic.id], isCut: [half.at - match.offset, ...graphic.pages].some((page) => print[page + match.offset]?.number !== number), ...(graphic.source && { source: { file: graphic.source, crop: cropOf(box, shifted(boxOn(layout, { page: graphic.page, box: graphic.whole ?? graphic.box }, half.at - match.offset), left, top)) } }) });
   }
   for (const { box, images, rules: lines } of all.filter(isGround)) if (!lines || lines >= RULES) add({ kind: lines ? "table" : images ? "picture" : "drawing", box, repeats: 0, isTaken: false });
   for (const { box, images, drawings, rules } of joined(all.filter((one) => !isGround(one)))) {
@@ -223,7 +228,7 @@ export async function pageCandidates(book: IdmlBook, source: PdfSource, number: 
 
   // Of a picture over both pages of a spread, one page alone may be meant.
   if (trims.length > 1) {
-    for (const one of pictures.filter(({ box }) => trims.every((half) => overlap(box, half) >= GROUND * areaOf(half)))) for (const half of trims) add({ ...one, graphics: undefined, box: clipped(one.box, half) });
+    for (const one of pictures.filter(({ box }) => trims.every((half) => overlap(box, half) >= GROUND * areaOf(half)))) for (const half of trims) add({ ...one, graphics: undefined, cutAt: undefined, box: clipped(one.box, half) });
   }
 
   const byPlace = (a: { box: Box }, b: { box: Box }): number => a.box.y0 - b.box.y0 || a.box.x0 - b.box.x0;

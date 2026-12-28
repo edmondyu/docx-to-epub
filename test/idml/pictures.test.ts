@@ -22,7 +22,7 @@ import type { Box } from "../../src/idml/types.js";
 import type { PdfSource } from "../../src/tables/pdf.js";
 import { fakePdf, makeIdml, paintedRender, para, type ItemSpec } from "../helpers/make-idml.js";
 
-type Item = { id: string; kind: "picture" | "drawing" | "table" | "text"; share?: number; repeats?: number; isTaken?: boolean; isCut?: boolean; graphics?: string[]; text?: string; box?: Box };
+type Item = { id: string; kind: "picture" | "drawing" | "table" | "text"; share?: number; repeats?: number; isTaken?: boolean; isCut?: boolean; cutAt?: "x0" | "x1"; graphics?: string[]; text?: string; box?: Box };
 const box = { x0: 0, y0: 0, x1: 100, y1: 100 };
 const pageOf = (...items: Item[]): PageCandidates => ({
   number: 1, trim: { x0: 0, y0: 0, x1: 400, y1: 600 },
@@ -856,6 +856,12 @@ describe("a chosen picture", () => {
     expect(plates.map(({ box: { x0, x1 }, words }) => [Math.round(x0), Math.round(x1), words.length])).toEqual([[72, 300, 0]]);
   });
 
+  it("is all of its parts where a large one stands beside the running head", async () => {
+    const made = await make({ texts: [[30, 240, "鐘聲集"]], images: [[72, 330, 300, 560], [40, 100, 300, 230]], reply: ({ candidates }) => saying([{ parts: candidates.filter(({ kind }) => kind !== "text").map(({ id }) => id), kind: "diagram" }]) });
+    made.book.leftOut.push({ reason: "running-head", text: "鐘聲集", page: "2" });
+    expect((await cut(made)).plates.map(({ box }) => Math.round(box.y0))).toEqual([100]);
+  });
+
   it("is not one the book has, nor half of one that goes on over the page", () => {
     const right = { x0: 200, y0: 0, x1: 300, y1: 100 };
     const page = pageOf({ id: "P1", kind: "picture", isTaken: true }, { id: "P2", kind: "picture", box: { x0: 0, y0: 0, x1: 100, y1: 140 } }, { id: "P3", kind: "picture", box: right }, { id: "P4", kind: "picture", isCut: true, box: { x0: 0, y0: 300, x1: 100, y1: 400 } });
@@ -867,16 +873,27 @@ describe("a chosen picture", () => {
   it.each([
     ["is all of a picture over the binding where what is drawn on it up to there is named", {}, {}, "P1"],
     ["is itself where it ends before the binding", { box: { x0: 200, y0: 50, x1: 380, y1: 500 } }, {}, "P2"],
+    ["is itself where it is but at the other side of the page", { box: { x0: 0, y0: 50, x1: 200, y1: 500 } }, { box: { x0: 0, y0: 0, x1: 400, y1: 600 } }, "P2"],
     ["is itself on a ground that has other words", {}, { text: "山谷\n別的字" }, "P2"],
     ["is itself where the file has it as a picture of its own", { graphics: ["own"] }, {}, "P2"],
   ])("%s", (_, drawn, ground, expected) => {
     const page = pageOf(
-      { id: "P1", kind: "picture", isCut: true, graphics: ["map"], text: "山谷", box: { x0: 40, y0: 20, x1: 400, y1: 580 }, ...ground },
+      { id: "P1", kind: "picture", isCut: true, cutAt: "x1", graphics: ["map"], text: "山谷", box: { x0: 40, y0: 20, x1: 400, y1: 580 }, ...ground },
       { id: "P2", kind: "picture", text: "山谷", box: { x0: 150, y0: 50, x1: 400, y1: 500 }, ...drawn },
     );
     const got = settle(page, saying([{ parts: ["P2"], kind: "diagram" }], ["P1"]));
     expect([...got.judged, ...got.refused.map(({ one }) => one)].map(({ parts }) => parts)).toEqual([[expected]]);
     expect(got.decoration).toEqual(expected === "P1" ? [] : ["P1"]);
+  });
+
+  it("is one where two that are drawn on a picture over the binding are named apart", () => {
+    const page = pageOf(
+      { id: "P1", kind: "picture", isCut: true, cutAt: "x1", graphics: ["map"], box: { x0: 40, y0: 20, x1: 400, y1: 580 } },
+      { id: "P2", kind: "picture", box: { x0: 150, y0: 50, x1: 400, y1: 250 } }, { id: "P3", kind: "picture", box: { x0: 150, y0: 300, x1: 400, y1: 500 } },
+      { id: "T1", kind: "text", text: "山谷" }, { id: "T2", kind: "text", text: "渡口" },
+    );
+    const { refused } = settle(page, saying([{ parts: ["P2"], kind: "diagram", words: ["T1"] }, { parts: ["P3"], kind: "diagram", words: ["T2"] }], ["P1"]));
+    expect(refused).toMatchObject([{ one: { parts: ["P1"], words: ["T1", "T2"] }, reason: "cut" }]);
   });
 
   it("is not told of as left out where the book has it already", () => {

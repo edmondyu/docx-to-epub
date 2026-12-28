@@ -161,7 +161,7 @@ export function partSources(paragraphs: BookPara[], print: PrintedPage[], uprigh
       continue;
     }
     const [head, rest] = splitAt(para.inlines, at);
-    paragraphs.splice(index, 1, { ...para, inlines: head, align: null }, { ...unmarked(para), inlines: withoutLead(rest), opensPage: false, startsPage: false, blanks: 0, place: { ...para.place, at: para.place.at + last } });
+    paragraphs.splice(index, 1, { ...para, inlines: head, align: null, look: { ...para.look, after: 0 } }, { ...unmarked(para), look: { ...unmarked(para).look, before: 0 }, inlines: withoutLead(rest), opensPage: false, startsPage: false, blanks: 0, place: { ...para.place, at: para.place.at + last } });
   }
 }
 

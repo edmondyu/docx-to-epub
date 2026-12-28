@@ -102,6 +102,11 @@ describe("a printed list of contents with its page numbers apart", () => {
     expect(titles(read).filter((one) => /湖水|山石|雲影|鐘樓|石階|水井/.test(one))).toEqual([]);
   });
 
+  it("is told of too where a remark stands under it", async () => {
+    const list: Frame[] = [["湖水|山石|雲影|鐘樓|石階|水井", 40, 100, 14], ["2|3|4|5|6|7", 200, 100], [LINES.slice(0, 4).join(""), 40, 400]];
+    expect((await make([list, ...BOOK.slice(1)])).read.report.find(({ code }) => code === "contents-unsure")).toMatchObject({ pages: [1] });
+  });
+
   it("tells the author's name from a title in one paragraph with it", async () => {
     const { read } = await make([[["目錄|新序 2|漁網 3|麥田 4", 40, 60]], [["新序　牧人", 40, 60], [LINES[0]!, 40, 100]], [["漁網", 40, 60], [LINES[2]!, 40, 100]], [["麥田", 40, 60], [LINES[4]!, 40, 100], ["作者　牧人", 40, 500]]]);
     expect(titles(read)).toEqual(["1 新序", "1 漁網", "1 麥田"]);
@@ -350,8 +355,8 @@ describe("notes typed at the foot of the pages", () => {
     expect(await said("(12, 51)", 'PointSize="7" BaselineShift="2"')).toBe("<sup>(12, 51)</sup>");
     expect(await said("2", 'PointSize="7" BaselineShift="-2"')).toBe("<sub>2</sub>");
     expect(await said("4+", 'PointSize="7" BaselineShift="-2"')).toBe("<sub>4+</sub>");
-    // In the middle of the line, hardly off it, as large as the text, or words.
-    for (const [text, attributes] of [["12", 'PointSize="5" BaselineShift="2"'], ["12", 'PointSize="7" BaselineShift="1"'], ["12", 'PointSize="10" BaselineShift="2"'], ["小字", 'PointSize="7" BaselineShift="2"']] as const) {
+    // In the middle of the line, hardly off it, as large as the text, words, or a sign alone.
+    for (const [text, attributes] of [["12", 'PointSize="5" BaselineShift="2"'], ["12", 'PointSize="7" BaselineShift="1"'], ["12", 'PointSize="10" BaselineShift="2"'], ["小字", 'PointSize="7" BaselineShift="2"'], ["（", 'PointSize="7" BaselineShift="2"']] as const) {
       expect(await said(text, attributes), `${text} ${attributes}`).toBe("");
     }
   });

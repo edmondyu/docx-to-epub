@@ -60,9 +60,8 @@ const AT_SIDE = 2;
 /** The picture over the binding that what is drawn up to there is but a part of, saying nothing else, as only the InDesign file tells that it goes on. */
 function cutWhole({ trim, candidates }: PageCandidates, { box, text, graphics, isCut }: PageCandidates["candidates"][number]): PageCandidates["candidates"][number] | undefined {
   if (isCut || graphics?.length) return undefined;
-  const isAt = (side: "x0" | "x1", one: Box): boolean => Math.abs(one[side] - trim[side]) <= AT_SIDE;
-  return candidates.find((one) => one.isCut && one.kind !== "text" && one.graphics?.length && one.text === text && overlap(one.box, box) >= WITHIN * areaOf(box)
-    && (["x0", "x1"] as const).some((side) => isAt(side, one.box) && isAt(side, box)));
+  return candidates.find((one) => one.cutAt && one.kind !== "text" && one.graphics?.length && one.text === text && overlap(one.box, box) >= WITHIN * areaOf(box)
+    && [one.box, box].every((own) => Math.abs(own[one.cutAt!] - trim[one.cutAt!]) <= AT_SIDE));
 }
 
 /** Settles what to do with a page: the model only names numbers, and a reply that is not as asked for counts as none, which `isRefused` says asking again will not change. */
@@ -87,8 +86,16 @@ export function settle(page: PageCandidates, reply: unknown, isRefused = false):
   const unsure: PageJudgement["unsure"] = apart(found.unsure.filter(isLeft).map((id) => byId.get(id)!)).map((ids) => ({ ids, reason: "unsure" }));
   const refused: PageJudgement["refused"] = [];
   const taken = candidates.filter(({ isTaken }) => isTaken);
-  for (const { parts: named, kind, caption = [], words = [] } of found.pictures) {
-    const chosen = [...new Set(named.map((id) => wholes.get(id) ?? id))].map((id) => byId.get(id)!);
+  // Two that are parts of one whole are one picture.
+  const named: (typeof found.pictures)[number][] = [];
+  for (const one of found.pictures) {
+    const parts = [...new Set(one.parts.map((id) => wholes.get(id) ?? id))];
+    const same = named.find((other) => other.parts.some((id) => shown.has(id) && parts.includes(id)));
+    if (!same) named.push({ ...one, parts });
+    else Object.assign(same, { parts: [...new Set([...same.parts, ...parts])], caption: [...new Set([...(same.caption ?? []), ...(one.caption ?? [])])], words: [...new Set([...(same.words ?? []), ...(one.words ?? [])])] });
+  }
+  for (const { parts: told, kind, caption = [], words = [] } of named) {
+    const chosen = told.map((id) => byId.get(id)!);
     const own = chosen.filter(({ isTaken }) => !isTaken);
     // The book has it already.
     if (!own.length) continue;

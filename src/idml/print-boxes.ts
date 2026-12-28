@@ -79,6 +79,8 @@ export function printedBoxes({ layout, print, offset, size }: { layout: Pick<Lay
       // One of several alike is of a table.
       if (upright.some((one) => one !== line && isAlike(one, line))) continue;
       const starts = linesIn(line.y0, line.y1, line.x1);
+      // One between two columns has text on both sides.
+      if (printed.x.some((x, i) => x < line.x0 && x > line.x0 - CLEAR * size && printed.y[i]! - size * 0.35 > line.y0 && printed.y[i]! - size * 0.35 < line.y1)) continue;
       // One along a frame of its own is of a quotation, though a line may lead from its end to where the words are from.
       const quoted = frames.find((one) => one.x0 >= line.x1 - LINE && one.x0 - line.x1 <= FURTHEST * size && one.x1 > line.x1 + CLEAR * size && near(one.y0, line.y0, size) && line.y1 <= one.y1 + LINE && line.y1 - line.y0 >= Math.min(BESIDE * (one.y1 - one.y0), one.y1 - one.y0 - 2 * size));
       const ends = across.filter((one) => one.y0 > line.y0 - CORNER / 2 && one.y1 < line.y1 + CORNER / 2 && one.x0 <= line.x1 + CORNER / 2 && one.x1 >= line.x0 - LINE);
@@ -89,8 +91,7 @@ export function printedBoxes({ layout, print, offset, size }: { layout: Pick<Lay
       // One that others end at is of a table too.
       if (across.some((one) => [line.y0, line.y1].some((y) => near(one.y0, y, CORNER / 2)) && one.x0 <= line.x1 + CORNER / 2 && one.x1 >= line.x0 - LINE)) continue;
       const gap = Math.min(...starts) - line.x1;
-      const isBeside = printed.x.some((x, i) => x < line.x0 && x > line.x0 - CLEAR * size && printed.y[i]! - size * 0.35 > line.y0 && printed.y[i]! - size * 0.35 < line.y1);
-      if (starts.length >= LINES && gap >= NEAREST * size && gap <= FURTHEST * size && !isBeside) found.push({ page, box: { ...line, x1: reach(line) }, kind: "left" });
+      if (starts.length >= LINES && gap >= NEAREST * size && gap <= FURTHEST * size) found.push({ page, box: { ...line, x1: reach(line) }, kind: "left" });
     }
   });
   const kinds = new Map<BoxKind, PrintedBox[]>();

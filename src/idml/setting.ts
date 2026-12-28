@@ -151,7 +151,8 @@ export function usualOf(paragraphs: BookPara[], { print, layout, match, isVertic
     if (!para.place) return hasNotes && textOf(para).trim().length <= VERSE_CHARS;
     return linesOf(para, print[para.place.page]!, isVertical).length < 2 && (hasNotes || nearestPage(print, lettersOf(textOf(para)), para.place.page) === para.place.page);
   };
-  const beginsAt = (para: BookPara): number => (isVertical ? print[para.place!.page]!.y : print[para.place!.page]!.x)[para.place!.at]!;
+  /** Where the lines of a paragraph begin, whatever its first is set in by. */
+  const beginsAt = (para: BookPara): number => Math.min(...linesOf(para, print[para.place!.page]!, isVertical).map(({ start }) => start));
   // What has a line beside it is set in by that.
   const barred = new Set(framed.filter(({ kind }) => kind === "left").flatMap((one) => layout.frames.filter(({ page, box }) => page === one.page && overlap(box, one.box) >= BARRED * areaOf(box)).map(({ story, page }) => `${page}|${story}`)));
   const isBarred = ({ story, page }: BookPara): boolean => barred.has(`${page}|${story}`);

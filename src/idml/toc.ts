@@ -23,6 +23,8 @@ export interface PagedContents {
 /** So many numbers alone on a page may be a list of contents, and so many when nothing else tells. */
 const NUMBERS = 3;
 const NUMBERS_ALONE = 6;
+/** By a list there may be a remark, and no more text. */
+const REMARKS = 1;
 /** The share of the numbers whose pages must open with a title of the list. */
 const VERIFIED = 0.6;
 /** In so many entries, a name under the title is that of its author. */
@@ -140,7 +142,7 @@ export function pagedContents(infos: ParaInfo[], paragraphs: BookPara[], print: 
     const matches = matchesOf(page, texts, apart);
     if (matches.length < NUMBERS || matches.length < numbers.length * VERIFIED) {
       // Labels on a map are many short lines with numbers too, but over text.
-      const isList = numbers.length >= NUMBERS_ALONE && texts.length >= numbers.length && own.every((at) => isNumber(at) || (infos[at]!.text.length <= TITLE_CHARS && !PROSE.test(infos[at]!.text)));
+      const isList = numbers.length >= NUMBERS_ALONE && texts.length >= numbers.length && own.filter((at) => !isNumber(at) && (infos[at]!.text.length > TITLE_CHARS || PROSE.test(infos[at]!.text))).length <= REMARKS;
       if (isList) for (const at of own) out.unsure.add(at);
       continue;
     }

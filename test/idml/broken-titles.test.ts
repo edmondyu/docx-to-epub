@@ -57,6 +57,16 @@ describe("a title that print has on two lines", () => {
     expect(titles(read).map((one) => one.replace(/\s/g, ""))).toEqual([said.join(""), other.join("")]);
   });
 
+  it.each([["the number of a section", "（一）", 2], ["a part of the book", "（附錄）", 2], ["more of the title", "（今石塔）", 1]])("is so or not where what is in brackets is %s", async (_, second, expected) => {
+    const said = ["山谷渡口", second];
+    const read = await readIdml({
+      idml: await makeIdml({ pages: 1, styles: `<ParagraphStyle Self="ParagraphStyle/h2" Name="h2"/>`, stories: { a: [...said.map((one) => para(one, { style: "h2", attributes: `FontStyle="Bold"` })), para(LINES[0]!)].join("") }, items: [{ page: 0, story: "a", box: [40, 50, 390, 400] }] }),
+      pdf: fakePdf([[...said, LINES[0]!].map((one, i): [number, number, string] => [40, 60 + 14 * i, one])]),
+    });
+    expect(titles(read)).toHaveLength(expected);
+    expect(read.unproven?.size ?? 0).toBe(2 - expected);
+  });
+
   it("is joined and parted by hand, with no space after a line that is full", async () => {
     const read = await make([[["山谷的燈火照着每一個晚歸的人", 60, 18], ["渡口", 200, 18], ["鐘聲", 340, 18], [LINES[0]!, 500]]]);
     const [first, second] = read.infos.map(({ index }) => index);
