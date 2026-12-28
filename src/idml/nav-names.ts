@@ -23,7 +23,7 @@ interface Title {
 }
 
 /** The number at the end of a line, after whatever leads to it; a Roman one only where a wide gap parts it, or in small letters after Chinese ones. */
-const FOLIO = /[\s.．·…⋯｜|]*(?:(?<=[\s.．…⋯])[pP]{1,2}\.\s*)?(?<![\d０-９])([\d０-９]{1,3})\s*$|(?:(?:\s{2,}|[\t\u3000…⋯])\s*([ivxlIVXL]{1,7})|(?<=[\p{Script=Han}）)」』》〉？！])\s([ivxl]{1,7}))\s*$/u;
+const FOLIO = /[\s.．·…⋯｜|]*(?:(?<=[\s.．…⋯])[pP]{1,2}\.\s*)?(?<![\d０-９])([1１][0-7０-７][\d０-９]{2}|[\d０-９]{1,3})\s*$|(?:(?:\s{2,}|[\t\u3000…⋯])\s*([ivxlIVXL]{1,7})|(?<=[\p{Script=Han}）)」』》〉？！])\s([ivxl]{1,7}))\s*$/u;
 /** A name after a title, as of whoever wrote it, begins with one of these. */
 const APART = /^[\s／/・·◎|｜:：—－-]/;
 /** A preface by the name of who wrote it, as 林序. */

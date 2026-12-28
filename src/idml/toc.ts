@@ -36,7 +36,7 @@ const LINE = 1.5;
 const AHEAD = 4;
 
 /** A title and the number of its page on one line. */
-const IN_LINE = /^(\S.*?)[\s.．·…⋯]*(?<!\d)(\d{1,3})$/;
+const IN_LINE = /^(\S.*?)[\s.．·…⋯]*(?<!\d)(1[0-7]\d\d|\d{1,3})$/;
 
 /** A title of the list as its page has it, and the lines of the list that say it. */
 interface Match {
@@ -64,7 +64,7 @@ export function pagedContents(infos: ParaInfo[], paragraphs: BookPara[], print: 
   const out: PagedContents = { paragraphs: new Set(), titles: [], missed: [], labels: new Set(), authors: new Set(), unsure: new Set() };
   const used = new Set<number>();
   const listed: number[] = [];
-  const isNumber = (at: number): boolean => /^[\d０-９]{1,3}$/.test(infos[at]!.text) && !infos[at]!.inTable;
+  const isNumber = (at: number): boolean => /^(?:[1１][0-7０-７][\d０-９]{2}|[\d０-９]{1,3})$/.test(infos[at]!.text) && !infos[at]!.inTable;
   const numberAt = (at: number): number => Number(plainDigits(infos[at]!.text));
   /** The pages of a number, which the text may begin again after the front matter. */
   const targetsOf = (named: number): number[] => names.flatMap((name, target) => (/^\d+$/.test(name) && Number(name) === named ? [target] : []));

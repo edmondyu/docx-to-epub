@@ -122,14 +122,14 @@ export interface Named {
 /** What follows 出版 on a line that names no publisher: whoever is in charge, a place or a date. */
 const NOT_PUBLISHER = "(?!日\\s*期|時\\s*間|时\\s*间|年\\s*份|地\\s*[點点區区]|人\\s|[經经]\\s*理|[總总]\\s*[監监編编]|(?:19|20)\\d\\d|[〇零○一二三四五六七八九]{4}\\s*年)";
 const NAMES: Record<"title" | "author" | "publisher", RegExp> = {
-  title: /^\s*書\s*名\s*(?:[：:｜|／/]|—+|\s)\s*(\S.*)$/,
+  title: /^\s*[書书]\s*名\s*(?:[：:｜|／/]|—+|\s)\s*(\S.*)$/,
   author: /^\s*(?:原\s*)?(?:作\s*者|著\s*者)(?:\s*[／/]\s*\p{Script=Han}{2}(?=[\s：:]))?\s*(?:[：:｜|／/]|—+|\s)\s*(\S.*)$/u,
   // The record of a library has the place before a colon.
-  publisher: new RegExp(`^\\s*出\\s*版\\s*(?:社|者|發\\s*行|公\\s*司)?\\s*(?:[／/、及]\\s*(?:發\\s*行|印\\s*刷|製\\s*作)\\s*(?:者)?(?=[\\s：:｜|／/—]))?\\s*(?:[：:｜|／/]|—+|\\s)\\s*${NOT_PUBLISHER}([^\\s：:—][^：:]*)$`),
+  publisher: new RegExp(`^\\s*出\\s*版\\s*(?:社|者|[發发]\\s*行|公\\s*司)?\\s*(?:[／/、及]\\s*(?:[發发]\\s*行|印\\s*刷|[製制]\\s*作)\\s*(?:者)?(?=[\\s：:｜|／/—]))?\\s*(?:[：:｜|／/]|—+|\\s)\\s*${NOT_PUBLISHER}([^\\s：:—][^：:]*)$`),
 };
 
 /** The month an ebook came out, on a line that says it is of one. */
-const EBOOK = /^\s*電\s*子\s*(?:書|版)[^\d：:]{0,8}[：:｜|／/—\s]*((?:19|20)\d\d)\s*[年./-]\s*(1[0-2]|0?[1-9])(?!\d)(?:\s*[月./-]\s*(3[01]|[12]\d|0?[1-9])(?!\d))?/;
+const EBOOK = /^\s*[電电]\s*子\s*(?:[書书]|版)[^\d：:]{0,8}[：:｜|／/—\s]*((?:19|20)\d\d)\s*[年./-]\s*(1[0-2]|0?[1-9])(?!\d)(?:\s*[月./-]\s*(3[01]|[12]\d|0?[1-9])(?!\d))?/;
 
 interface Line { text: string; size: number }
 /** The name of whoever made the book, before which an imprint has its title without a label. */

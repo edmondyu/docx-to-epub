@@ -474,6 +474,13 @@ describe("what surrounds a paragraph", () => {
     expect(await boxes(epub)).toEqual([LONG]);
   });
 
+  it.each([["0 0 0 0", []], ["0 20 0 0", [LONG]]])("is one on a ground in an ink without a name, unless that is none: %s", async (value, expected) => {
+    const pdf = fakePdf([[[40, 80, LONG]], [[40, 80, LONG]], [[40, 80, LONG]]]);
+    const graphic = `<Graphic><Color Self="Color/u101" Name="" Space="CMYK" ColorValue="${value}"/></Graphic>`;
+    const book = await readIdml({ idml: await makeIdml({ pages: 3, graphic, stories: { a: para(LONG), b: para(LONG), c: para(LONG) }, items: ["a", "b", "c"].map((story, page) => ({ page, box: FRAME, story, ...(page === 1 && { drawn: 'FillColor="Color/u101"' }) })) }), pdf });
+    expect(await boxes((await buildIdmlWith({ book, pdf, meta }, await nodeImageProcessor())).epub)).toEqual(expected);
+  });
+
   it("is a box in a book of one page too", async () => {
     const made = await make([[LONG]], { items: [{ page: 0, box: [30, 50, 370, 550], drawn: 'FillColor="Color/C=0 M=20 Y=0 K=0"' }] });
     expect(made.html).toMatch(/<div class="box"><p[^>]*>/);

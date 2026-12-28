@@ -447,8 +447,18 @@ export function notesOfTables(book: IdmlBook, tables: Plate[]): Map<Plate, BookP
   return out;
 }
 
+/** A table that is cut out, by the page it begins on. */
+interface CutTable {
+  page: number;
+  number: number;
+  text: string;
+}
+
+export const cutTableItems = (told: CutTable[]): ReportItem[] =>
+  told.length ? [{ level: "green", code: "tables-pictured", message: `有 ${told.length} 個表格，已從 PDF 擷取成圖片，替代文字是表題；沒有表題的，寫有表格的全部文字`, detail: told.map(({ text }) => text).join("\n"), pages: pagesOf(told.map(({ number }) => number)) }] : [];
+
 /** Cuts the tables out of the PDF as they are printed, one picture for each page; what cannot be told apart from the text around stays text. */
-export async function cutTables(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, titles: ReadonlySet<number>, count: number): Promise<{ plates: Plate[]; report: ReportItem[] }> {
+export async function cutTables(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, titles: ReadonlySet<number>, count: number): Promise<{ plates: Plate[]; told: CutTable[] }> {
   const { paragraphs, contents, print, match } = book;
   const imprint = imprintOf(book);
   const indexOf = new Map(paragraphs.map((para, index) => [para, index]));
@@ -462,7 +472,7 @@ export async function cutTables(book: IdmlBook, pdf: PdfSource, processor: Image
   const owners = ownersOf(paragraphs, print);
   const cut = cutter(book, pdf, processor);
   const plates: Plate[] = [];
-  const told: { number: number; text: string }[] = [];
+  const told: CutTable[] = [];
   for (const rows of tables) {
     // A table half in pictures and half in words is worse than either.
     const parts: { page: number; words: number[]; box: Box }[] = [];
@@ -493,7 +503,7 @@ export async function cutTables(book: IdmlBook, pdf: PdfSource, processor: Image
       plates.push({ ...part, image: { ...pictureFile(count + plates.length + 1, images[i]!, alt), hasWords: true }, isFull: false, isImageOnly: false, caption: [], isTable: true });
     });
     const { number } = print[rows[0]!.page + match.offset]!;
-    told.push({ number, text: excerptOn(number, rows[0]!) });
+    told.push({ page: rows[0]!.page, number, text: excerptOn(number, rows[0]!) });
   }
   const taken = new Set([...plates.flatMap(({ words }) => words), ...titles]);
   const small = new Map<number, number[]>();
@@ -509,12 +519,8 @@ export async function cutTables(book: IdmlBook, pdf: PdfSource, processor: Image
       // Its notes go under it, which they do where its first words were.
       const hasNotes = words.some((index) => (paragraphs[index]!.cells ?? [paragraphs[index]!]).flatMap(cellsIn).flatMap(marksOf).some(({ n }) => notesOn(page).has(n)));
       plates.push({ page, words, box, image: { ...pictureFile(count + plates.length + 1, data, `表格：${saidInRows(cells)}`), hasWords: true }, isFull: false, isImageOnly: false, caption: [], isTable: true, isLoose: !hasNotes && words.some((index) => paragraphs[index]!.isPlaced) });
-      told.push({ number, text: excerptOn(number, paragraphs[words[0]!]!) });
+      told.push({ page, number, text: excerptOn(number, paragraphs[words[0]!]!) });
     }
   }
-  if (!told.length) return { plates, report: [] };
-  return {
-    plates,
-    report: [{ level: "green", code: "tables-pictured", message: `有 ${told.length} 個表格，已從 PDF 擷取成圖片，替代文字是表題；沒有表題的，寫有表格的全部文字`, detail: told.map(({ text }) => text).join("\n"), pages: pagesOf(told.map(({ number }) => number)) }],
-  };
+  return { plates, told };
 }

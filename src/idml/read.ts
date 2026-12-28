@@ -177,7 +177,7 @@ const middle = ({ x0, y0, x1, y1 }: Box): [number, number] => [(x0 + x1) / 2, (y
 export async function readIdml({ idml: data, pdf: source, files = [], onPage }: ReadInput): Promise<IdmlBook> {
   const pdf = uprightPdf(source);
   const opened = await openIdml(data);
-  const styles = new IdmlStyles(opened.styles, opened.fonts);
+  const styles = new IdmlStyles(opened.styles, opened.fonts, opened.graphic);
   const own = readLayout(opened, styles);
   const pages = await readPrint(pdf, usualSize(own.pages), own.isRightToLeft, onPage);
   const { pkg, idml, unsure: unsureSigns } = await settleBlankSigns(opened, data, styles, pdf, pages);

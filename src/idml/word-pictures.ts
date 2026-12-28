@@ -236,13 +236,14 @@ export function settleWordPictures({ paragraphs, notes, infos, contents, upright
   };
 }
 
-const wordClass = ({ high, under }: NonNullable<Shape["inLine"]>): string => `word-${high}-${under}`;
+const wordClass = ({ high, under }: NonNullable<Shape["inLine"]>): string => `word-${high}-${under < 0 ? `m${-under}` : under}`;
 
 export const wordPicture = (href: string, alt: string, size: NonNullable<Shape["inLine"]>): string => `<img class="${wordClass(size)}" src="../${href}" alt="${alt}"/>`;
 
 /** The rules for the pictures that stand in a line in `html`: as high beside its letters as in print, and as far under their foot. */
 export const wordsCss = (html: string): string =>
-  [...new Set([...html.matchAll(/<img class="(word-\d+-\d+)"/g)].map(([, name]) => name!))].sort().map((name) => {
-    const [, high, under] = name.split("-").map(Number);
-    return `img.${name} { display: inline; width: auto; max-width: 100%; height: ${high! / 100}em; margin: 0; vertical-align: -${under! / 100}em; }\n`;
+  [...new Set([...html.matchAll(/<img class="(word-\d+-(?:m)?\d+)"/g)].map(([, name]) => name!))].sort().map((name) => {
+    const [, high, below] = name.split("-");
+    const under = Number(below!.replace("m", "-"));
+    return `img.${name} { display: inline; width: auto; max-width: 100%; height: ${Number(high) / 100}em; margin: 0; vertical-align: ${-under / 100}em; }\n`;
   }).join("");

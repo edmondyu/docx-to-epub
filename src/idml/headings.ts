@@ -53,7 +53,7 @@ export const PROSE = /[。！？]\s*$/;
 /** A title with the number of its page. */
 const ENTRY = /[^\d\s].*\d\s*$/;
 /** An entry with dots that lead to the number of its page. */
-const LED = /\S\s*(?:[…⋯]{2,}|[.．·]{4,})\s*\d{1,3}\s*$/;
+const LED = /\S\s*(?:[…⋯]{2,}|[.．·]{4,})\s*\d{1,4}\s*$/;
 const LEADERS = 3;
 /** An entry with a number before it. */
 const LEADING = /^\s*\d{1,3}\s+\S/;
@@ -165,7 +165,7 @@ const keyIn = (entries: Map<string, Entry>, text: string): string | undefined =>
 export const isEntry = (entries: Map<string, Entry>, text: string): boolean => keyIn(entries, text) !== undefined;
 const usual = (levels: Level[]): Level => ([1, 2, 3] as const).reduce((best, one) => (levels.filter((level) => level === one).length > levels.filter((level) => level === best).length ? one : best), 1 as Level);
 /** An entry in a list of contents without its page number at the end. */
-export const withoutFolio = (line: string): string => line.replace(/[\s.．·…⋯｜|]*[\d０-９]{1,3}\s*$/, "");
+export const withoutFolio = (line: string): string => line.replace(/[\s.．·…⋯｜|]*(?<![\d０-９])(?:[1１][0-7０-７][\d０-９]{2}|[\d０-９]{1,3})\s*$|[\s.．·…⋯｜|]*[\d０-９]{1,3}\s*$/, "");
 export const hasFolio = (line: string): boolean => /[\d０-９]\s*$/.test(line);
 /** An entry may name the author after the title. */
 const withoutAuthor = (line: string): string => line.replace(/\s*[／/][^／/]*$/, "");
@@ -407,7 +407,7 @@ function commonSize(sizes: number[]): number {
 
 /** Each entry by its letters, with its level by its number and its size beside the others'. */
 function entriesOf(lines: Line[]): Map<string, Entry> {
-  const own = lines.map(({ text, size, depth }) => ({ text: withoutFolio(text).trim(), size, depth, isNumbered: hasFolio(text), folio: Number(/(\d{1,3})\s*$/.exec(text)?.[1] ?? NaN) || null }))
+  const own = lines.map(({ text, size, depth }) => ({ text: withoutFolio(text).trim(), size, depth, isNumbered: hasFolio(text), folio: Number(/((?<!\d)1[0-7]\d\d|\d{1,3})\s*$/.exec(text)?.[1] ?? NaN) || null }))
     .filter(({ text, isNumbered }, _, all) => (ROMAN.test(lettersOf(text)) ? isNumbered || (lettersOf(text).length > 1 && !all.some((one) => one.isNumbered)) : lettersOf(text).length > 1));
   // Where the others have numbers, one without is a part.
   const isPaged = own.filter(({ isNumbered }) => isNumbered).length * 2 >= own.length;

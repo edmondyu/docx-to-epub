@@ -3,6 +3,7 @@ import { knownFamilyClass } from "../build/runs.js";
 import { parseXml } from "../docx/xml.js";
 import type { Marks, PrintFont } from "./types.js";
 import { propertiesOf } from "./package.js";
+import { readColours } from "./colours.js";
 import { isSignFont } from "./signs.js";
 import { levelOf } from "./weights.js";
 
@@ -20,8 +21,12 @@ export class IdmlStyles {
   /** The font of the Chinese letters of each font made of others, by its name. */
   private readonly composites: ReadonlyMap<string, { family: string; style: string }>;
 
-  constructor(xml: string, fonts: string | null = null) {
+  /** The colours that print nothing, whatever they are called. */
+  private readonly blank: ReadonlySet<string>;
+
+  constructor(xml: string, fonts: string | null = null, colours: string | null = null) {
     const root = parseXml(xml);
+    this.blank = new Set(["Swatch/None", "Color/Paper", ...[...readColours(colours ?? "<Graphic/>")].flatMap(([id, rgb]) => (rgb.every((value) => value === 255) ? [id] : []))]);
     this.composites = new Map(fonts === null ? [] : Array.from(parseXml(fonts).getElementsByTagName("CompositeFont")).flatMap((font): [string, { family: string; style: string }][] => {
       // The first of its fonts is that of the letters.
       const [first] = Array.from(font.getElementsByTagName("AppliedFont"));
@@ -31,6 +36,11 @@ export class IdmlStyles {
     for (const kind of ["ParagraphStyle", "CharacterStyle", "ObjectStyle"]) {
       for (const style of Array.from(root.getElementsByTagName(kind))) this.own.set(style.getAttribute("Self") ?? "", propertiesOf(style));
     }
+  }
+
+  /** Whether what is drawn in it is seen on paper. */
+  isSeen(colour: string | undefined): colour is string {
+    return !!colour && !this.blank.has(colour);
   }
 
   /** Whether any style sets its text in a font of signs. */

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildIdmlWith } from "../../src/idml/build.js";
 import { capturePictures } from "../../src/idml/capture.js";
 import { readIdml } from "../../src/idml/read.js";
+import { wordPicture, wordsCss } from "../../src/idml/word-pictures.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
 import type { PdfSource } from "../../src/tables/pdf.js";
 import { fakePdf, makeIdml, paintedRender, PAGE, para, type BookSpec } from "../helpers/make-idml.js";
@@ -59,6 +60,15 @@ describe("small drawings among words", () => {
     const lost = await make(body, lines, []);
     expect(lost.html).not.toContain("<img");
     expect(lost.item("picture-in-text")).toMatchObject({ detail: "PDF 第 1 頁註文「山谷的名字是〔圖〕，沒有人記得。」", pages: [1] });
+  });
+
+  it("have a rule where they stand above the foot of the letters", () => {
+    const html = wordPicture("Images/a.png", "圖片", { high: 56, under: -8 }) + wordPicture("Images/b.png", "圖片", { high: 100, under: 14 });
+    const names = [...html.matchAll(/class="([^"]+)"/g)].map(([, name]) => name);
+    const css = wordsCss(html);
+    for (const name of names) expect(css).toContain(`img.${name} {`);
+    expect(css).toMatch(/height: 0\.56em;[^}]*vertical-align: 0\.08em/);
+    expect(css).toMatch(/height: 1em;[^}]*vertical-align: -0\.14em/);
   });
 
   it("may have a plain box among them", async () => {

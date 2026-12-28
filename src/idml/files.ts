@@ -32,7 +32,7 @@ const TELLING = 100;
 /** Looks through an InDesign file and the PDF it is taken to be of, before the book is read. */
 export async function comparePair({ idml, pdf }: { idml: Uint8Array; pdf: PdfSource }): Promise<FilePair> {
   const pkg = await openIdml(idml);
-  const pages = readLayout(pkg, new IdmlStyles(pkg.styles, pkg.fonts)).pages.map(({ name }) => name);
+  const pages = readLayout(pkg, new IdmlStyles(pkg.styles, pkg.fonts, pkg.graphic)).pages.map(({ name }) => name);
   let printed = "";
   for (let number = 1; number <= pdf.numPages; number += 1) printed += lettersOf((await pdf.page(number)).items.map(({ str }) => str).join(""));
   const grams = gramsOf(printed);
