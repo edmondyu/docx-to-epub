@@ -1,3 +1,4 @@
+import { plainDigits } from "../text/letters.js";
 import type { ParaInfo } from "../types.js";
 import { DATE, bodyLook, type Level } from "./headings.js";
 import { append, mainOf, middleOf } from "./lists.js";
@@ -27,6 +28,9 @@ const TAIL = 6;
 /** So many titles that are sure tell the level of others set as they are, where so many of them have one level. */
 const [KNOWN, ONE_LEVEL] = [3, 0.8];
 const ENDS = /[。，、；：,;:.…⋯]$/;
+/** A number and the name after it. */
+const NUMBERED = /^\s*([\d０-９]{1,2})(?:\s*[.．、]\s*|\s+)[「『《〈“\p{L}]/u;
+const COLON = /[：:]\s*$/;
 /** What begins a line of a list, or tells who is quoted. */
 const STARTS = /^(?:[—–―─]|[•·●○▪■◆◎※*＊✧])/;
 /** Fewer of the lines of a group than this say what no other does where they are the names of who speaks. */
@@ -99,9 +103,8 @@ export function settleRepeatedTitles(infos: ParaInfo[], paragraphs: BookPara[], 
   const lookOf = (at: number): string => [paragraphs[at]!.styleName, faces.get(at), paragraphs[at]!.bold].join("|");
   const keyOf = (at: number): string => [lookOf(at), paragraphs[at]!.size, paragraphs[at]!.align, paragraphs[at]!.look.left, paragraphs[at]!.look.colour].join("|");
 
-  const isLine = (at: number): boolean => {
+  const isLine = (at: number, text = textOf(paragraphs[at]!).trim()): boolean => {
     const para = paragraphs[at]!;
-    const text = textOf(para).trim();
     if (at < from || para.isPicture || para.isCaption || para.isByline || para.isUnderTitle || para.isLabel || para.table !== null || para.look.mark !== null || para.align === "align-right" || isOut(at)) return false;
     return [...text].length <= MOST && !text.includes("\n") && !ENDS.test(text) && !STARTS.test(text) && isPaired(text) && /\p{L}/u.test(text) && !DATE.test(text) && !DAY.test(text) && !PASSAGE.test(text) && !VERSE.test(text);
   };
@@ -114,7 +117,7 @@ export function settleRepeatedTitles(infos: ParaInfo[], paragraphs: BookPara[], 
     append(looks, lookOf(at), at);
     if (!levelAt(at)) append(groups, keyOf(at), at);
   }
-  const lines = new Set([...groups.values()].flat().filter(isLine));
+  const lines = new Set([...groups.values()].flat().filter((at) => isLine(at)));
 
   const { pitch, over } = spacing(paragraphs, print, isVertical, body);
   const out: RepeatedTitles[] = [];
@@ -140,6 +143,22 @@ export function settleRepeatedTitles(infos: ParaInfo[], paragraphs: BookPara[], 
     }
   }
 
+  const numberOf = (at: number): number => Number(plainDigits(NUMBERED.exec(textOf(paragraphs[at]!))?.[1] ?? ""));
+  /** Those numbered as titles are, each between two that miss it, though it is set otherwise. */
+  const missedBy = (own: number[]): number[] => {
+    const numbered = own.filter(numberOf);
+    return numbered.slice(1).flatMap((at, i) => {
+      const before = numbered[i]!;
+      if (numberOf(at) !== numberOf(before) + 2) return [];
+      const between = texts.slice(place.get(before)! + 1, place.get(at)!).filter((one) => !levelAt(one) && isLine(one) && numberOf(one) === numberOf(at) - 1);
+      return between.length === 1 ? between : [];
+    });
+  };
+  /** Whether nearly all are numbered from one on, chapter by chapter. */
+  const isCounted = (own: number[]): boolean => {
+    const numbers = [...own, ...missedBy(own)].sort((a, b) => a - b).map(numberOf).filter(Boolean);
+    return numbers.length >= SHARE_SET * own.length && numbers.includes(2) && numbers.every((n, i) => n === 1 || n === (numbers[i - 1] ?? 0) + 1);
+  };
   const isTitled = (at: number): boolean => levelAt(at) > 0 || lines.has(at);
   const isSet = (own: number[], all: number[], room: number): boolean => {
     if (!own.length || own.length < SHARE * all.length) return false;
@@ -152,7 +171,9 @@ export function settleRepeatedTitles(infos: ParaInfo[], paragraphs: BookPara[], 
     });
     if (under.length < SHARE_SET * own.length) return false;
     const gaps = own.flatMap((at) => over(at, texts[place.get(at)! - 1]!) ?? []);
-    return pitch > 0 && gaps.length > 0 && gaps.filter((gap) => gap >= room * pitch).length >= SHARE_SET * gaps.length;
+    // Where print does not tell of any, as when each opens a page, numbers in their order do.
+    if (!gaps.length) return isCounted(own);
+    return pitch > 0 && gaps.filter((gap) => gap >= room * pitch).length >= SHARE_SET * gaps.length;
   };
   const bodyFont = fontOfStyle(mainStyle(texts.filter((at) => paragraphs[at]!.size === body), paragraphs));
   const isStyled = (own: number[], all: number[]): boolean => {
@@ -162,7 +183,10 @@ export function settleRepeatedTitles(infos: ParaInfo[], paragraphs: BookPara[], 
   const found = [...groups.values()].flatMap((all) => {
     const own = all.filter((at) => !levelAt(at) && lines.has(at));
     const isOne = own.length >= OFTEN ? isSet(own, all, ROOM) : own.length >= SELDOM && isStyled(own, all) && isSet(own, all, ROOM_SELDOM);
-    return isOne ? [own] : [];
+    if (!isOne) return [];
+    // A colon after some is no more than a slip.
+    const rest = own.length >= OFTEN ? all.filter((at) => !levelAt(at) && !lines.has(at) && COLON.test(textOf(paragraphs[at]!)) && isLine(at, textOf(paragraphs[at]!).trim().replace(COLON, ""))) : [];
+    return [[...own, ...rest, ...(isCounted(own) ? missedBy(own) : [])].sort((a, b) => a - b)];
   });
 
   /** Whether titles hold others, or are held by them, in the chapters that those of a level over both begin: by where they stand, their sizes, and which is first. */

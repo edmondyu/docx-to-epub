@@ -42,6 +42,13 @@ describe("lines set alike all through a book", () => {
     expect(contents.map(({ title }) => title)).toEqual(["一", "二", "三"].flatMap((n) => [`山谷${n}`, `渡口${n}`, `木橋${n}`]));
   });
 
+  it("are so by their numbers alone where each opens a page, with one between them that is set otherwise", async () => {
+    const pages = (...numbers: string[]): string[][] => ["一", "二", "三"].flatMap((name, i) => [[`#山谷${name}`, ""], ...numbers.map((n, at) => [`${n === "2" && !i ? "~" : "*"}${n}　${["渡口", "漁網", "燈塔"][at]}${name}`, ""])]);
+    const { read } = await make(pages("1", "2", "3"), { setAs: { ...SET, "~": { size: 9 } } });
+    expect(titles(read)).toEqual(["一", "二", "三"].flatMap((name) => [`2 1　渡口${name}`, `2 2　漁網${name}`, `2 3　燈塔${name}`]));
+    expect(titles((await make(pages("4", "9", "7"))).read)).toEqual([]);
+  });
+
   it("are none where they are few, together, sentences, with no room over them or with no text under them", async () => {
     const few = [["#山谷", "", "*渡口", "", "*漁網", ""], ["#木橋", "", "*燈塔", ""], ["#鐘聲", ""]];
     for (const pages of [few, book("*渡口", "*漁網", "*燈塔", ""), book("*渡口的燈亮了。", "", "*漁網收起了。", ""), book("~渡口", "", "~漁網", ""), book("*渡口", "漁網", "", "*燈塔", "木橋", "")]) {
