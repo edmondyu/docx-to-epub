@@ -139,7 +139,8 @@ export function pagedContents(infos: ParaInfo[], paragraphs: BookPara[], print: 
     const apart = numbers.map((at) => ({ at, n: numberAt(at) }));
     const matches = matchesOf(page, texts, apart);
     if (matches.length < NUMBERS || matches.length < numbers.length * VERIFIED) {
-      const isList = numbers.length >= NUMBERS_ALONE && texts.length >= numbers.length && texts.every((at) => infos[at]!.text.length <= TITLE_CHARS && !PROSE.test(infos[at]!.text));
+      // Labels on a map are many short lines with numbers too, but over text.
+      const isList = numbers.length >= NUMBERS_ALONE && texts.length >= numbers.length && own.every((at) => isNumber(at) || (infos[at]!.text.length <= TITLE_CHARS && !PROSE.test(infos[at]!.text)));
       if (isList) for (const at of own) out.unsure.add(at);
       continue;
     }

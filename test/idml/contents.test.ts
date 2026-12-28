@@ -540,3 +540,23 @@ describe("a title whose number print writes in another way than the list", () =>
     expect(titles(read)).not.toContain("1 3\u3000燈塔");
   });
 });
+
+describe("titles in styles that name their levels", () => {
+  it("are under those the list has where they are smaller, whatever their styles say", async () => {
+    const names = ["木橋", "漁網", "麥田"];
+    const styles = `<ParagraphStyle Self="ParagraphStyle/H2-1" Name="H2-1" PointSize="19"/><ParagraphStyle Self="ParagraphStyle/P2-h1" Name="P2-h1" PointSize="10"/>`;
+    const book = (chapter: string, section: string): BookSpec => ({
+      pages: 4, styles,
+      stories: { list: [para("目次", { size: 14 }), ...names.map((name, i) => para(`${name} ${i + 2}`))].join(""), ...Object.fromEntries(names.map((name, i) => [`s${i}`, para(name, { style: chapter, size: 19 }) + para(`${name}的往事`, { style: section, size: 10, attributes: `FontStyle="Bold"` }) + para(LINES[i]!)])) },
+      items: [{ page: 0, story: "list", box: [40, 30, 380, 300] }, ...names.map((_, i) => ({ page: i + 1, story: `s${i}`, box: [40, 30, 380, 300] as [number, number, number, number] }))],
+    });
+    const levels = async (spec: BookSpec): Promise<string[]> => {
+      const pdf = fakePdf([["目次", ...names.map((name, i) => `${name} ${i + 2}`)], ...names.map((name, i) => [name, `${name}的往事`, LINES[i]!])].map((lines) => lines.map((line, i): [number, number, string] => [40, 50 + 30 * i, line])));
+      return titles(await readIdml({ idml: await makeIdml(spec), pdf }));
+    };
+    const expected = names.flatMap((name) => [`1 ${name}`, `2 ${name}的往事`]);
+    expect(await levels(book("H2-1", "P2-h1"))).toEqual(expected);
+    // Those that say what they are stay as they are.
+    expect(await levels(book("P2-h1", "H2-1"))).toEqual(expected);
+  });
+});

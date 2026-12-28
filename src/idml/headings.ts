@@ -730,11 +730,21 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
     const look = [styleName, fontSizePt, bold].join("|");
     append(looks, look, at);
   });
+  // Whatever a style calls its level, titles that the list leaves out are under those it has in a larger size.
+  const listedIn = (own: number[]): number[] => own.filter((at) => isListed.has(at));
+  const main = [...looks.values()].reduce<number[]>((most, own) => (listedIn(own).length > listedIn(most).length ? own : most), []);
+  const mainLevel = main.length ? usual(listedIn(main).map((at) => infos[at]!.headingLevel as Level)) : 0;
+  const under = [...looks.values()].filter((own) => !listedIn(own).length && main.length && sizeAt(own[0]!) < sizeAt(main[0]!));
+  const highest = Math.min(...under.flatMap((own) => namedLevel(infos[own[0]!]!.styleName) ?? []));
+  const levelOf = (own: number[]): Level | null => {
+    const level = namedLevel(infos[own[0]!]!.styleName);
+    return level && under.includes(own) ? (Math.min(4, level + Math.max(0, mainLevel + 1 - highest)) as Level) : level;
+  };
   const deepest = (): Level => Math.max(1, ...infos.map(({ headingLevel }) => headingLevel)) as Level;
   const least = deepest() + 1;
-  const namedLooks = [...looks.values()].map((own) => infos[own[0]!]!).flatMap(({ styleName, fontSizePt }) => {
-    const level = namedLevel(styleName);
-    return level ? [{ level, size: fontSizePt ?? 0 }] : [];
+  const namedLooks = [...looks.values()].flatMap((own) => {
+    const level = levelOf(own);
+    return level ? [{ level, size: sizeAt(own[0]!) }] : [];
   });
   /** The level of titles that nothing names: under all that the list has, and under those of larger styles that say what they are. */
   const belowAt = (size: number): Level => Math.min(4, Math.max(least, ...namedLooks.flatMap((one) => (one.size > size ? [one.level + 1] : [])))) as Level;
@@ -746,12 +756,12 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
 
   for (const own of looks.values()) {
     const lines = own.map((at) => infos[at]!);
-    const named = namedLevel(lines[0]!.styleName);
+    const named = levelOf(own);
     // A style that says it is of titles may be of titles that ask something, but not of whole paragraphs.
     const isLikely = named ? ({ text }: ParaInfo): boolean => text.length <= TITLE_CHARS : isTitleLike;
     // One as long as a paragraph is none, whatever the others are, while a title may well ask something.
     const open = own.filter((at) => !infos[at]!.headingLevel && !isLong(infos[at]!.text));
-    const listed = own.filter((at) => isListed.has(at));
+    const listed = listedIn(own);
     const first = lines[0]!;
     const below = belowAt(first.fontSizePt ?? 0);
     // One line of the text set in it by mistake is no title.
@@ -761,8 +771,8 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
     }
     if (!open.length || lines.filter(isLikely).length < lines.length * 0.8) continue;
     const numbers = lines.map(({ text }) => numberOf(text));
-    if (named) for (const at of open) set(at, named);
-    else if (listed.length >= own.length * 0.8) for (const at of open.filter((one) => isTitleLike(infos[one]!))) {
+    if (named && listed.length < own.length * 0.8) for (const at of open) set(at, named);
+    else if (listed.length >= own.length * 0.8) for (const at of open.filter((one) => isLikely(infos[one]!))) {
       // Two prefaces may be called the same, of which the list tells one apart.
       const same = listed.filter((one) => lettersAt(one) === lettersAt(at));
       set(at, usual((same.length ? same : listed).map((one) => infos[one]!.headingLevel as Level)));

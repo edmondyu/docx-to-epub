@@ -45,6 +45,18 @@ describe("a title that print has on two lines", () => {
     expect(titles(await make(chapters(([first, second]) => [[first!, 60, 18], [second!, 86, 14]])))).toEqual(NAMES.flat());
   });
 
+  it("is one over all its lines where a bracket goes on over them, or holds the last", async () => {
+    const styles = `<ParagraphStyle Self="ParagraphStyle/h2" Name="h2"/>`;
+    const said = ["山谷及渡口", "之間（今石塔及", "燈塔一帶）"];
+    const other = ["渡口：", "漁網與麥田", "（今石塔一帶）"];
+    const bold = { style: "h2", attributes: `FontStyle="Bold"` };
+    const read = await readIdml({
+      idml: await makeIdml({ pages: 1, styles, stories: { a: [...said.map((one) => para(one, bold)), para(LINES[0]!), ...other.map((one) => para(one, bold)), para(LINES[1]!)].join("") }, items: [{ page: 0, story: "a", box: [40, 50, 390, 400] }] }),
+      pdf: fakePdf([[...said, LINES[0]!, ...other, LINES[1]!].map((one, i): [number, number, string] => [40, 60 + 14 * i, one])]),
+    });
+    expect(titles(read).map((one) => one.replace(/\s/g, ""))).toEqual([said.join(""), other.join("")]);
+  });
+
   it("is joined and parted by hand, with no space after a line that is full", async () => {
     const read = await make([[["山谷的燈火照着每一個晚歸的人", 60, 18], ["渡口", 200, 18], ["鐘聲", 340, 18], [LINES[0]!, 500]]]);
     const [first, second] = read.infos.map(({ index }) => index);

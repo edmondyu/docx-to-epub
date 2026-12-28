@@ -76,13 +76,47 @@ export function partTitle(book: Pick<Book, "infos" | "joined" | "gaps" | "parted
   return cut.map(([, at]) => at);
 }
 
+/** A label beside a title, as 1a, has no more letters. */
+const LABEL_LETTERS = 3;
+/** A line all in brackets, which says more of the one before it. */
+const IN_BRACKETS = /^\s*[（(][^（()）]+[)）]\s*$/;
+const isLeftOpen = (text: string): boolean => /[（(][^（()）]*$/.test(text);
+
+/** The paragraphs with words, but for the labels that stand between two of one frame, as those would part a title. */
+function readOn({ infos, paragraphs }: Pick<Book, "infos" | "paragraphs">): number[] {
+  const own = infos.filter(({ text }) => text).map(({ index }) => index);
+  return own.filter((at, i) => {
+    const [before, after] = [paragraphs[own[i - 1] ?? -1], paragraphs[own[i + 1] ?? -1]];
+    return !(before && after && before.story === after.story && before.page === after.page && paragraphs[at]!.story !== before.story && !infos[at]!.headingLevel && lettersOf(infos[at]!.text).length <= LABEL_LETTERS);
+  });
+}
+
+/** Joins the lines of a title that a bracket goes on over, and one in brackets to the line above it, all set alike. Gives those that are now of the line before. */
+function bindBrackets(book: Book, texts: number[], loose: Titles["loose"]): Set<number> {
+  const { infos, paragraphs, joined } = book;
+  const out = new Set<number>();
+  const isTitle = (at: number): boolean => infos[at]!.headingLevel > 0 && !loose.has(at) && !joined.has(at);
+  texts.forEach((first, i) => {
+    const second = texts[i + 1];
+    if (second === undefined || !isTitle(first) || !isTitle(second)) return;
+    const [one, next] = [infos[first]!, infos[second]!];
+    if (paragraphs[second]!.page !== paragraphs[first]!.page || paragraphs[second]!.story !== paragraphs[first]!.story || next.styleName !== one.styleName || next.fontSizePt !== one.fontSizePt || next.bold !== one.bold) return;
+    if (!isLeftOpen(one.text) && !IN_BRACKETS.test(next.text)) return;
+    joinTitles(book, first, second);
+    out.add(second);
+  });
+  return out;
+}
+
 /** Joins the titles that print has on two lines, each a paragraph of its own set as the other is, but for those that are two in its contents. Gives the first line of each, as nothing proves that they are one. */
 export function joinBrokenTitles(book: Book, listed: ReadonlySet<number>, loose: Titles["loose"]): Set<number> {
   const unproven = new Set<number>();
   const { infos, paragraphs, joined } = book;
   const lookAt = (at: number): string => [infos[at]!.styleName, infos[at]!.fontSizePt, infos[at]!.bold].join("|");
   const inJoined = new Set([...joined].flat());
-  const texts = infos.filter(({ text }) => text).map(({ index }) => index);
+  const all = readOn(book);
+  const bound = bindBrackets(book, all, loose);
+  const texts = all.filter((at) => !bound.has(at));
   /** Whether a line goes on with the title before it. */
   const goesOn = (first: number | undefined, second: number | undefined): boolean => {
     if (first === undefined || second === undefined) return false;
@@ -106,12 +140,12 @@ export function joinBrokenTitles(book: Book, listed: ReadonlySet<number>, loose:
     const second = texts[i + 1];
     // Three or more are a list.
     if (!goesOn(first, second) || goesOn(texts[i - 1], first) || goesOn(second, texts[i + 2]) || inJoined.has(first) || inJoined.has(second!)) return;
-    const [from, to] = [lineOf(book, first), lineOf(book, second!)];
+    const [from, to] = [lineOf(book, chainFrom(joined, first).at(-1)!), lineOf(book, second!)];
     if (from && to ? from.page !== to.page || Math.abs(from.across - to.across) > PITCH * (infos[first]!.fontSizePt ?? 0) : paragraphs[first]!.story !== paragraphs[second!]!.story) return;
     joinTitles(book, first, second!);
     unproven.add(first);
     const level = infos[listed.has(second!) ? second! : first]!.headingLevel;
-    for (const at of [first, second!]) {
+    for (const at of chainFrom(joined, first)) {
       infos[at]!.headingLevel = level;
       if (listed.has(first) || listed.has(second!)) loose.delete(at);
     }
