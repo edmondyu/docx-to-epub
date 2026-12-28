@@ -167,7 +167,7 @@ export function settleWordPictures({ paragraphs, notes, infos, contents, upright
   };
   const told = { titles: [] as { page: number; text: string }[], dots: [] as number[] };
   type Words = Pick<StoryPara, "inlines" | "look" | "story" | "size"> & Pick<BookPara, "page" | "place">;
-  const settle = (para: Words, isTitle: boolean): void => {
+  const settle = (para: Words, isTitle: boolean, isNote = false): void => {
     const size = para.size ?? body;
     const runs = runsOf(para, size);
     if (!runs.length || !textOf(para).trim()) return;
@@ -186,7 +186,8 @@ export function settleWordPictures({ paragraphs, notes, infos, contents, upright
         continue;
       }
       const [first] = shapes;
-      if (!head.trim() && !isTitle && first!.dot && shapes.length === 1 && Math.max(...sizeOf(first!)) <= DOT * size && !para.look.mark) {
+      // A note has no list to put it in.
+      if (!head.trim() && !isTitle && !isNote && first!.dot && shapes.length === 1 && Math.max(...sizeOf(first!)) <= DOT * size && !para.look.mark) {
         put([]);
         para.look = { ...para.look, mark: { kind: "bullet", text: first!.dot, format: "", level: 1, startAt: 1, isContinued: false, list: "" } };
         told.dots.push(numberOf(para.page) ?? 0);
@@ -224,7 +225,7 @@ export function settleWordPictures({ paragraphs, notes, infos, contents, upright
     // A note is at the foot of the page its mark is on, or goes on over it.
     for (const own of notesOf(para).flatMap((id) => notes.get(id) ?? [])) {
       const words: Words = { inlines: own.inlines, look: own.look, story: para.story, size: own.size, page: para.page, place: null };
-      settle(words, false);
+      settle(words, false, true);
     }
   });
   return {

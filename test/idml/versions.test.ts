@@ -5,7 +5,7 @@ import { compareWithPrint, lettersOf } from "../../src/idml/print.js";
 import { readIdml, type IdmlBook } from "../../src/idml/read.js";
 import { textOf } from "../../src/idml/stories.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
-import { fakePdf, makeIdml, paintedRender, para, type ItemSpec } from "../helpers/make-idml.js";
+import { fakePdf, makeIdml, paintedRender, para, run, type ItemSpec } from "../helpers/make-idml.js";
 
 /** Words of its own for every page, so that each is found on one alone. */
 const words = (page: number, line: number): string => Array.from({ length: 24 }, (_, i) => String.fromCodePoint(0x4e00 + ((page * 977 + line * 131 + i * 37) % 9000))).join("");
@@ -16,7 +16,7 @@ const all = Array.from({ length: PAGES }, (_, i) => i);
 /** Four pages to a chapter, each in a thread of its own. */
 const CHAPTER = 4;
 
-async function read(pdf: Page[], { tail = {}, wordless, lacking = [], ...more }: { lacking?: number[]; tail?: Record<number, string>; wordless?: number; items?: ItemSpec[]; stories?: Record<string, string> } = {}): Promise<{ book: IdmlBook; item: (code: string) => IdmlBook["report"][number] | undefined; said: string }> {
+async function read(pdf: Page[], { tail = {}, wordless, lacking = [], asked = [], ...more }: { asked?: number[]; lacking?: number[]; tail?: Record<number, string>; wordless?: number; items?: ItemSpec[]; stories?: Record<string, string> } = {}): Promise<{ book: IdmlBook; item: (code: string) => IdmlBook["report"][number] | undefined; said: string }> {
   const stories: Record<string, string> = {};
   const pages = all;
   const items: ItemSpec[] = pages.map((_, at) => {
@@ -35,7 +35,7 @@ async function read(pdf: Page[], { tail = {}, wordless, lacking = [], ...more }:
   });
   Object.assign(stories, more.stories);
   const own = fakePdf(pdf);
-  const book = await readIdml({ idml: await makeIdml({ pages: pages.length, stories, items: [...items, ...(more.items ?? [])] }), pdf: { ...own, page: async (number) => ({ ...(await own.page(number)), isMissing: lacking.includes(number - 1) }) } });
+  const book = await readIdml({ idml: await makeIdml({ pages: pages.length, stories, items: [...items, ...(more.items ?? [])] }), pdf: { ...own, page: async (number) => ({ ...(asked.push(number), await own.page(number)), isMissing: lacking.includes(number - 1) }) } });
   return { book, item: (code) => book.report.find((one) => one.code === code), said: book.paragraphs.map((one) => textOf(one)).join("") };
 }
 const isWhole = (said: string): boolean => all.every((page) => sheet(page).every(([, , text]) => said.includes(text)));
@@ -122,6 +122,13 @@ describe("an InDesign file and a PDF of two versions", () => {
     expect(isWhole(said)).toBe(true);
     expect(lacking.map((page) => book.print[page + book.match.offset])).toEqual([undefined, undefined]);
     expect(item("versions-differ")!.detail).toContain("PDF 少了 INDD 第 10、11 頁");
+  });
+
+  it("are read where one lacks a page and the other has a sign with no letter by it", async () => {
+    const asked: number[] = [];
+    const sign = `<Content>⋯⋯</Content></CharacterStyleRange><CharacterStyleRange><Properties><AppliedFont type="string">Zapf Dingbats</AppliedFont></Properties><Content>\u00a0</Content>${run("⋯⋯")}`;
+    await read(all.map((page) => (page === 9 ? [] : sheet(page))), { lacking: [9], tail: { 3: sign }, asked });
+    expect(asked.every((number) => Number.isInteger(number))).toBe(true);
   });
 
   it("lose no text where the PDF has only the first pages, or has the chapters in another order", async () => {

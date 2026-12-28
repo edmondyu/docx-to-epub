@@ -88,14 +88,14 @@ describe("the source of a quotation", () => {
 
 describe("a picture without words", () => {
   const PICTURE: [number, number, number, number] = [60, 200, 340, 400];
-  const pictured = (caption: string, box = PICTURE, language = "zh-TW"): ReturnType<typeof make> => make(
+  const pictured = (caption: string, box = PICTURE, language = "zh-TW", isTurned = false): ReturnType<typeof make> => make(
     [
       { story: [0, 1, 2].map((i) => para(LINES[i]!.repeat(3))).join("") + para(LINES[3].repeat(3)), print: [...[0, 1, 2].map((i): [number, number, string] => [40, 80 + i * 20, LINES[i]!.repeat(3)]), [40, 460, LINES[3].repeat(3)]] as Print },
       ...[4, 5].map((n) => ({ story: para(LINES[0].repeat(n)) + para(LINES[1].repeat(n)), print: [plain(LINES[0].repeat(n)), plain(LINES[1].repeat(n), 1)] })),
     ],
     {
-      isThread: true, items: [{ page: 0, box, file: "a.jpg" }, ...(caption ? [{ page: 0, box: [60, 405, 340, 425] as ItemSpec["box"], story: "note" }] : [])],
-      ...(caption && { stories: { note: para(caption, { size: 8 }) } }), images: { 0: [], 1: [{ box, size: [800, 600] }] } as never, meta: { lang: language },
+      isThread: true, items: [{ page: 0, box, file: "a.jpg", isTurned }, ...(caption ? [{ page: 0, box: [60, 405, 340, 425] as ItemSpec["box"], story: "note" }] : [])],
+      ...(caption && { stories: { note: para(caption, { size: 8 }) } }), images: { 0: [], 1: [{ box, size: [800, 600], isPlain: isTurned }] } as never, meta: { lang: language },
     },
   );
   const altOf = ({ html }: { html: string }): string | undefined => /<img[^>]*alt="([^"]*)"/.exec(html)?.[1];
@@ -112,6 +112,11 @@ describe("a picture without words", () => {
     expect(small.css).toContain("img.fit.wide-6em { width: 6em; height: auto; }");
     expect((await pictured("", [170, 200, 230, 260])).html).toMatch(/<p class="align-center"><img class="fit wide-6em"/);
     expect((await pictured("")).html).not.toContain("wide-");
+  });
+
+  it("is as wide as its place is high where it was put upright", async () => {
+    // No photograph, which would stay as it is.
+    expect((await pictured("", [170, 200, 230, 350], undefined, true)).html).toContain("wide-15em");
   });
 
   it("is not made small with a caption, nor beside another", async () => {

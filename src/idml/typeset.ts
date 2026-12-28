@@ -211,7 +211,7 @@ export function joinPartedSentences(paragraphs: BookPara[], { print, layout, mat
   };
   const isPair = (index: number): boolean => {
     const [para, next] = [paragraphs[index], paragraphs[index + 1]];
-    if (!para || !next || !isPlain(para) || !isPlain(next) || para.story !== next.story || !isRunning(para) || !isRunning(next) || next.tab !== undefined || next.columnsAt || para.bold !== next.bold) return false;
+    if (!para || !next || !isPlain(para) || !isPlain(next) || para.story !== next.story || !isRunning(para) || !isRunning(next) || next.tab !== undefined || next.look?.mark || next.columnsAt || para.bold !== next.bold) return false;
     const [text, after] = [textOf(para).trimEnd(), textOf(next)];
     return GOES_ON.test(text) && STOPPED.test(text) && STOPPED.test(after) && !isSetIn(next) && !ITEM.test(after) && !ITEM.test(text) && para.look?.left === next.look?.left && para.look?.right === next.look?.right;
   };

@@ -222,9 +222,9 @@ function notesIn(paragraphs: BookPara[], body: number, isMarked: (n: number, pag
 }
 
 /** The number a line of a list of notes opens with, which nothing may part from its words. */
-function listStart(para: BookPara): ReturnType<typeof noteStart> {
+function listStart(para: BookPara, isDrawnToo = true): ReturnType<typeof noteStart> {
   // InDesign may draw it, and the file has no letter of that.
-  const drawn = para.look?.mark?.kind === "number" ? /^\s*(\d{1,3})\D*$/.exec(para.number ?? "")?.[1] : undefined;
+  const drawn = isDrawnToo && para.look?.mark?.kind === "number" ? /^\s*(\d{1,3})\D*$/.exec(para.number ?? "")?.[1] : undefined;
   if (drawn) return { n: Number(drawn), prefix: "" };
   return startOf(para) ?? noteStart(runsOf(para));
 }
@@ -287,14 +287,16 @@ function untitledLists(paragraphs: BookPara[], marks: Mark[], isOpen: (para: Boo
   const order = new Map(paragraphs.map((para, i) => [para, i]));
   let [from, last] = [0, 0];
   for (let at = 0; at < paragraphs.length; at += 1) {
-    const first = listStart(paragraphs[at]!);
+    // With no title, only small type tells one that InDesign counts from any other list.
+    const isSmall = (paragraphs[at]!.size ?? body) < body * SMALL;
+    const first = listStart(paragraphs[at]!, isSmall);
     if (!first || (first.n !== 1 && first.n !== last + 1)) continue;
     const notes: Note[] = [];
     let next = at;
     for (; next < paragraphs.length; next += 1) {
       const para = paragraphs[next]!;
       if (!isOpen(para) || para.isPicture || para.isCaption || para.table !== null || para.cells || para.size !== paragraphs[at]!.size) break;
-      const start = listStart(para);
+      const start = listStart(para, isSmall);
       if (start?.n === first.n + notes.length) notes.push({ n: start.n, page: para.page, story: para.story, paragraphs: [para], prefix: start.prefix });
       else if (para.story !== notes.at(-1)!.story || (para.size ?? body) >= body * SMALL) break;
       else notes.at(-1)!.paragraphs.push(para);
@@ -381,8 +383,10 @@ export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryP
   pair(others.filter(({ found }) => found.length));
   pair([...rows, ...others].filter(({ found }) => !found.length).map(({ note }) => ({ note, found: free(note, (mark) => isBefore(mark, note)) })));
   const paired = new Set(pairs.flatMap(({ note }) => note.paragraphs));
+  /** Whether the notes of a list have marks of another kind, so that numbers in circles only count what the text says. */
+  const isRaisedIn = ({ text: of, notes: listNotes }: NoteList): boolean => listNotes.filter(({ n }) => marks.some((mark) => mark.n === n && of.has(mark.para))).length * 2 >= listNotes.length;
   // Numbers in circles are as often of a list or a map, but not where a titled list of notes has the same.
-  marks.push(...lists.flatMap((list) => circledFor(list, own, pageOf)));
+  marks.push(...lists.flatMap((list) => (isRaisedIn(list) ? [] : circledFor(list, own, pageOf))));
   marks.push(...lists.flatMap((list) => drawnFor(list, own, marks, pageOf)));
   const untitled = untitledLists(paragraphs, text.filter((mark) => !taken.has(mark) && !lists.some(({ text: of, notes: listNotes }) => of.has(mark.para) && listNotes.some(({ n }) => n === mark.n))), (para) => !listed.has(para) && !feet.has(para) && !paired.has(para), body);
   const inUntitled = new Set(untitled.flatMap(({ notes: listNotes }) => listNotes.flatMap(({ paragraphs: parts }) => parts)));

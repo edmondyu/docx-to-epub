@@ -92,7 +92,7 @@ export interface StoryPara {
   blanks: number;
   /** The table it is a row of, counted from 1 in the book, null outside tables. */
   table: number | null;
-  /** For the first row of a table, how many of its rows have no word, as those of a form to fill in. */
+  /** How many rows right after this one of a table have no word, as those of a form to fill in. */
   blankRows?: number;
   /** Of such a row with cells that have nothing in them, whether each cell has. */
   cellsAmong?: boolean[];

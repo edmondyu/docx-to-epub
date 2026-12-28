@@ -318,6 +318,8 @@ export interface Cut {
   /** Whether it is a QR code. */
   isCode?: boolean;
   code?: string;
+  /** Whether it was put upright, and so is as wide as its box is high. */
+  isTurned?: boolean;
 }
 
 /** What was read of the pictures on a book's pages, as reading a page takes long. */
@@ -465,7 +467,7 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
     const { data } = await processor.toSrgbJpeg(await encodePng(kind === "table" ? picture : untinted(picture)));
     const isLow = measured !== null && (measured.main < SCALE_LOW || Math.max(width, height) * measured.main < EDGE_LOW);
     const code = kind === "picture" && isCode(picture) ? { isCode: true, code: (await codeText(picture)) ?? undefined } : {};
-    return { data, low: isLow ? `${Math.round(width * measured.main)} × ${Math.round(height * measured.main)}` : null, ...code };
+    return { data, low: isLow ? `${Math.round(width * measured.main)} × ${Math.round(height * measured.main)}` : null, ...code, ...(top && { isTurned: true }) };
   };
 }
 
@@ -564,14 +566,14 @@ export async function capturePictures(book: IdmlBook, pdf: PdfSource, processor:
     onPicture?.(done += 1, book.pictures.size);
     const page = book.print[graphic.page + book.match.offset]!;
     const beside = graphic.isUnderCaption ? "apart" : await besideText(graphic);
-    const { data, low: size, isCode: isOne, code } = await cut(piecesOf(book, graphic), beside === "apart" ? "all-but-images" : undefined, graphic.isLetter ? "page" : graphic.hasNames ? "labelled" : "picture");
+    const { data, low: size, isCode: isOne, code, isTurned } = await cut(piecesOf(book, graphic), beside === "apart" ? "all-but-images" : undefined, graphic.isLetter ? "page" : graphic.hasNames ? "labelled" : "picture");
     if (!data) {
       flaws.set(id, { number: page.number, isBlank: true });
       continue;
     }
     const isLettered = beside === "mixed";
     if (size || isLettered) flaws.set(id, { number: page.number, ...(size && { size }), ...(isLettered && { isLettered }) });
-    images.set(id, { ...pictureFile(images.size + 1, data), ...(isOne && { isCode: true, code }), ...(graphic.hasNames && { hasWords: true }) });
+    images.set(id, { ...pictureFile(images.size + 1, data), ...(isOne && { isCode: true, code }), ...(isTurned && { isTurned }), ...(graphic.hasNames && { hasWords: true }) });
   }
   return { images, flaws };
 }

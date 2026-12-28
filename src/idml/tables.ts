@@ -189,7 +189,7 @@ async function boxOf(book: IdmlBook, pdf: PdfSource, words: number[], owners: Ma
     shapes = rest;
   }
   // The rows of a form to fill in have only their lines.
-  for (let blank = rows.reduce((sum, row) => sum + (row.blankRows ?? 0), 0); blank > 0 && !isVertical; blank -= 1) {
+  for (let blank = rows.at(-1)!.blankRows ?? 0; blank > 0 && !isVertical; blank -= 1) {
     const under = shapes.filter((one) => one.y1 - one.y0 < NEAR && one.y0 >= box.y1 - 1 && one.y0 < box.y1 + BLANK_ROW && one.x0 > box.x0 - NEAR && one.x1 < box.x1 + NEAR);
     const next = Math.min(...under.map((one) => one.y0));
     const line = under.filter((one) => one.y0 < next + 1);

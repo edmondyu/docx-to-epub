@@ -20,7 +20,6 @@ import { cutTableItems, cutTables } from "./tables.js";
 import type { LeftOut } from "./types.js";
 import { imprintOf } from "./imprint.js";
 import { pagesOf } from "./lists.js";
-import type { Plate } from "./plates.js";
 import { unplacedItems, unplacedWords } from "./unplaced.js";
 import { isWithin, printedAt, untoldItems, type Mark } from "./untold.js";
 import { areaOf, boxOn, overlap } from "./layout.js";

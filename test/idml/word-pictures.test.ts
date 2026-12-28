@@ -151,4 +151,12 @@ describe("small drawings among words", () => {
     expect(codes).not.toContain("conservation-failed");
     expect(html).toMatch(sign === "•" ? /<ul>\s*<li>/ : /<ul|■|◆/);
   });
+
+  it("make no list of a line in a note", async () => {
+    const own = `<Content>${LINES[0]}</Content><Footnote><ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/body"><CharacterStyleRange PointSize="10">${shape("a", box(3, 3))}<Content> ${LINES[1]}</Content></CharacterStyleRange></ParagraphStyleRange></Footnote>`;
+    const { html, codes } = await make(para(own), [[[40, 80, LINES[0]], [50, 410, LINES[1]]]], []);
+    expect(codes).not.toContain("drawn-dots");
+    expect(codes).toContain("picture-in-text");
+    expect(html).toContain(LINES[1]);
+  });
 });

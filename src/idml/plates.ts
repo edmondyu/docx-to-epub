@@ -487,7 +487,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       const found = await readyOf(one, beside);
       if (typeof found === "string") return found;
       const { box, words, caption: under, without } = found;
-      const { data, low: size, isCode, code } = await cut(number, box, without, one === onTint?.one ? "page" : words.length ? "labelled" : "picture");
+      const { data, low: size, isCode, code, isTurned } = await cut(number, box, without, one === onTint?.one ? "page" : words.length ? "labelled" : "picture");
       if (!data) return "blank";
       const coarse = one === onTint?.one ? onTint.low : size;
       if (coarse) low.push({ numbers: [number], text: coarse });
@@ -500,7 +500,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       const { half, share } = shares.filter((one) => one.share > 0.5 * Math.max(...shares.map((other) => other.share))).sort((a, b) => a.half.at - b.half.at)[0]!;
       const { left, top } = half.printed;
       ready.set(one, (at) => ({
-        image: { ...pictureFile(at, data), ...(words.length && { hasWords: true }), ...(isCode && { isCode, code }) },
+        image: { ...pictureFile(at, data), ...(words.length && { hasWords: true }), ...(isCode && { isCode, code }), ...(isTurned && { isTurned }) },
         page: half.at, box: shifted(box, -left, -top), isFull: share >= FULL, isImageOnly: without === "all-but-images", caption: under, words,
       }));
       return null;

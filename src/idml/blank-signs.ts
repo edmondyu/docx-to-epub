@@ -219,7 +219,7 @@ async function inPrint(doubts: Doubt[], pdf: PdfSource, print: PrintedPage[]): P
   const open = doubts.filter(({ before, after, isClear }) => isClear && before.length + after.length >= LEAST);
   if (!open.length) return seen;
   const places = new Map<Doubt, { page: number; near: number; spot: Spot; isCrowded: boolean }[]>();
-  const numbers = [...new Set(print.map(({ number }) => number))];
+  const numbers = [...new Set(print.flatMap(({ number }) => number))];
   for (const number of numbers) {
     const said = print.filter((one) => one.number === number).map(({ letters }) => letters).join("");
     const here = open.filter((doubt) => mayHave(said, doubt));

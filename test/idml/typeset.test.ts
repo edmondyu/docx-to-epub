@@ -355,6 +355,13 @@ describe("a sentence that a new paragraph parts at the foot of a page", () => {
     expect(told).toEqual([]);
   });
 
+  it("is two items where InDesign draws the sign of a list before the next", async () => {
+    const item = (own: string): string => para(own).replace("<ParagraphStyleRange ", '<ParagraphStyleRange BulletsAndNumberingListType="BulletList" BulletCharacterType="UnicodeOnly" BulletCharacterValue="8226" ');
+    const { texts, told } = await read(FULL, NEXT, { story: para(LEAD) + item(FULL) + item(NEXT) + para(REST) });
+    expect(texts).toHaveLength(4);
+    expect(told).toEqual([]);
+  });
+
   it("is told of where print has not the rest, which leaves that in doubt", async () => {
     const { texts, told } = await read(FULL, NEXT, { isLost: true });
     expect(texts).toHaveLength(4);

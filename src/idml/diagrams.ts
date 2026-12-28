@@ -228,8 +228,8 @@ export async function cutDiagrams(book: IdmlBook, pdf: PdfSource, processor: Ima
   for (const { page, box, words, caption, isTable, picture } of book.diagrams) {
     if (isTable || picture) continue;
     const { number, left, top } = book.print[page + book.match.offset]!;
-    const { data } = await cut(number, shifted(box, left, top), undefined, "labelled");
-    if (data) plates.push({ image: { ...pictureFile(count + plates.length + 1, data), hasWords: true }, page, box, isFull: false, isImageOnly: false, caption, words });
+    const { data, isTurned } = await cut(number, shifted(box, left, top), undefined, "labelled");
+    if (data) plates.push({ image: { ...pictureFile(count + plates.length + 1, data), hasWords: true, ...(isTurned && { isTurned }) }, page, box, isFull: false, isImageOnly: false, caption, words });
   }
   return plates;
 }

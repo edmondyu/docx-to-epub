@@ -100,3 +100,24 @@ describe("the number of a note among those of verses", () => {
     expect(html).toMatch(new RegExp(`${ALL[1]!.slice(0, 6)} <sup><small><a epub:type="noteref"[^>]*title="2"`));
   });
 });
+
+describe("numbers that are of no note", () => {
+  it("in circles take no link from the raised marks of a titled list", async () => {
+    const { html } = await make([
+      { story: title("第一章　山谷") + para(raised(0, 1)) + para(raised(1, 2)) + para("原因有兩個：①天氣變冷；②道路封閉。") + para("註釋") + ["1 橋在村口。", "2 鐘在塔上。"].map((one) => para(one, { size: 7 })).join(""), print: page(["第一章　山谷", text(0, "1"), text(1, "2"), "原因有兩個：①天氣變冷；②道路封閉。", "註釋", "1 橋在村口。", "2 鐘在塔上。"]) },
+      { story: title("第二章　鐘聲") + para(ALL[3]!), print: page(["第二章　鐘聲", ALL[3]!]) },
+    ], { isThread: true });
+    expect(linksOf(html)).toBe(2);
+    expect(html).toContain("①天氣變冷；②道路封閉");
+  });
+
+  it("of a list as large as the text, which InDesign counts, leave it in the text", async () => {
+    const steps = ["走過木橋。", "敲響銅鐘。", "登上渡船。"];
+    const made = (size: number) => make([
+      { story: title("第一章　山谷") + [0, 1, 2].map((i) => para(raised(i, i + 1))).join("") + steps.map((one) => numbered(one).replace('PointSize="7"', `PointSize="${size}"`)).join(""), print: page(["第一章　山谷", ...[0, 1, 2].map((i) => text(i, String(i + 1))), ...steps.map((one, i) => `${i + 1}. ${one}`)]) },
+      { story: title("第二章　鐘聲") + para(ALL[4]!), print: page(["第二章　鐘聲", ALL[4]!]) },
+    ], { isThread: true });
+    expect(linksOf((await made(10)).html)).toBe(0);
+    expect(linksOf((await made(7)).html)).toBe(3);
+  });
+});

@@ -471,8 +471,9 @@ class StoryReader {
     this.end(cursor);
     cursor.drawn.push(...inCells);
     const out = this.outOf(cursor);
-    const first = out.length;
+    let said: StoryPara | undefined;
     for (const row of rows.values()) {
+      if (said && !row.some(isSaid)) said.blankRows = (said.blankRows ?? 0) + 1;
       const own = row.flatMap(({ paragraphs }) => (paragraphs.length ? [paragraphs] : []));
       if (!own.length) continue;
       const inlines = gapped(own.map((paragraphs) => ({ inlines: gapped(paragraphs, true) })));
@@ -481,9 +482,8 @@ class StoryReader {
       const unseen = all.flatMap((para) => para.unseen ?? []);
       const among = row.filter((one) => one.paragraphs.length || columns.has(one.column)).map((one) => one.paragraphs.length > 0);
       out.push({ ...own[0]![0]!, drawn: undefined, unseen: unseen.length ? unseen : undefined, ...(unpainted.length && { unpainted }), ...(all.some(({ isRestored }) => isRestored) && { isRestored: true }), inlines, table, blanks: 0, startsPage: false, align: null, ...(all.length === 1 && all[0]!.align && { cellAlign: all[0]!.align }), ...(among.includes(false) && { cellsAmong: among }) });
+      if (row.some(isSaid)) said = out.at(-1);
     }
-    const blankRows = [...rows.values()].filter((row) => !row.some(isSaid)).length;
-    if (blankRows && out[first]) out[first] = { ...out[first]!, blankRows };
     cursor.blanks = 0;
     this.open(range, cursor).isRest = true;
   }
