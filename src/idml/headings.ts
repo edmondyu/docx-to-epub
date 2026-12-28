@@ -165,7 +165,10 @@ const keyIn = (entries: Map<string, Entry>, text: string): string | undefined =>
 export const isEntry = (entries: Map<string, Entry>, text: string): boolean => keyIn(entries, text) !== undefined;
 const usual = (levels: Level[]): Level => ([1, 2, 3] as const).reduce((best, one) => (levels.filter((level) => level === one).length > levels.filter((level) => level === best).length ? one : best), 1 as Level);
 /** An entry in a list of contents without its page number at the end. */
-export const withoutFolio = (line: string): string => line.replace(/[\s.．·…⋯｜|]*(?<![\d０-９])(?:[1１][0-7０-７][\d０-９]{2}|[\d０-９]{1,3})\s*$|[\s.．·…⋯｜|]*[\d０-９]{1,3}\s*$/, "");
+/** The number of a page, up to 1799, as a year is seldom before that. */
+export const PAGE_NUMBER = String.raw`[1１][0-7０-７][\d０-９]{2}|[\d０-９]{1,3}`;
+const ENDS_IN_FOLIO = new RegExp(String.raw`[\s.．·…⋯｜|]*(?<![\d０-９])(?:${PAGE_NUMBER})\s*$|[\s.．·…⋯｜|]*[\d０-９]{1,3}\s*$`);
+export const withoutFolio = (line: string): string => line.replace(ENDS_IN_FOLIO, "");
 export const hasFolio = (line: string): boolean => /[\d０-９]\s*$/.test(line);
 /** An entry may name the author after the title. */
 const withoutAuthor = (line: string): string => line.replace(/\s*[／/][^／/]*$/, "");

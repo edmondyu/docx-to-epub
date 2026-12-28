@@ -5,7 +5,7 @@ import { areaOf, around, onTrimmed, overlap, type Layout } from "./layout.js";
 import { pagesOf } from "./lists.js";
 import { lettersOf, pageAt, type PageMatch, type PrintedPage } from "./print.js";
 import type { BookPara } from "./read.js";
-import { notesOf, textOf } from "./stories.js";
+import { notesOf, ornamentSize, textOf } from "./stories.js";
 import type { Box, Graphic, Inline, StoryPara } from "./types.js";
 
 type Shape = Extract<Inline, { kind: "graphic" }>;
@@ -57,7 +57,7 @@ export function dotOf(shape: Element): string | null {
 }
 
 /** How large the shape was read to be, in whole points. */
-const sizeOf = ({ ornament, placed }: Shape): [number, number] => placed ? [placed.width, placed.height] : ornament!.split("|").slice(-3, -1).map(Number) as [number, number];
+const sizeOf = ({ ornament, placed }: Shape): [number, number] => placed ? [placed.width, placed.height] : ornamentSize(ornament!);
 
 interface Run {
   from: number;
@@ -166,7 +166,7 @@ export function settleWordPictures({ paragraphs, notes, infos, contents, upright
     return known;
   };
   const told = { titles: [] as { page: number; text: string }[], dots: [] as number[] };
-  type Words = Pick<StoryPara, "inlines" | "look" | "story" | "size"> & Pick<BookPara, "page"> & Partial<Pick<BookPara, "place">>;
+  type Words = Pick<StoryPara, "inlines" | "look" | "story" | "size"> & Pick<BookPara, "page" | "place">;
   const settle = (para: Words, isTitle: boolean): void => {
     const size = para.size ?? body;
     const runs = runsOf(para, size);
@@ -192,7 +192,7 @@ export function settleWordPictures({ paragraphs, notes, infos, contents, upright
         told.dots.push(numberOf(para.page) ?? 0);
         continue;
       }
-      const start = (para.place && pageAt(print, { ...para, place: para.place }, Math.max(0, before.length - 1))) ?? para.page + match.offset;
+      const start = pageAt(print, para, Math.max(0, before.length - 1)) ?? para.page + match.offset;
       for (const at of [start, start + 1]) {
         const [page, own] = [at - match.offset, print[at]];
         if (!own || !layout.pages[page]) continue;
@@ -223,7 +223,7 @@ export function settleWordPictures({ paragraphs, notes, infos, contents, upright
     if (!para.isPicture && !contents.has(index) && para.table === null) settle(para, infos[index]!.headingLevel > 0);
     // A note is at the foot of the page its mark is on, or goes on over it.
     for (const own of notesOf(para).flatMap((id) => notes.get(id) ?? [])) {
-      const words: Words = { inlines: own.inlines, look: own.look, story: para.story, size: own.size, page: para.page };
+      const words: Words = { inlines: own.inlines, look: own.look, story: para.story, size: own.size, page: para.page, place: null };
       settle(words, false);
     }
   });

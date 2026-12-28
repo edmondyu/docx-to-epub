@@ -862,20 +862,22 @@ class Builder {
     });
   }
 
-  /** Where something stands among the words of a paragraph, by those on either side. */
   /** A letter drawn as a shape within a note, told of by the page its mark is on. */
   private noteSignsInNotes(): void {
     for (const para of this.book.paragraphs) {
       for (const own of notesOf(para).flatMap((id) => this.book.notes.get(id) ?? [])) {
         own.inlines.forEach((one, i) => {
-          if (one.kind === "graphic" && one.inLine && this.images.has(one.id)) this.wordSigns.push({ page: this.printedPages([para])[0] ?? 0, text: `註文${aroundIn(own, i, "〔圖〕")}` });
-          if (one.kind !== "graphic" || this.images.has(one.id) || own.inlines[i - 1]?.kind === "graphic" || !textOf(own).trim()) return;
-          this.signs.push({ page: this.printedPages([para])[0] ?? 0, text: `註文${aroundIn(own, i, "〔圖〕")}`, isTitle: false });
+          if (one.kind !== "graphic") return;
+          const told = { page: this.printedPages([para])[0] ?? 0, text: `註文${aroundIn(own, i, "〔圖〕")}` };
+          if (this.images.has(one.id)) {
+            if (one.inLine) this.wordSigns.push(told);
+          } else if (own.inlines[i - 1]?.kind !== "graphic" && textOf(own).trim()) this.signs.push({ ...told, isTitle: false });
         });
       }
     }
   }
 
+  /** Where something stands among the words of a paragraph, by those on either side. */
   private around(para: BookPara, i: number, sign: string): { page: number; text: string } {
     return { page: this.numberAt(para, lettersOf(textOf({ inlines: para.inlines.slice(0, i) })).length), text: aroundIn(para, i, sign) };
   }

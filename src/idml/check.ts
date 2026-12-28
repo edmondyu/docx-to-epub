@@ -216,7 +216,8 @@ function readTyped(typed: TypedNote[], blocks: string[], hidden: string[]): { ch
   const out: ReturnType<typeof readTyped> = { changed: [], heads: [], uses: [], false: [] };
   const cuts = new Map<string, { from: number; to: number }[]>();
   for (const { paragraph, before, mark, body: [first = "", ...rest], number, isNumberApart, drawn, drawnMark } of own) {
-    const isTrue = [paragraph, first, ...rest, ...(isNumberApart ? [number] : [])].every(isInFile) && paragraph.startsWith(before + mark) && (isNumberApart || first.startsWith(number)) && (drawnMark ?? numberIn(mark)) !== null && (drawnMark ?? numberIn(mark)) === (drawn ?? numberIn(number));
+    const n = drawnMark ?? numberIn(mark);
+    const isTrue = [paragraph, first, ...rest, ...(isNumberApart ? [number] : [])].every(isInFile) && paragraph.startsWith(before + mark) && (isNumberApart || first.startsWith(number)) && n !== null && n === (drawn ?? numberIn(number));
     const text = [isNumberApart ? first : first.slice(number.length), ...rest];
     if (!isTrue) {
       out.false.push({ before: norm(before), text: norm(text.join("")) });

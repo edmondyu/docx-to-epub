@@ -552,6 +552,9 @@ function ornamentOf(node: Element, file: string | null): string | null {
   return height <= ORNAMENT_HEIGHT ? [file && sourceOf(node), width, height, corners].join("|") : null;
 }
 
+/** How wide and high an ornament is. */
+export const ornamentSize = (ornament: string): [number, number] => ornament.split("|").slice(-3, -1).map(Number) as [number, number];
+
 /** A line to write on is no longer than this, so as to stay on one line of a small screen. */
 const BLANK_MAX = 15;
 const blankLetters = (width: number): number => Math.min(BLANK_MAX, Math.max(2, Math.round(width)));

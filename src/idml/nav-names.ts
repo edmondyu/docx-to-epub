@@ -1,5 +1,5 @@
 import type { ReportItem } from "../types.js";
-import { CONTENTS, DASH, SPREAD, closedUp, isLatinGap, isMatter, isNamedBeside, nameAfterNumber, numberApart, withoutMarks, withSecondLine, signedEntry } from "./headings.js";
+import { CONTENTS, DASH, PAGE_NUMBER, SPREAD, closedUp, isLatinGap, isMatter, isNamedBeside, nameAfterNumber, numberApart, withoutMarks, withSecondLine, signedEntry } from "./headings.js";
 import { plainDigits } from "../text/letters.js";
 import { append } from "./lists.js";
 import { hanOf, lettersOf } from "./print.js";
@@ -23,7 +23,7 @@ interface Title {
 }
 
 /** The number at the end of a line, after whatever leads to it; a Roman one only where a wide gap parts it, or in small letters after Chinese ones. */
-const FOLIO = /[\s.．·…⋯｜|]*(?:(?<=[\s.．…⋯])[pP]{1,2}\.\s*)?(?<![\d０-９])([1１][0-7０-７][\d０-９]{2}|[\d０-９]{1,3})\s*$|(?:(?:\s{2,}|[\t\u3000…⋯])\s*([ivxlIVXL]{1,7})|(?<=[\p{Script=Han}）)」』》〉？！])\s([ivxl]{1,7}))\s*$/u;
+const FOLIO = new RegExp(String.raw`[\s.．·…⋯｜|]*(?:(?<=[\s.．…⋯])[pP]{1,2}\.\s*)?(?<![\d０-９])(${PAGE_NUMBER})\s*$|(?:(?:\s{2,}|[\t\u3000…⋯])\s*([ivxlIVXL]{1,7})|(?<=[\p{Script=Han}）)」』》〉？！])\s([ivxl]{1,7}))\s*$`, "u");
 /** A name after a title, as of whoever wrote it, begins with one of these. */
 const APART = /^[\s／/・·◎|｜:：—－-]/;
 /** A preface by the name of who wrote it, as 林序. */

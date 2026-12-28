@@ -182,6 +182,9 @@ const GOES_ON = /(?:[\p{Script=Han}\p{Script=Latin}，、]|[\p{Script=Han}\p{Scr
 /** What is listed or has a label, each on a line of its own. */
 const ITEM = /^\s*(?:[•▪˙·●■◆※*]|[(（]?\d+[.)）、．]|[^，。]{1,12}[：:])/;
 
+/** The numbers in print of some pages. */
+const numbersOf = (pages: number[], numberOf: (page: number) => number | null): number[] => pagesOf(pages.flatMap((page) => numberOf(page) ?? []));
+
 /**
  * Joins a sentence of the running text that a new paragraph parts where its line is full, on one page or from the foot of one to the head of the next.
  * The rest may be of a style of its own, which only takes out the indent.
@@ -222,10 +225,9 @@ export function joinPartedSentences(paragraphs: BookPara[], { print, layout, mat
       paragraphs.splice(index, 2, joinedTo(para, next));
     } else if (isParted === undefined) unsure.push(next.page);
   }
-  const own = (list: number[]): number[] => pagesOf(list.flatMap((page) => numberOf(page) ?? []));
   return [
-    ...(unsure.length ? [{ level: "yellow" as const, code: "sentences-parted", message: `有 ${unsure.length} 處句子可能在中間分成了兩段，未能確定，已照 INDD 保留，請核對`, pages: own(unsure) }] : []),
-    ...(pages.length ? [{ level: "green" as const, code: "sentences-joined", message: `有 ${pages.length} 處句子因換頁或排滿一行而分成兩段，已接回同一段`, pages: own(pages) }] : []),
+    ...(unsure.length ? [{ level: "yellow" as const, code: "sentences-parted", message: `有 ${unsure.length} 處句子可能在中間分成了兩段，未能確定，已照 INDD 保留，請核對`, pages: numbersOf(unsure, numberOf) }] : []),
+    ...(pages.length ? [{ level: "green" as const, code: "sentences-joined", message: `有 ${pages.length} 處句子因換頁或排滿一行而分成兩段，已接回同一段`, pages: numbersOf(pages, numberOf) }] : []),
   ];
 }
 
@@ -362,10 +364,9 @@ export function joinFullLines(paragraphs: BookPara[], notes: BookPara[], { print
     });
     if (para.lineSizes) para.lineSizes = para.lineSizes.filter((_, line) => !joinedAt.includes(line - 1));
   }
-  const own = (list: number[]): number[] => pagesOf(list.flatMap((page) => numberOf(page) ?? []));
   return [
-    ...(unsure.length ? [{ level: "yellow" as const, code: "lines-unsure", message: `有 ${unsure.length} 段英文每行都手動換行，未能確定是詩還是排版需要，已保留換行，請核對`, pages: own(unsure.map(({ page }) => page)) }] : []),
-    ...(pages.length ? [{ level: "green" as const, code: "lines-joined", message: `有 ${pages.length} 處句子因排滿一行而手動換行，已接回同一段`, pages: own(pages) }] : []),
+    ...(unsure.length ? [{ level: "yellow" as const, code: "lines-unsure", message: `有 ${unsure.length} 段英文每行都手動換行，未能確定是詩還是排版需要，已保留換行，請核對`, pages: numbersOf(unsure.map(({ page }) => page), numberOf) }] : []),
+    ...(pages.length ? [{ level: "green" as const, code: "lines-joined", message: `有 ${pages.length} 處句子因排滿一行而手動換行，已接回同一段`, pages: numbersOf(pages, numberOf) }] : []),
   ];
 }
 

@@ -4,7 +4,7 @@ import { IMAGE_BOX, WORDS_BOX } from "../image/processor.js";
 import type { ImageBox, ImageProcessor, ImageRef, ReportItem } from "../types.js";
 import { codeText, isCode } from "./codes.js";
 import { areaOf, around, boxOn, clipped, fromPdf, holds, likeness, overlap, shifted } from "./layout.js";
-import { lettersOf, usualSize, type PrintedPage } from "./print.js";
+import { lettersOf, printedPage, usualSize, type PrintedPage } from "./print.js";
 import type { IdmlBook } from "./read.js";
 import { remembered } from "./remember.js";
 import type { Box, Graphic } from "./types.js";
@@ -396,6 +396,12 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
     const [piece, ...more] = pieces;
     if (!piece || more.length || kind === "page") return null;
     const { number, box } = piece;
+    // Only those in the book know where they were set anew.
+    const turn = [...book.pictures.values(), ...layout.graphics].find((one) => one.turn && PIXELS.test(one.file) && one.pages.some((page) => {
+      const printed = print[page + book.match.offset];
+      return printed?.number === number && likeness(one.reset?.box ?? shifted(boxOn(layout, one, page), printed.left, printed.top), box) >= ALIKE;
+    }))?.turn;
+    if (!turn && print.filter((one) => one.number === number).every(({ hasTurned }) => hasTurned === false)) return null;
     // One at a time, as the text of a page takes much memory.
     if (last?.number !== number) last = { number, page: pdf.page(number) };
     const heads = print.flatMap((one, at) => (one.number === number && layout.pages[at - book.match.offset] ? headsAt(book, at - book.match.offset) : []));
@@ -403,11 +409,6 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
     const side = letters.left >= letters.right ? "left" : "right";
     const isLying = letters.all > 0 && letters[side] >= LYING_SHARE * letters.all;
     if (isLying && letters.all >= LYING_LEAST) return side;
-    // Only those in the book know where they were set anew.
-    const turn = [...book.pictures.values(), ...layout.graphics].find((one) => one.turn && PIXELS.test(one.file) && one.pages.some((page) => {
-      const printed = print[page + book.match.offset];
-      return printed?.number === number && likeness(one.reset?.box ?? shifted(boxOn(layout, one, page), printed.left, printed.top), box) >= ALIKE;
-    }))?.turn;
     // A photograph is turned to put it upright, as the camera was held on its side.
     const isPlaced = !!turn && !isPhotograph(await draw(number, LOOK_SCALE), scaled(box, LOOK_SCALE));
     if (isPlaced && (!letters.all || (isLying && turn === side))) return turn;
@@ -419,7 +420,7 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
     const [width, height] = [pieces.reduce((sum, one) => sum + one.box.x1 - one.box.x0, 0), Math.max(...pieces.map((one) => one.box.y1 - one.box.y0))];
     const top = await topOf(pieces, kind);
     const found = await picturesOn(book, pdf, number);
-    const { view } = print.filter((page) => page.number === number)[0]!;
+    const { view } = printedPage(print, number);
     const images = (found?.images ?? []).map((one) => fromPdf(one, view));
     const running = (found?.rules ?? []).filter((one) => book.running.has(spotOf(one))).map((one): Box => {
       const { x0, y0, x1, y1 } = fromPdf(one, view);
@@ -427,7 +428,7 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
       // One on an image or at its edge is of it.
     }).filter((one) => !images.some((image) => overlap(image, one) > 0));
     // The halves of a picture may be stored apart, one coarser than the other.
-    const each = await Promise.all(pieces.map(async (one) => resolution(await picturesOn(book, pdf, one.number), print.filter((page) => page.number === one.number)[0]!.view, one.box)));
+    const each = await Promise.all(pieces.map(async (one) => resolution(await picturesOn(book, pdf, one.number), printedPage(print, one.number).view, one.box)));
     const known = each.filter((one) => one !== null);
     const measured = known.length && (kind === "picture" || kind === "labelled") ? { main: Math.min(...known.map(({ main }) => main)), finest: Math.min(...known.map(({ finest }) => finest)) } : null;
     // Words are as sharp as they are drawn, whatever picture is under them.

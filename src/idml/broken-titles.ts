@@ -93,8 +93,8 @@ export function joinBrokenTitles(book: Book, listed: ReadonlySet<number>, loose:
   };
   const isBeside = (first: number, second: number): boolean => paragraphs[first]!.page === paragraphs[second]!.page && paragraphs[first]!.story === paragraphs[second]!.story;
   texts.forEach((first, i) => {
-    const second = texts[i + 1];
-    if (second === undefined || inJoined.has(first) || inJoined.has(second) || !isBeside(first, second) || lookAt(first) !== lookAt(second) || !infos[second]!.headingLevel || listed.has(first) || lookAt(texts[i + 2] ?? first) === lookAt(first) && texts[i + 2] !== undefined) return;
+    const [second, third] = [texts[i + 1], texts[i + 2]];
+    if (second === undefined || inJoined.has(first) || inJoined.has(second) || !isBeside(first, second) || lookAt(first) !== lookAt(second) || !infos[second]!.headingLevel || listed.has(first) || (third !== undefined && lookAt(third) === lookAt(first))) return;
     // What such a word is of is named right under it, and so is what a colon leads to.
     if (!/[：:]\s*$/.test(infos[first]!.text) && !(isMatter(infos[first]!) && infos[first]!.headingLevel && !infos[first]!.pageBreakBefore)) return;
     infos[first]!.headingLevel = infos[second]!.headingLevel;

@@ -3,13 +3,13 @@ import type { PdfSource, Raster } from "../tables/pdf.js";
 import { agreed, candidatesOn, isLabelled, likeJudged, type Shown } from "./alike.js";
 import { OFTEN, type PageCandidates } from "./candidates.js";
 import { append, pagesOf } from "./lists.js";
-import { cutter, groundOf, inkOf, inRaster, isPale, isPhotograph, isPlainPaper, pictureFile, picturesOn, pieceCutter, piecesOf, scaled, withoutText, type Piece, type Without } from "./capture.js";
+import { groundOf, inkOf, inRaster, isPale, isPhotograph, isPlainPaper, pictureFile, picturesOn, pieceCutter, piecesOf, scaled, withoutText, type Piece, type Without } from "./capture.js";
 import { isSame, captionsOf, largerOf, partOf, settle, type Judged } from "./judge.js";
 import { areaOf, around, boxOn, clipped, grown, holds, overlap, shifted } from "./layout.js";
 import { imprintOf } from "./imprint.js";
 import { isLetteringAt } from "./lettering.js";
 import { originsOf, type Origin } from "./origins.js";
-import { PROBE_MIN, hiddenIn, lettersOf, ownersOf } from "./print.js";
+import { PROBE_MIN, hiddenIn, lettersOf, ownersOf, printedPage } from "./print.js";
 import { CUT, wordsOn } from "./openers.js";
 import { asOne, lappedIn, photographIn } from "./lapped.js";
 import { byReading } from "./order.js";
@@ -130,9 +130,8 @@ interface Ready {
 interface Part {
   page: PageCandidates;
   ids: string[];
-  /** Null where it cannot be cut out. */
-  ready: Ready | null;
-  why: Why;
+  /** What is ready, or why it cannot be cut out. */
+  found: Ready | Why;
 }
 
 /** What is told of a page, or of a picture on several. */
@@ -162,8 +161,8 @@ const pales = new WeakMap<IdmlBook, Map<string, Promise<boolean>>>();
 /** Cuts out the pictures a model chose, numbered on from `count`, beside the tables and the pictures with names, the whole pages and the pictures that are in the book already; `titles` are the paragraphs that stay in the text whatever it says. */
 export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor, judged: JudgedPage[], titles: Set<number>, count: number, known: { tables?: Plate[]; whole?: Mark[]; framed?: { page: number; box: Box }[] } = {}): Promise<Plates> {
   const { paragraphs, print, match, layout, contents } = book;
-  const cut = cutter(book, pdf, processor);
   const cutPieces = pieceCutter(book, pdf, processor);
+  const cut = (number: number, box: Box, without?: Without, kind?: Parameters<typeof cutPieces>[2]): ReturnType<typeof cutPieces> => cutPieces([{ number, box }], without, kind);
   const parted = new Map<string, Part[]>();
   const plates: Plate[] = [];
   const settled = new Set<number>();
@@ -233,7 +232,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     if (without && (words.length || own.some((part) => part.without && part.without !== without))) return null;
     if ([...words, ...caption].some((index) => taken.has(index))) return null;
     // Of each as many rows, from the same height of its page.
-    const tops = pieces.map(({ number }) => print.find((one) => one?.number === number)!.top);
+    const tops = pieces.map(({ number }) => printedPage(print, number).top);
     const y0 = Math.min(...own.map(({ box }, i) => box.y0 - tops[i]!));
     const y1 = Math.max(...own.map(({ box }, i) => box.y1 - tops[i]!));
     const level = pieces.map(({ number, box }, i): Piece => ({ number, box: { ...box, y0: y0 + tops[i]!, y1: y1 + tops[i]! } }));
@@ -326,6 +325,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     }
     // Cut out by itself, a small drawing on a page of one tint would be a patch of that tint on white.
     let drawn: Raster | undefined;
+    let bare: Raster | undefined;
     /** What is cut out with its page, and how coarse it is by itself. */
     let onTint: { one: Judged; low: string | null } | undefined;
     const [only, ...others] = result.judged;
@@ -372,7 +372,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       ];
       const { strip, side } = strips.sort((a, b) => areaOf(a.strip) - areaOf(b.strip))[0]!;
       if (areaOf(strip) > COVERED * areaOf(box) || labels.some((label) => overlap(label.box, strip) > 0)) return box;
-      const page = await withoutText(pdf, number, LINE_SCALE);
+      const page = (bare ??= await withoutText(pdf, number, LINE_SCALE));
       if (!isPlainPaper(page, scaled(strip, LINE_SCALE))) return box;
       const [way, step] = [side[0]!, side[1] === "1" ? -1 : 1];
       const from = `${way}${side[1] === "1" ? 0 : 1}` as typeof side;
@@ -403,7 +403,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       /** Whether any letter of running text is there, as labels printed among its own make its box larger than it is. */
       const isPrintedIn = ({ paragraphs: own }: (typeof texts)[number], box: Box): boolean => !own.every((index) => flowing.has(paragraphs[index]!.story) && paragraphs[index]!.place && paragraphs[index]!.table === null)
         || halves.some(({ printed: { x, y, left, top }, at }) => [...(owners.get(at + match.offset) ?? [])].some(([letter, index]) => own.includes(index) && holds(box, x[letter]! + left, y[letter]! + top)));
-      const within = isSteps ? beyond : texts.filter((one) => (named.includes(one.id) || isPrintedIn(one, drawn)) && overlap(one.box, hasLabels && named.includes(one.id) ? grown(drawn, beside) : drawn) > 0.5 * areaOf(one.box));
+      const within = isSteps ? beyond : texts.filter((one) => overlap(one.box, hasLabels && named.includes(one.id) ? grown(drawn, beside) : drawn) > 0.5 * areaOf(one.box) && (named.includes(one.id) || isPrintedIn(one, drawn)));
       // A caption over it is read below it too, and is seen in it all the same.
       const inside = hasLabels ? within.filter(({ id }) => !caption.includes(id)) : within;
       const over = new Set(hasLabels ? within.filter(({ id }) => caption.includes(id)).flatMap((one) => one.paragraphs) : []);
@@ -598,9 +598,9 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       if (graphic) {
         queue.push(...(await facing(graphic, one.kind)));
         // What its other page shows with labels, this one does too.
-        const isDiagram = parted.get(graphic)?.some(({ ready }) => ready?.hasLabels);
+        const isDiagram = parted.get(graphic)?.some(({ found }) => typeof found !== "string" && found.hasLabels);
         const found = await readyOf({ ...one, ...(isDiagram && { kind: "diagram" as const }), parts: [halved[0]!.id], box: halved[0]!.box }, 0);
-        append(parted, graphic, { page: offered, ids: one.parts, ...(typeof found === "string" ? { ready: null, why: found } : { ready: found, why: "cut" }) });
+        append(parted, graphic, { page: offered, ids: one.parts, found });
         continue;
       }
       const parts = candidates.filter(({ id }) => partOf(one, id, candidates));
@@ -636,11 +636,11 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
 
   // Both pages of a picture over a spread are known only now.
   for (const [id, parts] of parted) {
-    const plate = await joinedOf(id, parts.flatMap(({ ready }) => ready ?? []));
+    const plate = await joinedOf(id, parts.flatMap(({ found }) => (typeof found === "string" ? [] : [found])));
     if (plate) {
       plates.push(plate);
       kept.push(parts[0]!.page.number);
-    } else for (const { page, ids, why } of parts) if (settled.has(page.number)) note(unsure, page, ids, WHY[why]);
+    } else for (const { page, ids, found } of parts) if (settled.has(page.number)) note(unsure, page, ids, WHY[typeof found === "string" ? found : "cut"]);
   }
 
   const report: ReportItem[] = [];

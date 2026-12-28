@@ -6,7 +6,7 @@ import { append, pagesOf } from "./lists.js";
 import { unmarked } from "./marks.js";
 import { lettersOf } from "./print.js";
 import type { BookPara } from "./read.js";
-import { excerptOn, isRun, joined, replaced, runsBefore, runsOf, textOf } from "./stories.js";
+import { excerptOn, isRun, joined, ornamentSize, replaced, runsBefore, runsOf, textOf } from "./stories.js";
 import type { Inline, LeftOut, StoryPara, TypedNote } from "./types.js";
 
 /** Notes are set this much smaller than the text. */
@@ -73,18 +73,22 @@ export function startOf(para: BookPara): ReturnType<typeof noteStart> {
   return start && JOINED.test(start.prefix) && !para.inlines.filter(isRun).filter(({ text }) => text.trim()).slice(0, 1).some(isRaised) ? null : start;
 }
 
+/** The page that a letter of a paragraph is printed on. */
+type PageOf = (para: BookPara, letter: number) => number;
+const pageOfMark = (para: BookPara, at: number, pageOf: PageOf): number => pageOf(para, lettersOf(textOf({ inlines: runsBefore(para.inlines, at) })).length);
+
 /** The numbers in circles of a paragraph, and the plain digits that stand alone where `n` tells which, as print may draw a digit in a circle by the font alone. */
-function signsIn(para: BookPara, sign: RegExp, valueOf: (text: string) => number | null, pageOf: (para: BookPara, letter: number) => number): Mark[] {
+function signsIn(para: BookPara, sign: RegExp, valueOf: (text: string) => number | null, pageOf: PageOf): Mark[] {
   return [...runsOf(para).matchAll(sign)].flatMap(({ 0: text, index: at }) => {
     const n = valueOf(text);
     if (n === null || !runsOf(para).slice(0, at).trim()) return [];
-    return [{ n, para, page: pageOf(para, lettersOf(textOf({ inlines: runsBefore(para.inlines, at) })).length), at, text, isLifted: false, isSmall: false }];
+    return [{ n, para, page: pageOfMark(para, at, pageOf), at, text, isLifted: false, isSmall: false }];
   });
 }
 const DIGITS_ALONE = /(?<![\d０-９.,．，])[\d０-９]{1,2}(?![\d０-９.,．]\d?)/g;
 
 /** The marks in circles for a titled list of notes: the last that count up from its first number, one of which may be a plain digit between its neighbours. */
-function circledFor({ text, notes }: NoteList, own: ReadonlySet<BookPara>, pageOf: (para: BookPara, letter: number) => number): Mark[] {
+function circledFor({ text, notes }: NoteList, own: ReadonlySet<BookPara>, pageOf: PageOf): Mark[] {
   const paragraphs = [...text].filter((para) => !own.has(para));
   const all = paragraphs.flatMap((para) => signsIn(para, CIRCLED_SIGN, circledNumber, pageOf));
   const from = all.map(({ n }) => n).lastIndexOf(notes[0]!.n);
@@ -110,7 +114,7 @@ const SIGN_HIGH = 1.6;
  * The marks of a titled list that are drawn as shapes, as a font may have circles for the first ten alone.
  * Only where there are as many as the numbers that the text lacks, and in reading order each comes just where one is lacking.
  */
-function drawnFor({ text, notes }: NoteList, own: ReadonlySet<BookPara>, marks: Mark[], pageOf: (para: BookPara, letter: number) => number): Mark[] {
+function drawnFor({ text, notes }: NoteList, own: ReadonlySet<BookPara>, marks: Mark[], pageOf: PageOf): Mark[] {
   const known = marks.filter((mark) => text.has(mark.para) && notes.some(({ n }) => n === mark.n));
   const lacking = notes.filter(({ n }) => !known.some((mark) => mark.n === n));
   if (!known.length || !lacking.length) return [];
@@ -121,12 +125,12 @@ function drawnFor({ text, notes }: NoteList, own: ReadonlySet<BookPara>, marks: 
     let last: Inline[] | undefined;
     for (const one of para.inlines) {
       if (isRun(one)) at += one.text.length;
-      const [width, height] = one.kind === "graphic" && one.ornament !== null && !one.placed && !one.dot ? one.ornament.split("|").slice(-3, -1).map(Number) : [];
+      const [width, height] = one.kind === "graphic" && one.ornament !== null && !one.placed && !one.dot ? ornamentSize(one.ornament) : [];
       if (one.kind !== "graphic" || !width || !height || Math.max(width, height) > SIGN_HIGH * (para.size ?? 10)) last = undefined;
       else if (last) last.push(one);
       else {
         last = [one];
-        if (runsOf(para).slice(0, at).trim()) all.push({ para, page: pageOf(para, lettersOf(textOf({ inlines: runsBefore(para.inlines, at) })).length), at, text: "", isLifted: false, isSmall: false, shapes: last });
+        if (runsOf(para).slice(0, at).trim()) all.push({ para, page: pageOfMark(para, at, pageOf), at, text: "", isLifted: false, isSmall: false, shapes: last });
       }
     }
   }
@@ -138,7 +142,7 @@ function drawnFor({ text, notes }: NoteList, own: ReadonlySet<BookPara>, marks: 
 }
 
 /** The numbers set above the line, or small and off it, which may refer to notes, but the one a paragraph opens with. */
-function marksIn(para: BookPara, pageOf: (para: BookPara, letter: number) => number): Mark[] {
+function marksIn(para: BookPara, pageOf: PageOf): Mark[] {
   const runs = para.inlines.filter(isRun);
   const eachLetter = (is: (one: (typeof runs)[number]) => boolean): boolean[] => runs.flatMap((one) => Array<boolean>(one.text.length).fill(is(one)));
   const raised = eachLetter((one) => isRaised(one) || !!one.isLifted || !!one.isSmall);
@@ -151,7 +155,7 @@ function marksIn(para: BookPara, pageOf: (para: BookPara, letter: number) => num
     const isLifted = lifted.slice(at, at + mark.length).includes(true);
     const isSmall = small.slice(at, at + mark.length).includes(true);
     if (style !== "raised" || !before.trim() || ((isLifted || isSmall) && UNIT.test(before))) return [];
-    return [{ n, para, page: pageOf(para, lettersOf(textOf({ inlines: runsBefore(para.inlines, at) })).length), at, text: runsOf(para).slice(at, at + mark.length), isLifted, isSmall }];
+    return [{ n, para, page: pageOfMark(para, at, pageOf), at, text: runsOf(para).slice(at, at + mark.length), isLifted, isSmall }];
   });
 }
 
@@ -321,7 +325,7 @@ const FEET = 3;
  * Makes notes of the book of those typed at the foot of its pages or the end of its chapters, where each has one mark in the text and each mark one note.
  * Of those without one, the ones at the foot of a page go to the end of their chapter, as `isLooseNote`, and the others stay. All are told of.
  */
-export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryPara[]>, { body, pageOf, nameOf, numberOf }: { body: number; pageOf: (para: BookPara, letter: number) => number; nameOf: (page: number) => string; numberOf: (page: number) => number | null }): { leftOut: LeftOut[]; report: ReportItem[]; typedNotes: TypedNote[]; numbers: Map<string, number>; titles: Map<string, NoteTitle>; bodies: BookPara[] } {
+export function linkTypedNotes(paragraphs: BookPara[], notes: Map<string, StoryPara[]>, { body, pageOf, nameOf, numberOf }: { body: number; pageOf: PageOf; nameOf: (page: number) => string; numberOf: (page: number) => number | null }): { leftOut: LeftOut[]; report: ReportItem[]; typedNotes: TypedNote[]; numbers: Map<string, number>; titles: Map<string, NoteTitle>; bodies: BookPara[] } {
   const all = paragraphs.flatMap((para) => marksIn(para, pageOf));
   const isNear = (mark: Mark, page: number): boolean => mark.page <= page && mark.page >= page - BEHIND;
   const lists = noteLists(paragraphs);

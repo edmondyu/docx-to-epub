@@ -35,6 +35,8 @@ export interface PrintedPage {
   top: number;
   /** The dashes of one sign on it. */
   dashes?: PrintedDash[];
+  /** Whether any of the PDF's page lies on its side. */
+  hasTurned?: boolean;
 }
 
 /** A PDF page this many times as wide as the book's is a spread; one with bleed and marks is far narrower. */
@@ -224,12 +226,14 @@ export async function readPrint(source: PdfSource, size: { width: number; height
     const pages = halves.map((at): PrintedPage => ({ letters: "", x: [], y: [], before: [], number, view, left: at, top, dashes: [] }));
     const texts: string[][] = pages.map(() => []);
     let drawn = 0;
+    let hasTurned = false;
     const isAgain = drawnAgain();
     for (const item of items) {
       const { transform } = item;
       const marked = lettersAndUnnamed(item.str);
       const letters = marked.replaceAll(UNNAMED, "");
       const dashes = dashesOf(item);
+      hasTurned ||= !!letters && Math.abs(transform[1]!) > Math.abs(transform[0]!);
       if (!marked && !dashes.length) continue;
       const first = drawn;
       drawn += letters.length;
@@ -249,7 +253,7 @@ export async function readPrint(source: PdfSource, size: { width: number; height
     }
     pages.forEach((page, i) => {
       const marked = texts[i]!.join("");
-      Object.assign(page, { letters: marked.replaceAll(UNNAMED, ""), ...(marked.includes(UNNAMED) && { marked }), drawn, dashes: page.dashes!.map((one) => byLetters(page, one)) });
+      Object.assign(page, { letters: marked.replaceAll(UNNAMED, ""), ...(marked.includes(UNNAMED) && { marked }), drawn, hasTurned, dashes: page.dashes!.map((one) => byLetters(page, one)) });
     });
     printed.push(...pages);
     onPage?.(number);
@@ -299,6 +303,9 @@ export function reachOf(printed: string, at: number, letters: string): number {
 
 /** How many units of print a paragraph takes from its place on the page. */
 export const reachIn = (print: PrintedPage[], { page, at }: Place, para: Pick<StoryPara, "inlines">): number => reachOf(print[page]!.letters, at, lettersOf(textOf(para)));
+
+/** What the PDF has on the page of this number, the first half of it for a spread; print may have holes, which `find` gives too. */
+export const printedPage = (print: PrintedPage[], number: number): PrintedPage => print.find((one) => one?.number === number)!;
 
 /** The page a letter of a paragraph is printed on, which may go on over the page; null when it was not found in print. */
 export function pageAt(print: PrintedPage[], para: Pick<StoryPara, "inlines"> & { place: Place | null }, letter: number): number | null {

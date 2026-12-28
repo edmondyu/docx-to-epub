@@ -10,7 +10,7 @@ const UNITS =
 
 /** The first of each row of numbers in circles, what it counts from, and how many there are. */
 const CIRCLE_ROWS = [[0x2460, 1, 20], [0x24eb, 11, 10], [0x24f5, 1, 10], [0x2776, 1, 10], [0x2780, 1, 10], [0x278a, 1, 10], [0x3251, 21, 15], [0x32b1, 36, 15]] as const;
-export const CIRCLED_SIGN = /[\u2460-\u2473\u24eb-\u24fe\u2776-\u2793\u3251-\u325f\u32b1-\u32bf]/g;
+export const CIRCLED_SIGN = new RegExp(`[${CIRCLE_ROWS.map(([first, , count]) => `${String.fromCharCode(first)}-${String.fromCharCode(first + count - 1)}`).join("")}]`, "g");
 /** The number a sign has in its circle, white or black. */
 export function circledNumber(sign: string): number | null {
   const code = sign.charCodeAt(0);

@@ -87,11 +87,13 @@ function isSteady(chain: Step[], all: Step[], { offset: usual }: PageMatch): boo
   return others(chain) >= others(all) * IN_ORDER;
 }
 
+/** A short text alone may have its words printed elsewhere as well; that a chapter begins with them is telling. */
+const telling = (all: Step[]): Step[] => all.filter((one, at) => one.isFlow || all.some((other, i) => i !== at && other.offset === one.offset));
+
 /** Where print goes on with more pages than the layout has: before which of its pages, and how many. Empty for files of one version, or that nothing brings together. */
 function gapsIn(print: PrintedPage[], layout: Layout, anchors: Anchor[], all: Step[], match: PageMatch): { page: number; count: number }[] {
   if (!isMany(match.cast - match.votes, match)) return [];
-  // A short text alone may have its words printed elsewhere as well; that a chapter begins with them is telling.
-  const chain = steady(all.filter((one, at) => one.isFlow || all.some((other, i) => i !== at && other.offset === one.offset)));
+  const chain = steady(telling(all));
   // Words printed elsewhere come in no order.
   if (!isSteady(chain, all, match)) return [];
   return chain.slice(1).flatMap((one, i) => (one.offset > chain[i]!.offset ? [{ page: partingOf(chain[i]!, one, print, anchors, layout), count: one.offset - chain[i]!.offset }] : []));
@@ -100,7 +102,7 @@ function gapsIn(print: PrintedPage[], layout: Layout, anchors: Anchor[], all: St
 /** Where print goes on without pages that the layout has: before which of its pages, and how many. Empty for files of one version, or that nothing brings together. */
 function absentIn(print: PrintedPage[], layout: Layout, anchors: Anchor[], all: Step[], match: PageMatch): { page: number; count: number; offset: number }[] {
   if (!isMany(match.cast - match.votes, match)) return [];
-  const told = mirrored(all.filter((one, at) => one.isFlow || all.some((other, i) => i !== at && other.offset === one.offset)));
+  const told = mirrored(telling(all));
   const chain = steady(told);
   if (!isSteady(chain, mirrored(all), { ...match, offset: -match.offset })) return [];
   return mirrored(chain).slice(1).flatMap((one, i) => {
@@ -160,11 +162,11 @@ function withPages(layout: Layout, lacks: { page: number; count: number }[]): { 
   };
 }
 
-/** Print with holes before some of its pages, which no method of a list visits but `find` and the like. */
-function withHoles(print: PrintedPage[], holes: { at: number; count: number }[]): PrintedPage[] {
+/** Print with each page moved to another place, and holes between, which no method of a list visits but `find` and the like. */
+function withHoles(print: PrintedPage[], moved: (at: number) => number): PrintedPage[] {
   const out: PrintedPage[] = [];
   print.forEach((page, at) => {
-    out[at + holes.reduce((sum, one) => (one.at <= at ? sum + one.count : sum), 0)] = page;
+    out[moved(at)] = page;
   });
   return out;
 }
@@ -237,10 +239,9 @@ function matchWithin(layout: Layout, print: PrintedPage[], stories: Map<string, 
   if (!lacks.length) {
     const absent = absentIn(print, layout, anchors, all, match);
     if (!absent.length) return { layout, print, match, versions: { ...versions, absent: versions.isParted ? [] : declared } };
-    const whole = withHoles(print, absent.map(({ page, count, offset }) => ({ at: page + offset, count })));
     const moved = (at: number): number => at + absent.reduce((sum, { page, count, offset }) => (page + offset <= at ? sum + count : sum), 0);
     return {
-      layout, print: whole, match: matchPages(anchors.map((one) => ({ ...one, at: one.at === null ? null : moved(one.at) }))),
+      layout, print: withHoles(print, moved), match: matchPages(anchors.map((one) => ({ ...one, at: one.at === null ? null : moved(one.at) }))),
       versions: { ...versions, absent: absent.flatMap(({ page, count }) => Array.from({ length: count }, (_, i) => page - count + i)) },
     };
   }
