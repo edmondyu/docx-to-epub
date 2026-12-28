@@ -323,7 +323,7 @@ class Builder {
       ].flatMap(({ number, inlines }) => brokenAddresses(inlines).map((said) => ({ number, said: `「${said}」` })))),
       ...tailItems(this.book, order, { title: isTitle, opener: (index) => this.openers.has(index), imprint, followed: (at) => placed.has(at) }),
     );
-    this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint, boxes, moved), ...groundItems({ count: boxes.grounded.length, pages: this.printedPages(boxes.grounded.map(({ own }) => own[0]!)), notes: notesUnder.length, notePages: this.printedPages(notesUnder) }, boxes.isGroundDesign), ...pageGroundItems(boxes.onTints, this.book.banners, (own) => this.printedPages(own), (page) => this.book.print[page + this.book.match.offset]?.number ?? null), ...this.titleSigns(order.filter(isTitle).flat()), ...unprovenItems(this.book, order.filter(isTitle)));
+    this.report.push(...unkeptItems(this.book, (index) => this.levels[index]! > 0, imprint, boxes, moved), ...groundItems({ count: boxes.grounded.length, pages: this.printedPages(boxes.grounded.map(({ own }) => own[0]!)), notes: notesUnder.length, notePages: this.printedPages(notesUnder) }, boxes.isGroundDesign), ...pageGroundItems(boxes.onTints, this.book.banners, (pages) => this.numbersOf(pages)), ...this.titleSigns(order.filter(isTitle).flat()), ...unprovenItems(this.book, order.filter(isTitle)));
     let isImprint = false;
     let tableNumber = 0;
     const spacings: Spacing[] = [];
@@ -499,7 +499,7 @@ class Builder {
   /** Tells of the pictures put upright that have no caption in the text, as it lay on its side with them and is drawn in them. */
   private tellUnnamed(unnamed: ReadonlySet<string>, plates: Plate[]): void {
     const own = [...[...this.images].map(([id, image]) => ({ image, page: this.book.pictures.get(id)?.page })), ...plates.map(({ image, page }) => ({ image, page }))];
-    const pages = pagesOf(own.flatMap(({ image, page }) => (image.isTurned && page !== undefined && unnamed.has(image.href) ? [this.numberOf(page)] : [])));
+    const pages = this.numbersOf(own.flatMap(({ image, page }) => (image.isTurned && page !== undefined && unnamed.has(image.href) ? [page] : [])));
     if (pages.length) this.report.push({ level: "yellow", code: "turned-without-caption", message: `有 ${pages.length} 頁的側放圖已轉正，但 INDD 沒有可用的圖說文字（圖說可能畫在圖內），替代文字只有標題和圖號，請自行補上圖說`, detail: pages.map((number) => `PDF 第 ${number} 頁`).join("\n"), pages });
   }
 
@@ -812,7 +812,7 @@ class Builder {
   /** Sets the picture of a page under its title. */
   private picture({ image, pages }: Opener, id: string, alt: string): void {
     this.push(`<div class="figure"${id}>`);
-    this.push(imageHtml(image, [], alt));
+    this.push(imageHtml(image, [], ""));
     this.pageNames.set(image.href, alt);
     this.push("</div>");
     this.push(pageBreakAt(pages[0]!));

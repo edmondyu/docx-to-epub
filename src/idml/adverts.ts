@@ -72,17 +72,18 @@ export async function cutAdverts(book: IdmlBook, pdf: PdfSource, processor: Imag
   const { paragraphs, layout, print, match } = book;
   const out: TitlePages = { plates: [], alone: [], report: [] };
   const cut = cutter(book, pdf, processor);
-  const owners = ownersOf(paragraphs, print);
+  let owners: ReturnType<typeof ownersOf> | undefined;
   /** Whether a page has text of one before it, and so is a page of that text. */
   const isGoneOnTo = (page: number): boolean => {
     const at = page + match.offset;
+    owners ??= ownersOf(paragraphs, print);
     return [...(owners.get(at)?.values() ?? [])].some((index) => paragraphs[index]!.page !== page)
       || paragraphs.some((para) => para.page === page - 1 && !para.isPlaced && !para.isPicture && textOf(para).trim() !== "" && nearestPage(print, lettersOf(textOf(para)), at - 1) === at);
   };
   for (const [page, all] of pagesApart(book, titles, taken)) {
     const printed = print[page + match.offset];
     const frames = layout.frames.filter((one) => one.page === page && all.some((index) => paragraphs[index]!.story === one.story)).map(({ box }) => box);
-    if (!printed || isGoneOnTo(page) || lettersOf(all.map((index) => textOf(paragraphs[index]!)).join("")).length > LETTERS || isInColumn(book, page, frames)) continue;
+    if (!printed || lettersOf(all.map((index) => textOf(paragraphs[index]!)).join("")).length > LETTERS || isInColumn(book, page, frames) || isGoneOnTo(page)) continue;
     const { number, left, top } = printed;
     const { width, height } = layout.pages[page]!;
     const trim = { x0: 0, y0: 0, x1: width, y1: height };

@@ -526,8 +526,8 @@ function dropAuthors(entries: Map<string, Entry>, infos: ParaInfo[], contents: R
     const named = near.flatMap(({ index, text }) => (lettersOf(text) === lettersOf(author) ? [index] : []));
     // Who wrote a piece is seldom set larger than its title, wherever the two stand together.
     const sizeAt = (at: number): number => infos[at]!.fontSizePt ?? 0;
-    const together = own.flatMap(({ lines: title }) => named.filter((at) => pages[at] === pages[title[0]!]).map((at) => ({ name: sizeAt(at), title: title.every(sizeAt) ? Math.max(...title.map(sizeAt)) : Infinity })));
-    const isLarger = together.length > 0 && together.every((one) => one.name > one.title * LARGER);
+    const together = own.flatMap(({ at: from, lines: on }) => named.filter((at) => pages[at] === pages[from]).map((at) => ({ ofName: sizeAt(at), ofTitle: on.every(sizeAt) ? Math.max(...on.map(sizeAt)) : Infinity })));
+    const isLarger = together.length > 0 && together.every((one) => one.ofName > one.ofTitle * LARGER);
     return [{ key, isLarger, title, entry, isNamed, named, isOpening: own.some(({ at }) => infos[at]!.pageBreakBefore) }];
   });
   const isUsual = found.filter(({ isOpening }) => isOpening).length >= ALIKE;

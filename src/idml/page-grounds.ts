@@ -1,13 +1,15 @@
 import type { PdfSource, PdfPictures, Raster } from "../tables/pdf.js";
 import type { ParaInfo, ReportItem } from "../types.js";
-import { cropped, withoutText } from "./capture.js";
-import { TITLE_CHARS } from "./headings.js";
-import { areaOf, fromPdf, shifted, type Layout } from "./layout.js";
-import { append, pagesOf } from "./lists.js";
-import { EDGE, lettersOf, type PrintedPage } from "./print.js";
+import { cropped, scaled, withoutText } from "./capture.js";
+import { TITLE_CHARS, sortedLetters } from "./headings.js";
+import { areaOf, fromPdf, holds, shifted, type Layout } from "./layout.js";
+import { append, middleOf, pagesOf } from "./lists.js";
+import { EDGE, drawnAgain, heightOf, lettersOf, type PrintedPage } from "./print.js";
 import type { BookPara } from "./read.js";
+import type { Box } from "./types.js";
 import { PLAIN } from "./marks.js";
 import { textOf } from "./stories.js";
+import { DEEPEST } from "./title-groups.js";
 
 /** What takes this much of a page may be its ground, in one piece or in many. */
 const WHOLE = 0.9;
@@ -38,9 +40,21 @@ export function tintOf({ data, width, height }: Raster, within: number, darkest 
   for (let x = within; x < width - within; x += 1) edges.push(within * width + x, (height - 1 - within) * width + x);
   for (let y = within; y < height - within; y += 1) edges.push(y * width + within, y * width + width - 1 - within);
   if (!edges.length) return null;
-  const usual = [0, 1, 2].map((c) => edges.map((i) => data[i * 4 + c]!).sort((a, b) => a - b)[edges.length >> 1]!);
+  const usual = [0, 1, 2].map((c) => middleOf(edges.map((i) => data[i * 4 + c]!)));
   if (Math.min(...usual) >= PAPER || Math.min(...usual) < darkest) return null;
   return edges.filter((i) => usual.every((value, c) => Math.abs(data[i * 4 + c]! - value) <= SAME)).length >= NEARLY_ALL * edges.length ? usual : null;
+}
+
+/** So many places at each edge of a page tell whether anything is drawn along them, and this share of them has something where the page is on a ground. */
+const PLACES = 20;
+const MOST = 0.8;
+
+/** Whether some boxes are along the edges of a page, as a ground is, while tables and pictures may be as large in all and leave them bare. */
+function isAlongEdges(boxes: Box[], { x0, y0, x1, y1 }: Box): boolean {
+  const steps = Array.from({ length: PLACES }, (_, i) => (i + 0.5) / PLACES);
+  const [across, down] = [steps.map((step) => x0 + step * (x1 - x0)), steps.map((step) => y0 + step * (y1 - y0))];
+  const places = [...across.flatMap((x) => [[x, y0 + IN], [x, y1 - IN]]), ...down.flatMap((y) => [[x0 + IN, y], [x1 - IN, y]])];
+  return places.filter(([x, y]) => boxes.some((box) => holds(box, x!, y!))).length >= MOST * places.length;
 }
 
 /** The pages of the InDesign file that print has on a light ground from edge to edge, but for those with no text, each with which of the grounds of the book it is. */
@@ -58,10 +72,10 @@ export async function tintedPages(pdf: PdfSource, found: PdfPictures[], { layout
     if (!printed || !own || printed.letters.length < TEXT) continue;
     const { images = [], drawings = [], rules = [] } = found[printed.number - 1] ?? {};
     // Drawing a page takes long, and most have nothing so large on them.
-    const drawn = [...images, ...drawings, ...rules].reduce((sum, one) => sum + areaOf(fromPdf(one, printed.view)), 0);
-    if (drawn < WHOLE * own.width * own.height) continue;
+    const drawn = [...images, ...drawings, ...rules].map((one) => fromPdf(one, printed.view));
     const trim = shifted({ x0: 0, y0: 0, x1: own.width, y1: own.height }, printed.left, printed.top);
-    const bare = cropped(await withoutText(pdf, printed.number, SCALE), { x0: trim.x0 * SCALE, y0: trim.y0 * SCALE, x1: trim.x1 * SCALE, y1: trim.y1 * SCALE });
+    if (drawn.reduce((sum, one) => sum + areaOf(one), 0) < WHOLE * areaOf(trim) || !isAlongEdges(drawn, trim)) continue;
+    const bare = cropped(await withoutText(pdf, printed.number, SCALE), scaled(trim, SCALE));
     const tint = tintOf(bare, IN * SCALE);
     if (!tint) continue;
     const kind = kinds.findIndex((one) => one.every((value, c) => Math.abs(value - tint[c]!) <= SAME));
@@ -96,15 +110,20 @@ export async function addBanners(pdf: PdfSource, paragraphs: BookPara[], tinted:
   for (const page of tinted.keys()) {
     const printed = print[page + offset]!;
     const { height, width } = layout.pages[page]!;
+    // Only letters that no paragraph has can be of one, and most pages have none there.
+    const free = printed.y.flatMap((y, i) => (y >= EDGE * height - NEAR && y <= (1 - EDGE) * height + NEAR && !owned.get(page + offset)?.has(i) ? [i] : []));
+    if (!free.length) continue;
     const { items } = await pdf.page(printed.number);
+    const isDrawnAgain = drawnAgain();
     const blocks = new Map<string, Block>();
-    for (const { str, transform, width: along } of items) {
+    for (const item of items) {
+      if (isDrawnAgain(item)) continue;
+      const { str, transform, width: along } = item;
       const text = str.trim();
-      const size = Math.hypot(transform[2]!, transform[3]!);
+      const size = heightOf(item);
       const [x, y] = [transform[4]! - printed.view[0]! - printed.left, printed.view[3]! - transform[5]! - printed.top];
       if (!lettersOf(text) || size < LARGE * body || x < 0 || x > width || y < EDGE * height || y > (1 - EDGE) * height) continue;
-      const at = printed.x.findIndex((one, i) => Math.abs(one - x) <= NEAR && Math.abs(printed.y[i]! - y) <= NEAR && !owned.get(page + offset)?.has(i));
-      if (at < 0) continue;
+      if (!free.some((i) => Math.abs(printed.x[i]! - x) <= NEAR && Math.abs(printed.y[i]! - y) <= NEAR)) continue;
       const key = `${Math.round(size)}|${Math.round(y)}`;
       const own = blocks.get(key);
       if (own && x < own.x) blocks.set(key, { ...own, text: text + own.text, x });
@@ -113,18 +132,18 @@ export async function addBanners(pdf: PdfSource, paragraphs: BookPara[], tinted:
     }
     const all = [...blocks.values()];
     if (!all.length) continue;
-    const letters = [...lettersOf(all.map(({ text }) => text).join(""))].sort().join("");
+    const letters = sortedLetters(lettersOf(all.map(({ text }) => text).join("")));
     if (letters.length < 2 || letters.length > TITLE_CHARS) continue;
     found.push({ page, letters, text: bannerText(all), bottom: Math.max(...all.map(({ y }) => y)), size: Math.max(...all.map(({ size }) => size)) });
   }
   const unsure: number[] = [];
   const added: string[] = [];
-  const isAgain = ({ page, letters }: (typeof found)[number]): boolean => found.some((one) => one.page === page - 1 && one.letters === letters);
-  for (const one of [...found].sort((a, b) => b.page - a.page)) {
-    if (isAgain(one) || found.some((other) => other.page === one.page + 1 && other.letters === one.letters)) continue;
+  for (const one of found) {
+    // What is said on page after page is a head.
+    if (found.some((other) => Math.abs(other.page - one.page) === 1 && other.letters === one.letters)) continue;
     const at = paragraphs.findIndex((para) => para.page === one.page && !para.isPicture && textOf(para).trim() !== "");
     const first = paragraphs[at];
-    const isUnder = (para: BookPara | undefined): boolean => !para?.place || para.place.page !== one.page + offset || print[para.place.page]!.y[para.place.at]! > one.bottom;
+    const isUnder = (para: BookPara): boolean => !para.place || para.place.page !== one.page + offset || print[para.place.page]!.y[para.place.at]! > one.bottom;
     const { number } = print[one.page + offset]!;
     const same = found.filter(({ letters }) => letters === one.letters);
     if (!first || !isUnder(first) || one.text === null || same.some(({ text }) => text !== one.text)) {
@@ -159,7 +178,7 @@ export function settleBanners(infos: ParaInfo[], paragraphs: BookPara[], { joine
   if (!banners.length) return;
   const top = Math.max(1, ...[...listed].map((at) => infos[at]!.headingLevel));
   const within = infos.filter(({ index, headingLevel }) => headingLevel > top && !listed.has(index)).map(({ headingLevel }) => headingLevel);
-  const level = Math.min(4, within.length ? Math.min(...within) : top + 1) as ParaInfo["headingLevel"];
+  const level = Math.min(DEEPEST, within.length ? Math.min(...within) : top + 1) as ParaInfo["headingLevel"];
   for (const at of banners) {
     const own = [at, ...underBanner(paragraphs, at)];
     own.forEach((one, i) => {
@@ -171,14 +190,14 @@ export function settleBanners(infos: ParaInfo[], paragraphs: BookPara[], { joine
     });
   }
   // Titles that only such parts have are under theirs, bold or not, whatever the depth of the others.
-  if (level === 4) return;
+  if (level === DEEPEST) return;
   const looks = new Map<string, number[]>();
   for (const { index, styleName, fontSizePt, headingLevel } of infos) if (styleName && !headingLevel && !paragraphs[index]!.isPicture && textOf(paragraphs[index]!).trim()) append(looks, `${styleName}|${fontSizePt}`, index);
   const isShort = (at: number): boolean => infos[at]!.text.length <= TITLE_CHARS && !infos[at]!.inTable && !/[。，；：:]\s*$/.test(infos[at]!.text);
   const isOver = (at: number): boolean => textOf(paragraphs[at + 1] ?? paragraphs[at]!).trim().length > infos[at]!.text.length;
   for (const own of looks.values()) {
     if (own.length < ALIKE || (infos[own[0]!]!.fontSizePt ?? 0) < body * LARGER || !own.every((at) => tinted.has(paragraphs[at]!.page) && isShort(at)) || own.filter(isOver).length < NEARLY_ALL * own.length) continue;
-    for (const at of own) infos[at]!.headingLevel = 4;
+    for (const at of own) infos[at]!.headingLevel = DEEPEST;
   }
 }
 
@@ -211,7 +230,7 @@ export function tintedParts(paragraphs: BookPara[], runs: { title: BookPara | nu
       const [first, end] = [span[0]!, span.at(-1)!];
       const [before, after] = [own[own.indexOf(first) - 1], own[own.indexOf(end) + 1]];
       const isBegun = isTitle(first) || (!before && title !== null && title.page !== first.page);
-      const isCut = (before !== undefined && groundOf(before.page) !== ground && reachOf(before) >= first.page) || !(reachOf(end) === end.page || groundOf(reachOf(end)) === ground);
+      const isCut = (before !== undefined && groundOf(before.page) !== ground && reachOf(before) >= first.page) || groundOf(reachOf(end)) !== ground;
       if (!isBegun || isCut) for (const { page } of span) unsure.set(page, ground);
       else parts.push({ ground, own: span });
       // What is further off, as a word on whoever wrote it, is of another piece.
@@ -223,13 +242,13 @@ export function tintedParts(paragraphs: BookPara[], runs: { title: BookPara | nu
 }
 
 /** Tells of the parts that are in boxes for the ground of their pages, and of what of them is not sure. */
-export function pageGroundItems({ parts, unsure }: TintedParts, banners: { unsure: number[]; added: string[] }, numbersOf: (own: BookPara[]) => number[], numberOf: (page: number) => number | null): ReportItem[] {
+export function pageGroundItems({ parts, unsure }: TintedParts, banners: { unsure: number[]; added: string[] }, numbersOf: (pages: number[]) => number[]): ReportItem[] {
   const report: ReportItem[] = [];
   const told = (level: ReportItem["level"], code: string, message: string, pages: number[]): void => {
     if (pages.length) report.push({ level, code, message, detail: `PDF 第 ${pages.join("、")} 頁`, pages });
   };
-  told("green", "page-grounds", `有 ${parts.length} 個部分的頁面有整頁底色，已放在淺色底框內`, pagesOf(parts.flatMap(numbersOf)));
-  told("yellow", "page-grounds-unsure", "有些頁面有整頁底色，但未能確定底色由哪一段開始或完結，沒有加底框，請核對", pagesOf(unsure.flatMap((page) => numberOf(page) ?? [])));
+  told("green", "page-grounds", `有 ${parts.length} 個部分的頁面有整頁底色，已放在淺色底框內`, numbersOf(parts.flat().map(({ page }) => page)));
+  told("yellow", "page-grounds-unsure", "有些頁面有整頁底色，但未能確定底色由哪一段開始或完結，沒有加底框，請核對", numbersOf(unsure));
   told("yellow", "banners-unsure", "有些頁面上方有大字標題，但未能確定字的次序，沒有放入 EPUB，請自行補上", banners.unsure);
   return report;
 }

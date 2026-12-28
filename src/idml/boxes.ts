@@ -3,7 +3,7 @@ import { PROSE, TITLE_CHARS } from "./headings.js";
 import { append } from "./lists.js";
 import { DESIGN_SHARE, type BoxKind } from "./print-boxes.js";
 import { tintedParts, type TintedParts } from "./page-grounds.js";
-import { PROBE_MIN, lettersOf, reachIn } from "./print.js";
+import { PROBE_MIN, lettersOf, pageAt, reachIn } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
 import type { Box, DrawnShape } from "./types.js";
@@ -216,8 +216,8 @@ export function boxesOf({ paragraphs, layout, print, grounds, framed, isVertical
     return first && drawn.get(title.page)?.find((box) => kinds.get(box) === "lines" && overlap(first.box, box) >= COVERED * areaOf(first.box));
   };
   /** The page that the last letters of a paragraph are on. */
-  const reachOf = (para: BookPara): number => para.page + (para.place && reachIn(print, para.place, para) < lettersOf(textOf(para)).length ? 1 : 0);
-  const onTints = tintedParts(paragraphs, runs, tints, isTitle, reachOf);
+  const lastPageOf = (para: BookPara): number => para.page + (para.place ? pageAt(print, para, lettersOf(textOf(para)).length)! - para.place.page : 0);
+  const onTints = tintedParts(paragraphs, runs, tints, isTitle, lastPageOf);
   const isTinted = new Set(onTints.parts.flat());
   const notes = new Map<BookPara[], BookPara[]>();
   const made: BookPara[][] = [];

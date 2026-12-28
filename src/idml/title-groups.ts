@@ -96,7 +96,7 @@ export function boxedAmong(paragraphs: BookPara[], infos: ParaInfo[], boxesIn: (
  * those that are none go, and the others have a level by group, under those that are sure. A fifth level is none.
  * Set on `infos`.
  */
-export function settleLooseTitles(infos: ParaInfo[], paragraphs: BookPara[], loose: Map<number, Level>, boxed: ReadonlySet<number>, listed: ReadonlySet<number> = new Set()): void {
+export function settleLooseTitles(infos: ParaInfo[], paragraphs: BookPara[], loose: Map<number, Level>, boxed: ReadonlySet<number>, listed: ReadonlySet<number>): void {
   const { size: body } = bodyLook(infos);
   if (!body) return;
   const ratio = (at: number): number => (infos[at]!.fontSizePt ?? body) / body;

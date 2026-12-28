@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { printedContents } from "../../src/idml/headings.js";
-import { bannerText, tintOf, tintedParts } from "../../src/idml/page-grounds.js";
+import { addBanners, bannerText, tintOf, tintedParts } from "../../src/idml/page-grounds.js";
+import { readPrint } from "../../src/idml/print.js";
 import type { BookPara } from "../../src/idml/read.js";
 import type { ParaInfo } from "../../src/types.js";
+import { fakePdf } from "../helpers/make-idml.js";
 
 const page = (colour: number[], at: (x: number, y: number) => number[] | null = () => null) => {
   const [width, height] = [40, 60];
@@ -79,5 +81,19 @@ describe("a printed list of contents", () => {
     expect(paragraphs.size).toBeGreaterThanOrEqual(7);
     expect([...entries.values()].map(({ text }) => text)).toEqual(expect.arrayContaining(["山序", "溪序", "漁網"]));
     expect([...entries.values()].some(({ text }) => text.includes("林溪"))).toBe(false);
+  });
+});
+
+describe("a banner that only print has", () => {
+  it("is read once where print has it twice, and is no title where it is on the next page too", async () => {
+    const added = async (lines: [number, number, string][][]) => {
+      const pdf = fakePdf(lines);
+      const print = await readPrint(pdf, { width: 400, height: 600 }, false);
+      const layout = { pages: lines.map(() => ({ width: 400, height: 600 })) } as unknown as Parameters<typeof addBanners>[3]["layout"];
+      const own = lines.map((_, page) => ({ ...para(LONG, page), place: null }));
+      return (await addBanners(pdf, own, new Map(lines.map((_, page) => [page, 0])), { print, layout, offset: 0, body: 6, owned: new Map() })).added;
+    };
+    expect(await added([[[40, 150, "山谷"], [40, 150, "山谷"]], [[40, 150, "鐘聲"]]])).toEqual(["山谷", "鐘聲"]);
+    expect(await added([[[40, 150, "山谷"]], [[40, 150, "山谷"]]])).toEqual([]);
   });
 });

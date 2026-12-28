@@ -512,8 +512,6 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
   const within = new Map<string, { id: string; page: number }[]>();
   const small: { id: string; text: string; page: number; box: Box; size: number; isMaster: boolean }[] = [];
   const edges: EdgeText[] = [];
-  /** The titles that heads say after a number. */
-  const namedIn = new Map<string, string>();
   const heads = new Set<string>();
   // Numbers typed by hand may be other than the names of the pages, but go up with them all the same.
   const inStep = new Map<number, Set<number>>();
@@ -540,9 +538,8 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
     const size = Math.max(0, ...paragraphs.map((para) => para.size ?? 0));
     if (text !== "" && text === lettersOf(name)) heads.add(id);
     // Within the type area, what is said again is a heading of the text, as of a list each chapter ends with.
-    const [, named = ""] = NUMBERED_HEAD.exec(paragraphs.map(textOf).join("").trim()) ?? [];
-    if (named) namedIn.set(id, lettersOf(named));
-    const largest = Math.max(said.get(text) ?? 0, said.get(lettersOf(named)) ?? 0);
+    const named = lettersOf(NUMBERED_HEAD.exec(paragraphs.map(textOf).join("").trim())?.[1] ?? "");
+    const largest = Math.max(said.get(text) ?? 0, said.get(named) ?? 0);
     const isOfTitle = largest > size && largest > body * LARGER;
     if (heads.has(id)) continue;
     if (!isOfTitle && isInside(page, box)) {
@@ -552,7 +549,7 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
     if (text !== "" && size < body * SMALL_PRINT && largest > size) small.push({ id, text, page, box, size, isMaster: said.get(text) === Infinity });
     // A number typed on each page tells its heads apart, and is none of what they say.
     append(found, wordsOf(text, page, size), { id, page });
-    edges.push({ id, text, page, box, size });
+    edges.push({ id, text, named, page, box, size });
   }
   // Once in the book it may as well be the title on the imprint page, unless others stand where it does.
   for (const { id, text, box, size, isMaster } of small) {
@@ -577,9 +574,12 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
   // The name of a preface may be one letter, and a chapter may have but a page or two. Those are heads too where they are in the frame that the heads of other pages have.
   const frames = edges.filter(({ id }) => heads.has(id));
   const isSame = (a: EdgeText, b: EdgeText): boolean => a.size === b.size && (["x0", "y0", "x1", "y1"] as const).every((side) => Math.abs(a.box[side] - b.box[side]) <= TOUCH);
-  const isTitle = ({ text, size }: Pick<EdgeText, "text" | "size">): boolean => [...all.values()].flat().some((para) => (para.size ?? 0) > size && lettersOf(textOf(para)) === text);
+  const largest = new Map<string, number>();
+  for (const para of [...all.values()].flat()) largest.set(lettersOf(textOf(para)), Math.max(largest.get(lettersOf(textOf(para))) ?? 0, para.size ?? 0));
+  const isTitle = ({ text, size }: Pick<EdgeText, "text" | "size">): boolean => (largest.get(text) ?? 0) > size;
   const isNumbered = ({ text, page }: EdgeText): boolean => numbersIn(text).some(({ digits }) => isInStep(digits, page));
-  for (const one of edges) if (!heads.has(one.id) && ((one.text.length === 1 && isTitle(one)) || (namedIn.has(one.id) && isTitle({ text: namedIn.get(one.id)!, size: one.size })) || isNumbered(one)) && new Set(frames.filter((other) => isSame(one, other)).map(({ page }) => page)).size >= RUNNING_HEAD_PAGES) heads.add(one.id);
+  const mayBeHead = (one: EdgeText): boolean => (one.text.length === 1 && isTitle(one)) || (!!one.named && isTitle({ text: one.named, size: one.size })) || isNumbered(one);
+  for (const one of edges) if (!heads.has(one.id) && mayBeHead(one) && new Set(frames.filter((other) => isSame(one, other)).map(({ page }) => page)).size >= RUNNING_HEAD_PAGES) heads.add(one.id);
   return { heads, unsure };
 }
 
