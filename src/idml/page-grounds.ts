@@ -269,6 +269,6 @@ export function pageGroundItems({ parts, unsure }: TintedParts, banners: { unsur
   };
   told("green", "page-grounds", `有 ${parts.length} 個部分的頁面有整頁底色，已放在淺色底框內`, numbersOf(parts.flat().map(({ page }) => page)));
   told("yellow", "page-grounds-unsure", "有些頁面有整頁底色，但未能確定底色由哪一段開始或完結，沒有加底框，請核對", numbersOf(unsure));
-  told("yellow", "banners-unsure", "有些頁面上方有大字標題，但未能確定字的次序，沒有放入 EPUB，請自行補上", banners.unsure);
+  told("yellow", "banners-unsure", "有些頁面上方有大字標題，但未能確定字的次序，或是否書眉，沒有放入 EPUB；如是標題，請自行補上", banners.unsure);
   return report;
 }
