@@ -38,7 +38,16 @@ describe("the letters of a paragraph on the page it begins on", () => {
     ["those before it goes on over the page", `前文${words.slice(0, 16)}圖中標籤和別的字`, 16],
     ["all there are, where the page ends with it", `前文${words.slice(0, 16)}`, 16],
     ["those before the folio, where it goes on", `前文${words.slice(0, 16)}125`, 16],
+    ["those before it goes on, where a label after them says some of its first words again", `前文${words.slice(0, 16)}圖中標籤${words.slice(4, 8)}`, 16],
   ])("are %s", (_, printed, expected) => expect(reachOf(printed, 2, words)).toBe(expected));
+
+  it("are those before the folio, after the numbers of many notes, but not those of a label after the figures of a chart", () => {
+    const long = "晨霧籠罩山谷牧人趕着羊群走過木橋孩子在樹下聽老人說起從前那場大雨和村口寺廟的鐘聲";
+    const [first, ...rest] = [long.slice(0, 7), long.slice(7, 14), long.slice(14, 21), long.slice(21, 28), long.slice(28, 34)];
+    const noted = [first, ...rest].join("1234");
+    expect(reachOf(noted, 0, `${long}一直說到天黑以後各人才慢慢提着燈回家去了`)).toBe(noted.length);
+    expect(reachOf(`${long.slice(0, 20)}1998200320102015圖${long.slice(2, 6)}`, 0, long)).toBe(20);
+  });
 });
 
 describe("a part cut from a raster", () => {
@@ -459,14 +468,15 @@ describe("the pictures a model chose", () => {
     expect(sum!.y0).toBeLessThanOrEqual(184);
   });
 
-  it("are left out and told of where running text would be drawn with them", async () => {
+  it("are there as printed and told of where text to read would be drawn with them, and left out where the page has no letters", async () => {
     const paragraph = "這一整段文字很長，讀者要讀的是文字本身。它不是圖內的標籤，不可變成圖。";
     const inDiagram = await make({
       stories: { label: para(paragraph) }, items: [{ page: 1, box: [110, 290, 290, 310], story: "label" }], texts: [[110, 300, paragraph.slice(0, 18)]], images: [[100, 200, 300, 400]], reply: labelled("diagram", "這一整段"),
     });
     expect(inDiagram.html).toContain(paragraph);
-    expect(inDiagram.built.counts.pictures).toBe(0);
-    expect(find(inDiagram.built, "pictures-unsure")).toMatchObject({ pages: [2], detail: "PDF 第 2 頁：圖和文字未能分開" });
+    expect(inDiagram.built.counts.pictures).toBe(1);
+    expect(find(inDiagram.built, "pictures-unsure")).toBeUndefined();
+    expect(find(inDiagram.built, "pictures-with-text")).toMatchObject({ level: "yellow", pages: [2], detail: "PDF 第 2 頁：圖和文字未能分開" });
 
     // The text of the page is printed as outlines, which pdf.js gives no letters of.
     const drawn = vi.fn();
@@ -675,9 +685,77 @@ describe("a chosen picture", () => {
   const why = ({ report }: Plates): string | undefined => report.find(({ code }) => code === "pictures-unsure")?.detail;
   const label = (box: ItemSpec["box"], at: [number, number], said = "起點") => ({ stories: { label: para(said) }, items: [{ page: 1, box, story: "label" }], texts: [[...at, said]] as [number, number, string][] });
 
-  it("is not drawn with a label and the running text beside it", async () => {
-    const plates = await cut(await make({ ...label([180, 290, 220, 310], [190, 300]), images: [[150, 105, 300, 400]], reply: labelled("diagram", "起點") }));
-    expect([plates.plates, why(plates)]).toEqual([[], "PDF 第 2 頁：圖和文字未能分開"]);
+  it("is drawn as printed where it has a label and the running text beside it, which stays", async () => {
+    const made = await make({ ...label([180, 290, 220, 310], [190, 300]), images: [[150, 105, 300, 400]], reply: labelled("diagram", "起點") });
+    const { plates, report } = await cut(made);
+    // Its label is in it alone.
+    expect(plates.map(({ words }) => words.map((index) => textOf(made.book.paragraphs[index]!)))).toEqual([["起點"]]);
+    expect(report.map(({ code }) => code)).toEqual(["pictures-judged", "pictures-with-text"]);
+  });
+
+  /** Papers drawn on the page, as [left, top, right, bottom]. */
+  const withPapers = (...papers: number[][]) => (pdf: PdfSource): void => {
+    const own = pdf.pictures!.bind(pdf);
+    pdf.pictures = async (number) => ({ ...(await own(number))!, ...(number === 2 && { drawings: papers.map(([x0, y0, x1, y1]) => [x0!, 600 - y1!, x1!, 600 - y0!]) }) });
+  };
+  const PLACES = ["碼頭街", "天后廟", "渡船街及佐敦道交界"];
+
+  it("is cut out with the names on papers of their own where it is a photograph, whether all are said to be its own or not", async () => {
+    const at = PLACES.map((_, i) => [120, 220 + 50 * i, 230, 236 + 50 * i]);
+    const made = (change?: (pdf: PdfSource) => void) => make({
+      stories: Object.fromEntries(PLACES.map((text, i) => [`p${i}`, para(text)])), items: at.map((box, i) => ({ page: 1, box: box as ItemSpec["box"], story: `p${i}` })),
+      texts: PLACES.map((text, i) => [124, 232 + 50 * i, text]), images: [[100, 200, 300, 400]], change,
+      reply: (page) => saying([{ parts: page.candidates.filter(({ kind }) => kind === "picture").map(({ id }) => id), kind: "photo", words: [idOf(page, PLACES[0]!), idOf(page, PLACES[1]!)] }], page.candidates.filter(({ kind }) => kind !== "text" && kind !== "picture").map(({ id }) => id)),
+    });
+    const { html, built } = await made(withPapers(...at));
+    for (const text of PLACES) expect(html).not.toContain(text);
+    expect(built.counts.pictures).toBe(1);
+    expect(find(built, "conservation-failed")).toBeUndefined();
+    // Printed on the photograph itself, they stay in the text too.
+    const bare = await made();
+    for (const text of PLACES) expect(bare.html).toContain(text);
+  });
+
+  it("keeps a list beside it in the text, numbers and all, where it is drawn as printed", async () => {
+    const key = ["1 行政大樓", "2 停車棚", "3 飛機庫，附設辦公室、倉庫和工場，可停大小飛機。"];
+    const made = await make({
+      stories: { key: key.map((text) => para(text)).join(""), label: para("海岸線") }, items: [{ page: 1, box: [110, 300, 290, 380], story: "key" }, { page: 1, box: [150, 220, 200, 236], story: "label" }],
+      texts: [...key.map((text, i): [number, number, string] => [112, 315 + 20 * i, text.slice(0, 16)]), [152, 232, "海岸線"]], images: [[100, 200, 300, 400]], reply: labelled("diagram", key[0]!, key[1]!, "海岸線"),
+    });
+    for (const text of key) expect(made.html).toContain(text.slice(2, 5));
+    expect(made.html).not.toContain("海岸線");
+    expect(find(made.built, "pictures-with-text")).toMatchObject({ pages: [2] });
+    expect(find(made.built, "conservation-failed")).toBeUndefined();
+  });
+
+  it("is as printed with the whole of a label that stands out of it, and leaves in the text what is under it in one frame with a label", async () => {
+    const key = ["1 行政大樓", "2 停車棚", "3 飛機庫，附設辦公室、倉庫和工場，可停大小飛機。"];
+    const made = await make({
+      stories: { key: key.map((text) => para(text)).join(""), label: para("海岸線") + para("攝於某年") }, items: [{ page: 1, box: [110, 300, 290, 380], story: "key" }, { page: 1, box: [150, 220, 200, 436], story: "label" }],
+      texts: [...key.map((text, i): [number, number, string] => [112, 315 + 20 * i, text.slice(0, 16)]), [152, 232, "海岸線"], [152, 425, "攝於某年"]], images: [[100, 200, 300, 400]], reply: labelled("diagram", key[0]!, key[1]!, "海岸線"),
+    });
+    expect(made.html).toContain("攝於某年");
+    expect(find(made.built, "conservation-failed")).toBeUndefined();
+  });
+
+  it("has a word in Latin letters count as one, as those of a diagram in two languages", async () => {
+    const names = ["文本的世界", "The world of the text itself", "讀者的世界", "The world before the reader", "作者的世界", "The world behind the author"];
+    const made = await make({
+      stories: Object.fromEntries([0, 1, 2].map((i) => [`n${i}`, names.slice(2 * i, 2 * i + 2).map((text) => para(text)).join("")])), items: [0, 1, 2].map((i) => ({ page: 1, box: [104, 210 + 60 * i, 296, 250 + 60 * i], story: `n${i}` })),
+      texts: names.map((text, i) => [106, 224 + 30 * i, text]), images: [[100, 200, 390, 400]], reply: labelled("diagram", ...names),
+    });
+    expect(made.html).not.toContain("The world");
+    expect(find(made.built, "pictures-with-text")).toBeUndefined();
+    expect(made.built.counts.pictures).toBe(1);
+  });
+
+  it("takes along the arrows between its labels, which are a line of the text around", async () => {
+    const arrow = `<Polygon Self="arrow"><Properties><PathGeometry><GeometryPathType PathOpen="false"><PathPointArray>${[[0, 2], [7, 2], [7, 0], [10, 2.5], [7, 5], [7, 3], [0, 3]].map(([x, y]) => `<PathPointType Anchor="${x} ${y}"/>`).join("")}</PathPointArray></GeometryPathType></PathGeometry></Properties></Polygon>`;
+    const body = [para("第一章　山谷", { style: "title", size: 20 }), para(LINES[0]!), para("第二章　鐘聲", { style: "title", size: 20 }), para(LINES[1]!), para(arrow), para(LINES[2]!)].join("");
+    const made = await make({ stories: { body, from: para("起點"), to: para("終點") }, items: [{ page: 1, box: [110, 290, 150, 310], story: "from" }, { page: 1, box: [240, 290, 280, 310], story: "to" }], texts: [[114, 300, "起點"], [244, 300, "終點"]], images: [[100, 200, 300, 400]], reply: labelled("diagram", "起點", "終點") });
+    expect(made.html).not.toMatch(/→|起點|終點/);
+    expect(made.built.counts.pictures).toBe(1);
+    for (const code of ["conservation-failed", "drawn-arrows"]) expect(find(made.built, code)).toBeUndefined();
   });
 
   it("keeps its lines where only the running text beside it is to go", async () => {
@@ -711,9 +789,11 @@ describe("a chosen picture", () => {
     expect(judged[0]!.page.candidates.filter(({ kind, share }) => kind === "picture" && share > 0.9).map(({ image }) => image)).toEqual([1]);
   });
 
-  it("is left out where a text in it is not said to be its own, which stays", async () => {
+  it("is there as printed where a text in it is not said to be its own, which stays", async () => {
     const made = await make({ ...label([180, 290, 220, 310], [190, 300], "舊碼頭"), images: [[100, 200, 300, 400]], reply: all("diagram") });
-    expect(why(await cut(made))).toBe("PDF 第 2 頁：圖和文字未能分開");
+    const { plates, report } = await cut(made);
+    expect(plates.map(({ words }) => words)).toEqual([[]]);
+    expect(report.map(({ code }) => code)).toEqual(["pictures-judged", "pictures-with-text"]);
     expect(made.html).toContain("<p>舊碼頭</p>");
   });
 

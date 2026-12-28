@@ -25,6 +25,14 @@ describe("a picture with a caption", () => {
   });
 });
 
+describe("a picture with no caption", () => {
+  it("is known by its file, and one with a caption is not", () => {
+    const names = new PictureNames("山谷來信");
+    alts([...figure(image(1), caption("木橋")), image(2)], { names });
+    expect([...names.unnamed]).toEqual(["Images/image_002.jpg"]);
+  });
+});
+
 describe("a line with a number right over a picture", () => {
   const table = '<p class="align-center"><img data-table="1" class="fit table-picture" src="../Images/image_001.jpg" alt="表格：甲、乙"/></p>';
 

@@ -1,5 +1,6 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
+import { versionItems } from "../../src/idml/align.js";
 import { cutter, lyingItems, piecesOf } from "../../src/idml/capture.js";
 import { compareWithPrint, lettersOf } from "../../src/idml/print.js";
 import { readIdml, type IdmlBook } from "../../src/idml/read.js";
@@ -45,6 +46,13 @@ describe("an InDesign file and a PDF of two versions", () => {
     const { item, said } = await read(all.map(sheet));
     expect(isWhole(said)).toBe(true);
     expect(item("versions-differ")).toBeUndefined();
+  });
+
+  it("are told of with the pages of the book, where a page of the PDF has two of them", () => {
+    const print = [1, 1, 2, 3].map((number) => ({ number, letters: "", x: [], y: [], view: [], left: 0, top: 0 }));
+    const told = (pages: typeof print): string => versionItems({ gaps: [], absent: [4], isParted: false, isShort: false, own: 5 } as never, { missing: 0, kept: [], lacked: ["5"] }, [], pages, () => 1)[0]!.message;
+    expect(told(print)).toMatch(/^INDD 有 5 頁，PDF 有 4 頁（PDF 檔有 3 頁，跨頁當作兩頁計算），兩份/);
+    expect(told(print.map((one, at) => ({ ...one, number: at + 1 })))).toMatch(/^INDD 有 5 頁，PDF 有 4 頁，兩份/);
   });
 
   it("are brought together where print has more pages, and told of with the places", async () => {

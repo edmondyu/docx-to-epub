@@ -10,6 +10,8 @@ export interface EdgeText {
   id: string;
   /** Its letters alone. */
   text: string;
+  /** Those of the title it has after a number. */
+  named?: string;
   page: number;
   box: Box;
   size: number;

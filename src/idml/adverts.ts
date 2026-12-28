@@ -5,7 +5,7 @@ import { imprintPagesOf } from "./imprint.js";
 import { areaOf, clipped, holds, likeness, onTrimmed, overlap, shifted } from "./layout.js";
 import { pagesOf } from "./lists.js";
 import { CUT, wordsOn, type TitlePages } from "./openers.js";
-import { lettersOf } from "./print.js";
+import { lettersOf, nearestPage, ownersOf } from "./print.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { notesOf, textOf } from "./stories.js";
 import type { Box } from "./types.js";
@@ -72,10 +72,18 @@ export async function cutAdverts(book: IdmlBook, pdf: PdfSource, processor: Imag
   const { paragraphs, layout, print, match } = book;
   const out: TitlePages = { plates: [], alone: [], report: [] };
   const cut = cutter(book, pdf, processor);
+  let owners: ReturnType<typeof ownersOf> | undefined;
+  /** Whether a page has text of one before it, and so is a page of that text. */
+  const isGoneOnTo = (page: number): boolean => {
+    const at = page + match.offset;
+    owners ??= ownersOf(paragraphs, print);
+    return [...(owners.get(at)?.values() ?? [])].some((index) => paragraphs[index]!.page !== page)
+      || paragraphs.some((para) => para.page === page - 1 && !para.isPlaced && !para.isPicture && textOf(para).trim() !== "" && nearestPage(print, lettersOf(textOf(para)), at - 1) === at);
+  };
   for (const [page, all] of pagesApart(book, titles, taken)) {
     const printed = print[page + match.offset];
     const frames = layout.frames.filter((one) => one.page === page && all.some((index) => paragraphs[index]!.story === one.story)).map(({ box }) => box);
-    if (!printed || lettersOf(all.map((index) => textOf(paragraphs[index]!)).join("")).length > LETTERS || isInColumn(book, page, frames)) continue;
+    if (!printed || lettersOf(all.map((index) => textOf(paragraphs[index]!)).join("")).length > LETTERS || isInColumn(book, page, frames) || isGoneOnTo(page)) continue;
     const { number, left, top } = printed;
     const { width, height } = layout.pages[page]!;
     const trim = { x0: 0, y0: 0, x1: width, y1: height };

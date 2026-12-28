@@ -486,6 +486,11 @@ describe("what surrounds a paragraph", () => {
     expect(made.html).toMatch(/<div class="box"><p[^>]*>/);
   });
 
+  it("is none where it has none of its colour, which is white", async () => {
+    const boxed = async (tint: number) => (await make([[LONG]], { items: [{ page: 0, box: [30, 50, 370, 550], drawn: `FillColor="Color/Black" FillTint="${tint}"` }] })).html.includes('<div class="box');
+    expect(await Promise.all([20, 0].map(boxed))).toEqual([true, false]);
+  });
+
   it("is told of for words of another colour where the text has one of its own", async () => {
     const [blue, red] = ['FillColor="Color/C=100 M=50 Y=0 K=0"', 'FillColor="Color/C=0 M=100 Y=100 K=0"'];
     const detail = (await make([[LONG, blue], [LONG, blue], ["山谷的早晨", red], [LONG, blue]])).report.find(({ code }) => code === "format-not-kept")?.detail;

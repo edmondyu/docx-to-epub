@@ -57,4 +57,13 @@ describe("an advertisement after the last chapter", () => {
     const { report } = await make([chapter("第一章　山谷", LINES[0]), chapter("第二章　木橋", LINES[1]), { story: para(LINES[2]), print: [[40, 110, LINES[2]]] }], { structure, images: { 3: [{ box: [0, 0, 400, 600], size: [800, 1200] }] } });
     expect(report.map(({ code }) => code)).not.toContain("advert-pages");
   });
+
+  it("is no page where its last paragraph does, with a note beside the picture", async () => {
+    const last = LINES.join("");
+    const { html, report } = await make([chapter("第一章　山谷", LINES[0]), { story: para("第二章　木橋", { style: "title", size: 20 }) + para(last), print: [[40, 80, "第二章　木橋"], [40, 110, last.slice(0, 30)]] }, { story: "", print: [[40, 110, last.slice(30)], [64, 414, "註"]] }], {
+      structure, isThread: true, stories: { note: para("註") }, items: [{ page: 2, story: "note", box: [60, 400, 130, 420] }], images: { 3: [{ box: [0, 0, 400, 600], size: [800, 1200] }] },
+    });
+    expect(html).toContain(last);
+    expect(report.map(({ code }) => code)).not.toContain("advert-pages");
+  });
 });

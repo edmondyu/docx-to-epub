@@ -314,10 +314,15 @@ export function printedContents(given: ParaInfo[], pages: string[]): { paragraph
     const end = tail.findIndex((at) => infos[at]!.text.length > TITLE_CHARS || PROSE.test(infos[at]!.text) || !sizes.has(infos[at]!.fontSizePt ?? 0));
     for (const at of end < 0 ? tail : tail.slice(0, end)) paragraphs.add(at);
   }
-  const listed = lines.filter((line, at) => !CONTENTS.test(line.text.trim()) && !isSaid(line, at));
+  // Whoever wrote a piece may stand in brackets on a line under it.
+  const isBracketed = (text: string): boolean => /^\s*[（(][^（()）]*[)）]\s*$/.test(text) && !PART_NAME.test(text) && lines.some((line) => hasFolio(line.text));
+  const listed = lines.filter((line, at) => !CONTENTS.test(line.text.trim()) && !isBracketed(line.text) && !isSaid(line, at));
   const others = infos.filter(({ index, text }) => !paragraphs.has(index) && lettersOf(text));
   return { paragraphs, entries: entriesOf(inParts(withSecondLines(listed, others.filter(({ inTable }) => !inTable), pages), others, pages)) };
 }
+
+/** The name of a part in brackets, which is no one who wrote it. */
+const PART_NAME = /^\s*[（(]\s*(?:第.+|[上中下前後后])\s*[篇編编部卷冊册集章輯辑]\s*[)）]\s*$/;
 
 /** Whoever wrote a preface, as the list names them after its title. */
 const WRITER = /^[\s／/]+[\p{L}·‧・．.\s]{2,14}$/u;
@@ -378,17 +383,17 @@ function inParts(lines: Line[], infos: ParaInfo[], pages: string[]): Line[] {
     return [first, second].every(({ text }) => text.length <= TITLE_CHARS) ? [{ first, second, both: lettersOf(first.text) + lettersOf(second.text), isApart: pages[first.index] !== pages[second.index] }] : [];
   });
   const units = lines.map(({ text }) => chapterUnitOf(text));
-  /** Whether a number is of one among the chapters of the list, which are under no other of them. */
-  const isChapter = (text: string): boolean => {
-    const own = chapterUnitOf(text);
-    return own !== null && units.filter((one) => one === own).length > 1;
+  /** Whether what opens a page is but the number of a chapter among others of the list, which has its name near, on the page after. */
+  const isChapter = ({ text, index }: ParaInfo, name: ParaInfo): boolean => {
+    const own = /[章回講讲課课]\s*$/.test(text) ? chapterUnitOf(text) : null;
+    return own !== null && name.index - index <= NUMBER_REACH && units.filter((one) => one === own).length > 1;
   };
   let isUnder = false;
   let unit: string | null = null;
   return lines.flatMap((line): Line[] => {
     const [letters, name] = [lettersOf(withoutFolio(line.text)), withoutFolio(line.text).trim()];
     // A title may be on two lines, but not on two pages.
-    const part = pairs.find(({ first, both, isApart }) => isApart && both === letters && name.startsWith(`${first.text.trim()} `) && !isChapter(first.text));
+    const part = pairs.find(({ first, second, both, isApart }) => isApart && both === letters && name.startsWith(`${first.text.trim()} `) && !isChapter(first, second));
     if (part) {
       isUnder = true;
       const { text } = part.first;
@@ -505,14 +510,14 @@ function dropAuthors(entries: Map<string, Entry>, infos: ParaInfo[], contents: R
   const lookAt = (at: number): string => `${infos[at]!.styleName}|${infos[at]!.fontSizePt}`;
   const wanted = new Set(signed.flatMap(({ title, entry }) => [keyOf(title), keyOf(entry.text)]));
   /** Where the book has a title, on so many lines at most, and whether they are all set alike. */
-  const places = new Map<string, { at: number; isAlike: boolean }[]>();
+  const places = new Map<string, { at: number; lines: number[]; isAlike: boolean }[]>();
   const lines = infos.filter(({ index, text, inTable }) => !contents.has(index) && !inTable && text.length <= TITLE_CHARS * 2 && lettersOf(text)).map(({ index }) => index);
   lines.forEach((at, i) => {
     for (let n = 1; n <= TITLE_LINES; n += 1) {
       const own = lines.slice(i, i + n);
       if (own.length < n || own.some((one) => pages[one] !== pages[at])) break;
       const key = keyOf(own.map((one) => infos[one]!.text).join(" "));
-      if (wanted.has(key)) append(places, key, { at, isAlike: own.every((one) => lookAt(one) === lookAt(at)) });
+      if (wanted.has(key)) append(places, key, { at, lines: own, isAlike: own.every((one) => lookAt(one) === lookAt(at)) });
     }
   });
   const found = signed.flatMap(({ key, entry, title, author }) => {
@@ -522,14 +527,17 @@ function dropAuthors(entries: Map<string, Entry>, infos: ParaInfo[], contents: R
     const near = own.flatMap(({ at }) => infos.slice(Math.max(0, at - 1), at + NUMBER_REACH + 1).filter(({ index }) => index !== at && pages[index] === pages[at]));
     const isNamed = !whole.length && near.some(({ text }) => lettersOf(text).includes(lettersOf(author)));
     const named = near.flatMap(({ index, text }) => (lettersOf(text) === lettersOf(author) ? [index] : []));
-    // Who wrote a piece is set no larger than its title.
-    const largest = Math.max(...own.map(({ at }) => infos[at]!.fontSizePt ?? 0));
-    const isTitle = named.some((at) => (infos[at]!.fontSizePt ?? 0) > largest * LARGER);
-    return [{ key, isTitle, title, entry, isNamed, named, isOpening: own.some(({ at }) => infos[at]!.pageBreakBefore) }];
+    // Who wrote a piece is seldom set larger than its title, wherever the two stand together.
+    const sizeAt = (at: number): number => infos[at]!.fontSizePt ?? 0;
+    const together = own.flatMap(({ at: from, lines: on }) => named.filter((at) => pages[at] === pages[from]).map((at) => ({ ofName: sizeAt(at), ofTitle: on.every(sizeAt) ? Math.max(...on.map(sizeAt)) : Infinity })));
+    const isLarger = together.length > 0 && together.every((one) => one.ofName > one.ofTitle * LARGER);
+    return [{ key, isLarger, title, entry, isNamed, named, isOpening: own.some(({ at }) => infos[at]!.pageBreakBefore) }];
   });
   const isUsual = found.filter(({ isOpening }) => isOpening).length >= ALIKE;
-  for (const { key, isTitle, title, entry, isNamed, named, isOpening } of found) {
-    if (isTitle) continue;
+  // Where a book sets most of its authors so, that is its design.
+  const areLarger = found.filter(({ isLarger }) => isLarger).length * 2 > found.length && found.length > 1;
+  for (const { key, isLarger, title, entry, isNamed, named, isOpening } of found) {
+    if (isLarger && !areLarger) continue;
     if (!isNamed && !(isUsual && isOpening)) continue;
     entries.delete(key);
     entries.set(keyOf(title), { ...entry, text: title, letters: lettersOf(title) });

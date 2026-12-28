@@ -14,6 +14,7 @@ import { LARGER, PROSE, TITLE_CHARS, authorAt, bodyLook, isEntry, isNumber, isTi
 import { diagramsIn, SAID, type Diagram } from "./diagrams.js";
 import { settlePictures } from "./picture-places.js";
 import { pagedContents, type PagedContents } from "./toc.js";
+import { addBanners, settleBanners, tintedPages, type Banners, type Tinted } from "./page-grounds.js";
 import { breakAtTabs, closeLineEnds, joinCutSentences, joinFullLines, joinPartedSentences, joinWithinBrackets, widenDashes } from "./typeset.js";
 import { areaOf, around, clipped, fromPdf, holds, overlap, readLayout, shifted, turned, type Layout } from "./layout.js";
 import { isAddress } from "./addresses.js";
@@ -72,6 +73,8 @@ export interface BookPara extends StoryPara {
   isByline?: boolean;
   /** Whether it is what was set smaller under a title in one paragraph with it. */
   isUnderTitle?: boolean;
+  /** Whether it is a title that only print has, over the first page of a part. */
+  isBanner?: true;
   /** What it was put together from, when that is printed apart. */
   cells?: BookPara[];
   /** Whether it is one line of a paragraph of the file, whose others may stand elsewhere. */
@@ -137,6 +140,9 @@ export interface IdmlBook {
   ornaments: Stray["ornaments"];
   /** The grounds that the PDF has as images, which are no pictures, and what is left of the pages with any. */
   grounds: Grounds["grounds"];
+  /** The pages of the InDesign file on a light ground from edge to edge, and the titles over parts that only print has. */
+  tinted: Tinted;
+  banners: Banners;
   cleared: Grounds["cleared"];
   /** The boxes that the PDF has as lines around or beside its text. */
   framed: PrintedBox[];
@@ -248,7 +254,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
       continue;
     }
     const isFlow = own.length >= FLOW_FRAMES;
-    const all = isFlow ? placeFlow(paragraphs, own, print, match.offset) : placeApart(paragraphs, own, print, match.offset);
+    const all = settlePlaces(isFlow ? placeFlow(paragraphs, own, print, match.offset) : placeApart(paragraphs, own, print, match.offset), print);
     if (!own.some(({ page }) => isPrinted(page))) for (const { page } of own) unprinted.add(page);
     // A page put in is of the story where print has some of it there.
     const found = new Set(all.flatMap(({ place }) => (place ? [place.page - match.offset] : [])));
@@ -316,7 +322,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   unboxFigures(said);
   // They stand where their text does, and are of no frame.
   const inText = anchoredPictures(said, stories.notes, { layout, print, match, isVertical }, found);
-  const { single: sorted, skipped } = sortPictures({ layout, print, offset: match.offset, stories, flow: flows.flat(), isHidden, isInCaption: (page, i) => !!captions.get(page)?.has(i) && !foundOn(page)?.hasDrawnMask, isPhoto, reset: resetPictures({ layout, print, offset: match.offset, found }) });
+  const { single: sorted, skipped: leftOutPictures } = sortPictures({ layout, print, offset: match.offset, stories, flow: flows.flat(), isHidden, isInCaption: (page, i) => !!captions.get(page)?.has(i) && !foundOn(page)?.hasDrawnMask, isPhoto, reset: resetPictures({ layout, print, offset: match.offset, found }) });
   // From here on their places are known like those of the others.
   layout.graphics.push(...inText);
   const single = sorted.map((graphic) => byCaption(graphic, layout, (page) => placed.get(page) ?? []));
@@ -342,6 +348,8 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   // By their places, as pages of two files may have one number.
   const pagesNow = (): string[] => paragraphs.map(({ page }) => String(page));
   splitTitles(paragraphs, pagesNow());
+  const tinted = await tintedPages(pdf, found, { layout, print, offset: match.offset, paragraphs });
+  const banners = await addBanners(pdf, paragraphs, tinted, { print, layout, offset: match.offset, body: bodyLook(infosOf(paragraphs)).size, owned });
   const infos = infosOf(paragraphs);
   const body = bodyLook(infos).size;
   const signed = signedIn(paragraphs, body);
@@ -351,13 +359,20 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const matchedAt = new Set(paged.titles.flatMap(({ own }) => own));
   const diagrams = diagramsIn({ paragraphs, layout, print, offset: match.offset, body: body ?? 10, isVertical, pictures, isOther: (at) => paged.paragraphs.has(at) || paged.labels.has(at) || matchedAt.has(at) }, found);
   for (const { picture, box } of diagrams) if (picture) pictures.set(picture, { ...pictures.get(picture)!, box, hasNames: true });
+  // One cut out with its labels is in the book after all.
+  const skipped = leftOutPictures.filter((one) => {
+    const within = diagrams.find(({ page, box, isTable }) => !isTable && page === one.at.page && overlap(box, one.at.box) > 0.9 * areaOf(one.at.box));
+    if (within) (within.files ??= []).push(one);
+    return !within;
+  });
   const { contents, joined, gaps, loose, contentsLevel, listed: onList, moved } = suggestTitles(infos, pagesNow(), paged, new Set(paragraphs.flatMap((para, at) => (para.isByline || para.isUnderTitle || signed.has(para) ? [at] : [])).concat(diagrams.flatMap(({ words, caption }) => [...words, ...caption]))), paragraphs.map(({ charStyle, isCaption }) => (isCaption ? undefined : charStyle)));
   const framed = isVertical ? [] : printedBoxes({ layout, print, offset: match.offset, size: body }, (page) => foundOn(page)?.rules ?? []);
   // A small title within a box is of that, not of the book.
   const boxed = boxedAmong(paragraphs, infos, (runs, isTitle) => boxesOf({ paragraphs, layout, print, grounds, framed, isVertical }, runs, isTitle).made, loose);
   const plain = dropPlainTitles(infos, paragraphs, onList, joined, loose);
-  settleLooseTitles(infos, paragraphs, loose, boxed);
+  settleLooseTitles(infos, paragraphs, loose, boxed, onList);
   const unproven = joinBrokenTitles({ infos, paragraphs, print, joined, gaps, isVertical }, onList, loose);
+  settleBanners(infos, paragraphs, { joined, gaps, listed: onList, tinted, body });
   // Only now, as the list of contents may well have the titles without their numbers.
   const numbered = writeNumbers(paragraphs, print, numberOf, unsureCells);
   const words = settleWordPictures({ paragraphs, notes: stories.notes, infos, contents, upright: stories.vertical, layout, print, match, body }, found, numberOf);
@@ -394,7 +409,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   const possible = possibleTitles(infos, paragraphs, isOut, new Set([...plain, ...maybe]));
   writeCharges([...paragraphs.flatMap((para) => [para, ...(para.cells ?? [])]), ...[...stories.notes.values()].flat()]);
   const ruled = new Set(found.flatMap(({ rules }, i) => ((rules?.length ?? 0) >= RULES_LEAST ? [i + 1] : [])));
-  const book = { ruled, paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical, upright: stories.vertical, diagrams, colours, grounds, framed, cleared, running: runningLines(drawn), usual: usualOf(paragraphs, { print, layout, match, isVertical }) };
+  const book = { ruled, paragraphs, notes: stories.notes, leftOut, layout, print, match, isVertical, upright: stories.vertical, diagrams, colours, grounds, tinted, banners, framed, cleared, running: runningLines(drawn), usual: usualOf(paragraphs, { print, layout, match, isVertical }) };
   const named = namedIn(book);
   // The name of the book in larger letters over its imprint is no title, and would else keep that from being told for one.
   for (const at of findImprint(paragraphs, (one) => infos[one]!.headingLevel > 0 || contents.has(one)).own ?? []) if (!onList.has(at)) infos[at]!.headingLevel = 0;
@@ -462,6 +477,9 @@ const RULES_LEAST = 3;
 /** What parts a title from what is said under it. */
 const PARTED = /[：:\u3000\n]|[—–―─]+/g;
 
+/** A head may have the number of an appendix or a chapter before its title, which that has not. */
+const NUMBERED_HEAD = /^(?:附[錄録录]|第)\s*[\d〇零一二三四五六七八九十百]*\s*[章回講讲課课]?\s*[：:]\s*(\S.*)$/;
+
 /** Short stories at a page's edge that say the same on several pages, or only its number. */
 function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextFrame[] }[], all: Map<string, StoryPara[]>, layout: Layout, print: PrintedPage[], offset: number): { heads: Set<string>; unsure: { text: string; pages: number[] }[] } {
   const body = commonSize(stories);
@@ -524,7 +542,8 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
     const size = Math.max(0, ...paragraphs.map((para) => para.size ?? 0));
     if (text !== "" && text === lettersOf(name)) heads.add(id);
     // Within the type area, what is said again is a heading of the text, as of a list each chapter ends with.
-    const largest = said.get(text) ?? 0;
+    const named = lettersOf(NUMBERED_HEAD.exec(paragraphs.map(textOf).join("").trim())?.[1] ?? "");
+    const largest = Math.max(said.get(text) ?? 0, said.get(named) ?? 0);
     const isOfTitle = largest > size && largest > body * LARGER;
     if (heads.has(id)) continue;
     if (!isOfTitle && isInside(page, box)) {
@@ -534,7 +553,7 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
     if (text !== "" && size < body * SMALL_PRINT && largest > size) small.push({ id, text, page, box, size, isMaster: said.get(text) === Infinity });
     // A number typed on each page tells its heads apart, and is none of what they say.
     append(found, wordsOf(text, page, size), { id, page });
-    edges.push({ id, text, page, box, size });
+    edges.push({ id, text, named, page, box, size });
   }
   // Once in the book it may as well be the title on the imprint page, unless others stand where it does.
   for (const { id, text, box, size, isMaster } of small) {
@@ -559,9 +578,12 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
   // The name of a preface may be one letter, and a chapter may have but a page or two. Those are heads too where they are in the frame that the heads of other pages have.
   const frames = edges.filter(({ id }) => heads.has(id));
   const isSame = (a: EdgeText, b: EdgeText): boolean => a.size === b.size && (["x0", "y0", "x1", "y1"] as const).every((side) => Math.abs(a.box[side] - b.box[side]) <= TOUCH);
-  const isTitle = ({ text, size }: EdgeText): boolean => [...all.values()].flat().some((para) => (para.size ?? 0) > size && lettersOf(textOf(para)) === text);
+  const largest = new Map<string, number>();
+  for (const para of [...all.values()].flat()) largest.set(lettersOf(textOf(para)), Math.max(largest.get(lettersOf(textOf(para))) ?? 0, para.size ?? 0));
+  const isTitle = ({ text, size }: Pick<EdgeText, "text" | "size">): boolean => (largest.get(text) ?? 0) > size;
   const isNumbered = ({ text, page }: EdgeText): boolean => numbersIn(text).some(({ digits }) => isInStep(digits, page));
-  for (const one of edges) if (!heads.has(one.id) && ((one.text.length === 1 && isTitle(one)) || isNumbered(one)) && new Set(frames.filter((other) => isSame(one, other)).map(({ page }) => page)).size >= RUNNING_HEAD_PAGES) heads.add(one.id);
+  const mayBeHead = (one: EdgeText): boolean => (one.text.length === 1 && isTitle(one)) || (!!one.named && isTitle({ text: one.named, size: one.size })) || isNumbered(one);
+  for (const one of edges) if (!heads.has(one.id) && mayBeHead(one) && new Set(frames.filter((other) => isSame(one, other)).map(({ page }) => page)).size >= RUNNING_HEAD_PAGES) heads.add(one.id);
   return { heads, unsure };
 }
 
@@ -725,6 +747,21 @@ function placeApart(paragraphs: StoryPara[], frames: TextFrame[], print: Printed
     }
     return withPlace(para, page, place, true);
   });
+}
+
+/** Puts right those found in the text around them, which says their words too, where they are themselves printed right before the next of their story. */
+function settlePlaces(paragraphs: BookPara[], print: PrintedPage[]): BookPara[] {
+  const taken = new Set(paragraphs.flatMap(({ place }) => (place ? [`${place.page}:${place.at}`] : [])));
+  for (let i = paragraphs.length - 2; i >= 0; i -= 1) {
+    const [para, next] = [paragraphs[i]!, paragraphs[i + 1]!];
+    const letters = lettersOf(textOf(para));
+    if (!letters || !para.place || para.story !== next.story || para.place.page !== next.place?.page) continue;
+    const place = { page: next.place.page, at: next.place.at - letters.length };
+    if (place.at < 0 || taken.has(`${place.page}:${place.at}`) || !print[place.page]!.letters.startsWith(letters, place.at)) continue;
+    para.place = place;
+    taken.add(`${place.page}:${place.at}`);
+  }
+  return paragraphs;
 }
 
 /** The frame a story of its own has on each page, with what is printed there. */

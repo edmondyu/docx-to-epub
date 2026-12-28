@@ -8,14 +8,14 @@ const LAST = chapter("第二章　鐘聲", LINES[2], LINES[3]);
 const IMAGE: ItemSpec["box"] = [80, 200, 320, 340];
 
 /** A chapter with a picture in the middle of its page and names in frames of their own. */
-async function page(names: Name[], { box = IMAGE, style = {}, more = [], structure }: { box?: ItemSpec["box"]; style?: Parameters<typeof para>[1]; more?: Print; structure?: Parameters<typeof make>[1]["structure"] } = {}) {
+async function page(names: Name[], { box = IMAGE, style = {}, more = [], structure, rules }: { box?: ItemSpec["box"]; rules?: number[][]; style?: Parameters<typeof para>[1]; more?: Print; structure?: Parameters<typeof make>[1]["structure"] } = {}) {
   const first = chapter("第一章　山谷", LINES[0]);
   first.story += para(LINES[1]);
   first.print.push([40, 400, LINES[1]], ...names.map(([text, x, y]): Print[number] => [x, y, text]), ...more);
   return make([first, LAST], {
     stories: Object.fromEntries(names.map(([text], i) => [`n${i}`, para(text, text.startsWith("一家") ? { size: 9 } : style)])),
     items: [{ page: 0, box, file: "tree.ai" }, ...names.map(([, x, y], i) => ({ page: 0, box: [x - 4, y - 12, x + 60, y + 6] as ItemSpec["box"], story: `n${i}` }))],
-    images: { 1: [{ box, size: [900, 600] }] }, structure,
+    images: { 1: [{ box, size: [900, 600] }] }, structure, ...(rules && { rules: { 1: rules } }),
   });
 }
 const text = (html: string): string => html.replace(/<img[^>]*>/g, "［圖］").replace(/<[^>]+>/g, "");
@@ -34,7 +34,8 @@ describe("a picture with names on it", () => {
     expect(html.split("<img")).toHaveLength(2);
     for (const [name] of NAMES) expect(text(html)).not.toContain(name);
     expect(report.find(({ code }) => code === "labels-pictured")?.pages).toEqual([1]);
-    expect(report.map(({ code }) => code)).not.toContain("conservation-failed");
+    // The file placed there is in the book with them.
+    for (const code of ["conservation-failed", "pictures-skipped"]) expect(report.map((one) => one.code)).not.toContain(code);
   });
 
   it("has none of them for a title, however they are set or called", async () => {
@@ -85,6 +86,12 @@ describe("a picture with names on it", () => {
     expect(text((await page(NAMES.slice(0, 2))).html)).toContain("祖父");
     const listed = await page([["第二章　鐘聲", 180, 230], [LINES[2], 110, 260], ["叔父", 250, 300]]);
     expect(text(listed.html)).toContain("叔父");
+  });
+
+  it("stays as it was where a line of the page's design runs through it, but not for a shorter one", async () => {
+    const [names, box]: [Name[], ItemSpec["box"]] = [[["祖父", 260, 230], ["父親", 255, 300], ["叔父", 290, 330]], [250, 200, 320, 340]];
+    expect(text((await page(names, { box, rules: [[310, 0, 311, 600]] })).html)).toContain("祖父");
+    expect(text((await page(names, { box, rules: [[310, 270, 311, 390]] })).html)).not.toContain("祖父");
   });
 
   it("stays as it was where the text runs through it", async () => {

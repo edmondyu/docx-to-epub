@@ -295,8 +295,11 @@ export function reachOf(printed: string, at: number, letters: string): number {
   const all = Math.min(printed.length - at, letters.length);
   const bare = (text: string): string => text.replace(/\d/g, "");
   if (letters.length < PROBE_MIN || bare(printed.slice(at, at + letters.length + NOTED)).includes(bare(letters.slice(-PROBE_MIN)))) return all;
+  // Over the page, the same words may be those of a picture, too far on to be its own.
+  const { strangers, notes } = amongIn(printed.slice(at, at + all), letters);
+  const more = strangers.size + notes + NOTED;
   let end = all;
-  while (end > PROBE_MIN && !letters.includes(printed.slice(at + end - PROBE_MIN, at + end))) end -= 1;
+  while (end > PROBE_MIN && letters.indexOf(printed.slice(at + end - PROBE_MIN, at + end), Math.max(0, end - PROBE_MIN - more)) < 0) end -= 1;
   // The last word may only be spelt another way.
   return end <= PROBE_MIN || (all === letters.length && all - end < PROBE_MIN) ? all : end;
 }
@@ -328,9 +331,13 @@ type Spot = Pick<StoryPara, "inlines"> & { place: Place | null; cells?: Spot[] }
 const RESUMES = 6;
 
 /** Which of these printed letters break into a paragraph that goes on after them. */
-function strangersIn(printed: string, letters: string): Set<number> {
-  const out = new Set<number>();
-  if (letters.startsWith(printed)) return out;
+const strangersIn = (printed: string, letters: string): Set<number> => amongIn(printed, letters).strangers;
+
+/** The same, with how many letters the numbers of notes among those of the paragraph have. */
+function amongIn(printed: string, letters: string): { strangers: Set<number>; notes: number } {
+  const strangers = new Set<number>();
+  let notes = 0;
+  if (letters.startsWith(printed)) return { strangers, notes };
   let [i, at] = [0, 0];
   while (i < printed.length && at < letters.length) {
     if (printed[i] === letters[at]) {
@@ -342,9 +349,10 @@ function strangersIn(printed: string, letters: string): Set<number> {
     if (resumed < 0) break;
     // The numbers of notes stand among its letters as its own.
     const isNote = /^\d*$/.test(printed.slice(i, resumed));
-    for (; i < resumed; i += 1) if (!isNote) out.add(i);
+    if (isNote) notes += resumed - i;
+    for (; i < resumed; i += 1) if (!isNote) strangers.add(i);
   }
-  return out;
+  return { strangers, notes };
 }
 
 /** For each page as printed, which of the paragraphs each of its letters is of, where that begins on it. */
