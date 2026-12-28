@@ -21,6 +21,8 @@ export interface Marks {
   strike: boolean;
   dots: boolean;
   position: "super" | "sub" | null;
+  /** The same for what is only set small and off its line, which marks no note by itself. */
+  shift?: "super" | "sub";
   font: PrintFont;
   /** The reading set beside it. */
   ruby: string | null;

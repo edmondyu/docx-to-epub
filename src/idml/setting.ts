@@ -29,7 +29,7 @@ export interface Usual {
   /** Those of one line in print, which their first line alone sets in. */
   alone: Set<BookPara>;
   /** The lines of poems that print sets in as it does the first lines of the text, told by their letters. */
-  verses?: Set<BookPara>;
+  verses?: Map<BookPara, number>;
 }
 
 /** What tells a paragraph from the running text. */
@@ -56,6 +56,8 @@ const HALF = 0.5;
 const FAR_IN = 2.5;
 /** Letters this much larger than those of the text tell the lines of a poem. */
 const VERSE_SIZE = 1.08;
+/** A frame set in further than this, in letters, stands beside the text and not in it. */
+const VERSE_IN = 6;
 /** Lines this far apart, in letters, are not the same. */
 const NEXT_LINE = 0.7;
 /** So many paragraphs of a style tell how print sets it. */
@@ -147,7 +149,8 @@ export function usualOf(paragraphs: BookPara[], { print, layout, match, isVertic
     if (!para.place) return hasNotes && textOf(para).trim().length <= VERSE_CHARS;
     return linesOf(para, print[para.place.page]!, isVertical).length < 2 && (hasNotes || nearestPage(print, lettersOf(textOf(para)), para.place.page) === para.place.page);
   };
-  const verses = versesOf(paragraphs, own, letter, isOneLine);
+  const beginsAt = (para: BookPara): number => (isVertical ? print[para.place!.page]!.y : print[para.place!.page]!.x)[para.place!.at]!;
+  const verses = new Map([...versesOf(paragraphs, own, letter, isOneLine), ...framedVersesOf(paragraphs, letter, isOneLine, beginsAt)]);
   const colours = new Map<string, number>();
   for (const para of own) colours.set(para.look.colour, (colours.get(para.look.colour) ?? 0) + textOf(para).length);
   const pitch = (middleOf(pitches) || BLANK_LINE * letter) / letter;
@@ -168,13 +171,13 @@ export function fontOfAll(paragraphs: Pick<StoryPara, "inlines">[]): PrintFont |
 }
 
 /** The lines of poems, each a paragraph that begins where those of the text do: two or more together in other letters than the text's, and none of more than a line. */
-function versesOf(paragraphs: BookPara[], text: BookPara[], size: number, isOneLine: (para: BookPara) => boolean): Set<BookPara> {
+function versesOf(paragraphs: BookPara[], text: BookPara[], size: number, isOneLine: (para: BookPara) => boolean): Map<BookPara, number> {
   const font = fontOfAll(text);
   const isOther = (para: BookPara): boolean => isRunning(para) && para.look.first >= SET_IN * (para.size || size) && textOf(para).trim() !== "" && ((para.size ?? 0) >= VERSE_SIZE * size || fontOfAll([para]) !== font);
-  const verses = new Set<BookPara>();
+  const verses = new Map<BookPara, number>();
   let group: BookPara[] = [];
   const close = (): void => {
-    if (group.length > 1 && group.some(({ place }) => place) && group.every((para) => keyOf(para) === keyOf(group[0]!) && isOneLine(para))) for (const para of group) verses.add(para);
+    if (group.length > 1 && group.some(({ place }) => place) && group.every((para) => keyOf(para) === keyOf(group[0]!) && isOneLine(para))) for (const para of group) verses.set(para, para.look.first / (para.size || size));
     group = [];
   };
   for (const para of paragraphs) {
@@ -182,6 +185,23 @@ function versesOf(paragraphs: BookPara[], text: BookPara[], size: number, isOneL
     if (isOther(para)) group.push(para);
   }
   close();
+  return verses;
+}
+
+/** The lines of poems in a frame of their own that is set in from the text of the page, with where they are from at the end of the line under them. */
+function framedVersesOf(paragraphs: BookPara[], size: number, isOneLine: (para: BookPara) => boolean, beginsAt: (para: BookPara) => number): Map<BookPara, number> {
+  const stories = new Map<string, BookPara[]>();
+  for (const para of paragraphs) append(stories, para.story, para);
+  const verses = new Map<BookPara, number>();
+  for (const all of stories.values()) {
+    const lines = all.slice(0, -1);
+    const last = all.at(-1)!;
+    if (lines.length < 2 || last.align !== "align-right" || textOf(last).length > VERSE_CHARS || !lines.every((para) => isRunning(para) && para.place && textOf(para).trim() && isOneLine(para))) continue;
+    const { page } = lines[0]!.place!;
+    const around = paragraphs.filter((para) => para.place?.page === page && para.page === lines[0]!.page && para.story !== last.story && isRunning(para) && !isOneLine(para)).map(beginsAt);
+    const inset = (Math.min(...lines.filter(({ place }) => place!.page === page).map(beginsAt)) - Math.min(...around)) / size;
+    if (around.length && inset >= SET_IN && inset <= VERSE_IN) for (const para of lines) verses.set(para, inset);
+  }
   return verses;
 }
 
@@ -226,7 +246,7 @@ function settingOf(para: BookPara, usual: Usual): Setting {
   const isVerseLine = isVerse && Math.abs(look.left - usual.left) < HALF * usual.size;
   const inset = isVerseLine ? 0 : (look.left + (here === undefined && (isHanging || isWhole) ? look.first : 0) - usual.left) / usual.size;
   const isSetIn = !align && inset >= SET_IN;
-  if (isVerseLine) classes.push(`m-left-${inSteps(look.first / letter, 1, 1, 4)}em`);
+  if (isVerseLine) classes.push(`m-left-${inSteps(usual.verses!.get(para)!, 1, 1, 4)}em`);
   if (isSetIn) {
     const left = inset + (look.first === 0 ? spacesOf(para) : 0);
     const hasShortLines = textOf(para).split("\n").every((line) => line.trim().length <= VERSE_CHARS);
@@ -335,7 +355,10 @@ export function settingsOf(runs: BookPara[][], usual: Usual, designed = new Set<
     const [before, after] = [run[at - 1], run[at + 1]];
     if (!isNear(before)) { if (before && !has("m-top", classes)) classes.push("m-top-1em"); }
     else if (usual.gap >= SAME_GAP && !has("m-bottom", settings.get(before!)!.classes)) settings.get(before!)!.classes.push("m-bottom-0");
-    if (!isNear(after) && after && !has("m-bottom", classes)) classes.push("m-bottom-1em");
+    // Who wrote it, or where it is from, stands right under it.
+    const isSigned = after !== undefined && after.story === para.story && isRight(settings.get(after)!);
+    if (isSigned) classes.push(KEPT);
+    if (!isNear(after) && after && !has("m-bottom", classes) && !(isSigned && usual.gap < SAME_GAP)) classes.push(isSigned ? "m-bottom-0" : "m-bottom-1em");
   });
   for (const [para, label] of labelsIn(runs)) Object.assign(settings.get(para)!, { label });
   for (const run of runs) run.forEach((para, at) => setLabelled(para, run[at - 1], settings, usual));

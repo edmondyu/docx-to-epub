@@ -116,6 +116,8 @@ interface Draft extends StoryPara {
   lines: Map<number, number>[];
   /** Its numbers that stand off the line, with the size of each. */
   lifted: { inline: TextInline; size: number; isOnLine: boolean }[];
+  /** Those off their line, by how far. */
+  shifted: { inline: TextInline; size: number; shift: number }[];
   /** The lines drawn level in it, by the empty text in the place of each. */
   blankLines: Map<TextInline, Blank>;
 }
@@ -229,7 +231,7 @@ class StoryReader {
     cursor.cur = {
       story: cursor.story, inlines: [], styleName: this.styles.nameOf(id), size: null, bold: false, align: alignOf(properties), look: lookOf(properties),
       startsPage: cursor.startsPage || opensPage(properties.get("StartParagraph")), blanks: cursor.blanks, table: null,
-      sizes: new Map(), boldChars: 0, chars: 0, unseenCounts: [], fills: new Set(), oddFonts: new Map(), charStyles: new Set(), properties, after: [], isRest: false, lifted: [], blankLines: new Map(), lines: [new Map()],
+      sizes: new Map(), boldChars: 0, chars: 0, unseenCounts: [], fills: new Set(), oddFonts: new Map(), charStyles: new Set(), properties, after: [], isRest: false, lifted: [], shifted: [], blankLines: new Map(), lines: [new Map()],
     };
     cursor.startsPage = false;
     return cursor.cur;
@@ -245,12 +247,16 @@ class StoryReader {
     cursor.cur = null;
     if (!draft) return;
     if (!draft.chars) for (const count of draft.unseenCounts) count();
-    const { sizes, boldChars, chars, unseenCounts: _, fills, charStyles, properties, after, isRest, lifted, blankLines, lines, ...para } = draft;
+    const { sizes, boldChars, chars, unseenCounts: _, fills, charStyles, properties, after, isRest, lifted, blankLines, lines, shifted, ...para } = draft;
     para.size = mainOf(sizes) ?? sizeOf(properties);
     if (sizes.size > 1) para.largest = Math.max(...sizes.keys());
     if (lines.length > 1) para.lineSizes = lines.map(mainOf);
     para.bold = chars > 0 ? boldChars * 2 > chars : isBold(properties);
     for (const { inline, size, isOnLine } of lifted) if (para.size !== null && size <= LIFTED * para.size && !(isOnLine && inline.marks.position)) inline[isOnLine ? "isSmall" : "isLifted"] = true;
+    for (const { inline, size, shift } of shifted) {
+      const position = para.size === null ? null : shiftOf(shift, size, para.size);
+      if (position) inline.marks = { ...inline.marks, shift: position };
+    }
     const drawn = [...cursor.drawn, ...(para.drawn ?? []), ...fillBlanks(para, blankLines)];
     cursor.drawn = [];
     this.found.unpainted.push(...dropUnpainted(para));
@@ -429,6 +435,7 @@ class StoryReader {
         const size = sizeOf(whole);
         const shift = Number(whole.get("BaselineShift") ?? 0);
         if (size !== null && ((shift > 0 && /^\s*\d+\s*$/.test(line)) || (shift === 0 && SMALL_NUMBER.test(line)))) draft.lifted.push({ inline, size: (size * (Number(whole.get("VerticalScale")) || 100)) / 100, isOnLine: shift === 0 });
+        if (size !== null && shift && !marks.position && OFF_LINE.test(line)) draft.shifted.push({ inline, size, shift });
         draft.chars += chars;
         if (chars) draft.fills.add(whole.get("FillColor") ?? "");
         const chinese = isUntold ? (line.match(/\p{Script=Han}/gu)?.length ?? 0) : 0;
@@ -566,6 +573,16 @@ const SILENT = new Set(["Properties", "HyperlinkTextDestination", "Note", "Parag
 
 /** The number of a note is no larger than this beside the text. */
 const LIFTED = 0.7;
+
+/** What may be a power, an index or the number of a source: numbers with their brackets and signs, or a letter or three. */
+const OFF_LINE = /^(?=.*\S)(?:[\s\d()（）[\]［］,，、.+\-\u2010-\u2013\u2212]+|\s*[A-Za-z]{1,3}[+\-\u2212]?\s*)$/;
+/** Letters this much smaller than those around, and this far off their line to the size of those, are above or below it. */
+const SMALLER = 0.9;
+const OFF = 0.15;
+/** Raised less than this share of what they are smaller by, they only stand in the middle of the line. */
+const CENTRED = 0.45;
+const shiftOf = (shift: number, size: number, around: number): "super" | "sub" | null =>
+  size > SMALLER * around || Math.abs(shift) < OFF * around ? null : shift < 0 ? "sub" : shift >= CENTRED * (around - size) ? "super" : null;
 /** The number of a note by itself, with or without signs around it. */
 const SMALL_NUMBER = /^\s*[[［〔【（(]?\s*[註注]?\s*[0-9０-９]{1,3}\s*[\]］〕】）)]?\s*$/;
 
@@ -634,7 +651,7 @@ function namedIn(piece: Element, range: Element): string {
   return own.replaceAll(UNCODED, (_, i: number) => signWithoutCode(before + own.slice(0, i), own.slice(i + 1) + after) ?? "");
 }
 
-const sameMarks = (a: Marks, b: Marks): boolean => a.fill === b.fill && a.weight === b.weight && (Object.keys(a) as (keyof Marks)[]).every((key) => a[key] === b[key]);
+const sameMarks = (a: Marks, b: Marks): boolean => a.fill === b.fill && a.weight === b.weight && a.shift === b.shift && (Object.keys(a) as (keyof Marks)[]).every((key) => a[key] === b[key]);
 
 /** Joins neighbouring text set alike, as InDesign splits runs for reasons that do not show. */
 export function joined(inlines: Inline[]): Inline[] {

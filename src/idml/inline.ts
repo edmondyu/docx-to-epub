@@ -42,7 +42,8 @@ const shownFont = (html: string, { font }: Marks, ctx: InlineContext): FontClass
 // The order of wrapping is that of a Word book's runs.
 function wrapped(html: string, marks: Marks, ctx: InlineContext): string {
   let out = html;
-  if (marks.position) out = marks.position === "super" ? `<sup>${out}</sup>` : `<sub>${out}</sub>`;
+  const position = marks.position ?? marks.shift;
+  if (position) out = position === "super" ? `<sup>${out}</sup>` : `<sub>${out}</sub>`;
   if (marks.italic) out = span("italic", out);
   if ((ctx.isAllBold || (marks.bold && !ctx.isBoldUsual)) && !ctx.isHeading) out = span("bold", out);
   if (marks.underline && !ctx.isHeading) out = marks.underline === "highlight" ? `<u>${out}</u>` : `<u class="${UNDERLINE}">${out}</u>`;
@@ -106,8 +107,8 @@ export function inlinesHtml(inlines: Inline[], ctx: InlineContext): string {
     if (ctx.pangu) {
       text = panguSpace(text, ctx.pangu);
       if (text && panguBoundary(previous.slice(-1), text[0]!, ctx.pangu)) {
-        // The space before a link is none of it.
-        if (link === null && one.marks.link !== null) html += " ";
+        // The space before a link is none of it, nor that before what is above or below the line.
+        if (link === null && (one.marks.link !== null || one.marks.position || one.marks.shift)) html += " ";
         else text = ` ${text}`;
       }
     }

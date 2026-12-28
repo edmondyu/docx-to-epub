@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { boxesOf } from "../../src/idml/boxes.js";
 import { readIdml, type BookPara } from "../../src/idml/read.js";
-import { settingsOf, type Usual } from "../../src/idml/setting.js";
+import { settingsOf, usualOf, type Usual } from "../../src/idml/setting.js";
 import { textOf } from "../../src/idml/stories.js";
 import { fakePdf, makeIdml, para } from "../helpers/make-idml.js";
 
@@ -59,5 +59,27 @@ describe("the names and dates that end a letter", () => {
     const grounds = [{ page: 0, box: { x0: 30, y0: 30, x1: 370, y1: 570 } }];
     const { made } = boxesOf({ ...book, grounds: grounds as unknown as typeof book.grounds }, [{ title: null, own: book.paragraphs }], () => false);
     expect(made.map((own) => own.map(textOf))).toEqual([[LETTER, "父"]]);
+  });
+});
+
+describe("the lines of a poem in a frame of its own", () => {
+  const LINES = ["山谷的燈照著小路，", "渡口的船載著細雨。"];
+  /** The classes of the lines and what is under them, the frame beginning so far in and print having these for its letters. */
+  const setIn = async (x: number, signed = true, lines = LINES): Promise<string[]> => {
+    const last = signed ? `<ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/$ID/NormalParagraphStyle" Justification="RightAlign"><CharacterStyleRange><Content>〈山谷〉林溪</Content></CharacterStyleRange></ParagraphStyleRange>` : "";
+    const stories = { s: para(LETTER.repeat(3)), t: lines.map((text) => para(text)).join("") + last };
+    const items = [{ id: "a", page: 0, story: "s", box: [40, 40, 360, 200] as [number, number, number, number] }, { id: "b", page: 0, story: "t", box: [x, 240, 360, 400] as [number, number, number, number] }];
+    const text = LETTER.repeat(3).match(/.{1,30}/g)!.map((line, i): [number, number, string] => [40, 60 + i * 17, line]);
+    const poem = lines.flatMap((line) => line.match(/.{1,25}/g)!).map((line, i): [number, number, string] => [x, 260 + i * 17, line]);
+    const book = await readIdml({ idml: await makeIdml({ pages: 1, stories, items }), pdf: fakePdf([[...text, ...poem, ...(signed ? [[280, 340, "〈山谷〉林溪"] as [number, number, string]] : [])]]) });
+    const settings = settingsOf([book.paragraphs], usualOf(book.paragraphs, book));
+    return book.paragraphs.slice(1).map((one) => settings.get(one)!.classes.join(" "));
+  };
+
+  it("are set in as the frame is, with whoever wrote it right under them", async () => {
+    expect(await setIn(60)).toEqual([expect.stringMatching(/^m-left-2em.* m-top-1em$/), expect.stringMatching(/^m-left-2em.* with-next$/), expect.stringContaining("align-right")]);
+  });
+  it("are none where the text is, far from it, of more than a line or with nobody under them", async () => {
+    for (const all of [await setIn(40), await setIn(140), await setIn(60, false), await setIn(60, true, [LINES[0]!, LETTER.repeat(2)])]) expect(all.join(" ")).not.toContain("m-left-");
   });
 });

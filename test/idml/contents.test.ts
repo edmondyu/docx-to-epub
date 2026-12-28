@@ -336,8 +336,24 @@ describe("notes typed at the foot of the pages", () => {
     expect(html).toMatch(/id="note_1">[^]*橋在村口。[^]*再看一遍。[^]*id="note_2">/);
     expect(html).not.toContain("｜");
     expect(codes).not.toContain("conservation-failed");
-    // One of no note is of the text as it was.
+    // One of no note is of the text as it was, being all but in the middle of the line.
     expect(html.replace(/\s/g, "")).toContain(`<p>${LINES[2]!.slice(0, 6)}35${LINES[2]!.slice(6)}</p>`);
+  });
+
+  it("leave what is small and off its line above or below it, and no more than that", async () => {
+    const said = async (text: string, attributes: string): Promise<string> => {
+      const own = `<Content>${LINES[0]!.slice(0, 6)}</Content></CharacterStyleRange><CharacterStyleRange ${attributes}><Content>${text}</Content>${run("", "")}<Content>${LINES[0]!.slice(6)}</Content>`;
+      const { html, codes } = await chapters([[["木橋", 40, 40, 14], [own, 40, 80]]]);
+      expect(codes).not.toContain("conservation-failed");
+      return /<su[bp]>[^<]*<\/su[bp]>/.exec(html)?.[0] ?? "";
+    };
+    expect(await said("(12, 51)", 'PointSize="7" BaselineShift="2"')).toBe("<sup>(12, 51)</sup>");
+    expect(await said("2", 'PointSize="7" BaselineShift="-2"')).toBe("<sub>2</sub>");
+    expect(await said("4+", 'PointSize="7" BaselineShift="-2"')).toBe("<sub>4+</sub>");
+    // In the middle of the line, hardly off it, as large as the text, or words.
+    for (const [text, attributes] of [["12", 'PointSize="5" BaselineShift="2"'], ["12", 'PointSize="7" BaselineShift="1"'], ["12", 'PointSize="10" BaselineShift="2"'], ["小字", 'PointSize="7" BaselineShift="2"']] as const) {
+      expect(await said(text, attributes), `${text} ${attributes}`).toBe("");
+    }
   });
 
   it("have no marks in numbers on the line, below it or as large as the text", async () => {
