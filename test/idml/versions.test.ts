@@ -103,7 +103,8 @@ describe("an InDesign file and a PDF of two versions", () => {
     it("put it upright where the file has it turned", async () => {
       const { book, pdf } = await cutFrom([10, 160, 390, 440], true);
       // A chart, dark at what is its right as it lies.
-      pdf.render = paintedRender((x) => (x > 330 ? [40, 40, 40] : [250, 250, 250]));
+      pdf.render = (number, scale) => paintedRender((x) => (x / scale > 330 ? [40, 40, 40] : [150, 150, 150]))(number, scale);
+      pdf.renderWithout = pdf.render;
       const { data } = await cutter(book, pdf, await nodeImageProcessor())(11, { x0: 10, y0: 160, x1: 390, y1: 440 });
       const { width, height } = await sharp(data!).metadata();
       expect(height! > width!).toBe(true);
