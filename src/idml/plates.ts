@@ -294,6 +294,19 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     const images = shownImages({ layout, print, offset: match.offset }, number, drawings?.images ?? []);
     const halves = print.flatMap((printed, at) => (printed.number === number && layout.pages[at - match.offset] ? [{ printed, at: at - match.offset, own: layout.pages[at - match.offset]! }] : []));
 
+    // What a reply counts to a picture from the margin would bring in the running head and the folio that stand there.
+    const headsIn = (box: Box): number => halves.reduce((sum, { printed: { x, y, left, top }, at }) => sum + x.filter((across, i) => holds(box, across + left, y[i]! + top) && owners.get(at + match.offset)?.get(i) === undefined && originOf(at + match.offset, i) === "head").length, 0);
+    result.judged = result.judged.map((one) => {
+      const main = one.parts.map((id) => byId.get(id)!.box).reduce((a, b) => (areaOf(b) > areaOf(a) ? b : a));
+      const isApart = (id: string): boolean => {
+        const { box } = byId.get(id)!;
+        return overlap(box, main) === 0 && headsIn(around(main, box)) > headsIn(main);
+      };
+      const parts = one.parts.filter((id) => !isApart(id));
+      result.decoration.push(...one.parts.filter((id) => !parts.includes(id)));
+      return { ...one, parts, box: parts.map((id) => byId.get(id)!.box).reduce(around), words: one.words.filter((id) => !isApart(id)) };
+    });
+
     const isOutside = halves.length > 0 && halves.every(({ at }) => at < firstTitle || (isEnded && at > lastText));
     const isBlankOutside = isOutside && halves.every(({ printed }) => !printed.letters.length);
     const pageArea = areaOf(page.trim);

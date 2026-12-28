@@ -22,7 +22,7 @@ import type { Box } from "../../src/idml/types.js";
 import type { PdfSource } from "../../src/tables/pdf.js";
 import { fakePdf, makeIdml, paintedRender, para, type ItemSpec } from "../helpers/make-idml.js";
 
-type Item = { id: string; kind: "picture" | "drawing" | "table" | "text"; share?: number; repeats?: number; isTaken?: boolean; isCut?: boolean; box?: Box };
+type Item = { id: string; kind: "picture" | "drawing" | "table" | "text"; share?: number; repeats?: number; isTaken?: boolean; isCut?: boolean; graphics?: string[]; text?: string; box?: Box };
 const box = { x0: 0, y0: 0, x1: 100, y1: 100 };
 const pageOf = (...items: Item[]): PageCandidates => ({
   number: 1, trim: { x0: 0, y0: 0, x1: 400, y1: 600 },
@@ -848,12 +848,35 @@ describe("a chosen picture", () => {
     expect(place()).toBe(5);
   });
 
+  it("is cut out without what a reply counts to it from beside the running head", async () => {
+    const texts: [number, number, string][] = [[44, 300, "圖例"], [30, 240, "鐘聲集"]];
+    const made = await make({ stories: { key: para("圖例") }, items: [{ page: 1, box: [40, 285, 68, 305], story: "key" }], texts, images: [[72, 200, 300, 400]], reply: labelled("diagram", "圖例") });
+    made.book.leftOut.push({ reason: "running-head", text: "鐘聲集", page: "2" });
+    const { plates } = await cut(made);
+    expect(plates.map(({ box: { x0, x1 }, words }) => [Math.round(x0), Math.round(x1), words.length])).toEqual([[72, 300, 0]]);
+  });
+
   it("is not one the book has, nor half of one that goes on over the page", () => {
     const right = { x0: 200, y0: 0, x1: 300, y1: 100 };
     const page = pageOf({ id: "P1", kind: "picture", isTaken: true }, { id: "P2", kind: "picture", box: { x0: 0, y0: 0, x1: 100, y1: 140 } }, { id: "P3", kind: "picture", box: right }, { id: "P4", kind: "picture", isCut: true, box: { x0: 0, y0: 300, x1: 100, y1: 400 } });
     const got = settle(page, saying([{ parts: ["P2"], kind: "photo" }, { parts: ["P3"], kind: "photo" }, { parts: ["P4"], kind: "photo" }], ["P1"]));
     expect(got.judged).toEqual([{ kind: "photo", parts: ["P3"], box: right, caption: [], words: [] }]);
     expect(got.refused.map(({ one, reason }) => [one.parts, reason])).toEqual([[["P2"], "taken"], [["P4"], "cut"]]);
+  });
+
+  it.each([
+    ["is all of a picture over the binding where what is drawn on it up to there is named", {}, {}, "P1"],
+    ["is itself where it ends before the binding", { box: { x0: 200, y0: 50, x1: 380, y1: 500 } }, {}, "P2"],
+    ["is itself on a ground that has other words", {}, { text: "山谷\n別的字" }, "P2"],
+    ["is itself where the file has it as a picture of its own", { graphics: ["own"] }, {}, "P2"],
+  ])("%s", (_, drawn, ground, expected) => {
+    const page = pageOf(
+      { id: "P1", kind: "picture", isCut: true, graphics: ["map"], text: "山谷", box: { x0: 40, y0: 20, x1: 400, y1: 580 }, ...ground },
+      { id: "P2", kind: "picture", text: "山谷", box: { x0: 150, y0: 50, x1: 400, y1: 500 }, ...drawn },
+    );
+    const got = settle(page, saying([{ parts: ["P2"], kind: "diagram" }], ["P1"]));
+    expect([...got.judged, ...got.refused.map(({ one }) => one)].map(({ parts }) => parts)).toEqual([[expected]]);
+    expect(got.decoration).toEqual(expected === "P1" ? [] : ["P1"]);
   });
 
   it("is not told of as left out where the book has it already", () => {

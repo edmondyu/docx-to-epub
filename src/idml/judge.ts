@@ -54,8 +54,20 @@ function apart(candidates: PageCandidates["candidates"]): string[][] {
   return groups.map(({ ids }) => ids);
 }
 
+/** This near, in points, a box reaches the side of its page. */
+const AT_SIDE = 2;
+
+/** The picture over the binding that what is drawn up to there is but a part of, saying nothing else, as only the InDesign file tells that it goes on. */
+function cutWhole({ trim, candidates }: PageCandidates, { box, text, graphics, isCut }: PageCandidates["candidates"][number]): PageCandidates["candidates"][number] | undefined {
+  if (isCut || graphics?.length) return undefined;
+  const isAt = (side: "x0" | "x1", one: Box): boolean => Math.abs(one[side] - trim[side]) <= AT_SIDE;
+  return candidates.find((one) => one.isCut && one.kind !== "text" && one.graphics?.length && one.text === text && overlap(one.box, box) >= WITHIN * areaOf(box)
+    && (["x0", "x1"] as const).some((side) => isAt(side, one.box) && isAt(side, box)));
+}
+
 /** Settles what to do with a page: the model only names numbers, and a reply that is not as asked for counts as none, which `isRefused` says asking again will not change. */
-export function settle({ candidates }: PageCandidates, reply: unknown, isRefused = false): PageJudgement {
+export function settle(page: PageCandidates, reply: unknown, isRefused = false): PageJudgement {
+  const { candidates } = page;
   const found = parsePictureResponse(reply, candidates);
   if (!found) {
     const all = candidates.filter(({ kind, isTaken }) => kind !== "text" && !isTaken);
@@ -64,13 +76,19 @@ export function settle({ candidates }: PageCandidates, reply: unknown, isRefused
   const byId = new Map(candidates.map((one) => [one.id, one]));
   const judged: Judged[] = [];
   // What the book has already is neither left out nor in doubt.
-  const isLeft = (id: string): boolean => !byId.get(id)!.isTaken;
+  const wholes = new Map(found.pictures.flatMap(({ parts }) => parts).flatMap((id) => {
+    const whole = cutWhole(page, byId.get(id)!);
+    return whole ? [[id, whole.id] as const] : [];
+  }));
+  const shown = new Set(wholes.values());
+  const isLeft = (id: string): boolean => !byId.get(id)!.isTaken && !shown.has(id);
   const decoration = found.decoration.filter(isLeft);
   const unsure: PageJudgement["unsure"] = apart(found.unsure.filter(isLeft).map((id) => byId.get(id)!)).map((ids) => ({ ids, reason: "unsure" }));
   const refused: PageJudgement["refused"] = [];
   const taken = candidates.filter(({ isTaken }) => isTaken);
   for (const { parts: named, kind, caption = [], words = [] } of found.pictures) {
-    const own = named.map((id) => byId.get(id)!).filter(({ isTaken }) => !isTaken);
+    const chosen = [...new Set(named.map((id) => wholes.get(id) ?? id))].map((id) => byId.get(id)!);
+    const own = chosen.filter(({ isTaken }) => !isTaken);
     // The book has it already.
     if (!own.length) continue;
     const parts = own.map(({ id }) => id);
@@ -80,7 +98,7 @@ export function settle({ candidates }: PageCandidates, reply: unknown, isRefused
     else if (kind === "table") unsure.push({ ids: parts, reason: "table" });
     else if (own.some(({ isCut }) => isCut)) refused.push({ one, reason: "cut" });
     // Of a picture the book has in part, the rest would stand apart from it.
-    else if (own.length < named.length || taken.some((other) => isSame(other.box, box))) refused.push({ one, reason: "taken" });
+    else if (own.length < chosen.length || taken.some((other) => isSame(other.box, box))) refused.push({ one, reason: "taken" });
     else judged.push(one);
   }
   return { judged, decoration, unsure, refused };
