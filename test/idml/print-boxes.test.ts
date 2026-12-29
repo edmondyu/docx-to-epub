@@ -87,7 +87,7 @@ describe("a text with a bar beside it", () => {
     const styles = `<ParagraphStyle Self="ParagraphStyle/end" Name="end" Justification="RightJustified"/>`;
     const SOURCE = "（木橋記第二章）";
     const quoted = [LINES[1], LINES[2]].join("");
-    const print = (last: string): [number, number, string][] => [[40, 100, LINES[0]], [60, 160, LINES[1]], [60, 178, LINES[2]], [200, 196, last], [40, 280, LINES[3]]];
+    const print = (last: string): [number, number, string][] => [[40, 142, LINES[0]], [60, 160, LINES[1]], [60, 178, LINES[2]], [200, 196, last], [40, 280, LINES[3]]];
     const build = async (last: string): Promise<string> => (await make([{ story: para(LINES[0]) + para(quoted + last, { style: "end" }) + para(LINES[3]), print: print(last) }], { styles })).html;
     expect(await build(SOURCE)).toMatch(new RegExp(`<p>${quoted}</p><p class="align-right[^"]*">${SOURCE}</p>`));
     // The room about them both is not between them.

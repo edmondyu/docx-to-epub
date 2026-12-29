@@ -2,6 +2,8 @@ import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import { buildIdmlWith } from "../../src/idml/build.js";
 import { marginItems, readIdml, type IdmlBook } from "../../src/idml/read.js";
+import { settingsOf } from "../../src/idml/setting.js";
+import { textOf } from "../../src/idml/stories.js";
 import { isColour } from "../../src/idml/unkept.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
 import type { ReportItem } from "../../src/types.js";
@@ -40,6 +42,17 @@ async function make(paras: [text: string, attributes?: string, size?: number][],
   const pages = await text(/chapter_\d+\.xhtml$/);
   return { read, html: pages.map((page) => /<body[^>]*>([^]*)<\/body>/.exec(page)![1]!.replace(/\s*\n\s*/g, "")).join(""), css: (await text(/\.css$/)).join("\n"), report };
 }
+
+/** Texts of two lines each, one under another, the first line at `top` and each text further from the one before it by its gap. */
+const stacked = (texts: string[], top: number, gapBefore: (i: number) => number): [number, number, string][] => {
+  let y = top - 30;
+  return texts.flatMap((text, i): [number, number, string][] => {
+    y += 30 + gapBefore(i);
+    return [[40, y, text.slice(0, 30)], [40, y + 15, text.slice(30)]];
+  });
+};
+/** The classes a paragraph with a text is to have, as they are read. */
+const settingOf = ({ paragraphs, usual }: IdmlBook, text: string): string | undefined => [...settingsOf([paragraphs], usual)].find(([one]) => textOf(one).startsWith(text))?.[1].classes.join(" ");
 
 const codes = ({ report }: Made): string[] => report.map(({ code }) => code);
 const bullet = (left: number, code = 8226): string => `BulletsAndNumberingListType="BulletList" LeftIndent="${left}" FirstLineIndent="-10" BulletCharacterType="UnicodeOnly" BulletCharacterValue="${code}"`;
@@ -147,9 +160,122 @@ describe("how paragraphs are set", () => {
   });
 
   it("aligns a short line that print has at the end of its frame", async () => {
-    const at = (x: number, line = "牧人甲"): [number, number, string][] => [[40, 80, LONG.slice(0, 30)], [40, 100, LONG.slice(30)], [x, 160, line], [40, 200, LONG]];
+    const at = (x: number, line = "牧人甲"): [number, number, string][] => [[40, 80, LONG.slice(0, 30)], [40, 100, LONG.slice(30)], [x, 120, line], [40, 140, LONG]];
     expect(classOf(await make([[LONG], ["牧人甲"], [LONG]], { print: at(330) }), "牧人甲")).toContain("align-right m-bottom-1em");
     expect(classOf(await make([[LONG], ["牧人甲"], [LONG]], { print: at(250) }), "牧人甲") ?? "").not.toContain("align-right");
+  });
+
+  it("has paragraphs as far apart as print does, however high a blank line is, and alike where they all but are", async () => {
+    const names = ["甲村", "乙村", "丙村", "丁村", "戊村"].map((name) => name + LONG);
+    const set = (gaps: number[]): Promise<Made> => make(names.flatMap((text, i): [string][] => (i ? [[""], [text]] : [[text]])), { print: stacked(names, 75, (i) => gaps[i - 1] ?? 0) });
+    expect((await set([6, 6, 6, 6])).css).toMatch(/margin-bottom: 0\.6em/);
+    const made = await set([6, 6, 10, 30]);
+    expect(classOf(made, "丁村") ?? "").not.toContain("m-top");
+    expect(classOf(made, "戊村")).toContain("m-top-3em");
+  });
+
+  it("leaves the items of a list right under each other as they are, though others set alike are apart", async () => {
+    const [items, others] = [["甲項", "乙項", "丙項"], ["丁村", "戊村", "己村", "庚村", "辛村"]].map((names) => names.map((name) => name + LONG)) as [string[], string[]];
+    const print = stacked([...others, ...items], 55, (i) => (i && i <= others.length ? 6 : 0));
+    const made = await make([...others, ...items].map((text): [string] => [text]), { print });
+    expect(made.css).toMatch(/margin-bottom: 0\.6em/);
+    for (const name of ["甲項", "乙項"]) expect(classOf(made, name)).toContain("m-bottom-0");
+  });
+
+  it("keeps two paragraphs apart where a page ends between them, but not in the midst of a sentence", async () => {
+    const names = ["甲村", "乙村", "丙村", "丁村", "戊村", "己村"];
+    const built = async (end: string): Promise<string | undefined> => {
+      const said = names.map((name) => name + LONG.slice(0, -1) + (name === "丙村" ? end : "。"));
+      const story = said.map((text, i) => (i % 3 ? para("") : "") + para(text)).join("");
+      const at = (i: number): [number, number, string][] => [[40, 80 + (i % 3) * 45, said[i]!.slice(0, 30)], [40, 95 + (i % 3) * 45, said[i]!.slice(30)]];
+      const pdf = fakePdf([[0, 1, 2].flatMap(at), [3, 4, 5].flatMap(at)]);
+      const items = [0, 1].map((page) => ({ page, id: `f${page}`, previous: page ? "f0" : "n", next: page ? "n" : "f1", box: FRAME, story: "body" }));
+      const read = await readIdml({ idml: await makeIdml({ pages: 2, stories: { body: story }, items }), pdf });
+      return settingOf(read, "丙村");
+    };
+    expect(await built("。")).not.toContain("m-bottom-0");
+    expect(await built("，")).toContain("m-bottom-0");
+  });
+
+  it("measures from the line that a paragraph begins on, and not from the number raised or the large initial before it", async () => {
+    const names = ["甲村", "乙村", "丙村", "丁村"].map((name) => name + LONG);
+    const set = (raised: number): Promise<Made> => {
+      const print = names.flatMap((text, i): [number, number, string][] => {
+        const y = 60 + 30 * i + (i > 2 ? 15 : 0);
+        return [...(i > 2 ? [[40, y - raised, "8"] as [number, number, string]] : []), [i > 2 ? 46 : 40, y, text.slice(0, 30)], [40, y + 15, text.slice(30)]];
+      });
+      return make(names.flatMap((text, i): [string][] => (i > 2 ? [[""], [`8${text}`]] : [[text]])), { print });
+    };
+    // Below zero it is a large initial, on the second line.
+    for (const raised of [0, 6, 8, -15]) expect(classOf(await set(raised), "8 丁村")).toContain("m-top-1em50");
+  });
+
+  it("measures from the line and not from the number of a note beside it in lines that run down", async () => {
+    const names = ["甲村", "乙村", "丙村", "丁村"].map((name) => name + LONG.slice(0, 57));
+    const gapBefore = async (mark: string): Promise<string | undefined> => {
+      const said = names.map((name, i) => name + (i === 2 ? mark : ""));
+      const print = said.flatMap((text, i) => [...text].map((letter, at): [number, number, string] => [340 - 30 * i - (i > 2 ? 10 : 0) - 15 * Math.floor(at / 30) - (letter === mark ? 4 : 0), 80 + 10 * (at % 30), letter]));
+      const story = `<StoryPreference StoryOrientation="Vertical"/>${said.map((text, i) => (i > 2 ? para("") : "") + para(text)).join("")}`;
+      const read = await readIdml({ idml: await makeIdml({ pages: 1, stories: { body: story }, items: [{ page: 0, box: FRAME, story: "body" }] }), pdf: fakePdf([print]) });
+      expect(read.isVertical).toBe(true);
+      return settingOf(read, "丁村");
+    };
+    for (const mark of ["", "8"]) expect(await gapBefore(mark)).toBe("m-top-1em");
+  });
+
+  describe("where print cannot be measured as elsewhere", () => {
+    const names = ["甲村", "乙村", "丙村", "丁村", "戊村", "己村"].map((name) => name + LONG);
+    const gapOf = ({ usual }: IdmlBook, name: string): number | undefined => [...usual.gaps!].find(([one]) => textOf(one).startsWith(name))?.[1];
+    /** Two pages of paragraphs with a blank line between them, of 0.6 letters in print. */
+    const twoPages = async (pages: [number, number, string][][], story = names.map((name, i) => (i ? para("") : "") + para(name)).join("")): Promise<IdmlBook> => {
+      const items = [0, 1].map((page) => ({ page, id: `f${page}`, previous: page ? "f0" : "n", next: page ? "n" : "f1", box: FRAME, story: "body" }));
+      return readIdml({ idml: await makeIdml({ pages: 2, stories: { body: story }, items }), pdf: fakePdf(pages) });
+    };
+    const apart = (i: number): number => (i ? 6 : 0);
+
+    it("has a paragraph after the end of a page as far from the one before it as the others are", async () => {
+      const read = await twoPages([stacked(names.slice(0, 3), 80, apart), stacked(names.slice(3), 80, apart)]);
+      expect(gapOf(read, "丁村")).toBeCloseTo(0.6);
+    });
+
+    it("measures from the end of a paragraph that goes on over the page", async () => {
+      const [last] = names.slice(2);
+      const story = names.map((name, i) => (i && i !== 3 ? para("") : "") + para(name)).join("");
+      const read = await twoPages([[...stacked(names.slice(0, 2), 80, apart), [40, 146, last!.slice(0, 30)], [40, 161, last!.slice(30, 60)]], [[40, 80, last!.slice(60)], ...stacked(names.slice(3), 95, apart)]], story);
+      expect(gapOf(read, "丁村")).toBeCloseTo(0);
+    });
+
+    it("measures a paragraph of one line by the lines of its style", async () => {
+      const texts = [...names.slice(0, 4), "己村有人。", "庚村無人。"];
+      const print = stacked(texts, 80, apart).filter(([, , text]) => text).map(([x, y, text]): [number, number, string] => [x, y - (text === "庚村無人。" ? 15 : 0), text]);
+      const { read } = await make(texts.map((text): [string] => [text]), { print });
+      for (const name of ["乙村", "己村", "庚村"]) expect(gapOf(read, name)).toBeCloseTo(0.6);
+    });
+
+    it("takes the space the file has before one of a line, which may be set closer than its style is", async () => {
+      const spaced = 'SpaceAfter="5"';
+      const print: [number, number, string][] = [...stacked(names.slice(0, 3), 80, apart), [40, 200, "己村有人。"], [40, 215, "庚村無人。"]];
+      const { read } = await make([...names.slice(0, 3).map((name): [string] => [name]), ["己村有人。", spaced], ["庚村無人。"]], { print });
+      expect(gapOf(read, "庚村")).toBeUndefined();
+    });
+
+    it("goes by most paragraphs of the text, whatever the first has before it", async () => {
+      const { read } = await make(names.flatMap((name, i): [string, string?][] => (i ? [[""], [name]] : [[name, 'SpaceBefore="20"']])), { print: stacked(names, 80, apart) });
+      expect(read.usual.gap).toBeCloseTo(0.6);
+    });
+
+    it("takes no picture between two paragraphs for space", async () => {
+      const { read } = await make(names.map((name): [string] => [name]), { print: stacked(names, 80, (i) => (i === 3 ? 50 : 0)) });
+      expect(gapOf(read, "丙村")).toBeCloseTo(0);
+      expect(gapOf(read, "丁村")).toBeUndefined();
+    });
+  });
+
+  it("tells the text from a list of sources in English, which has more letters but is less to read", async () => {
+    const source = "Smithson, Alexandra. Understanding Mountains. ";
+    const made = await make([[LONG], [LONG], [source.repeat(8), "", 8]]);
+    expect(made.read.usual.size).toBe(10);
+    expect(made.html).toContain('class="font-0em80"');
   });
 
   it("leaves room between scenes, unless a sign is chosen for it", async () => {

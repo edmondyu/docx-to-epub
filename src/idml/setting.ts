@@ -30,6 +30,8 @@ export interface Usual {
   alone: Set<BookPara>;
   /** The lines of poems, told by their letters or by a frame of their own, each with how far in print sets it, in letters. */
   verses?: Map<BookPara, number>;
+  /** How much further than its lines print has a paragraph from the one before it. */
+  gaps?: Map<BookPara, number>;
 }
 
 /** What tells a paragraph from the running text. */
@@ -80,15 +82,97 @@ const BLANK_LINE = 1.7;
 const keyOf = ({ look, size }: BookPara): string => [look.left, look.right, look.first, size].join();
 /** The spaces a paragraph is typed with before its first word, in letters. */
 const spacesOf = (para: BookPara): number => /^[\u3000\u2003]*/.exec(textOf(para).replace(/^\n+/, ""))![0].length;
-const isRunning = (para: BookPara): boolean => para.align === null && para.table === null && !para.isPicture && !para.isCaption && para.look.mark === null;
+const isText = (para: BookPara): boolean => para.table === null && !para.isPicture && !para.isCaption;
+const isRunning = (para: BookPara): boolean => para.align === null && isText(para) && para.look.mark === null;
+
+/** How long a text is to read: its Chinese letters and the words of any other script. */
+const wordsOf = (text: string): number => text.match(/\p{Script=Han}|(?:(?!\p{Script=Han})[\p{L}\p{N}])+/gu)?.length ?? 0;
+
+const pairOf = (before: BookPara, para: BookPara, blanks = para.blanks): string => [keyOf(before), before.look.after, keyOf(para), para.look.before, blanks].join("|");
+/** The lowest of so many letters at either end of a paragraph tells where its line stands, whatever is raised among them. */
+const LINE_END = 7;
+/** Gaps between paragraphs set alike are the same where they differ by less than this, as print moves them a little to fill its pages. */
+const ALIKE = 0.75;
+/** What the last sentence of a paragraph ends with. */
+const ENDED = /[。！？!?」』”）)⋯…]\s*$/;
+/** Two paragraphs further apart than this, in letters, have something else between them. */
+const GAP_MOST = 8;
+/** So few letters off the line before a text are its number or a large initial. */
+const INITIAL_MOST = 3;
+
+/** Measures how far print has paragraphs from those before them, as a blank line may be of any height, and what is usual for those set alike. */
+function gapsIn(paragraphs: BookPara[], print: PrintedPage[], isVertical: boolean, size: number): { gaps: Map<BookPara, number>; usualGaps: Map<string, number> } {
+  const pitches = new Map<string, number[]>();
+  const apart = new Map<BookPara, { pair: string; far: number; line: number | null; hasBlank: boolean; isSpaced: boolean }>();
+  const isDown = (from: number, to: number): number => (isVertical ? from - to : to - from);
+  paragraphs.forEach((para, i) => {
+    if (!para.place || !para.size || !isText(para)) return;
+    const page = print[para.place.page]!;
+    const across = isVertical ? page.x : page.y;
+    // The number of a note stands on either side of a line that runs down.
+    const lowest = (letters: number[]): number => (isVertical ? middleOf(letters.filter((one) => one - Math.min(...letters) <= NEXT_LINE * para.size!)) : Math.max(...letters));
+    const { at: start } = para.place;
+    const end = start + lettersOf(textOf(para)).length;
+    const along = isVertical ? page.y : page.x;
+    const nextFrom = (from: number): number | undefined => linesOf(para, page, isVertical, end - from, from)[1]?.from;
+    // The number of a verse stands raised before its first letter, as a large initial may stand lower than it.
+    const beside = nextFrom(start);
+    const from = beside !== undefined && beside - start <= INITIAL_MOST && along[beside]! > along[beside - 1]! ? beside : start;
+    const next = nextFrom(from);
+    const first = lowest(across.slice(from, Math.min(from + LINE_END, end, next ?? Infinity)));
+    const second = next === undefined ? null : lowest(across.slice(next, next + LINE_END).filter((one) => Math.abs(one - across[next]!) <= NEXT_LINE * para.size!));
+    const line = second !== null && isDown(first, second) > 0 ? isDown(first, second) : null;
+    if (line !== null) for (const kind of [keyOf(para), `${para.size}`]) append(pitches, kind, line);
+    const before = paragraphs[i - 1];
+    if (!before?.place || before.story !== para.story || !isText(before)) return;
+    // A paragraph may go on over the page, and the number of a note may stand after it.
+    const said = lettersOf(textOf(before)).slice(-LINE_END);
+    const at = said ? page.letters.lastIndexOf(said, start - said.length) : -1;
+    const isFound = at >= 0 && start - said.length >= at && start - at - said.length <= LINE_END;
+    if (!isFound && (before.place.page !== para.place.page || before.place.at >= start)) return;
+    const far = isDown(lowest(isFound ? across.slice(at, at + said.length) : across.slice(Math.max(before.place.at, start - LINE_END), start)), first);
+    const hasBlank = !!para.blanks || /^\s*\n/.test(textOf(para));
+    const isSpaced = before.look.after + para.look.before > 0;
+    if (far > 0 && far < GAP_MOST * size) apart.set(para, { pair: pairOf(before, para), far, line, hasBlank, isSpaced });
+  });
+  const gaps = new Map<BookPara, number>();
+  const alike = new Map<string, number[]>();
+  for (const [para, { pair, far, line, hasBlank, isSpaced }] of apart) {
+    const own = pitches.get(keyOf(para));
+    const isKnown = line !== null || (own?.length ?? 0) >= MEASURED;
+    const lines = isKnown ? own : pitches.get(`${para.size}`);
+    // The pitch of others may not be that of one of a line: with no blank line the file tells better, unless it has no space for its style at all.
+    if (!lines || (line === null && !hasBlank && (isSpaced || !isKnown))) continue;
+    const usual = middleOf(lines);
+    // Two lines far from as usual have something else between them.
+    const gap = Math.max(0, (far - (line !== null && Math.abs(line - usual) < HALF * size ? line : usual)) / size);
+    // Print moves paragraphs apart by less than a line where the file has no space: a picture is between them.
+    if (!hasBlank && !isSpaced && gap > usual / size + HALF) continue;
+    gaps.set(para, gap);
+    append(alike, pair, gap);
+  }
+  const usualGaps = new Map([...alike].filter(([, all]) => all.length >= MEASURED).map(([pair, all]) => [pair, middleOf(all)]));
+  for (const [para, gap] of gaps) {
+    const usual = usualGaps.get(apart.get(para)!.pair);
+    // Those that print has right under each other, as in a list, stay so.
+    if (usual !== undefined && gap >= SAME_GAP && Math.abs(gap - usual) < ALIKE) gaps.set(para, usual);
+  }
+  // Those that a page or a column parts are as far apart as the others.
+  paragraphs.forEach((para, i) => {
+    const before = paragraphs[i - 1];
+    if (!before || gaps.has(para) || before.story !== para.story || !isText(before) || !isText(para) || !(para.blanks || before.look.after + para.look.before > 0)) return;
+    const usual = usualGaps.get(pairOf(before, para));
+    if (usual !== undefined) gaps.set(para, usual);
+  });
+  return { gaps, usualGaps };
+}
 
 /** The first two lines of a paragraph on its first page, by where each begins and where it stands. */
-function linesOf(para: BookPara, page: PrintedPage, isVertical: boolean, count = lettersOf(textOf(para)).length): { start: number; at: number }[] {
+function linesOf(para: BookPara, page: PrintedPage, isVertical: boolean, count = lettersOf(textOf(para)).length, at = para.place!.at): { from: number; start: number; at: number }[] {
   const [along, across] = isVertical ? [page.y, page.x] : [page.x, page.y];
-  const { at } = para.place!;
   const end = Math.min(page.letters.length, at + count);
-  const lines = [{ start: along[at]!, at: across[at]! }];
-  for (let i = at + 1; i < end && lines.length < 2; i += 1) if (Math.abs(across[i]! - across[i - 1]!) > NEXT_LINE * (para.size ?? 0)) lines.push({ start: along[i]!, at: across[i]! });
+  const lines = [{ from: at, start: along[at]!, at: across[at]! }];
+  for (let i = at + 1; i < end && lines.length < 2; i += 1) if (Math.abs(across[i]! - across[i - 1]!) > NEXT_LINE * (para.size ?? 0)) lines.push({ from: i, start: along[i]!, at: across[i]! });
   return lines;
 }
 
@@ -111,8 +195,9 @@ function isAtEnd(para: BookPara, { letters, x, y }: PrintedPage, frames: TextFra
 export function usualOf(paragraphs: BookPara[], { print, layout, match, isVertical, framed }: Pick<IdmlBook, "print" | "layout" | "match" | "isVertical" | "framed">): Usual {
   const styles = new Map<string, BookPara[]>();
   for (const para of paragraphs) if (isRunning(para)) append(styles, keyOf(para), para);
-  const chars = new Map([...styles].map(([key, same]) => [key, same.reduce((sum, para) => sum + textOf(para).length, 0)]));
-  const own = styles.get([...chars].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "") ?? [];
+  // A list of sources in English has more letters than a text in Chinese that is longer to read.
+  const words = new Map([...styles].map(([key, same]) => [key, same.reduce((sum, para) => sum + wordsOf(textOf(para)), 0)]));
+  const own = styles.get(mainOf(words) ?? "") ?? [];
   const extra = new Map<string, number>();
   const pitches: number[] = [];
   for (const [key, same] of styles) {
@@ -161,10 +246,29 @@ export function usualOf(paragraphs: BookPara[], { print, layout, match, isVertic
   for (const para of own) colours.set(para.look.colour, (colours.get(para.look.colour) ?? 0) + textOf(para).length);
   const pitch = (middleOf(pitches) || BLANK_LINE * letter) / letter;
   const blanks = middleOf(own.map((para) => para.blanks));
+  const { gaps, usualGaps } = gapsIn(paragraphs, print, isVertical, letter);
+  const measured = { size: letter, pitch, gaps };
+  const isOwn = new Set(own);
+  const pairs = new Map<string, number>();
+  paragraphs.forEach((para, i) => {
+    const before = paragraphs[i - 1];
+    if (before && isOwn.has(before) && isOwn.has(para) && para.blanks === blanks) pairs.set(pairOf(before, para), (pairs.get(pairOf(before, para)) ?? 0) + 1);
+  });
+  const gap = usualGaps.get(mainOf(pairs) ?? "") ?? middleOf(own.map(({ look: { before, after } }) => before + after)) / letter + blanks * pitch;
+  // The blank line between two paragraphs of the text is left out where a page ends between them, unless those about it have none either.
+  const isTight = (at: number): boolean => {
+    const [before, para] = [paragraphs[at - 1], paragraphs[at]];
+    return !!before?.place && !!para?.place && before.story === para.story && before.place.page === para.place.page && gapBetween(before, para, measured) < SAME_GAP;
+  };
+  paragraphs.forEach((para, i) => {
+    const before = paragraphs[i - 1];
+    if (!before?.place || !para.place || !isOwn.has(before) || !isOwn.has(para) || before.story !== para.story || para.place.page !== before.place.page + 1 || gaps.has(para)) return;
+    if (gapBetween(before, para, measured) < SAME_GAP && ENDED.test(textOf(before)) && !isTight(i - 1) && !isTight(i + 1)) gaps.set(para, gap);
+  });
   return {
-    size: letter, left: look?.left ?? 0, right: look?.right ?? 0, pitch, extra, ends, hangs, alone, verses,
+    size: letter, left: look?.left ?? 0, right: look?.right ?? 0, pitch, extra, ends, hangs, alone, verses, gaps,
     first: middleOf(own.map((para) => firstOf(para, extra))),
-    gap: middleOf(own.map(({ look: { before, after } }) => before + after)) / letter + blanks * pitch,
+    gap,
     colour: [...colours].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "",
   };
 }
@@ -233,7 +337,7 @@ const threeDigits = (share: number): string => String(share === 35 ? 33 : share)
 export const lengthName = (em: number): string => `${Math.floor(em)}em${em % 1 ? String(Math.round((em % 1) * 100)).padStart(2, "0") : ""}`;
 
 /** The space between two paragraphs of a story, in letters of the running text. */
-const gapBetween = (before: BookPara, para: BookPara, usual: Usual): number => (before.look.after + para.look.before) / usual.size + para.blanks * usual.pitch;
+const gapBetween = (before: BookPara, para: BookPara, usual: Pick<Usual, "size" | "pitch" | "gaps">): number => usual.gaps?.get(para) ?? (before.look.after + para.look.before) / usual.size + para.blanks * usual.pitch;
 
 /** What tells a paragraph apart by itself, without those around it. */
 function settingOf(para: BookPara, usual: Usual): Setting {
