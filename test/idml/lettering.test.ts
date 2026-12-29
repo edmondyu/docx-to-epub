@@ -64,6 +64,8 @@ describe("the paper around a drawing", () => {
     // An old map on paper of its own ends where that does.
     const map = (page: Raster): Raster => { for (let y = 40; y < 60; y += 1) for (let x = 40; x < 60; x += 1) if (page.data[(y * page.width + x) * 4] === 255) page.data.set([239, 237, 225], (y * page.width + x) * 4); return page; };
     expect(drawingIn(map(pageOf([[45, 45, 52, 47]])), box, most, 1)).toMatchObject({ width: 20, height: 20 });
+    // A dark line around a pale one is whole, and has paper around.
+    expect(drawingIn(map(pageOf([[40, 40, 60, 41], [40, 59, 60, 60], ...Array.from({ length: 18 }, (_, i) => [[40, 41 + i, 41, 42 + i], [59, 41 + i, 60, 42 + i]]).flat()])), box, most, 1)).toMatchObject({ width: 28, height: 28 });
     expect(drawingIn(pageOf([]), { x0: -30, y0: 40, x1: -4, y1: 60 }, most, 1)).toMatchObject({ width: 0 });
   });
   it("is around a chart whose frame leaves none, but not around a photograph, nor over what is beside it", () => {

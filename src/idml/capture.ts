@@ -3,7 +3,7 @@ import type { PdfPage, PdfPictures, PdfSource, Raster } from "../tables/pdf.js";
 import { IMAGE_BOX, WORDS_BOX } from "../image/processor.js";
 import type { ImageBox, ImageProcessor, ImageRef, ReportItem } from "../types.js";
 import { codeText, isCode } from "./codes.js";
-import { areaOf, around, boxOn, clipped, fromPdf, grown, holds, likeness, overlap, shifted } from "./layout.js";
+import { areaOf, around, boxOn, clipped, fromPdf, grown, holds, isBeside, isWithin, likeness, overlap, shifted } from "./layout.js";
 import { lettersOf, printedPage, usualSize, type PrintedPage } from "./print.js";
 import type { IdmlBook } from "./read.js";
 import { remembered } from "./remember.js";
@@ -27,22 +27,23 @@ export function runningLines(pages: PdfPictures[]): Set<string> {
     }
   }
   const isMany = (count: number, of: number): boolean => count >= Math.max(RUNNING_PAGES, RUNNING * of);
-  return new Set([...counts].flatMap(([spot, [even, odd]]) => (isMany(even + odd, even && odd ? pages.length : pages.length / 2) ? [spot] : [])));
+  return new Set([...counts].flatMap(([spot, [even, odd]]) => (isMany(even + odd, pages.length) || isMany(Math.max(even, odd), pages.length / 2) ? [spot] : [])));
 }
 const isThin = ([x0, y0, x1, y1]: number[]): boolean => Math.min(Math.abs(x1! - x0!), Math.abs(y1! - y0!)) <= HAIR;
+
+const boxOf = ([x0, y0, x1, y1]: number[]): Box => ({ x0: Math.min(x0!, x1!), y0: Math.min(y0!, y1!), x1: Math.max(x0!, x1!), y1: Math.max(y0!, y1!) });
+const isAcross = ({ x0, y0, x1, y1 }: Box): boolean => x1 - x0 > y1 - y0;
+/** The boxes of running lines, as a page may have thousands of others to tell from them. */
+const boxesOf = new WeakMap<ReadonlySet<string>, Box[]>();
 
 /** Whether a line is one of `running`, or a part of one, as where something else on the page cuts it short. */
 export function isRunningLine(running: ReadonlySet<string>, rule: number[]): boolean {
   if (running.has(spotOf(rule))) return true;
   if (!isThin(rule)) return false;
-  const [x0, y0, x1, y1] = rule as [number, number, number, number];
-  const isAcross = Math.abs(x1 - x0) > Math.abs(y1 - y0);
-  return [...running].some((spot) => {
-    const [a0, b0, a1, b1] = spot.split(",").map(Number) as [number, number, number, number];
-    if (isAcross !== Math.abs(a1 - a0) > Math.abs(b1 - b0)) return false;
-    const [from, to] = [Math.max(Math.min(a0, a1) - Math.min(x0, x1), Math.min(b0, b1) - Math.min(y0, y1)), Math.max(Math.max(x0, x1) - Math.max(a0, a1), Math.max(y0, y1) - Math.max(b0, b1))];
-    return from <= 1 && to <= 1;
-  });
+  const boxes = boxesOf.get(running) ?? [...running].map((spot) => boxOf(spot.split(",").map(Number)));
+  boxesOf.set(running, boxes);
+  const own = boxOf(rule);
+  return boxes.some((line) => isWithin(own, grown(line, 1)) && isAcross(own) === isAcross(line));
 }
 
 /** Pixels to the point, 432 to the inch, past which a page takes too much memory to draw. */
@@ -75,17 +76,19 @@ export const cropped = (raster: Raster, box: Box): Raster => {
 const WHITE = [255, 255, 255];
 /** Colours nearer than this in each channel are one. */
 const NEAR = 6;
+const isGround = (data: Raster["data"], i: number, ground: number[]): boolean => Math.abs(data[i]! - ground[0]!) < NEAR && Math.abs(data[i + 1]! - ground[1]!) < NEAR && Math.abs(data[i + 2]! - ground[2]!) < NEAR;
 
 /** Where on the raster something is drawn on its ground within a box, but for `marks`, null when nothing is. */
-export function inkOf({ data, width }: Raster, box: Box, [red, green, blue]: number[] = WHITE, marks: Box[] = []): Box | null {
+export function inkOf({ data, width }: Raster, box: Box, ground: number[] = WHITE, marks: Box[] = []): Box | null {
+  const near = marks.filter((mark) => overlap(mark, box) > 0);
   let [x0, y0, x1, y1] = [box.x1, box.y1, box.x0, box.y0];
   for (let y = box.y0; y < box.y1; y += 1) {
     for (let x = box.x0; x < box.x1; x += 1) {
       // Within what is found already, nothing makes it larger.
       if (x >= x0 && x < x1 && y >= y0 && y < y1) continue;
       const i = (y * width + x) * 4;
-      if (Math.abs(data[i]! - red!) < NEAR && Math.abs(data[i + 1]! - green!) < NEAR && Math.abs(data[i + 2]! - blue!) < NEAR) continue;
-      if (marks.some((mark) => x >= mark.x0 && x < mark.x1 && y >= mark.y0 && y < mark.y1)) continue;
+      if (isGround(data, i, ground)) continue;
+      if (near.some((mark) => x >= mark.x0 && x < mark.x1 && y >= mark.y0 && y < mark.y1)) continue;
       if (x < x0) x0 = x;
       if (x >= x1) x1 = x + 1;
       if (y < y0) y0 = y;
@@ -179,7 +182,7 @@ const SOLID = 0.5;
 const OLD_PAPER = 200;
 
 /** How many sides of a box, `within` it by some pixels, are mostly other than the ground, and none darker than `least`. */
-function solidSides({ data, width }: Raster, box: Box, [red, green, blue]: number[] = WHITE, within = 0, least = 0): number {
+function solidSides({ data, width }: Raster, box: Box, ground: number[] = WHITE, within = 0, least = 0): number {
   const { x0, y0, x1, y1 } = grown(box, -within);
   if (x1 - x0 < 1 || y1 - y0 < 1) return 0;
   const sides = [{ x0, y0, x1: x0 + 1, y1 }, { x0: x1 - 1, y0, x1, y1 }, { x0, y0, x1, y1: y0 + 1 }, { x0, y0: y1 - 1, x1, y1 }];
@@ -188,11 +191,15 @@ function solidSides({ data, width }: Raster, box: Box, [red, green, blue]: numbe
     for (let y = side.y0; y < side.y1; y += 1) for (let x = side.x0; x < side.x1; x += 1) {
       const i = (y * width + x) * 4;
       if (Math.min(data[i]!, data[i + 1]!, data[i + 2]!) < least) continue;
-      if (Math.abs(data[i]! - red!) >= NEAR || Math.abs(data[i + 1]! - green!) >= NEAR || Math.abs(data[i + 2]! - blue!) >= NEAR) count += 1;
+      if (!isGround(data, i, ground)) count += 1;
     }
     return count >= SOLID * areaOf(side);
   }).length;
 }
+
+/** Whether all sides of a drawing are its own pale paper, and none a darker line around it, of which half may be beyond its box. */
+const isOnOwnPaper = (page: Raster, ink: Box, ground: number[], within: number): boolean => solidSides(page, ink, ground, within, OLD_PAPER) === 4
+  && Array.from({ length: within }, (_, by) => by).every((by) => solidSides(page, ink, ground, by) === solidSides(page, ink, ground, by, OLD_PAPER));
 
 /** What of `page` is `marks`, as a box cut from it has them. */
 const marksIn = (page: Raster, box: Box, marks: Box[]): Box[] => {
@@ -214,7 +221,7 @@ export function drawingIn(page: Raster, box: Box, trim: Box, scale: number, mark
   const ground = isAtEdge ? WHITE : groundOf(page, own, inPage({ x0: box.x0 - ring, y0: box.y0 - ring, x1: box.x1 + ring, y1: box.y1 + ring }));
   const ink = inkOf(page, own, ground, marks);
   // What has a ground of its own to its edges, as an old map on its paper, ends where that does.
-  if (!ink || solidSides(page, ink, ground, Math.ceil(STROKE * scale), OLD_PAPER) === 4) return plain;
+  if (!ink || isOnOwnPaper(page, ink, ground, Math.ceil(STROKE * scale))) return plain;
   return cropped(page, widened(page, ink, upTo(most, ink, marks), scale, ground));
 }
 
@@ -465,23 +472,28 @@ export function lyingItems(book: IdmlBook): ReportItem[] {
 
 /** How far the ink of a line may reach beyond its middle, in points, and where it runs over an image, whose own edge may be beside it. */
 const [AROUND, AROUND_OVER] = [1, 0.5];
-/** The lines of a page that others have at the same place, but for those of an image: one that runs on past every image it is on is of the page. */
-function linesOf({ running }: IdmlBook, found: PdfPictures | null | undefined, view: number[]): Box[] {
+/** The lines of a page that others have at the same place, but for those of an image: one that runs on past every image it is on, or as far as `trim`, the page itself, is of the page. */
+function linesOf({ running }: IdmlBook, found: PdfPictures | null | undefined, view: number[], trim: Box): Box[] {
   const images = (found?.images ?? []).map((one) => fromPdf(one, view));
-  const lines = (found?.rules ?? []).filter((one) => isRunningLine(running, one)).flatMap((one) => {
+  const [own, others] = [(found?.rules ?? []).filter((one) => isRunningLine(running, one)), (found?.rules ?? []).filter((one) => isThin(one) && !isRunningLine(running, one)).map((one) => fromPdf(one, view))];
+  // A shorter one that ends at another line, as the side of a table or a frame does, is of what those draw.
+  const isSide = (line: Box): boolean => others.some((other) => isAcross(other) !== isAcross(line) && isBeside(other, line, AROUND)
+    && (isAcross(line) ? Math.min(Math.abs(other.x0 - line.x0), Math.abs(other.x1 - line.x1)) : Math.min(Math.abs(other.y0 - line.y0), Math.abs(other.y1 - line.y1))) <= HAIR);
+  const lines = own.flatMap((one) => {
     const line = fromPdf(one, view);
+    if (!running.has(spotOf(one)) && isSide(line)) return [];
     const over = images.filter((image) => overlap(image, grown(line, AROUND)) > 0);
-    const isAcross = line.x1 - line.x0 > line.y1 - line.y0;
-    const runsOn = over.every((image) => (isAcross ? line.x0 < image.x0 - AROUND && line.x1 > image.x1 + AROUND : line.y0 < image.y0 - AROUND && line.y1 > image.y1 + AROUND));
+    const isPast = (side: "x" | "y", image: Box): boolean => line[`${side}0`] < Math.max(image[`${side}0`] - AROUND, trim[`${side}0`] + AROUND) && line[`${side}1`] > Math.min(image[`${side}1`] + AROUND, trim[`${side}1`] - AROUND);
+    const runsOn = over.every((image) => isPast(isAcross(line) ? "x" : "y", image));
     return runsOn ? [grown(line, over.length ? AROUND_OVER : AROUND)] : [];
   });
   // Nothing of a picture is between two that run side by side.
-  return lines.map((line) => lines.filter((other) => isBeside(line, other)).reduce(around, line));
+  return lines.map((line) => lines.filter((other) => isAlongside(line, other)).reduce(around, line));
 }
 /** Whether two lines run side by side with less between them than a line is thick. */
-function isBeside(a: Box, b: Box): boolean {
+function isAlongside(a: Box, b: Box): boolean {
   const alike = (from: number, to: number): boolean => Math.abs(from - to) <= AROUND;
-  return (alike(a.y0, b.y0) && alike(a.y1, b.y1) && a.x0 <= b.x1 + AROUND && b.x0 <= a.x1 + AROUND) || (alike(a.x0, b.x0) && alike(a.x1, b.x1) && a.y0 <= b.y1 + AROUND && b.y0 <= a.y1 + AROUND);
+  return isBeside(a, b, AROUND) && ((alike(a.y0, b.y0) && alike(a.y1, b.y1)) || (alike(a.x0, b.x0) && alike(a.x1, b.x1)));
 }
 /** Every pixel that a box reaches into. */
 const inPixels = (box: Box, scale: number): Box => {
@@ -526,8 +538,8 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
     const [width, height] = [pieces.reduce((sum, one) => sum + one.box.x1 - one.box.x0, 0), Math.max(...pieces.map((one) => one.box.y1 - one.box.y0))];
     const top = await topOf(pieces, kind);
     const found = await picturesOn(book, pdf, number);
-    const { view } = printedPage(print, number);
-    const running = linesOf(book, found, view);
+    /** The lines of the page of each piece. */
+    const running = await Promise.all(pieces.map(async (one) => linesOf(book, await picturesOn(book, pdf, one.number), printedPage(print, one.number).view, trimOf(one.number, 1))));
     // The halves of a picture may be stored apart, one coarser than the other.
     const each = await Promise.all(pieces.map(async (one) => resolution(await picturesOn(book, pdf, one.number), printedPage(print, one.number).view, one.box)));
     const known = each.filter((one) => one !== null);
@@ -545,19 +557,18 @@ function pageCutter(book: IdmlBook, pdf: PdfSource, processor: ImageProcessor): 
         const at = scaled(box, by);
         const page = await draw(number, by, without);
         if (kind === "page") return cropped(page, at);
-        return isDrawn ? drawingIn(page, at, trimOf(number, by), by, running.map((one) => inPixels(one, by))) : pictureIn(page, at, trimOf(number, by), by, running.map((one) => inPixels(one, by)));
+        return (isDrawn ? drawingIn : pictureIn)(page, at, trimOf(number, by), by, running[0]!.map((one) => inPixels(one, by)));
       }
       const halves: Raster[] = [];
       const marks: Box[] = [];
       let left = 0;
-      for (const one of pieces) {
+      for (const [i, one] of pieces.entries()) {
         const at = scaled(one.box, by);
         // As many rows of each, however their pages lie.
         const y0 = Math.round(at.y0);
         const page = await draw(one.number, by, without);
         const half = cropped(page, { ...at, y0, y1: y0 + Math.floor(height * by) });
-        const lines = linesOf(book, await picturesOn(book, pdf, one.number), printedPage(print, one.number).view);
-        marks.push(...marksIn(page, { ...at, y0 }, lines.map((line) => inPixels(line, by))).map((line) => shifted(clipped(line, { x0: 0, y0: 0, x1: half.width, y1: half.height }), left, 0)));
+        marks.push(...marksIn(page, { ...at, y0 }, running[i]!.map((line) => inPixels(line, by))).map((line) => shifted(clipped(line, { x0: 0, y0: 0, x1: half.width, y1: half.height }), left, 0)));
         halves.push(half);
         left += half.width;
       }

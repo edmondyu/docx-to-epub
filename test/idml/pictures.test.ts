@@ -1187,11 +1187,26 @@ describe("the lines that dress the pages", () => {
     // Every other page is all that one side of the spread has.
     const onLeft = (count: number): Parameters<typeof runningLines>[0] => Array.from({ length: 60 }, (_, i) => ({ images: [], drawings: [], rules: i % 2 === 0 && i < 2 * count ? [LINE] : [] }));
     expect([runningLines(onLeft(6)).size, runningLines(onLeft(5)).size]).toEqual([1, 0]);
+    // One of the other side by chance takes nothing from that.
+    const [first, second, ...rest] = onLeft(8);
+    expect(runningLines([first!, { ...second!, rules: [LINE] }, ...rest]).size).toBe(1);
   });
 
   it("are the same where they are cut short, but not where they go on or stand elsewhere", () => {
     const isOne = (...rule: number[]): boolean => isRunningLine(new Set([LINE.join()]), rule);
     expect([isOne(370, 300.3, 390, 300.3), isOne(350, 300, 390, 300), isOne(370, 304, 390, 304), isOne(370, 280, 370, 320)]).toEqual([true, false, false, false]);
+  });
+
+  it("are none of the sides of a table, though one lies along them", async () => {
+    const { book, pdf } = await make({ images: [[100, 200, 300, 400], [360, 300, 400, 300.4]], reply: all("photo") });
+    const widthOf = async (sides: number[][]): Promise<number> => {
+      pdf.pictures = () => Promise.resolve({ images: [], sizes: [], drawings: [[100, 200, 400, 400]], rules: [LINE, ...sides] });
+      const { data } = await cutter({ ...book, running: new Set(["340,300,420,300"]) }, pdf, await nodeImageProcessor())(2, { x0: 0, y0: 150, x1: 400, y1: 450 });
+      const { width, height } = await sharp(data!).metadata();
+      return width / height;
+    };
+    expect(await widthOf([])).toBeLessThan(1.2);
+    expect(await widthOf([[400, 300, 400, 380]])).toBeGreaterThan(1.3);
   });
 
   it("do not make a picture near them wider", async () => {
@@ -1208,5 +1223,7 @@ describe("the lines that dress the pages", () => {
     expect(await widthOf(new Set([LINE.join()]), [[100, 200, 402, 400]])).toBeCloseTo(1.5, 1);
     // One that runs on past an image is of the page, though it has bare paper there.
     expect(await widthOf(new Set([LINE.join()]), [[100, 200, 300, 400], [365, 290, 395, 310]])).toBeCloseTo(1, 1);
+    // At the edge of the page it can go no further, where an image may.
+    expect(await widthOf(new Set([LINE.join()]), [[100, 200, 300, 400], [365, 290, 409, 310]])).toBeCloseTo(1, 1);
   });
 });

@@ -192,12 +192,12 @@ export async function buildIdmlWith(input: IdmlBuildInput, processor: ImageProce
   const isInPictures = (number: number): boolean => book.paragraphs.every((para, index) => inPictures.has(index) || para.isPicture || !textOf(para).trim() || book.print[para.page + book.match.offset]?.number !== number);
   const told = new Set(chosen.report.flatMap(({ code, pages }) => (code === "small-decoration" ? (pages ?? []) : [])));
   // Those of a picture that is not in the book are told of with it.
-  const ofOthers = new Set([...inPlates, ...titles, ...book.contents, ...imprint.keys(), ...unplaced.flatMap(({ labels: own, caption }) => [...own, ...caption])]);
+  const ofOthers = new Set([...inPlates, ...titles, ...book.contents, ...imprint.keys(), ...design.openers.flatMap(({ words }) => words), ...unplaced.flatMap(({ labels: own, caption }) => [...own, ...caption])]);
   const shownIn = [...inBook, ...plates.flatMap((one) => onSpread(book, one))];
-  const scattered = scatteredItems(book, book.layout.graphics, shownIn, inPictures, ofOthers, isAskable);
+  const scattered = scatteredItems(book, book.layout.graphics, shownIn, ofOthers, isAskable, new Set([...chosen.settled].filter((number) => !chosen.left.includes(number))));
   // What went into a picture is in no margin of the book.
   const inMargin = (page: number): number | null => book.print[page + book.match.offset]?.number ?? null;
-  const margins = marginItems(book, book.contents, inMargin, new Set([...inPictures, ...inPlates, ...titles, ...scattered.labels, ...design.openers.flatMap(({ words }) => words)]));
+  const margins = marginItems(book, book.contents, inMargin, new Set([...inPlates, ...titles, ...scattered.labels, ...design.openers.flatMap(({ words }) => words)]));
   const report = mergeReport(check.report, strayItems(book.stray.filter(isOpen)), book.report.filter(({ code }) => code !== "margin-notes").flatMap((item) => (item.code === "columns-unsure" ? sideItems(item.pages!.filter((number) => !isInPictures(number)), (number) => number) : [item])), tableItems(book, new Set([...pictured, ...[...labels.rows].flatMap((row) => [row, row + 1])])), cutTableItems(tabled.told.filter(isApart)), labelItems(book, [...diagrams, ...book.diagrams.filter(({ picture, words }) => picture && onPictures.includes(words[0]!))]), front.report, adverts.report, design.report, bound.report, built.report, flawItems(pictures.flaws, shown.pictures), lyingItems(book), skippedItems(skipped, isAskable), chosen.report, unplacedItems(book, unplaced), scattered.report, margins, untoldItems(book.lettering.filter(isUntold), book.ornaments.filter((one) => isUntold(one) && !told.has(one.number) && !isAmongWords(one))), orderItems(shown, images), leftOutItems(built.leftOut, new Set(design.openers.flatMap(({ pages }) => pages.map((page) => book.layout.pages[page]!.label)))), finished);
   // That a chapter may be missing comes before all else to look at.
   report.sort((a, b) => Number(b.code === "contents-unmatched") - Number(a.code === "contents-unmatched"));

@@ -234,7 +234,7 @@ const numbersOf = (pages: number[], numberOf: (page: number) => number | null): 
  * Joins a sentence of the running text that a new paragraph parts where its line is full, on one page or from the foot of one to the head of the next.
  * The rest may be of a style of its own, which only takes out the indent.
  */
-export function joinPartedSentences(paragraphs: BookPara[], { print, layout, match, upright, body }: Print, numberOf: (page: number) => number | null, notes: Map<string, StoryPara[]> = new Map()): ReportItem[] {
+export function joinPartedSentences(paragraphs: BookPara[], { print, layout, match, upright, body }: Print, numberOf: (page: number) => number | null, notes: Map<string, StoryPara[]>): ReportItem[] {
   const pages: number[] = [];
   const unsure: number[] = [];
   const isRunning = ({ size }: BookPara): boolean => !!size && Math.abs(size - body) <= SAME * body;
@@ -278,18 +278,27 @@ export function joinPartedSentences(paragraphs: BookPara[], { print, layout, mat
   // Where a note is printed is only known by its words, and one that is not found stays as it is.
   for (const [id, own] of notes) {
     const all = [...own];
-    for (let index = all.length - 2; index >= 0; index -= 1) {
-      const [para, next] = [all[index]!, all[index + 1]!];
-      if (para.align || next.align || para.size !== next.size || !goesOn(para, next)) continue;
-      const [text, turn] = [lettersOf(textOf(para)), { before: lettersOf(textOf(para)).slice(-TAIL), after: lettersOf(textOf(next)).slice(0, TAIL) }];
+    /** Where the second of two is in print, if they are parted there, as for those of the text. */
+    const parted = own.slice(0, -1).map((para, index): number | boolean | null | undefined => {
+      const next = own[index + 1]!;
+      if (para.align || next.align || para.size !== next.size || !goesOn(para, next)) return undefined;
+      const text = lettersOf(textOf(para));
+      const before = text.slice(-TAIL);
+      const turn = before + lettersOf(textOf(next)).slice(0, TAIL);
       const spots = print.flatMap(({ letters }, page) => {
-        const at = letters.indexOf(turn.before + turn.after);
-        return at < 0 ? [] : [{ page, at: at + turn.before.length }];
+        const at = letters.indexOf(turn);
+        return at < 0 ? [] : [{ page, at: at + before.length }];
       });
-      const [spot] = spots;
-      if (spots.length !== 1 || !spot || spot.at < text.length || !isPartedInPrint({ ...para, place: { page: spot.page, at: spot.at - text.length } }, { place: spot }, textOf(para))) continue;
-      pages.push(spot.page - match.offset);
-      all.splice(index, 2, joinedTo(para, next));
+      const spot = spots.length === 1 ? spots[0]! : null;
+      if (!spot || spot.at < text.length) return undefined;
+      const isParted = isPartedInPrint({ ...para, place: { page: spot.page, at: spot.at - text.length } }, { place: spot }, textOf(para));
+      return isParted ? spot.page : isParted;
+    });
+    for (let index = parted.length - 1; index >= 0; index -= 1) {
+      const page = parted[index];
+      if (typeof page !== "number" || [index - 1, index + 1].some((at) => parted[at] === null || parted[at] === false)) continue;
+      pages.push(page - match.offset);
+      all.splice(index, 2, joinedTo(all[index]!, all[index + 1]!));
     }
     if (all.length < own.length) notes.set(id, all);
   }

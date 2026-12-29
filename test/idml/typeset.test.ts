@@ -391,15 +391,17 @@ describe("a sentence that a new paragraph parts at the foot of a page", () => {
   });
 
   it("is one again in a note at the foot of a page, but not where its line has room", async () => {
-    const made = async (width: number) => {
-      const own = para(LEAD).replace("</Content>", `</Content><Footnote>${para(FULL)}${para(NEXT)}</Footnote>`);
+    const made = async (width: number, ...before: string[]) => {
+      const own = para(LEAD).replace("</Content>", `</Content><Footnote>${[...before, FULL, NEXT].map((one) => para(one)).join("")}</Footnote>`);
       const line = (said: string, y: number): [number, number, string][] => [...said].map((letter, at) => [40 + (at % WIDE) * 10, y + Math.floor(at / WIDE) * 16, letter]);
-      const pdf = fakePdf([[...line(LEAD, 80), ...line(FULL, 300), ...line(NEXT, 332)]]);
+      const pdf = fakePdf([[...line(LEAD, 80), ...before.flatMap((one) => line(one, 268)), ...line(FULL, 300), ...line(NEXT, 332)]]);
       const book = await readIdml({ idml: await makeIdml({ pages: 1, stories: { body: own }, items: [{ page: 0, box: [40, 60, 42 + width * 10, 400], story: "body" }] }), pdf });
       return [...book.notes.values()].map((all) => all.map((one) => textOf(one)));
     };
     expect(await made(WIDE)).toEqual([[FULL + NEXT]]);
     expect(await made(WIDE + 6)).toEqual([[FULL, NEXT]]);
+    // Beside a line that ends short, as of verse, it stays as it is, as in the text.
+    expect(await made(WIDE, "月亮，照着湖邊")).toEqual([["月亮，照着湖邊", FULL, NEXT]]);
   });
 
   it.each([["the first ends", `${FULL.slice(0, -1)}。`, NEXT], ["the next is of a list", FULL, `1.${NEXT}`], ["the next has a name before it", FULL, `作者：${NEXT}`], ["neither has a sign of a sentence", FULL.replaceAll("，", "地"), NEXT]])("is none where %s", async (_, first, next) => {

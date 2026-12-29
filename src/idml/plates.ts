@@ -135,7 +135,6 @@ interface Ready {
   caption: number[];
   without: Without | undefined;
   hasLabels: boolean;
-  /** Whether it is as printed, with words that are in the text too. */
   /** Where the text on it could not be told from it, the paragraphs that the running text has too. */
   both?: number[];
 }
@@ -434,7 +433,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       if (isSomeLettering(one)) return "lettering";
       const { kind, parts, caption } = one;
       // A number or a letter by itself on a drawing is a mark of it, and so is a label on a paper of its own, whether the reply says so or not.
-      const marks = kind === "diagram" ? texts.filter(({ id, box, text, paragraphs: own }) => !caption.includes(id) && (lettersOf(text).length <= MARK_LETTERS || isOnPaper({ box, text }) || own.every((index) => isLaid(index, one.box))) && own.every((index) => paragraphs[index]!.isPlaced) && overlap(box, one.box) > 0.5 * areaOf(box)).map(({ id }) => id) : [];
+      const marks = kind === "diagram" ? texts.filter(({ id, box, text, paragraphs: own }) => !caption.includes(id) && overlap(box, one.box) > 0.5 * areaOf(box) && own.every((index) => paragraphs[index]!.isPlaced) && (lettersOf(text).length <= MARK_LETTERS || isOnPaper({ box, text }) || own.every((index) => isLaid(index, one.box)))).map(({ id }) => id) : [];
       const named = [...new Set([...one.words, ...marks])];
       const drawn = isLabelled(kind) ? await uncovered(one.box, named) : one.box;
       if (!halves.some(({ printed: { left, top }, own }) => overlap(drawn, { x0: left, y0: top, x1: left + own.width, y1: top + own.height }) > 0)) return "no-page";
@@ -496,7 +495,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
         const isTooMuch = (box: Box): boolean => ownersIn(box).filter((index) => flowing.has(paragraphs[index]!.story) && !own.includes(index)).length > SHOWN_MAX;
         const mixedIn = (box: Box, words: number[]): Ready => {
           const both = texts.filter((text) => overlap(text.box, box) > 0.5 * areaOf(text.box)).flatMap(({ paragraphs: on }) => on).filter((index) => !words.includes(index) && textOf(paragraphs[index]!).trim());
-          return { number, box, words, caption: [], without: undefined, hasLabels, both: [...new Set(both)] };
+          return { number, box, words, caption: [], without: undefined, hasLabels, both };
         };
         if (!isTooMuch(whole)) return mixedIn(whole, own);
         // Those that would bring in much of the text beside it are left there too.
@@ -555,8 +554,9 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       if (!half || !size || !said || table !== null || flowing.has(story) || (size > LAID.smaller * book.usual.size && size < LAID.larger * book.usual.size)) return false;
       if (paragraphs.some((other, at) => at !== index && other.story === story && textOf(other).trim())) return false;
       const { letters, x, y, left, top } = half.printed;
-      const own = layout.frames.filter((frame) => frame.story === story);
-      return own.length === 1 && own.every(({ page: on, box }) => on === half.at && overlap(shifted(box, left, top), picture) >= LAID.within * areaOf(box))
+      const [frame, ...others] = layout.frames.filter((one) => one.story === story);
+      if (!frame || others.length || frame.page !== half.at) return false;
+      return overlap(shifted(frame.box, left, top), picture) >= LAID.within * areaOf(frame.box)
         && letters.slice(place.at, place.at + said.length) === said && [...said].every((_, i) => holds(picture, x[place.at + i]! + left, y[place.at + i]! + top));
     };
     const isShort = (text: string): boolean => lengthOf(text) <= LABEL_LETTERS && !SENTENCES.test(text);

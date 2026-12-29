@@ -3,6 +3,7 @@ import { areaOf, boxOn, clipped, holds, overlap } from "./layout.js";
 import { append, pagesOf } from "./lists.js";
 import type { IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
+import { told } from "./structure.js";
 import type { Box, Graphic } from "./types.js";
 import { GROUND, LABELS, LABEL_CHARS, SENTENCE } from "./unplaced.js";
 import { isWithin, printedAt, type Mark } from "./untold.js";
@@ -23,24 +24,27 @@ interface Half {
   box: Box;
 }
 
+/** What of something on one page of a spread is on another. */
+const partOn = (layout: IdmlBook["layout"], one: { page: number; box: Box }, page: number): Box => {
+  const { width, height } = layout.pages[page]!;
+  return clipped(boxOn(layout, one, page), { x0: 0, y0: 0, x1: width, y1: height });
+};
+
 /** Where a picture is on each page of its spread, as one that was put together from two is known by the first of them. */
 export function onSpread(book: Pick<IdmlBook, "layout" | "print" | "match">, one: { page: number; box: Box }): Mark[] {
   const { layout, print, match } = book;
-  return layout.pages.flatMap(({ spread, width, height }, page) => {
+  return layout.pages.flatMap(({ spread }, page) => {
     if (spread !== layout.pages[one.page]!.spread || !print[page + match.offset]) return [];
-    const box = clipped(boxOn(layout, one, page), { x0: 0, y0: 0, x1: width, y1: height });
+    const box = partOn(layout, one, page);
     return areaOf(box) > 0 ? [printedAt(book, { page, box })] : [];
   });
 }
 
-/** Looks for what of the pictures with names on them, or over two pages, did not go in as it should: `inBook` being the pictures of the book, `inPictures` the paragraphs that are seen in one and `taken` those that are of something else. */
-export function scatteredItems(book: Pick<IdmlBook, "paragraphs" | "layout" | "print" | "match">, graphics: Graphic[], inBook: Mark[], inPictures: ReadonlySet<number>, taken: ReadonlySet<number>, isAskable: boolean): { report: ReportItem[]; labels: number[] } {
+/** Looks for what of the pictures with names on them, or over two pages, did not go in as it should: `inBook` being the pictures of the book and `taken` the paragraphs that are seen in one or are of something else. On the pages of `settled` it is known that no picture is missing. */
+export function scatteredItems(book: Pick<IdmlBook, "paragraphs" | "layout" | "print" | "match">, graphics: Graphic[], inBook: Mark[], taken: ReadonlySet<number>, isAskable: boolean, settled: ReadonlySet<number> = new Set()): { report: ReportItem[]; labels: number[] } {
   const { layout, print, match, paragraphs } = book;
   const numberOf = (page: number): number | undefined => print[page + match.offset]?.number;
-  const halves = graphics.flatMap((graphic) => graphic.pages.filter((page) => !graphic.bled?.includes(page) && numberOf(page) !== undefined).map((page): Half => {
-    const { width, height } = layout.pages[page]!;
-    return { graphic, page, box: clipped(boxOn(layout, graphic, page), { x0: 0, y0: 0, x1: width, y1: height }) };
-  }));
+  const halves = graphics.flatMap((graphic) => graphic.pages.filter((page) => !graphic.bled?.includes(page) && numberOf(page) !== undefined).map((page): Half => ({ graphic, page, box: partOn(layout, graphic, page) })));
   const shownOf = (one: Half): number => {
     const { number, box } = printedAt(book, one);
     return Math.max(0, ...inBook.map((own) => (own.number === number ? overlap(own.box, box) / (areaOf(box) || 1) : 0)));
@@ -54,7 +58,7 @@ export function scatteredItems(book: Pick<IdmlBook, "paragraphs" | "layout" | "p
     const names = new Map<number, { index: number; story: string; text: string; isIn: boolean; isOnGround: boolean }[]>();
     paragraphs.forEach((para, index) => {
       const text = textOf(para).trim();
-      if (!text || !para.isPlaced || para.isPicture || para.isCaption || para.table !== null || inPictures.has(index) || taken.has(index) || sizes.get(para.story)! > 2 || text.length > LABEL_CHARS || SENTENCE.test(text)) return;
+      if (!text || !para.isPlaced || para.isPicture || para.isCaption || para.table !== null || taken.has(index) || sizes.get(para.story)! > 2 || text.length > LABEL_CHARS || SENTENCE.test(text)) return;
       const box = layout.frames.find(({ story, page }) => story === para.story && page === para.page)?.box;
       if (!box) return;
       const { width, height } = layout.pages[para.page]!;
@@ -63,21 +67,20 @@ export function scatteredItems(book: Pick<IdmlBook, "paragraphs" | "layout" | "p
       if (under.length && number !== undefined) append(names, number, { index, story: para.story, text, isIn: isWithin(printedAt(book, { page: para.page, box }), inBook), isOnGround: under.every((one) => areaOf(one.box) >= GROUND * width * height) });
     });
     // Where the picture is not there, or not all of it, even one is out of place, but for words on the ground of a page.
-    const pages = [...names].filter(([, own]) => own.some(({ isIn, isOnGround }) => !isIn && !isOnGround) || new Set(own.map(({ story }) => story)).size >= LABELS).sort(([a], [b]) => a - b);
+    const pages = [...names].filter(([number, own]) => (!settled.has(number) && own.some(({ isIn, isOnGround }) => !isIn && !isOnGround)) || new Set(own.map(({ story }) => story)).size >= LABELS).sort(([a], [b]) => a - b);
     labels.push(...pages.flatMap(([, own]) => own.map(({ index }) => index)));
-    if (!pages.length) return [];
-    return [{
-      level: "yellow", code: "labels-in-text",
-      message: `有 ${pages.length} 頁的圖上標籤變成了正文，請按頁碼核對。圖已完整放入的，請刪去這些文字；圖沒有放入或不完整的，${isAskable ? "可返回「確認章名」一步按「讓 AI 判斷」補回，或" : "請"}自行擷取整幅圖補上，再刪去這些文字`,
-      detail: pages.map(([number, own]) => `PDF 第 ${number} 頁：${own.length} 個標籤，圖${own.every(({ isIn }) => isIn) ? "已放入" : "沒有放入或不完整"}（${own.slice(0, NAMES).map(({ text }) => text.replace(/\s+/g, " ")).join("、")}${own.length > NAMES ? "⋯⋯" : ""}）`).join("\n"),
-      pages: pagesOf(pages.map(([number]) => number)),
-    }];
+    return told(
+      "labels-in-text",
+      `有 ${pages.length} 頁的圖上標籤變成了正文，請按頁碼核對。圖已完整放入的，請刪去這些文字；圖沒有放入或不完整的，${isAskable ? "可返回「確認章名」一步按「讓 AI 判斷」補回，或" : "請"}自行擷取整幅圖補上，再刪去這些文字`,
+      pages.map(([number, own]) => ({ number, said: `：${own.length} 個標籤，圖${own.every(({ isIn }) => isIn) ? "已放入" : "沒有放入或不完整"}（${own.slice(0, NAMES).map(({ text }) => text.replace(/\s+/g, " ")).join("、")}${own.length > NAMES ? "⋯⋯" : ""}）` })),
+    );
   }
 
   function halfItems(): ReportItem[] {
     const isLarge = ({ box }: Half): boolean => Math.min(box.x1 - box.x0, box.y1 - box.y0) >= LEAST;
     const found = new Map<string, { there: number; missing: number }>();
-    for (const one of halves.filter(isLarge)) for (const other of halves.filter(isLarge)) {
+    const large = halves.filter(isLarge);
+    for (const one of large) for (const other of large) {
       if (other.page !== one.page + 1 || layout.pages[one.page]!.spread !== layout.pages[other.page]!.spread) continue;
       const beside = boxOn(layout, other, one.page);
       const isMet = Math.min(Math.abs(one.box.x1 - beside.x0), Math.abs(one.box.x0 - beside.x1)) <= MEET;
