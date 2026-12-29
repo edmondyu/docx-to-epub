@@ -333,6 +333,9 @@ class Builder {
     const imprintPages = new Set([...imprint].map((index) => paragraphs[index]!.page));
     /** Whether a page is on another spread than the last one, whose pictures have no caption there. */
     const isElsewhere = (page: number): boolean => lastPage >= 0 && this.book.layout.pages[page]?.spread !== this.book.layout.pages[lastPage]?.spread;
+    /** The page of a table cut out as a picture, right after which this is. */
+    let tablePage: number | null = null;
+    const isOffTable = (page: number): boolean => tablePage !== null && tablePage !== page;
     /** Sets the pictures that stand there, and tells where those of a page begin. */
     const plate = (at: number, on?: number): number | null => {
       let from: number | null = null;
@@ -350,7 +353,8 @@ class Builder {
           from = this.cur?.parts.length ?? 0;
         }
         const own = this.captions.get(one);
-        if (own || isElsewhere(page)) this.partPictures();
+        if (own || isElsewhere(page) || isOffTable(page) || (isTable && page !== lastPage)) this.partPictures();
+        tablePage = isTable ? page : null;
         this.push(isTable ? tableHtml(image, tableNumber += 1) : imageHtml(image, [], image.alt));
         this.captionLines(own ?? caption);
         this.begins(paragraphs.findIndex((one) => one.page >= page));
@@ -398,7 +402,8 @@ class Builder {
         const isLast = this.opened?.isPicture || (this.opened?.isAfterLast && SENTENCE_END.test(textOf(para).trim()));
         if (isLast && !para.isPlaced && !para.startsPage) this.opened = null;
         const captions = this.captions.get(para);
-        if (captions || (para.isPicture && isElsewhere(para.page))) this.partPictures();
+        if (captions || (para.isPicture && (isElsewhere(para.page) || isOffTable(para.page)))) this.partPictures();
+        tablePage = null;
         this.paragraph(para, ornaments);
         if (captions) this.captionLines(captions);
         before = para;

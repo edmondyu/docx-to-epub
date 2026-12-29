@@ -6,6 +6,7 @@ import { readIdml } from "../../src/idml/read.js";
 import { saidIn } from "../../src/idml/tables.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
 import type { ReportItem } from "../../src/types.js";
+import { TITLE } from "../helpers/make-book.js";
 import { fakePdf, makeIdml, paintedRender, para, type ItemSpec } from "../helpers/make-idml.js";
 
 const meta = { title: "測試書", author: "作者" } as Parameters<typeof buildIdmlWith>[0]["meta"];
@@ -149,6 +150,25 @@ describe("tables of an InDesign book", () => {
     // One with a number over all of them is of the whole.
     const named = await make({ body: para(LONG) + para(own.replace("第一章的事", "表一　各章的事")) + para(LAST), rows: [["表一　各章的事"], ...ROWS.slice(0, 2), ["第二章的事"], ROWS[2]!, ["山上的寺廟", "兩座", "石"]] });
     expect(named.html).toMatch(/alt="表一\s各章的事"/);
+  });
+
+  it("do not share the caption of a picture on the facing page", async () => {
+    const lines = ROWS.flatMap((row, i) => row.map((text, j): Line => [40 + j * 100, 200 + i * 20, text]));
+    const pdf = fakePdf([[[40, 62, "第一章　木橋"], [40, 80, LONG], ...lines], [[100, 312, "圖一　木橋"], [40, 400, LAST]]], { images: { 1: [{ box: [42, 192, 300, 238], size: [900, 900] }], 2: [{ box: [100, 100, 300, 300], size: [900, 900] }] } });
+    const own = pdf.pictures!.bind(pdf);
+    pdf.pictures = async (number) => ({ ...(await own(number)), ...(number === 1 && { images: [], sizes: [] }), rules: [] });
+    const body = { story: "body", box: [40, 60, 360, 280] as ItemSpec["box"] };
+    const idml = await makeIdml({
+      pages: 2, isFacing: true, styles: TITLE, stories: { body: para("第一章　木橋", { style: "title", size: 20 }) + para(LONG) + para(table(ROWS)), name: para("圖一　木橋", { size: 8 }), last: para(LAST) },
+      items: [{ page: 0, ...body }, { page: 1, box: [100, 100, 300, 300], file: "a.jpg" }, { page: 1, box: [100, 305, 300, 320], story: "name" }, { page: 1, box: [40, 390, 360, 540], story: "last" }],
+    });
+    const { epub } = await buildIdmlWith({ book: await readIdml({ idml, pdf }), pdf, meta, structure: [{ index: 0, role: "h1" }] }, await nodeImageProcessor());
+    const zip = await JSZip.loadAsync(epub);
+    const html = (await Promise.all(Object.keys(zip.files).filter((one) => /chapter_\d+\.xhtml$/.test(one)).map((one) => zip.file(one)!.async("string")))).join("");
+    const [figure] = /<div class="figure">[^]*?<\/div>/.exec(html)!;
+    expect(figure).toContain('<p class="caption">圖一');
+    expect(figure.match(/<img/g)).toHaveLength(1);
+    expect(html).toContain(`alt="${ALT}"`);
   });
 
   it("are not described by the unit of their numbers, though it stands over all their columns", async () => {

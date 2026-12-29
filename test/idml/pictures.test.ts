@@ -717,7 +717,7 @@ describe("a chosen picture", () => {
   });
 
   it("keeps a list beside it in the text, numbers and all, where it is drawn as printed", async () => {
-    const key = ["1 行政大樓", "2 停車棚", "3 飛機庫，附設辦公室、倉庫和工場，可停大小飛機。"];
+    const key = ["1 茶葉工坊", "2 曬穀場", "3 荷花池，旁邊有涼亭、石橋和花圃，養了大小錦鯉。"];
     const made = await make({
       stories: { key: key.map((text) => para(text)).join(""), label: para("海岸線") }, items: [{ page: 1, box: [110, 300, 290, 380], story: "key" }, { page: 1, box: [150, 220, 200, 236], story: "label" }],
       texts: [...key.map((text, i): [number, number, string] => [112, 315 + 20 * i, text.slice(0, 16)]), [152, 232, "海岸線"]], images: [[100, 200, 300, 400]], reply: labelled("diagram", key[0]!, key[1]!, "海岸線"),
@@ -729,7 +729,7 @@ describe("a chosen picture", () => {
   });
 
   it("is as printed with the whole of a label that stands out of it, and leaves in the text what is under it in one frame with a label", async () => {
-    const key = ["1 行政大樓", "2 停車棚", "3 飛機庫，附設辦公室、倉庫和工場，可停大小飛機。"];
+    const key = ["1 茶葉工坊", "2 曬穀場", "3 荷花池，旁邊有涼亭、石橋和花圃，養了大小錦鯉。"];
     const made = await make({
       stories: { key: key.map((text) => para(text)).join(""), label: para("海岸線") + para("攝於某年") }, items: [{ page: 1, box: [110, 300, 290, 380], story: "key" }, { page: 1, box: [150, 220, 200, 436], story: "label" }],
       texts: [...key.map((text, i): [number, number, string] => [112, 315 + 20 * i, text.slice(0, 16)]), [152, 232, "海岸線"], [152, 425, "攝於某年"]], images: [[100, 200, 300, 400]], reply: labelled("diagram", key[0]!, key[1]!, "海岸線"),
@@ -1170,7 +1170,7 @@ describe("the lines that dress the pages", () => {
   });
 
   it("do not make a picture near them wider", async () => {
-    const { book, pdf } = await make({ images: [[100, 200, 300, 400], [360, 300, 400, 301]], reply: all("photo") });
+    const { book, pdf } = await make({ images: [[100, 200, 300, 400], [360, 300, 400, 300.4]], reply: all("photo") });
     const widthOf = async (running: Set<string>, images = [[100, 200, 300, 400]]): Promise<number> => {
       pdf.pictures = () => Promise.resolve({ images, sizes: images.map(() => [800, 800]), drawings: [], rules: [LINE] });
       const { data } = await cutter({ ...book, running }, pdf, await nodeImageProcessor())(2, { x0: 0, y0: 150, x1: 400, y1: 450 });
@@ -1179,7 +1179,9 @@ describe("the lines that dress the pages", () => {
     };
     expect(await widthOf(new Set())).toBeCloseTo(1.5, 1);
     expect(await widthOf(new Set([LINE.join()]))).toBeCloseTo(1, 1);
-    // One on an image is of it.
-    expect(await widthOf(new Set([LINE.join()]), [[100, 200, 400, 400]])).toBeCloseTo(1.5, 1);
+    // One within an image is of it.
+    expect(await widthOf(new Set([LINE.join()]), [[100, 200, 402, 400]])).toBeCloseTo(1.5, 1);
+    // One that runs on past an image is of the page, though it has bare paper there.
+    expect(await widthOf(new Set([LINE.join()]), [[100, 200, 300, 400], [365, 290, 395, 310]])).toBeCloseTo(1, 1);
   });
 });

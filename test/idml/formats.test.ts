@@ -1,7 +1,7 @@
 import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import { buildIdmlWith } from "../../src/idml/build.js";
-import { readIdml, type IdmlBook } from "../../src/idml/read.js";
+import { marginItems, readIdml, type IdmlBook } from "../../src/idml/read.js";
 import { isColour } from "../../src/idml/unkept.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
 import type { ReportItem } from "../../src/types.js";
@@ -368,6 +368,19 @@ describe("a note in the margin", () => {
     expect(await told("山谷在村子的北面。")).toBe("PDF 第 2 頁：山谷在村子的北面。");
     expect(await told("圖一　山谷")).toBeUndefined();
     expect(await told("圖書館在村子的北面。")).toBeDefined();
+  });
+
+  it("is told of once the book is built, but not where it went into a picture", async () => {
+    const text = "山谷在村子的北面。";
+    // Only a story over several frames is the running text, beside which a margin is.
+    const items = [0, 1, 2].map((page): ItemSpec => ({ page, box: [40, 60, 280, 540], story: "body", id: `f${page}`, previous: page ? `f${page - 1}` : "n", next: page < 2 ? `f${page + 1}` : "n" })).concat({ page: 1, box: [300, 200, 380, 260], story: "side" });
+    const pdf = fakePdf([[[40, 80, LONG]], [[40, 80, LONG], [300, 210, text]], [[40, 80, LONG]]]);
+    const read = await readIdml({ idml: await makeIdml({ pages: 3, stories: { body: para(LONG) + para(LONG) + para(LONG), side: para(text, { size: 7 }) }, items }), pdf });
+    const { report } = await buildIdmlWith({ book: read, pdf, meta }, await nodeImageProcessor());
+    expect(report.filter(({ code }) => code === "margin-notes")).toMatchObject([{ pages: [2], detail: `PDF 第 2 頁：${text}` }]);
+    const at = read.paragraphs.findIndex(({ story }) => story === "side");
+    expect(marginItems(read, read.contents, () => 2)).toHaveLength(1);
+    expect(marginItems(read, read.contents, () => 2, new Set([at]))).toEqual([]);
   });
 });
 

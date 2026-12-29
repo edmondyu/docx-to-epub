@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { drawingIn, widened } from "../../src/idml/capture.js";
+import { drawingIn, pictureIn, widened } from "../../src/idml/capture.js";
 import { isLetteringAt, letteringIn } from "../../src/idml/lettering.js";
 import type { IdmlBook } from "../../src/idml/read.js";
 import type { Box } from "../../src/idml/types.js";
@@ -62,6 +62,19 @@ describe("the paper around a drawing", () => {
     // A coloured page is not cut down to what is on it, though the colour goes on past its edge.
     expect(drawingIn(pageOf([[45, 45, 55, 55]], 60), { x0: 10, y0: 10, x1: 90, y1: 90 }, { x0: 10, y0: 10, x1: 90, y1: 90 }, 1)).toMatchObject({ width: 80, height: 80 });
     expect(drawingIn(pageOf([]), { x0: -30, y0: 40, x1: -4, y1: 60 }, most, 1)).toMatchObject({ width: 0 });
+  });
+  it("is around a chart whose frame leaves none, but not around a photograph, nor over what is beside it", () => {
+    // Letters at the ends of four sides, as the names of axes are.
+    const chart = [[40, 48, 42, 52], [58, 48, 60, 52], [48, 40, 52, 42], [48, 58, 52, 60]];
+    expect(pictureIn(pageOf(chart), box, most, 1)).toMatchObject({ width: 28, height: 28 });
+    expect(pictureIn(pageOf([...chart, [62, 40, 70, 60]]), box, most, 1)).toMatchObject({ width: 25, height: 28 });
+    // No line of the page comes with it, nor stands where the paper around it would.
+    const [line, beside] = [{ x0: 32, y0: 0, x1: 34, y1: 100 }, { x0: 38, y0: 0, x1: 39, y1: 100 }];
+    expect(pictureIn(pageOf([...chart, [32, 0, 34, 100]]), box, most, 1, [line])).toMatchObject({ width: 28, height: 28 });
+    expect(pictureIn(pageOf([...chart, [38, 0, 39, 100]]), box, most, 1, [beside])).toMatchObject({ width: 25, height: 28 });
+    expect(drawingIn(pageOf([...chart, [38, 0, 39, 100]]), box, most, 1, [beside])).toMatchObject({ width: 25, height: 28 });
+    // One with a pale sky ends in little on that side alone.
+    expect(pictureIn(pageOf([[40, 45, 60, 60], [48, 40, 52, 45]]), box, most, 1)).toMatchObject({ width: 20, height: 20 });
   });
 });
 

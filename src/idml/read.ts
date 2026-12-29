@@ -1215,13 +1215,13 @@ const MARGIN_WIDTH = 0.35;
 /** What a label of a picture begins with. */
 const LABEL = /^\s*[（(【]?\s*(?:(?:圖|图|表|照片)\s*[\d０-９一二三四五六七八九十:：]|fig(?:ure|\.)?\s*\d)/i;
 
-/** Tells of the notes without a number that stand in the margin, as a book can only have them after a paragraph of their page. */
-function marginItems({ paragraphs, layout, usual, isVertical }: Pick<IdmlBook, "paragraphs" | "layout" | "usual" | "isVertical">, contents: Set<number>, numberOf: (page: number) => number | null): ReportItem[] {
+/** Tells of the notes without a number that stand in the margin, as a book can only have them after a paragraph of their page, but for those in `elsewhere`. */
+export function marginItems({ paragraphs, layout, usual, isVertical }: Pick<IdmlBook, "paragraphs" | "layout" | "usual" | "isVertical">, contents: Set<number>, numberOf: (page: number) => number | null, elsewhere: ReadonlySet<number> = new Set()): ReportItem[] {
   const flowing = new Set(paragraphs.filter((para) => !para.isPlaced && textOf(para).trim()).map(({ story }) => story));
   const flat = (box: Box): Box => (isVertical ? turned(box) : box);
   const own = paragraphs.filter((para, index) => {
     const text = textOf(para);
-    if (!para.isPlaced || para.isPicture || para.isCaption || para.isLooseNote || para.table !== null || contents.has(index) || !text.trim() || LABEL.test(text) || !para.size || para.size > SMALL * usual.size) return false;
+    if (!para.isPlaced || para.isPicture || para.isCaption || para.isLooseNote || para.table !== null || contents.has(index) || elsewhere.has(index) || !text.trim() || LABEL.test(text) || !para.size || para.size > SMALL * usual.size) return false;
     const { width, height } = layout.pages[para.page]!;
     const frames = layout.frames.filter(({ page }) => page === para.page);
     const box = frames.find(({ story }) => story === para.story)?.box;

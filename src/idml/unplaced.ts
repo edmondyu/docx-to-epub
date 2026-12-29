@@ -23,17 +23,17 @@ export interface Unplaced {
 }
 
 /** A picture has so many labels at least, each in a frame of its own and no longer than this. */
-const LABELS = 3;
-const LABEL_CHARS = 16;
+export const LABELS = 3;
+export const LABEL_CHARS = 16;
 /** What names a picture right under it, where nothing else says it is a caption, is no longer than this. */
 const NAME_CHARS = 40;
 /** Smaller letters than so much of the text's tell a caption. */
 const SMALLER = 0.95;
-const SENTENCE = /[。！？；]|[.!?]\s/;
+export const SENTENCE = /[。！？；]|[.!?]\s/;
 /** Smaller than this on a side, in points, it is seldom a picture that has words. */
 const LEAST = 40;
 /** What takes so much of its page is the ground of its text. */
-const GROUND = 0.6;
+export const GROUND = 0.6;
 
 const isInside = (text: Box, box: Box): boolean => overlap(text, box) > 0.5 * areaOf(text);
 /** How far a text is under a picture, or over it, null where it is beside it. */
