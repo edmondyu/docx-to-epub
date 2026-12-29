@@ -58,7 +58,7 @@ describe("the names on a picture that are in the text", () => {
 
 describe("a picture over two pages", () => {
   it("is told of where one half alone is in the book, as two files or one", () => {
-    expect(scatteredItems(make([]), [LEFT, RIGHT], [IN_RIGHT], NONE, false).report).toMatchObject([{ code: "pictures-halved", pages: [11, 12], detail: "PDF 第 12 頁的圖已放入，第 11 頁的另一半沒有放入" }]);
+    expect(scatteredItems(make([]), [LEFT, RIGHT], [IN_RIGHT], NONE, false).report).toMatchObject([{ code: "pictures-halved", pages: [11, 12], detail: "PDF 第 12 頁的圖已放入，PDF 第 11 頁的另一半沒有放入" }]);
     expect(codes(make([]), [graphic("a", 0, box(100, 100, 700, 500), [0, 1])], [IN_LEFT], NONE, false)).toEqual(["pictures-halved"]);
   });
 

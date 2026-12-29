@@ -95,7 +95,7 @@ export function scatteredItems(book: Pick<IdmlBook, "paragraphs" | "layout" | "p
     return [{
       level: "yellow", code: "pictures-halved",
       message: `有 ${all.length} 幅跨頁圖可能只放入一半，請按頁碼核對；如是，請自行擷取整幅圖，換去 EPUB 內的一半`,
-      detail: all.map(({ there, missing }) => (there === missing ? `PDF 第 ${there} 頁：圖的一半沒有放入` : `PDF 第 ${there} 頁的圖已放入，第 ${missing} 頁的另一半沒有放入`)).join("\n"),
+      detail: all.map(({ there, missing }) => (there === missing ? `PDF 第 ${there} 頁：圖的一半沒有放入` : `PDF 第 ${there} 頁的圖已放入，PDF 第 ${missing} 頁的另一半沒有放入`)).join("\n"),
       pages: pagesOf(all.flatMap(({ there, missing }) => [there, missing])),
     }];
   }
