@@ -84,7 +84,7 @@ function runningStories(paragraphs: BookPara[], layout: Layout, upright: Readonl
 }
 
 /** The frame of a paragraph's story that has a letter of it. */
-const frameAt = ({ print, layout, match }: Omit<Print, "body" | "upright">, { story, size }: BookPara, { page, at }: Place): TextFrame | undefined =>
+const frameAt = ({ print, layout, match }: Omit<Print, "body" | "upright">, { story, size }: Pick<BookPara, "story" | "size">, { page, at }: Place): TextFrame | undefined =>
   layout.frames.find((one) => one.story === story && one.page === page - match.offset && holds(one.box, print[page]!.x[at]!, print[page]!.y[at]!, size!));
 
 /** What is no title: one of the facts about a book, or a sentence. */
@@ -175,7 +175,7 @@ const isPlain = ({ align, table, isPicture, cells, isCaption }: BookPara): boole
 const mayJoin = (para: BookPara, next: BookPara): boolean => isPlain(para) && isPlain(next) && para.story === next.story && para.size === next.size && !next.opensPage && next.tab === undefined && !next.columnsAt;
 
 /** Two paragraphs as the one that they were before they were parted. */
-function joinedTo(para: BookPara, next: BookPara): BookPara {
+function joinedTo<T extends StoryPara>(para: T, next: T): T {
   const head = [...para.inlines];
   while (head.at(-1)?.kind === "break" || (isRun(head.at(-1)!) && !textOf({ inlines: head.slice(-1) }).trim())) head.pop();
   const last = head.at(-1)!;
@@ -198,7 +198,7 @@ export function joinWithinBrackets(paragraphs: BookPara[]): void {
 }
 
 /** Whether a paragraph begins further in than its other lines. */
-const isSetIn = (para: BookPara): boolean => /^\s{2}/.test(textOf(para)) || (para.look?.first ?? 0) > 0;
+const isSetIn = (para: StoryPara): boolean => /^\s{2}/.test(textOf(para)) || (para.look?.first ?? 0) > 0;
 
 /** Joins a paragraph that ends with a comma where its last line is full to the next, which begins on the line after and is not set in, as the two are one that was parted by hand. */
 export function joinCutSentences(paragraphs: BookPara[], { print, layout, match, upright }: Omit<Print, "body">): void {
@@ -224,6 +224,9 @@ const GOES_ON = /(?:[\p{Script=Han}\p{Script=Latin}，、]|[\p{Script=Han}\p{Scr
 /** What is listed or has a label, each on a line of its own. */
 const ITEM = /^\s*(?:[•▪˙·●■◆※*]|[(（]?\d+[.)）、．]|[^，。]{1,12}[：:])/;
 
+/** Whether a paragraph whose first line hangs out begins with a tab, which takes it to where its other lines begin. */
+const isHung = ({ tab, look }: Pick<StoryPara, "tab" | "look">): boolean => tab === 0 && (look?.first ?? 0) < 0;
+
 /** The numbers in print of some pages. */
 const numbersOf = (pages: number[], numberOf: (page: number) => number | null): number[] => pagesOf(pages.flatMap((page) => numberOf(page) ?? []));
 
@@ -231,12 +234,12 @@ const numbersOf = (pages: number[], numberOf: (page: number) => number | null): 
  * Joins a sentence of the running text that a new paragraph parts where its line is full, on one page or from the foot of one to the head of the next.
  * The rest may be of a style of its own, which only takes out the indent.
  */
-export function joinPartedSentences(paragraphs: BookPara[], { print, layout, match, upright, body }: Print, numberOf: (page: number) => number | null): ReportItem[] {
+export function joinPartedSentences(paragraphs: BookPara[], { print, layout, match, upright, body }: Print, numberOf: (page: number) => number | null, notes: Map<string, StoryPara[]> = new Map()): ReportItem[] {
   const pages: number[] = [];
   const unsure: number[] = [];
   const isRunning = ({ size }: BookPara): boolean => !!size && Math.abs(size - body) <= SAME * body;
   /** Whether the first fills its last line in print and the other goes on right after; null where one of but a line may be of verse, and undefined where print does not tell. */
-  const isPartedInPrint = (para: BookPara, next: BookPara, text: string): boolean | null | undefined => {
+  const isPartedInPrint = (para: Pick<BookPara, "story" | "size" | "place" | "inlines">, next: Pick<BookPara, "place">, text: string): boolean | null | undefined => {
     const { place, size } = para;
     if (!place || !next.place || !size) return undefined;
     const isUpright = upright.has(para.story);
@@ -251,11 +254,16 @@ export function joinPartedSentences(paragraphs: BookPara[], { print, layout, mat
     if (next.place.page === end.page && Math.abs(across[next.place.at]! - across[end.at]!) > LINE_STEP * size) return false;
     return lettersOf(text).length * size > to - from || null;
   };
+  /** Whether a sentence goes from one paragraph into the next by what the two say and how they are set. */
+  const goesOn = (para: StoryPara, next: StoryPara): boolean => {
+    if ((next.tab !== undefined && !isHung(next)) || next.look?.mark || next.columnsAt || para.bold !== next.bold) return false;
+    const [text, after] = [textOf(para).trimEnd(), textOf(next)];
+    // One set in as the lines of an item or of whoever speaks goes on with that, where another would have a label too.
+    return GOES_ON.test(text) && STOPPED.test(text) && STOPPED.test(after) && !isSetIn(next) && !ITEM.test(after) && (isHung(next) || !ITEM.test(text)) && para.look?.left === next.look?.left && para.look?.right === next.look?.right;
+  };
   const isPair = (index: number): boolean => {
     const [para, next] = [paragraphs[index], paragraphs[index + 1]];
-    if (!para || !next || !isPlain(para) || !isPlain(next) || para.story !== next.story || !isRunning(para) || !isRunning(next) || next.tab !== undefined || next.look?.mark || next.columnsAt || para.bold !== next.bold) return false;
-    const [text, after] = [textOf(para).trimEnd(), textOf(next)];
-    return GOES_ON.test(text) && STOPPED.test(text) && STOPPED.test(after) && !isSetIn(next) && !ITEM.test(after) && !ITEM.test(text) && para.look?.left === next.look?.left && para.look?.right === next.look?.right;
+    return !!para && !!next && isPlain(para) && isPlain(next) && para.story === next.story && isRunning(para) && isRunning(next) && goesOn(para, next);
   };
   const pairs = new Map(paragraphs.flatMap((para, index) => (isPair(index) ? [[index, isPartedInPrint(para, paragraphs[index + 1]!, textOf(para).trimEnd())] as const] : [])));
   for (const [index, isParted] of [...pairs].reverse()) {
@@ -266,6 +274,24 @@ export function joinPartedSentences(paragraphs: BookPara[], { print, layout, mat
       pages.push(next.page);
       paragraphs.splice(index, 2, joinedTo(para, next));
     } else if (isParted === undefined) unsure.push(next.page);
+  }
+  // Where a note is printed is only known by its words, and one that is not found stays as it is.
+  for (const [id, own] of notes) {
+    const all = [...own];
+    for (let index = all.length - 2; index >= 0; index -= 1) {
+      const [para, next] = [all[index]!, all[index + 1]!];
+      if (para.align || next.align || para.size !== next.size || !goesOn(para, next)) continue;
+      const [text, turn] = [lettersOf(textOf(para)), { before: lettersOf(textOf(para)).slice(-TAIL), after: lettersOf(textOf(next)).slice(0, TAIL) }];
+      const spots = print.flatMap(({ letters }, page) => {
+        const at = letters.indexOf(turn.before + turn.after);
+        return at < 0 ? [] : [{ page, at: at + turn.before.length }];
+      });
+      const [spot] = spots;
+      if (spots.length !== 1 || !spot || spot.at < text.length || !isPartedInPrint({ ...para, place: { page: spot.page, at: spot.at - text.length } }, { place: spot }, textOf(para))) continue;
+      pages.push(spot.page - match.offset);
+      all.splice(index, 2, joinedTo(para, next));
+    }
+    if (all.length < own.length) notes.set(id, all);
   }
   return [
     ...(unsure.length ? [{ level: "yellow" as const, code: "sentences-parted", message: `有 ${unsure.length} 處句子可能在中間分成了兩段，未能確定，已照 INDD 保留，請核對`, pages: numbersOf(unsure, numberOf) }] : []),

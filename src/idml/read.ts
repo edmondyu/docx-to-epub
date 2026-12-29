@@ -340,7 +340,7 @@ export async function readIdml({ idml: data, pdf: source, files = [], onPage }: 
   leftOut.push(...missingLetters.leftOut);
   joinWithinBrackets(paragraphs);
   joinCutSentences(paragraphs, { print, layout, match, upright: stories.vertical });
-  const parted = joinPartedSentences(paragraphs, { print, layout, match, upright: stories.vertical, body: bodyLook(infosOf(paragraphs)).size }, numberOf);
+  const parted = joinPartedSentences(paragraphs, { print, layout, match, upright: stories.vertical, body: bodyLook(infosOf(paragraphs)).size }, numberOf, stories.notes);
   closeLineEnds(paragraphs, print);
   breakAtTabs(paragraphs, { print, layout, match, upright: stories.vertical });
   const lines = joinFullLines(paragraphs, typed.bodies, { print, layout, match, upright: stories.vertical, body: bodyLook(infosOf(paragraphs)).size }, numberOf);
