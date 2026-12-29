@@ -413,6 +413,26 @@ describe("a picture in place of a letter", () => {
   });
 });
 
+describe("a running head within a frame of the text that reaches to the foot of its page", () => {
+  const LONG = `${LINES.join("")}孩子收起了漁網，船夫提着燈籠走過橋頭。`;
+  type At = [number, number, number, number];
+  const [TOP, FOOT]: At[] = [[40, 60, 360, 480], [200, 520, 360, 535]];
+  const said = (own: string) => make({
+    pages: 5,
+    stories: { body: LINES.slice(0, 4).map((line) => para(line)).join(""), more: para(LONG), ...Object.fromEntries([0, 1, 2, 3, 4].map((i) => [`h${i}`, para(i === 4 ? own : "山谷故事", { size: 7 })])) },
+    items: [
+      ...[0, 1, 2, 3].map((page) => ({ page, id: `f${page}`, previous: page ? `f${page - 1}` : "n", next: page < 3 ? `f${page + 1}` : "n", story: "body", box: TOP })),
+      { page: 4, story: "more", box: [40, 200, 360, 540] as At },
+      ...[0, 1, 2, 3, 4].map((page) => ({ page, story: `h${page}`, box: FOOT })),
+    ],
+  }, fakePdf([0, 1, 2, 3, 4].map((i) => [[40, 80 + (i === 4 ? 140 : 0), i === 4 ? LONG : LINES[i]!], [200, 530, i === 4 ? own : "山谷故事"]])));
+
+  it("is one where it says what the others there do, and else is of the text", async () => {
+    expect((await said("山谷故事")).texts).not.toContain("山谷故事");
+    expect((await said("資料來源")).texts).toContain("資料來源");
+  });
+});
+
 describe("a running head with a number typed by hand", () => {
   const LEVEL: [number, number, number, number] = [40, 20, 200, 32];
   const made = (heads: string[], box = LEVEL) => make({
@@ -456,6 +476,21 @@ describe("a running head said but once", () => {
     expect(texts).toContain("後記：山谷仍在");
     expect(item("left-out-running-head")?.detail).toContain("後記");
     expect(item("margin-notes")).toBeUndefined();
+  });
+
+  it.each(["後記　4", "4　後記"])("is one with the number of its page typed beside it, as %s", async (story) => {
+    const { texts } = await make(book(story, LEVEL), fakePdf(print(story, 30)));
+    expect(texts).not.toContain(story);
+    expect(texts).toContain("後記：山谷仍在");
+  });
+
+  it("is none where the number beside it is not that of its page", async () => {
+    expect((await make(book("後記　9", LEVEL), fakePdf(print("後記　9", 30)))).texts).toContain("後記　9");
+  });
+
+  it("is one where it has the number of the chapter before the title", async () => {
+    const pages = print("三、後記：山谷仍在", 30);
+    expect((await make(book("三、後記：山谷仍在", LEVEL), fakePdf(pages))).texts).not.toContain("三、後記：山谷仍在");
   });
 
   it("is one where it is in the frame of the others, though the title it says has one letter", async () => {

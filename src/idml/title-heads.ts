@@ -47,7 +47,8 @@ export function titleHeads(edges: EdgeText[], { all, heads, body, print, offset 
     return (para.size ?? 0) >= body * LARGER && text.length <= TITLE_CHARS ? [{ text, size: para.size! }] : [];
   });
   const isTitle = ({ text, size }: EdgeText): boolean => text.length > 1 && !FOLIO.test(text) && titles.some((one) => one.size > size && one.text.startsWith(text));
-  const known = heads.map((paragraphs) => ({ text: lettersOf(paragraphs.map(textOf).join("")), size: Math.max(0, ...paragraphs.map(({ size }) => size ?? 0)) }));
+  const withoutNumbers = (text: string): string => text.replace(/^\p{N}+|\p{N}+$/gu, "");
+  const known = heads.map((paragraphs) => ({ text: withoutNumbers(lettersOf(paragraphs.map(textOf).join(""))), size: Math.max(0, ...paragraphs.map(({ size }) => size ?? 0)) }));
   /** What each page has level with a line, which most heads share. */
   const rows = new Map<string, string[]>();
   const levelWith = ({ axis, at }: { axis: "x" | "y"; at: number }): string[] => {
@@ -65,10 +66,10 @@ export function titleHeads(edges: EdgeText[], { all, heads, body, print, offset 
     if (!line) return [];
     const alike = known.filter(({ size }) => size === edge.size);
     const texts = new Set(alike.map(({ text }) => text).filter(({ length }) => length > 1));
-    const hasFolio = alike.some(({ text }) => !text || FOLIO.test(text));
+    const hasFolio = alike.some(({ text }) => !text);
     const level = levelWith(line).filter((said, at) => {
       if (print[at] === own) return false;
-      const words = said.replace(/^\p{N}+|\p{N}+$/gu, "");
+      const words = withoutNumbers(said);
       return texts.has(words) || (hasFolio && said !== "" && !words);
     });
     return level.length >= LEVEL_PAGES ? [edge.id] : [];

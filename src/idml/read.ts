@@ -479,7 +479,7 @@ const RULES_LEAST = 3;
 const PARTED = /[：:\u3000\n]|[—–―─]+/g;
 
 /** A head may have the number of an appendix or a chapter before its title, which that has not. */
-const NUMBERED_HEAD = /^(?:附[錄録录]|第)\s*[\d〇零一二三四五六七八九十百]*\s*[章回講讲課课]?\s*[：:]\s*(\S.*)$/;
+const NUMBERED_HEAD = /^(?:(?:附[錄録录]|第)\s*[\d〇零一二三四五六七八九十百]*\s*[章回講讲課课]?\s*[：:]|[\d〇零一二三四五六七八九十百]+\s*[、.．])\s*(\S.*)$/;
 
 /** Short stories at a page's edge that say the same on several pages, or only its number. */
 function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextFrame[] }[], all: Map<string, StoryPara[]>, layout: Layout, print: PrintedPage[], offset: number): { heads: Set<string>; unsure: { text: string; pages: number[] }[] } {
@@ -513,8 +513,14 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
     const own = (texts.get(page) ?? []).filter((one) => overlap(one, usual) > 0.5 * areaOf(one));
     return overlap(box, [usual, ...own].reduce(around)) > INSIDE * areaOf(box);
   };
+  const overlapsUsual = (page: number, box: Box): boolean => {
+    const usual = areas[page % 2];
+    return !!usual && overlap(box, usual) > INSIDE * areaOf(box);
+  };
   const found = new Map<string, { id: string; page: number }[]>();
   const within = new Map<string, { id: string; page: number }[]>();
+  /** Those within the text of their pages, with what they say but for their numbers. */
+  const inner: { id: string; words: string; page: number; box: Box; size: number }[] = [];
   const small: { id: string; text: string; page: number; box: Box; size: number; isMaster: boolean }[] = [];
   const edges: EdgeText[] = [];
   const heads = new Set<string>();
@@ -548,7 +554,9 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
     const isOfTitle = largest > size && largest > body * LARGER;
     if (heads.has(id)) continue;
     if (!isOfTitle && isInside(page, box)) {
-      if (text) append(within, [wordsOf(text, page, size), size, page % 2, Math.round(box.x0 / TOUCH), Math.round(box.y0 / TOUCH)].join("|"), { id, page });
+      const words = wordsOf(text, page, size);
+      if (text) append(within, [words, size, page % 2, Math.round(box.x0 / TOUCH), Math.round(box.y0 / TOUCH)].join("|"), { id, page });
+      if (words) inner.push({ id, words, page, box, size });
       continue;
     }
     if (text !== "" && size < body * SMALL_PRINT && largest > size) small.push({ id, text, page, box, size, isMaster: said.get(text) === Infinity });
@@ -575,16 +583,22 @@ function runningHeads(stories: { id: string; paragraphs: StoryPara[]; own: TextF
     if (new Set(same.map(({ page }) => page)).size >= RUNNING_HEAD_PAGES) for (const { id } of same) heads.add(id);
   }
   const known = [...all].filter(([id]) => heads.has(id) || layout.unprinted.get(id) === "master").map(([, paragraphs]) => paragraphs);
-  for (const id of titleHeads(edges.filter(({ id }) => !heads.has(id)), { all, heads: known, body, print, offset })) heads.add(id);
+  for (const id of titleHeads(edges.filter(({ id }) => !heads.has(id)).map((one) => ({ ...one, text: wordsOf(one.text, one.page, one.size) || one.text })), { all, heads: known, body, print, offset })) heads.add(id);
   // The name of a preface may be one letter, and a chapter may have but a page or two. Those are heads too where they are in the frame that the heads of other pages have.
   const frames = edges.filter(({ id }) => heads.has(id));
-  const isSame = (a: EdgeText, b: EdgeText): boolean => a.size === b.size && (["x0", "y0", "x1", "y1"] as const).every((side) => Math.abs(a.box[side] - b.box[side]) <= TOUCH);
+  const isSame = (a: Pick<EdgeText, "box" | "size">, b: Pick<EdgeText, "box" | "size">): boolean => a.size === b.size && (["x0", "y0", "x1", "y1"] as const).every((side) => Math.abs(a.box[side] - b.box[side]) <= TOUCH);
   const largest = new Map<string, number>();
   for (const para of [...all.values()].flat()) largest.set(lettersOf(textOf(para)), Math.max(largest.get(lettersOf(textOf(para))) ?? 0, para.size ?? 0));
   const isTitle = ({ text, size }: Pick<EdgeText, "text" | "size">): boolean => (largest.get(text) ?? 0) > size;
   const isNumbered = ({ text, page }: EdgeText): boolean => numbersIn(text).some(({ digits }) => isInStep(digits, page));
   const mayBeHead = (one: EdgeText): boolean => (one.text.length === 1 && isTitle(one)) || (!!one.named && isTitle({ text: one.named, size: one.size })) || isNumbered(one);
   for (const one of edges) if (!heads.has(one.id) && mayBeHead(one) && new Set(frames.filter((other) => isSame(one, other)).map(({ page }) => page)).size >= RUNNING_HEAD_PAGES) heads.add(one.id);
+  // A frame of the text may reach down to the foot of its page, whatever little it says, and has the head of that page within it.
+  for (const one of inner) {
+    const there = frames.filter((other) => isSame(one, other));
+    const isSaid = there.some((other) => wordsOf(other.text, other.page, other.size) === one.words) || ((titles.get(one.words) ?? 0) > one.size && !overlapsUsual(one.page, one.box));
+    if (isSaid && new Set(there.map(({ page }) => page)).size >= RUNNING_HEAD_PAGES) heads.add(one.id);
+  }
   return { heads, unsure };
 }
 
