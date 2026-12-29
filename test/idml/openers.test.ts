@@ -433,6 +433,24 @@ describe("a title page", () => {
     for (const own of [meta, { ...meta, title: "海邊的燈塔" }, { ...meta, author: "周遠" }]) expect(find((await page(own)).built, "title-page-unfound")).toBeUndefined();
   });
 
+  it("is told of where only the printed contents name the book and its author", async () => {
+    const names = ["木橋", "漁網", "燈塔"];
+    const box = [40, 60, 360, 540] as [number, number, number, number];
+    const made = (top: string, isText: boolean) => build({
+      pages: 4, styles,
+      stories: { ...(isText && { top: para(top) }), list: [para("目錄", { size: 14 }), ...names.map((name, i) => para(`${name}　${i ? "" : "林晚晴　"}${i + 2}`))].join(""), ...Object.fromEntries(names.map((name, i) => [name, para(name, { style: "title", size: 20 }) + para([BODY, NEXT, BODY + NEXT][i]!)])) },
+      items: [...(isText ? [{ page: 0, story: "top", box: [40, 20, 360, 40] as typeof box }] : []), { page: 0, story: "list", box }, ...names.map((name, i) => ({ page: i + 1, story: name, box }))],
+    }, printed([
+      [[40, 30, top], [40, 80, "目錄"], ...names.map((name, i): Line => [40, 110 + 30 * i, `${name}　${i ? "" : "林晚晴　"}${i + 2}`])],
+      ...names.map((name, i): Line[] => [[40, 80, name], [40, 120, [BODY, NEXT, BODY + NEXT][i]!]]),
+    ]), Object.fromEntries(names.map((name) => [name, "h1" as const])), { meta });
+    const { built } = await made("山谷來信", false);
+    expect(find(built, "contents-dropped")).toBeDefined();
+    expect(find(built, "title-page-unfound")).toMatchObject({ level: "yellow" });
+    // What the text says there beside its contents does name it.
+    expect(find((await made("山谷來信", true)).built, "title-page-unfound")).toBeUndefined();
+  });
+
   it("is text where it has nothing but that, and is told of where that lacks the title", async () => {
     const whole = await front([[60, 100, "山谷來信"], [60, 500, "林晚晴著"]], { title: para("山谷來信"), name: para("林晚晴著") }, [], meta);
     expect(whole.html.join("")).not.toContain("<img");

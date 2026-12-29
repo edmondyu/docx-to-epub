@@ -486,10 +486,14 @@ export async function cutTitlePages(book: IdmlBook, pdf: PdfSource, processor: I
     if (!printed) continue;
     isTitleSet ||= paragraphs.some((para) => para.page === page && (para.size ?? 0) >= TITLE_SIZE && lettersOf(textOf(para)).startsWith(name));
     const { letters } = printed;
-    isNamed ||= [name, ...authors].some((one) => one.length > 1 && letters.includes(one));
-    if (letters.length > OTHER_LETTERS) continue;
     // Two names or more are seldom in the order print has them.
     const all = wordsOn(paragraphs, page);
+    // The printed contents may name the author, below a running head that is the title: of their page only the text counts, and for the author what is no entry.
+    const saidIn = (some: number[]): string => some.map((index) => lettersOf(textOf(paragraphs[index]!))).join("");
+    const others = all.filter((index) => !book.contents.has(index));
+    const [forName, forAuthor] = others.length < all.length ? [saidIn(all), saidIn(others)] : [letters, letters];
+    isNamed ||= (name.length > 1 && forName.includes(name)) || authors.some((one) => one.length > 1 && forAuthor.includes(one));
+    if (letters.length > OTHER_LETTERS) continue;
     // It may be on lines of its own, but a word of a sentence is none.
     const lines = all.map((index) => lettersOf(textOf(paragraphs[index]!)));
     const isName = lines.some((_, from) => lines.some((__, to) => to >= from && lines.slice(from, to + 1).join("") === name));
