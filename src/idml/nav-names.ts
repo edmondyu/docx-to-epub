@@ -1,5 +1,5 @@
 import type { ReportItem } from "../types.js";
-import { CONTENTS, DASH, PAGE_NUMBER, SPREAD, closedUp, isLatinGap, isMatter, isNamedBeside, nameAfterNumber, numberApart, withoutMarks, withSecondLine, signedEntry } from "./headings.js";
+import { CONTENTS, DASH, NAMES, PAGE_NUMBER, SPREAD, closedUp, isLatinGap, isMatter, isNamedBeside, nameAfterNumber, numberApart, withoutMarks, withSecondLine, signedEntry } from "./headings.js";
 import { plainDigits } from "../text/letters.js";
 import { append } from "./lists.js";
 import { indexAfter } from "../text/letters.js";
@@ -223,7 +223,7 @@ export function navNames(book: IdmlBook, titles: { own: number[]; text: string }
     const alike = folio === null && !nameAfterNumber(name) ? alikeTo(name) : undefined;
     const tellOf = (one: Title): void => void differ.push({ number: pageIn(book, at), said: `「${navName(name)}」，正文是「${one.text}」` });
     // Prefaces of one name may be listed under it by their writers alone.
-    if (title && !others.length && isPreface(title.text) && taken.get(title)?.every((entry) => entry.folio === null)) names.set(title.own[0]!, `${navName(title.text)}\u3000${navName(name)}`);
+    if (title && !others.length && isPreface(title.text) && (taken.get(title)?.every((entry) => entry.folio === null) || (isAlone && NAMES.test(name) && isNamedBeside(book, title.own, name)))) names.set(title.own[0]!, `${navName(title.text)}\u3000${navName(name)}`);
     else if (isAlone && /^[／/]/.test(name) && isPreface(title.text)) names.set(title.own[0]!, navName(title.text) + navName(name));
     else if (isAlone && isPreface(name) && isPreface(title.text)) names.set(title.own[0]!, navName(name));
     // The number of a part, whoever else wrote the piece before, and the rest of an entry whose title has its name are no titles.

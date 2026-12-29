@@ -407,7 +407,15 @@ function inParts(lines: Line[], infos: ParaInfo[], pages: string[]): Line[] {
   };
   let isUnder = false;
   let unit: string | null = null;
-  return lines.flatMap((line): Line[] => {
+  /** Whether the entry before is of a preface, with whoever wrote it. */
+  let isAfterPreface = false;
+  return lines.flatMap((given): Line[] => {
+    // What several prefaces are called may stand before the first of those who wrote them alone.
+    const writer = withoutFolio(given.text).trim();
+    const own = isAfterPreface && NAMES.test(writer) ? pairs.find(({ first, second, isApart }) => !isApart && first.pageBreakBefore && isMatter(first) && lettersOf(second.text) === lettersOf(writer)) : undefined;
+    const line = own ? { ...given, text: `${own.first.text.trim()} ${given.text.trimStart()}` } : given;
+    const { title } = signedEntry(withoutFolio(line.text)) ?? {};
+    isAfterPreface = title !== undefined && isMatter({ text: title });
     const [letters, name] = [lettersOf(withoutFolio(line.text)), withoutFolio(line.text).trim()];
     // A title may be on two lines, but not on two pages.
     const part = pairs.find(({ first, second, both, isApart }) => isApart && both === letters && name.startsWith(`${first.text.trim()} `) && !isChapter(first, second));
@@ -490,6 +498,8 @@ export function signedEntry(entry: string): { title: string; author: string } | 
   const [, title, author = ""] = SIGNED_ENTRY.exec(entry.trim()) ?? [];
   return title && NAMES.test(author) && !isNumber(title) ? { title, author } : null;
 }
+/** What someone did for a book, as its title page has it beside a name. */
+const MAKER = /^\s*(?:[著撰編译譯繪绘攝摄文圖图]|作者|編著|攝影|插[圖畫]|[編翻][者譯])\s*(?:[：:／/_＿\s]|$)/;
 /** What may stand with a name that signs a piece: what they did, and when. */
 const WITH_NAME = /^(?:作者|撰文|[文撰著筆])?[\d〇○零一二三四五六七八九十年月日]*$/u;
 /** So many lines after a title may name someone in whatever words. */
@@ -568,7 +578,7 @@ function dropAuthors(entries: Map<string, Entry>, infos: ParaInfo[], contents: R
  * those whose styles say so or whose words are all in a style of titles, `charStyles`, chapters that are only numbers, and prefaces and the like.
  * Only a suggestion, set on `infos`, for someone to confirm.
  */
-export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedContents | null = null, bylines: Set<number> = new Set(), charStyles: (string | undefined)[] = []): Titles {
+export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedContents | null = null, bylines: Set<number> = new Set(), charStyles: (string | undefined)[] = [], folios: string[] = []): Titles {
   const { paragraphs: contents, entries } = paged?.titles.length ? { paragraphs: paged.paragraphs, entries: new Map<string, Entry>() } : printedContents(infos, pages);
   const authors = dropAuthors(entries, infos, contents, pages);
   const joined = new Map<number, number>();
@@ -664,6 +674,22 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
   const set = (at: number, level: Level): void => {
     infos[at]!.headingLevel = level;
   };
+  /** Whether a name stands with what those who made the book did, on a page with no text. */
+  const isAmongMakers = (at: number): boolean => {
+    const own = infos.filter(({ index }) => pages[index] === pages[at]);
+    return own.every(({ text }) => text.length <= TITLE_CHARS && !PROSE.test(text)) && own.some(({ text }) => MAKER.test(text));
+  };
+  const isOnListed = (at: number, folio: number): boolean => Math.abs(Number(folios[at] || NaN) - folio) <= 1;
+  // Only where the numbers on the list are those of the pages do they tell a name that is said elsewhere, as on the title page or in the imprint.
+  const onPages = [...found].flatMap(([key, own]) => (entries.get(key)!.folio === null ? [] : [own.some((at) => isOnListed(at, entries.get(key)!.folio!))]));
+  const isPagedAlike = onPages.filter(Boolean).length * 2 > onPages.length;
+  if (isPagedAlike) for (const [key, own] of found) {
+    const { text, folio } = entries.get(key)!;
+    if (folio === null || !NAMES.test(text)) continue;
+    const near = own.filter((at) => isOnListed(at, folio));
+    if (near.length) found.set(key, near);
+    else if (own.every((at) => isAmongMakers(at))) found.delete(key);
+  }
   const places = [...found].map(([key, own]) => {
     const chainOf = (at: number): number[] => (keyOfLine(at) === key ? [at] : chainFrom(joined, at));
     // The number before a name is of the title where the list has it too.
@@ -671,7 +697,10 @@ export function suggestTitles(infos: ParaInfo[], pages: string[], paged: PagedCo
       const chain = chainOf(at);
       return { at, own: chain, isExact: Number(chain.map((one) => lettersOf(texts[one]!)).join("") === entries.get(key)!.letters) };
     });
-    const [{ at, own: chain }] = chains.sort((a, b) => b.isExact - a.isExact || sizeAt(b.at) - sizeAt(a.at) || a.at - b.at) as [(typeof chains)[number]];
+    // Of two set alike, as a name on the title page and over a preface, the list tells the page of one.
+    const { folio } = entries.get(key)!;
+    const isListedAt = (at: number): number => Number(folio !== null && Number(folios[at]) === folio);
+    const [{ at, own: chain }] = chains.sort((a, b) => b.isExact - a.isExact || sizeAt(b.at) - sizeAt(a.at) || isListedAt(b.at) - isListedAt(a.at) || a.at - b.at) as [(typeof chains)[number]];
     return { at, own: chain, ...entries.get(key)! };
   });
   // The list may be read in another order than it stands in, as over its columns, but its page numbers tell.

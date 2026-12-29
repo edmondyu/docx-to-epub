@@ -2,6 +2,7 @@ import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import { buildIdmlWith } from "../../src/idml/build.js";
 import { printedContents, titleInfos } from "../../src/idml/headings.js";
+import { navNames } from "../../src/idml/nav-names.js";
 import { readIdml, type IdmlBook } from "../../src/idml/read.js";
 import { textOf } from "../../src/idml/stories.js";
 import { nodeImageProcessor } from "../../src/image/node.js";
@@ -184,6 +185,24 @@ describe("a printed list of contents with words under its entries", () => {
       const { read } = await make([named, ...rest, [["推薦序", 40, 60, 20], [LINES[0]!, 40, 100], [`${arrow}甲|${arrow}湖邊作家`, 40, 300]], ...book.slice(3)]);
       expect(titles(read).some((one) => one.includes("甲"))).toBe(!arrow);
     }
+  });
+
+  it("has the second of two prefaces by whoever wrote it, though the list calls only the first a preface and the title page has the name", async () => {
+    const pages: Frame[][] = [
+      [["山谷故事", 100, 100, 30], ["林溪", 100, 200], ["周山", 100, 240]],
+      [["目錄", 40, 40, 14], [`序 林溪${DOTS}3`, 40, 70], [`周山${DOTS}4`, 40, 100], [`木橋${DOTS}5`, 40, 130], [`燈塔${DOTS}6`, 40, 160]],
+      ...["林溪", "周山"].map((name, i): Frame[] => [["序", 40, 60, 20], [name, 40, 100], [LINES[i]!, 40, 140], [LINES[i + 1]!, 40, 180]]),
+      [["木橋", 40, 60, 20], [LINES[4]!, 40, 140]], [["燈塔", 40, 60, 20], [LINES[5]!, 40, 140]],
+    ];
+    const { read } = await make(pages);
+    const pageOf = (name: string): number[] => read.infos.filter(({ headingLevel, text }) => headingLevel && text.includes(name)).map(({ index }) => read.paragraphs[index]!.page);
+    expect(pageOf("周山")).not.toContain(0);
+    expect(pageOf("序")).toEqual([2, 3]);
+    // The list of the EPUB has each with its writer, who is no title there.
+    const infos = read.infos.map((info) => (["林溪", "周山"].includes(info.text) ? { ...info, headingLevel: 0 as const } : info));
+    const { names, report } = navNames({ ...read, infos }, infos.filter(({ headingLevel }) => headingLevel).map(({ index, text }) => ({ own: [index], text })));
+    expect([...names.values()]).toEqual(["序\u3000林溪", "序\u3000周山"]);
+    expect(report).toEqual([]);
   });
 
   it.each([["long", "燈塔", "—— 甲，《山谷裏的牧人和羊群》"], ["short", "燈塔", "甲"], ["under a title on two lines", "燈\u2028塔", "—— 甲，《山谷裏的牧人和羊群》"]])("tells a title from a %s line under it in one paragraph", async (_, title, under) => {
