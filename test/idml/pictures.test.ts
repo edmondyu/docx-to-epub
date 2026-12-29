@@ -377,6 +377,23 @@ describe("the pictures a model chose", () => {
     }
   });
 
+  it("take out what is laid over a picture in two sentences too, but not where it is set as the running text is", async () => {
+    const said = "路由山谷通到湖邊。渡口早已埋在地底。";
+    const made = (size: number) => {
+      const words = ["地點甲", "地點乙", said];
+      const at = (i: number): [number, number] => [110, 215 + 24 * i];
+      return make({
+        stories: Object.fromEntries(words.map((text, i) => [`w${i}`, para(text, { size })])), items: words.map((_, i): ItemSpec => ({ page: 1, box: [105, at(i)[1] - 9, 299, at(i)[1] + 3], story: `w${i}` })),
+        texts: words.map((text, i) => [...at(i), text]), images: [[100, 200, 310, 400]], reply: labelled("diagram", ...words),
+      });
+    };
+    const over = await made(7);
+    expect(over.html).not.toContain(said);
+    expect(find(over.built, "conservation-failed")).toBeUndefined();
+    expect(find(over.built, "pictures-with-text")).toBeUndefined();
+    expect((await made(10)).html).toContain(said);
+  });
+
   it("take in the labels that go up the steps of a drawing, though they stand out of it", async () => {
     const steps = ["點燈", "過橋", "上山", "看霧", "聽鐘", "回家"].map((text) => `${text}的人往山谷那邊走去`);
     const stepped = (at: (i: number) => number, lines = steps.map((text, i) => `${i + 1} ${text}`).reverse(), more = "") => make({

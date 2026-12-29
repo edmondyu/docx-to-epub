@@ -95,6 +95,8 @@ const LABEL_LETTERS = 20;
 const LABEL_PAPER = 6;
 /** A picture may show so many letters of the text around it, before it is the ground of that text. */
 const SHOWN_MAX = 200;
+/** A text laid over a picture has this much of its frame within it, and letters no more or no less than so many times those of the running text. */
+const LAID = { within: 0.8, smaller: 0.92, larger: 1.13 };
 const SENTENCES = /[。！？!?].*[。！？!?]/s;
 /** And as many show the thinnest lines of a drawing. */
 const LINE_SCALE = 2;
@@ -429,7 +431,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       if (isSomeLettering(one)) return "lettering";
       const { kind, parts, caption } = one;
       // A number or a letter by itself on a drawing is a mark of it, and so is a label on a paper of its own, whether the reply says so or not.
-      const marks = kind === "diagram" ? texts.filter(({ id, box, text, paragraphs: own }) => !caption.includes(id) && (lettersOf(text).length <= MARK_LETTERS || isOnPaper({ box, text })) && own.every((index) => paragraphs[index]!.isPlaced) && overlap(box, one.box) > 0.5 * areaOf(box)).map(({ id }) => id) : [];
+      const marks = kind === "diagram" ? texts.filter(({ id, box, text, paragraphs: own }) => !caption.includes(id) && (lettersOf(text).length <= MARK_LETTERS || isOnPaper({ box, text }) || own.every((index) => isLaid(index, one.box))) && own.every((index) => paragraphs[index]!.isPlaced) && overlap(box, one.box) > 0.5 * areaOf(box)).map(({ id }) => id) : [];
       const named = [...new Set([...one.words, ...marks])];
       const drawn = isLabelled(kind) ? await uncovered(one.box, named) : one.box;
       if (!halves.some(({ printed: { left, top }, own }) => overlap(drawn, { x0: left, y0: top, x1: left + own.width, y1: top + own.height }) > 0)) return "no-page";
@@ -483,7 +485,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
         const all = [...inside.flatMap((label) => label.paragraphs), ...said];
         const isLabel = (index: number): boolean => {
           const frame = paragraphs.flatMap((para, at) => (para.story === paragraphs[index]!.story && textOf(para).trim() ? [at] : []));
-          return frame.every((at) => said.includes(at)) && isShort(frame.map((at) => textOf(paragraphs[at]!)).join(" "));
+          return frame.every((at) => said.includes(at)) && (isLaid(index, one.box) || isShort(frame.map((at) => textOf(paragraphs[at]!)).join(" ")));
         };
         const own = said.filter((index) => isFree(index, all, true) && isLabel(index));
         // The labels that stick out of it are of it as a whole.
@@ -522,7 +524,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
         const frames = new Map<string, number>();
         words.forEach((index, i) => frames.set(paragraphs[index]!.story, (frames.get(paragraphs[index]!.story) ?? 0) + lengthOf(said[i]!)));
         const isDiagram = kind === "diagram" && frames.size >= DIAGRAM_FRAMES && Math.max(...frames.values()) <= WORDS_MAX;
-        if (!words.every((index) => isFree(index, words, kind === "diagram" && frames.size >= DIAGRAM_FRAMES)) || lengthOf(said.join(" ")) > (isDiagram || isSteps ? DIAGRAM_MAX : WORDS_MAX) || said.some((text) => SENTENCES.test(text))) return "words";
+        if (!words.every((index) => isFree(index, words, kind === "diagram" && frames.size >= DIAGRAM_FRAMES)) || lengthOf(said.filter((_, i) => !isLaid(words[i]!, one.box)).join(" ")) > (isDiagram || isSteps ? DIAGRAM_MAX : WORDS_MAX) || said.some((text, i) => SENTENCES.test(text) && !isLaid(words[i]!, one.box))) return "words";
         // The end of a line beside it is none of its words, and can go only where no word of its own would go too.
         const isAlone = !words.length && !printed.has("file") && !!pdf.renderWithout;
         if (!isAlone && [...printed].some((one) => one === "text" || (typeof one === "number" && !words.includes(one) && !over.has(one)))) return "words";
@@ -538,6 +540,18 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       if (found && (without === "text" ? found.hasDrawnText : found.hasDrawnMask)) return "words";
       const under = caption.map((id) => byId.get(id)!).filter((one) => !inside.includes(one) && one.text.length <= CAPTION_MAX && one.paragraphs.every((index) => isFree(index))).flatMap((one) => one.paragraphs);
       return { number, box, words, caption: under, without, hasLabels };
+    };
+    /** Whether a text of one paragraph is laid over a picture, however long: in a frame of its own within it, in other letters than the running text's, and with all its words printed there. */
+    const isLaid = (index: number, picture: Box): boolean => {
+      const { story, size, place, table } = paragraphs[index]!;
+      const said = lettersOf(textOf(paragraphs[index]!));
+      const half = place && halves.find(({ at }) => at === place.page - match.offset);
+      if (!half || !size || !said || table !== null || flowing.has(story) || (size > LAID.smaller * book.usual.size && size < LAID.larger * book.usual.size)) return false;
+      if (paragraphs.some((other, at) => at !== index && other.story === story && textOf(other).trim())) return false;
+      const { letters, x, y, left, top } = half.printed;
+      const own = layout.frames.filter((frame) => frame.story === story);
+      return own.length === 1 && own.every(({ page: on, box }) => on === half.at && overlap(shifted(box, left, top), picture) >= LAID.within * areaOf(box))
+        && letters.slice(place.at, place.at + said.length) === said && [...said].every((_, i) => holds(picture, x[place.at + i]! + left, y[place.at + i]! + top));
     };
     const isShort = (text: string): boolean => lengthOf(text) <= LABEL_LETTERS && !SENTENCES.test(text);
     /** Whether a text is short, and on a paper drawn for it. */
