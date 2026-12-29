@@ -18,7 +18,7 @@ import { slotOf } from "./picture-places.js";
 import type { BookPara, IdmlBook } from "./read.js";
 import { remembered } from "./remember.js";
 import { isStepped } from "./steps.js";
-import { textOf } from "./stories.js";
+import { excerpt, textOf } from "./stories.js";
 import { isAloneOnTint } from "./tinted-page.js";
 import { isWithin, printedAt, type Mark } from "./untold.js";
 import type { Box } from "./types.js";
@@ -97,6 +97,8 @@ const LABEL_PAPER = 6;
 const SHOWN_MAX = 200;
 /** A text laid over a picture has this much of its frame within it, and letters no more or no less than so many times those of the running text. */
 const LAID = { within: 0.8, smaller: 0.92, larger: 1.13 };
+/** The report tells so many of the texts that are both on a picture and in the text of its page. */
+const SAID_MOST = 5;
 const SENTENCES = /[。！？!?].*[。！？!?]/s;
 /** And as many show the thinnest lines of a drawing. */
 const LINE_SCALE = 2;
@@ -134,7 +136,8 @@ interface Ready {
   without: Without | undefined;
   hasLabels: boolean;
   /** Whether it is as printed, with words that are in the text too. */
-  isMixed?: boolean;
+  /** Where the text on it could not be told from it, the paragraphs that the running text has too. */
+  both?: number[];
 }
 
 /** The part on one page of a picture that goes over two, held until the other is known. */
@@ -190,7 +193,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
   const pale: Row[] = [];
   const low: Row[] = [];
   const lapped: number[] = [];
-  const mixed: number[] = [];
+  const mixed: { number: number; both: number[] }[] = [];
   const unsure: Row[] = [];
   const wordy: Row[] = [];
   const overruled: Row[] = [];
@@ -255,7 +258,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
     const { data, low: size } = await cutPieces(level, without, words.length ? "labelled" : "picture");
     if (!data) return null;
     if (size) low.push({ numbers: pieces.map(({ number }) => number), text: size });
-    if (own.some(({ isMixed }) => isMixed)) mixed.push(...pieces.map(({ number }) => number));
+    own.forEach(({ both }, i) => both && mixed.push({ number: pieces[i]!.number, both }));
     for (const index of [...words, ...caption]) taken.add(index);
     const page = Math.min(...graphic.pages);
     return { image: { ...pictureFile(count + plates.length + 1, data), ...(words.length && { hasWords: true }) }, page, box: boxOn(layout, graphic, page), isFull: false, isImageOnly: without === "all-but-images", caption, words };
@@ -491,11 +494,14 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
         // The labels that stick out of it are of it as a whole.
         const whole = clipped([drawn, ...labels.filter((label) => label.paragraphs.every((index) => own.includes(index))).map((label) => label.box)].reduce(around), page.trim);
         const isTooMuch = (box: Box): boolean => ownersIn(box).filter((index) => flowing.has(paragraphs[index]!.story) && !own.includes(index)).length > SHOWN_MAX;
-        const isMixed = { number, caption: [], without: undefined, hasLabels, isMixed: true };
-        if (!isTooMuch(whole)) return { ...isMixed, box: whole, words: own };
+        const mixedIn = (box: Box, words: number[]): Ready => {
+          const both = texts.filter((text) => overlap(text.box, box) > 0.5 * areaOf(text.box)).flatMap(({ paragraphs: on }) => on).filter((index) => !words.includes(index) && textOf(paragraphs[index]!).trim());
+          return { number, box, words, caption: [], without: undefined, hasLabels, both: [...new Set(both)] };
+        };
+        if (!isTooMuch(whole)) return mixedIn(whole, own);
         // Those that would bring in much of the text beside it are left there too.
         const cutOff = new Set(labels.filter(({ box }) => overlap(box, drawn) < 0.99 * areaOf(box)).flatMap((label) => label.paragraphs));
-        return isTooMuch(drawn) ? "words" : { ...isMixed, box: drawn, words: own.filter((index) => !cutOff.has(index)) };
+        return isTooMuch(drawn) ? "words" : mixedIn(drawn, own.filter((index) => !cutOff.has(index)));
       };
       // What the reply does not count as its own may be a text for itself.
       if (hasLabels && isTextPage) return "words";
@@ -590,7 +596,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
       if (!data) return "blank";
       const coarse = one === onTint?.one ? onTint.low : size;
       if (coarse) low.push({ numbers: [number], text: coarse });
-      if (found.isMixed) mixed.push(number);
+      if (found.both) mixed.push({ number, both: found.both });
       for (const index of [...words, ...under]) taken.add(index);
       // Of a spread, the page most of it is on, or the first read when it takes both.
       const shares = halves.map((half) => {
@@ -761,6 +767,12 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
   const add = (level: ReportItem["level"], code: string, message: string, rows: Row[]): void => {
     if (rows.length) report.push({ level, code, message, detail: linesOf(rows), pages: pagesOf(rows.flatMap(({ numbers }) => numbers)) });
   };
+  const mixedPages = pagesOf(mixed.map(({ number }) => number));
+  /** What a page has both on its picture and in the text. */
+  const saidOn = (page: number): string => {
+    const both = [...new Set(mixed.filter(({ number }) => number === page).flatMap((one) => one.both))].filter((index) => !taken.has(index)).sort((a, b) => a - b);
+    return both.length ? `，圖和正文各有一份：${both.slice(0, SAID_MOST).map((index) => excerpt(textOf(paragraphs[index]!).trim())).join("、")}${both.length > SAID_MOST ? `等 ${both.length} 段` : ""}` : "";
+  };
   const counted = (list: number[]): Row[] => pagesOf(list).map((number) => ({ numbers: [number], text: `${list.filter((one) => one === number).length} 張` }));
   add("yellow", "pictures-judged", `有 ${kept.length} 張圖片由 AI 判斷後放入 EPUB，請核對圖片、圖說和位置`, counted(kept));
   add("yellow", "pictures-overruled", `有 ${overruled.length} 張圖片 AI 認為是裝飾或沒有把握，但看來是相片或有圖說，所以仍放入 EPUB，請核對；如不需要，請自行刪去`, overruled);
@@ -773,7 +785,7 @@ export async function cutPlates(book: IdmlBook, pdf: PdfSource, processor: Image
   add("yellow", "opener-decoration", `有 ${decoration.openers.length} 頁章名頁的插圖沒有放入 EPUB（AI 認為是裝飾），請按頁碼核對`, decoration.openers);
   if (decoration.small.length) report.push({ level: "green", code: "small-decoration", message: `AI 認為有 ${decoration.small.length} 個細小圖案是裝飾，沒有放入 EPUB`, detail: linesOf(counted(decoration.small)), pages: pagesOf(decoration.small) });
   add("yellow", "pictures-lapped", `有 ${pagesOf(lapped).length} 頁的相片互相遮疊，但各有圖說或中間有文字，所以分開放入 EPUB；被遮去的部分不會顯示，請核對，如有原圖請更換`, pagesOf(lapped).map((one) => ({ numbers: [one], text: "相片互相遮疊" })));
-  add("yellow", "pictures-with-text", `有 ${pagesOf(mixed).length} 頁的圖和文字未能分開，已照印刷連文字放入 EPUB，圖內的字可能和正文重複，請核對；如不需要，請自行裁剪或刪去`, pagesOf(mixed).map((one) => ({ numbers: [one], text: "圖和文字未能分開" })));
+  add("yellow", "pictures-with-text", `有 ${mixedPages.length} 頁的圖和文字未能分開，已照印刷連文字放入 EPUB，圖內的字可能和正文重複，請核對；如不需要，請自行裁剪或刪去`, mixedPages.map((one) => ({ numbers: [one], text: `圖和文字未能分開${saidOn(one)}` })));
   add("yellow", "judged-low-resolution", `由 AI 判斷放入的圖片有 ${low.length} 張解像度偏低，放大會不清晰；如有原圖，請更換`, low);
   return { plates, settled, unsure: unsure.length, left: pagesOf([...unsure, ...decoration.large].flatMap(({ numbers }) => numbers)), report };
 }

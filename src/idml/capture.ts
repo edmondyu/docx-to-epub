@@ -16,13 +16,33 @@ const RUNNING_PAGES = 5;
 /** Where a line is, as many pages may have it. */
 export const spotOf = (rule: number[]): string => rule.map(Math.round).join();
 
-/** The places of the lines that are on many pages, as beside their numbers. */
+/** The places of the lines that are on many pages, as beside their numbers. One that only left or right pages have is on many of those. */
 export function runningLines(pages: PdfPictures[]): Set<string> {
-  const counts = new Map<string, number>();
-  for (const { rules = [] } of pages) {
-    for (const spot of new Set(rules.filter(([x0, y0, x1, y1]) => Math.min(Math.abs(x1! - x0!), Math.abs(y1! - y0!)) <= HAIR).map(spotOf))) counts.set(spot, (counts.get(spot) ?? 0) + 1);
+  const counts = new Map<string, [number, number]>();
+  for (const [at, { rules = [] }] of pages.entries()) {
+    for (const spot of new Set(rules.filter(isThin).map(spotOf))) {
+      const count = counts.get(spot) ?? [0, 0];
+      count[at % 2]! += 1;
+      counts.set(spot, count);
+    }
   }
-  return new Set([...counts].flatMap(([spot, count]) => (count >= Math.max(RUNNING_PAGES, RUNNING * pages.length) ? [spot] : [])));
+  const isMany = (count: number, of: number): boolean => count >= Math.max(RUNNING_PAGES, RUNNING * of);
+  return new Set([...counts].flatMap(([spot, [even, odd]]) => (isMany(even + odd, even && odd ? pages.length : pages.length / 2) ? [spot] : [])));
+}
+const isThin = ([x0, y0, x1, y1]: number[]): boolean => Math.min(Math.abs(x1! - x0!), Math.abs(y1! - y0!)) <= HAIR;
+
+/** Whether a line is one of `running`, or a part of one, as where something else on the page cuts it short. */
+export function isRunningLine(running: ReadonlySet<string>, rule: number[]): boolean {
+  if (running.has(spotOf(rule))) return true;
+  if (!isThin(rule)) return false;
+  const [x0, y0, x1, y1] = rule as [number, number, number, number];
+  const isAcross = Math.abs(x1 - x0) > Math.abs(y1 - y0);
+  return [...running].some((spot) => {
+    const [a0, b0, a1, b1] = spot.split(",").map(Number) as [number, number, number, number];
+    if (isAcross !== Math.abs(a1 - a0) > Math.abs(b1 - b0)) return false;
+    const [from, to] = [Math.max(Math.min(a0, a1) - Math.min(x0, x1), Math.min(b0, b1) - Math.min(y0, y1)), Math.max(Math.max(x0, x1) - Math.max(a0, a1), Math.max(y0, y1) - Math.max(b0, b1))];
+    return from <= 1 && to <= 1;
+  });
 }
 
 /** Pixels to the point, 432 to the inch, past which a page takes too much memory to draw. */
@@ -152,6 +172,28 @@ function upTo(most: Box, ink: Box, marks: Box[]): Box {
   return out;
 }
 
+/** How much of a side a photograph or a frame takes, where letters and thin lines take less. */
+const SOLID = 0.5;
+
+/** The paper of an old map is no darker than this, on which more white would show as a seam. */
+const OLD_PAPER = 200;
+
+/** How many sides of a box, `within` it by some pixels, are mostly other than the ground, and none darker than `least`. */
+function solidSides({ data, width }: Raster, box: Box, [red, green, blue]: number[] = WHITE, within = 0, least = 0): number {
+  const { x0, y0, x1, y1 } = grown(box, -within);
+  if (x1 - x0 < 1 || y1 - y0 < 1) return 0;
+  const sides = [{ x0, y0, x1: x0 + 1, y1 }, { x0: x1 - 1, y0, x1, y1 }, { x0, y0, x1, y1: y0 + 1 }, { x0, y0: y1 - 1, x1, y1 }];
+  return sides.filter((side) => {
+    let count = 0;
+    for (let y = side.y0; y < side.y1; y += 1) for (let x = side.x0; x < side.x1; x += 1) {
+      const i = (y * width + x) * 4;
+      if (Math.min(data[i]!, data[i + 1]!, data[i + 2]!) < least) continue;
+      if (Math.abs(data[i]! - red!) >= NEAR || Math.abs(data[i + 1]! - green!) >= NEAR || Math.abs(data[i + 2]! - blue!) >= NEAR) count += 1;
+    }
+    return count >= SOLID * areaOf(side);
+  }).length;
+}
+
 /** What of `page` is `marks`, as a box cut from it has them. */
 const marksIn = (page: Raster, box: Box, marks: Box[]): Box[] => {
   const { x0, y0 } = inRaster(page, box);
@@ -171,31 +213,20 @@ export function drawingIn(page: Raster, box: Box, trim: Box, scale: number, mark
   const isAtEdge = own.x0 <= most.x0 || own.y0 <= most.y0 || own.x1 >= most.x1 || own.y1 >= most.y1;
   const ground = isAtEdge ? WHITE : groundOf(page, own, inPage({ x0: box.x0 - ring, y0: box.y0 - ring, x1: box.x1 + ring, y1: box.y1 + ring }));
   const ink = inkOf(page, own, ground, marks);
-  return !ink ? plain : cropped(page, widened(page, ink, upTo(most, ink, marks), scale, ground));
+  // What has a ground of its own to its edges, as an old map on its paper, ends where that does.
+  if (!ink || solidSides(page, ink, ground, Math.ceil(STROKE * scale), OLD_PAPER) === 4) return plain;
+  return cropped(page, widened(page, ink, upTo(most, ink, marks), scale, ground));
 }
 
-/** How much of a side a photograph or a frame takes, where letters and thin lines take less. */
-const SOLID = 0.5;
-
-/** Whether what is drawn ends in letters or lines on every side, which look cut off with no paper beside them, as no photograph with a pale sky does. */
-function isLoose({ data, width }: Raster, ink: Box): boolean {
-  const sides = [{ ...ink, x1: ink.x0 + 1 }, { ...ink, x0: ink.x1 - 1 }, { ...ink, y1: ink.y0 + 1 }, { ...ink, y0: ink.y1 - 1 }];
-  return sides.every((side) => {
-    let count = 0;
-    for (let y = side.y0; y < side.y1; y += 1) for (let x = side.x0; x < side.x1; x += 1) {
-      const i = (y * width + x) * 4;
-      if (Math.min(data[i]!, data[i + 1]!, data[i + 2]!) <= 255 - NEAR) count += 1;
-    }
-    return count < SOLID * areaOf(side);
-  });
-}
-
-/** A picture cut from its page without the bare paper around, but for some beside a chart or a drawing, as its frame may leave none. */
+/**
+ * A picture cut from its page without the bare paper around, but for some beside a chart or a drawing, as its frame may leave none:
+ * what ends in letters or lines on every side looks cut off with no paper beside it, as no photograph with a pale sky does.
+ */
 export function pictureIn(page: Raster, box: Box, trim: Box, scale: number, marks: Box[] = []): Raster {
   const own = inRaster(page, box);
   const plain = tightened(cropped(page, box), marksIn(page, box, marks));
   const ink = inkOf(page, own, WHITE, marks);
-  if (!ink || isBlank(plain) || isBlackOnWhite(plain) || !isLoose(page, ink)) return plain;
+  if (!ink || isBlank(plain) || isBlackOnWhite(plain) || solidSides(page, ink) > 0) return plain;
   return cropped(page, widened(page, ink, upTo(inRaster(page, trim), ink, marks), scale));
 }
 
@@ -437,7 +468,7 @@ const [AROUND, AROUND_OVER] = [1, 0.5];
 /** The lines of a page that others have at the same place, but for those of an image: one that runs on past every image it is on is of the page. */
 function linesOf({ running }: IdmlBook, found: PdfPictures | null | undefined, view: number[]): Box[] {
   const images = (found?.images ?? []).map((one) => fromPdf(one, view));
-  const lines = (found?.rules ?? []).filter((one) => running.has(spotOf(one))).flatMap((one) => {
+  const lines = (found?.rules ?? []).filter((one) => isRunningLine(running, one)).flatMap((one) => {
     const line = fromPdf(one, view);
     const over = images.filter((image) => overlap(image, grown(line, AROUND)) > 0);
     const isAcross = line.x1 - line.x0 > line.y1 - line.y0;

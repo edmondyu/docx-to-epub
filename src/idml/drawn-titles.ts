@@ -1,5 +1,5 @@
 import type { PdfPictures } from "../tables/pdf.js";
-import { spotOf } from "./capture.js";
+import { isRunningLine } from "./capture.js";
 import { areaOf, around, clipped, grown, isBeside, isWithin, onTrimmed, overlap } from "./layout.js";
 import type { IdmlBook } from "./read.js";
 import { textOf } from "./stories.js";
@@ -140,7 +140,7 @@ export function drawnOpener(book: Book, page: number, titles: number[], words: n
   const pattern = names.length ? patternOf(names, marks) : null;
   if (!pattern) return none;
   const { box, rest } = pattern;
-  const running = own((found.rules ?? []).filter((rule) => book.running.has(spotOf(rule))));
+  const running = own((found.rules ?? []).filter((rule) => isRunningLine(book.running, rule)));
   const isRunning = (one: Box): boolean => running.some((line) => isWithin(one, line));
   const isApart = words.length > 0 && rest.every(isRunning) && said.every((boxes) => boxes.length > 0 && boxes.every((one) => !overlap(one, box))) && loose.every((one) => isWithin(one, box));
   return { drawn: new Set(drawn.keys()), apart: isApart ? box : null, others: isApart ? [...framed.flat(), ...running] : [] };

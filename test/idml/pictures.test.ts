@@ -10,7 +10,7 @@ import { judgedScale, numberedPage } from "../../src/idml/numbered.js";
 import { cutPlates, placeOf, type JudgedPage, type Plates } from "../../src/idml/plates.js";
 import { originsOf, type Origin } from "../../src/idml/origins.js";
 import { readLayout } from "../../src/idml/layout.js";
-import { cropped, cutter, runningLines } from "../../src/idml/capture.js";
+import { cropped, cutter, isRunningLine, runningLines } from "../../src/idml/capture.js";
 import { shownBoxes } from "../../src/idml/pictures.js";
 import { IdmlStyles } from "../../src/idml/styles.js";
 import { lettersOf, reachOf } from "../../src/idml/print.js";
@@ -493,7 +493,7 @@ describe("the pictures a model chose", () => {
     expect(inDiagram.html).toContain(paragraph);
     expect(inDiagram.built.counts.pictures).toBe(1);
     expect(find(inDiagram.built, "pictures-unsure")).toBeUndefined();
-    expect(find(inDiagram.built, "pictures-with-text")).toMatchObject({ level: "yellow", pages: [2], detail: "PDF 第 2 頁：圖和文字未能分開" });
+    expect(find(inDiagram.built, "pictures-with-text")).toMatchObject({ level: "yellow", pages: [2], detail: expect.stringMatching(/^PDF 第 2 頁：圖和文字未能分開，圖和正文各有一份：「這一整段文字很長.*」$/) });
 
     // The text of the page is printed as outlines, which pdf.js gives no letters of.
     const drawn = vi.fn();
@@ -1184,6 +1184,14 @@ describe("the lines that dress the pages", () => {
     expect([...runningLines(pagesWith(5))]).toEqual([LINE.join()]);
     expect(runningLines(pagesWith(4)).size).toBe(0);
     expect(runningLines(pagesWith(5, 50)).size).toBe(0);
+    // Every other page is all that one side of the spread has.
+    const onLeft = (count: number): Parameters<typeof runningLines>[0] => Array.from({ length: 60 }, (_, i) => ({ images: [], drawings: [], rules: i % 2 === 0 && i < 2 * count ? [LINE] : [] }));
+    expect([runningLines(onLeft(6)).size, runningLines(onLeft(5)).size]).toEqual([1, 0]);
+  });
+
+  it("are the same where they are cut short, but not where they go on or stand elsewhere", () => {
+    const isOne = (...rule: number[]): boolean => isRunningLine(new Set([LINE.join()]), rule);
+    expect([isOne(370, 300.3, 390, 300.3), isOne(350, 300, 390, 300), isOne(370, 304, 390, 304), isOne(370, 280, 370, 320)]).toEqual([true, false, false, false]);
   });
 
   it("do not make a picture near them wider", async () => {
